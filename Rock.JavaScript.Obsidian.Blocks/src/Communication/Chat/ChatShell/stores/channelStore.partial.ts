@@ -417,8 +417,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
 
         // A save that comes back after the person has returned to the channel leaves it read:
-        // they are looking at it, and their next save settles it.
-        row.is_unread = channelId !== store.activeChannelId && !isTyped && isUnreadAfterSave(saved);
+        // they are looking at it, and their next save settles it. A mark is the platform's word
+        // that the room is unread, open or not: the sidebar draws the open row by the visit's hold,
+        // and the row is bold as the person leaves.
+        row.is_unread = (isMark || channelId !== store.activeChannelId) && !isTyped && isUnreadAfterSave(saved);
 
         // A mark's counts are the platform's, worked out from the new position. A save that
         // reached the newest message read every mention in it; one behind may not have, and the
