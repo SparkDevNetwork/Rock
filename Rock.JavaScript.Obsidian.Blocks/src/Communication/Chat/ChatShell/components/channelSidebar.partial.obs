@@ -17,7 +17,8 @@
                    placeholder="Search"
                    aria-label="Find a conversation"
                    autocomplete="off"
-                   data-testid="sidebar-search" />
+                   data-testid="sidebar-search"
+                   @keydown.enter="onSearchMessages" />
             <span class="chat-side-acts">
                 <!--
                     Everything across conversations: Mentions and the Threads the person follows.
@@ -201,6 +202,21 @@
                         </button>
                     </TransitionGroup>
                 </div>
+
+                <!-- The words that find rooms can find messages too: the list's last row, a key of its own. -->
+                <button v-if="searchWords"
+                        type="button"
+                        class="chat-row is-cs is-find"
+                        data-testid="sidebar-search-messages"
+                        data-layout="community"
+                        v-bind="listKeys.itemAttrs(findKey)"
+                        :ref="listKeys.itemRef(findKey)"
+                        @click="onSearchMessages">
+                    <span class="chat-row-face" aria-hidden="true">
+                        <span class="chat-ch-tile is-find"><Icon name="search" size="sm" /></span>
+                    </span>
+                    <span class="chat-row-title"><span class="chat-row-name">Search messages for “{{ searchWords }}”</span></span>
+                </button>
             </template>
         </nav>
 
@@ -634,6 +650,19 @@
     border: 1.5px dashed var(--chat-line-strong);
 }
 
+/* Search messages is an action on the words typed, set off from the rooms above it: a filled tile and a firmer name. */
+.chat-row.is-find {
+    margin-top: 6px;
+}
+
+.chat-row.is-find .chat-row-name {
+    font-weight: 600;
+}
+
+.chat-ch-tile.is-find {
+    background: var(--chat-hover);
+}
+
 /* A loading row stands in for the row a phone draws taller, a finger's height. */
 .is-phone .chat-side-skel-ch {
     height: 48px;
@@ -828,7 +857,9 @@
         /** Activity was pressed: Mentions and the Threads the person follows. */
         (e: "activity"): void,
         /** The sidebar laid over the conversation was asked to go back out of the way. */
-        (e: "hide"): void
+        (e: "hide"): void,
+        /** Search messages for the words that find rooms, across every conversation. */
+        (e: "searchMessages", query: string): void
     }>();
 
     // #region Values
@@ -860,6 +891,9 @@
 
     /** Browse channels' place in the list's keys, which no room's id can be. */
     const browseKey = "browse";
+
+    /** Search messages' place in the list's keys, after every room. */
+    const findKey = "find";
 
     // Every two-person row's other person, after the open conversation and any card, and before a panel's or a search's people, since these stay on screen.
     const statusOf = useFaceStatus(() => props.rows.filter(row => row.room_kind === "person").map(otherAliasOf).filter(alias => alias !== ""), 2);
@@ -895,13 +929,19 @@
         return list;
     });
 
+    /** The words a message search would look for, or empty while the field holds none. */
+    const searchWords = computed((): string => query.value.trim());
+
     /** A search that matches nothing, which says so rather than leaving bare headings. */
     const isNoResults = computed((): boolean => query.value.trim() !== "" && sections.value.every(section => section.rows.length === 0));
 
     /** Every row in the order the list draws them, across the sections, Browse channels after the channels. */
-    const rowKeys = computed((): string[] => sections.value.flatMap(section => section.key === "channels"
-        ? [...section.rows.map(row => row.channel_id), browseKey]
-        : section.rows.map(row => row.channel_id)));
+    const rowKeys = computed((): string[] => [
+        ...sections.value.flatMap(section => section.key === "channels"
+            ? [...section.rows.map(row => row.channel_id), browseKey]
+            : section.rows.map(row => row.channel_id)),
+        ...(searchWords.value ? [findKey] : [])
+    ]);
 
     // #endregion Computed Values
 
@@ -911,6 +951,13 @@
     const listKeys = useListKeys(() => rowKeys.value);
 
     // #region Event Handlers
+
+    /** Enter in the field, or the last row: the words go to message search; with none there is nothing to search. */
+    function onSearchMessages(): void {
+        if (searchWords.value) {
+            emit("searchMessages", searchWords.value);
+        }
+    }
 
     function onListScroll(): void {
         isScrolled.value = (listElement.value?.scrollTop ?? 0) > 0;
