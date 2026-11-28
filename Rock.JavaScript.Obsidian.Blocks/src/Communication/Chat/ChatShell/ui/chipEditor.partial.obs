@@ -455,9 +455,10 @@
 
     /**
      * A mark around the selection, each line's words wrapped on their own, since the server reads a
-     * mark within a line; edge white space stays outside, where a marker would not be read. A
-     * selection already wrapped, inside or just outside it, is unwrapped. With nothing selected,
-     * the pair goes in with the caret between.
+     * mark within a line; edge white space and a line's list or quote mark stay outside, where a
+     * marker would not be read or would hide the line's mark. A selection already wrapped, inside
+     * or just outside it, is unwrapped; words of the selection already marked this way join the one
+     * run. With nothing selected, the pair goes in with the caret between.
      */
     function wrapped(text: string, from: number, to: number, markers: readonly string[]): FormatEdit | null {
         const marker = markers[0];
@@ -479,7 +480,15 @@
 
         const lines = text.slice(start, end).split("\n");
         const longestFirst = [...markers].sort((a, b) => b.length - a.length);
-        const wrapperOf = (words: string): string | undefined => longestFirst.find(each => words.length > each.length * 2 && words.startsWith(each) && words.endsWith(each));
+        // wrapped whole: "*a* and *b*" is two marked words, not one run wrapped from the outside in
+        const wrapperOf = (words: string): string | undefined => longestFirst.find(each => words.length > each.length * 2 && words.startsWith(each) && words.endsWith(each) && !words.slice(each.length, -each.length).includes(each));
+        const unmarked = (words: string): string => longestFirst.reduce((made, each) => {
+            const marker = each.replace(/[*~`_]/g, "\\$&");
+            return made.replace(new RegExp(`(^|\\W)${marker}(\\S|\\S.*?\\S)${marker}(?=$|\\W)`, "g"), "$1$2");
+        }, words);
+
+        // a line's list or quote mark, where the line starts in the selection
+        const lineMarkOf = (line: string, index: number): string => index > 0 || start === 0 || text[start - 1] === "\n" ? anyLinePattern.exec(line)?.[0] ?? "" : "";
 
         // wrapped just outside the selection, on one line
         const outside = lines.length === 1 ? longestFirst.find(each => text.slice(start - each.length, start) === each && text.slice(end, end + each.length) === each) : undefined;
@@ -487,25 +496,27 @@
             return { text: text.slice(0, start - outside.length) + lines[0] + text.slice(end + outside.length), start: start - outside.length, end: end - outside.length };
         }
 
-        const isUnwrapping = lines.every(line => !line.trim() || !!wrapperOf(line.trim()));
+        const isUnwrapping = lines.every((line, index) => !line.slice(lineMarkOf(line, index).length).trim() || !!wrapperOf(line.slice(lineMarkOf(line, index).length).trim()));
         let isFirstWrapped = false;
         let isLastWrapped = false;
-        const out = lines.map((line, index) => {
+        const out = lines.map((whole, index) => {
+            const lineMark = lineMarkOf(whole, index);
+            const line = whole.slice(lineMark.length);
             const words = line.trim();
             if (!words) {
-                return line;
+                return whole;
             }
 
-            const lead = line.slice(0, line.length - line.trimStart().length);
-            const tail = line.slice(lead.length + words.length);
+            const lead = lineMark + line.slice(0, line.length - line.trimStart().length);
+            const tail = whole.slice(lead.length + words.length);
             const wrapper = wrapperOf(words);
             let made = words;
             if (isUnwrapping && wrapper) {
                 made = words.slice(wrapper.length, -wrapper.length);
             }
             else if (!wrapper) {
-                made = marker + words + marker;
-                isFirstWrapped = isFirstWrapped || index === 0;
+                made = marker + unmarked(words) + marker;
+                isFirstWrapped = isFirstWrapped || (index === 0 && !lineMark);
                 isLastWrapped = index === lines.length - 1;
             }
 
