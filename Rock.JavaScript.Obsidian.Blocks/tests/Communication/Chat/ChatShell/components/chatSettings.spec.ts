@@ -1323,9 +1323,15 @@ describe("the Highlight words page", () => {
 describe("Administrator reads", () => {
     const own = "a0000007-0000-4000-8000-000000000000";
 
-    /** A read as chat_list_admin_reads answers it. */
-    function adminRead(reader: string, name: string | null, channelName: string, readAt: Date): Record<string, unknown> {
-        return { reader, name, photo_url: null, channel_id: `c-${channelName}`, channel_name: channelName, read_at: readAt.toISOString() };
+    /** A read as chat_list_admin_reads answers it, its reader in the one person shape every answer uses. */
+    function adminRead(reader: string, name: string | null, channelName: string, readAt: Date, avatarUrl: string | null = null): Record<string, unknown> {
+        const [nickName, ...rest] = name ? name.split(" ") : [null];
+        return {
+            reader: { person_alias_guid: reader, nick_name: nickName, last_name: rest.length > 0 ? rest.join(" ") : null, avatar_url: avatarUrl },
+            channel_id: `c-${channelName}`,
+            channel_name: channelName,
+            read_at: readAt.toISOString()
+        };
     }
 
     /** The reads as useAdminReads holds them. */
@@ -1407,6 +1413,15 @@ describe("Administrator reads", () => {
 
         await w.get("[data-testid='admin-reads-failed'] button").trigger("click");
         expect(w.emitted("retryAdminReads")).toHaveLength(1);
+    });
+
+    test("draws each reader's face and name as every person is drawn, from the one person shape", () => {
+        const tom = adminRead("a0000001-0000-4000-8000-000000000000", "Tom Hale", "elders", new Date(2026, 10, 28, 14, 14), "https://example.org/tom.jpg");
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState({ reads: [tom] }) });
+
+        const row = w.get("[data-testid='admin-read-row']");
+        expect(row.get(".chat-sg-title").text()).toBe("Tom Hale");
+        expect(row.getComponent(Avatar).props("people")).toEqual([{ name: "Tom Hale", photoUrl: "https://example.org/tom.jpg" }]);
     });
 
     test("a reader with no name the church lists is still a row", () => {

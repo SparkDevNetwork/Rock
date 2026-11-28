@@ -33,9 +33,7 @@ function deferred<T>(): Deferred<T> {
 /** A read in the exact shape chat_list_admin_reads answers each one. */
 function read(n: number): AdminRead {
     return {
-        reader: `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-        name: `Reader ${n}`,
-        photo_url: null,
+        reader: { person_alias_guid: `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`, nick_name: "Reader", last_name: String(n), avatar_url: null },
         channel_id: `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         channel_name: `room-${n}`,
         read_at: new Date(Date.UTC(2026, 10, 28, 12, 0) - n * 60000).toISOString()
@@ -99,7 +97,7 @@ describe("the administrators' reads", () => {
         const more = s.adminReads.loadMore();
         expect(s.adminReads.state.isLoadingMore).toBe(true);
         const last = first[19];
-        expect(s.calls[1].args).toEqual({ p_limit: 20, p_before_at: last.read_at, p_before_reader: last.reader, p_before_channel: last.channel_id });
+        expect(s.calls[1].args).toEqual({ p_limit: 20, p_before_at: last.read_at, p_before_reader: last.reader.person_alias_guid, p_before_channel: last.channel_id });
 
         s.calls[1].answer.resolve(ok({ reads: reads(2, 20) }));
         await more;
