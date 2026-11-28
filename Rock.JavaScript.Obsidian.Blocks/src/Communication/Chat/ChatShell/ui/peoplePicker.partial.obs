@@ -750,7 +750,9 @@
             unchoose(props.chosen[props.chosen.length - 1]);
         }
         else if (event.key === "Escape") {
-            if (!props.isInline && isListOpen.value) {
+            // Suggestions are offered, not asked for, so Escape over them alone is the owner's, as
+            // it was before they were offered: an empty New message closes at once.
+            if (!props.isInline && isListOpen.value && !isSuggesting.value) {
                 // Stopped here so nothing behind the picker closes with it.
                 event.preventDefault();
                 event.stopPropagation();

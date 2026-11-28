@@ -450,15 +450,25 @@ describe("suggestions for an empty field", () => {
         expect(w.emitted("submit")).toBeUndefined();
     });
 
-    test("once Escape closes them, Enter on the empty field is the owner's next step", async () => {
+    test("Escape with only suggestions shown is the owner's, as it was before they were offered", async () => {
         const w = draw({ suggestions: recent });
         await focused(w);
 
         await press(w, "Escape");
+
+        expect(w.emitted("escape")).toHaveLength(1);
+    });
+
+    test("once a pick closes them, Enter on the empty field is the owner's next step", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+        await press(w, "Enter");
+        await w.setProps({ chosen: [aaron] });
+
         await press(w, "Enter");
 
+        expect(w.emitted("choose")).toHaveLength(1);
         expect(w.emitted("submit")).toHaveLength(1);
-        expect(w.emitted("choose")).toBeUndefined();
     });
 
     test("with none given, as Add people, an empty field opens no list", async () => {
