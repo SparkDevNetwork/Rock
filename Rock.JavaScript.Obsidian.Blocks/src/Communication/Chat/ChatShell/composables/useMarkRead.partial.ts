@@ -271,8 +271,10 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             }
 
             // Taken as both saved and seen, so nothing at or below it is sent and the leave sends
-            // nothing; the platform's position is the mark's from its answer on.
-            const before = { newestSeen, lastSaved, told };
+            // nothing; the platform's position is the mark's from its answer on. The hold before it
+            // is kept too: a refused second mark leaves the first standing at the platform, so the
+            // visit goes on holding it.
+            const before = { held: held.value, newestSeen, lastSaved, told };
             const turn = ++holdTurn;
             held.value = { key, turn };
             newestSeen = cursor;
@@ -284,7 +286,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
                     return;
                 }
 
-                endHold();
+                held.value = before.held;
                 newestSeen = before.newestSeen;
                 lastSaved = before.lastSaved;
                 told = before.told;
