@@ -295,10 +295,13 @@
     color: var(--chat-muted);
 }
 
-/* The Sounds page's lead note, set apart from the group under it. */
+/*
+    The Sounds page's lead note. The group under it stands its own 16px off, as every group in the
+    dialog does, so the note adds no gap of its own.
+*/
 .chat-ms-info {
     display: flex;
-    margin: 0 2px 16px;
+    margin: 0 2px;
 }
 
 .chat-ms-lead,
@@ -308,16 +311,16 @@
     color: var(--chat-muted);
 }
 
+/* The empty line stands off the field by a group's 16px, as the list it stands in for would. */
 .chat-ms-empty {
-    margin-top: 12px;
+    margin-top: 16px;
 }
 
-/* The field and its Add, side by side, the field taking the room. */
+/* The field and its Add, side by side, the field taking the room; the list's group sets the gap under it. */
 .chat-ms-add {
     display: flex;
     gap: 8px;
     align-items: flex-start;
-    margin-bottom: 12px;
 }
 
 .chat-ms-add-field {
