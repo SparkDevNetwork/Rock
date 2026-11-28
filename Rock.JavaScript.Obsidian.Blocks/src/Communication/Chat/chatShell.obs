@@ -1437,9 +1437,17 @@
     // A private channel the person is not in, open in the conversation: one a Chat Administrator
     // reads, reached from a mention or a followed thread, so its bar says so rather than offer a
     // Join. Its facts say it, since they carry no first read; a public room keeps the join bar.
+    // Until they land, the row says it: a channel's row the person is not in and that is not public
+    // is only ever a search result's stand-in for a room they have Read, so the footer is right from
+    // the first frame rather than offering a Join the platform would refuse.
     const isActiveAdminRead = computed((): boolean => {
         const facts = activeFacts.value;
-        return !!facts && !facts.is_member && !facts.is_public && facts.can_post_code === "authz.not_member";
+        if (facts) {
+            return !facts.is_member && !facts.is_public && facts.can_post_code === "authz.not_member";
+        }
+
+        const row = activeRow.value;
+        return !!row && row.room_kind === "channel" && !row.is_member && !row.is_public;
     });
     // The join bar gives way to the composer in the same channel once the join settles, and the
     // composer rises into its place; one opened another way is simply there. Focus in the bar
