@@ -1838,3 +1838,186 @@ describe("the composer's Busy note", () => {
         });
     });
 });
+
+// #region Formatting
+
+// The Formatting button before Send opens a strip of format buttons over the box. Each button
+// asks the box for the edit its shortcut makes, keeping the person's focus and selection in the
+// box; the strip is one tab stop whose arrows move between its buttons.
+
+/** Selects a stretch of the box's single line of text. */
+function selectInBox(wrapper: VueWrapper, start: number, end: number): void {
+    const text = editorOf(wrapper).firstChild as Text;
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+}
+
+function formatButtons(wrapper: VueWrapper): HTMLButtonElement[] {
+    return wrapper.findAll("[data-testid='composer-format-strip'] button").map(button => button.element as HTMLButtonElement);
+}
+
+describe("the Formatting button", () => {
+    test("sits before Send, unpressed, with no strip shown", () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+
+        const toggle = wrapper.get("[data-testid='composer-format']");
+        expect(toggle.attributes("aria-label")).toBe("Formatting");
+        expect(toggle.attributes("aria-pressed")).toBe("false");
+        expect(toggle.element.nextElementSibling).toBe(wrapper.get("[data-testid='composer-send']").element);
+        expect(wrapper.find("[data-testid='composer-format-strip']").exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test("pressed, shows the strip's buttons in order, each tip naming its shortcut", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        expect(wrapper.get("[data-testid='composer-format']").attributes("aria-pressed")).toBe("true");
+        const strip = wrapper.get("[data-testid='composer-format-strip']");
+        expect(strip.attributes("role")).toBe("toolbar");
+        expect(strip.attributes("aria-label")).toBe("Formatting");
+        expect(formatButtons(wrapper).map(button => button.getAttribute("aria-label"))).toEqual([
+            "Bold", "Italic", "Strikethrough", "Code", "Code block", "Block quote", "Bulleted list", "Numbered list"
+        ]);
+        const source = composerSource();
+        for (const shortcut of ["B", "I", "Shift+X", "E", "Shift+E", "Shift+9", "Shift+8", "Shift+7"]) {
+            expect(source).toContain(`+${shortcut}`);
+        }
+        wrapper.unmount();
+    });
+
+    test("pressed again, takes the strip away", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        expect(wrapper.get("[data-testid='composer-format']").attributes("aria-pressed")).toBe("false");
+        expect(wrapper.find("[data-testid='composer-format-strip']").exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test("stays open as the person moves to another conversation", async () => {
+        const wrapper = mountComposer({ props: { conversationKey: "room-1" }, attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        await wrapper.setProps({ conversationKey: "room-2" });
+
+        expect(wrapper.find("[data-testid='composer-format-strip']").exists()).toBe(true);
+        wrapper.unmount();
+    });
+
+    test("is not drawn over a locked box, nor its strip", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        await wrapper.setProps({ isLocked: true });
+
+        expect(wrapper.find("[data-testid='composer-format']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='composer-format-strip']").exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test("enters and leaves with the strips' height give-back", () => {
+        const style = composerStyle();
+
+        expect(composerSource()).toMatch(/<Transition name="chat-strip"[^>]*>\s*<div v-if="isFormatOpen"/);
+        expect(style).toMatch(/\.chat-composer-format-wrap\.chat-strip-enter-active/);
+        expect(style).toMatch(/\.chat-composer-format-wrap\.chat-strip-enter-from/);
+    });
+});
+
+describe("the formatting strip", () => {
+    test("a button formats the selection in the box", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await type(wrapper, "say word now");
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+        selectInBox(wrapper, 4, 8);
+
+        formatButtons(wrapper)[0].click();
+        await nextTick();
+
+        expect(boxText(wrapper)).toBe("say *word* now");
+        expect(wrapper.emitted("update:text")?.slice(-1)).toEqual([["say *word* now"]]);
+        wrapper.unmount();
+    });
+
+    test.each([
+        [1, "say _word_ now"],
+        [2, "say ~word~ now"],
+        [3, "say `word` now"],
+        [4, "```\nsay word now\n```"],
+        [5, "> say word now"],
+        [6, "- say word now"],
+        [7, "1. say word now"]
+    ])("button %i makes its format", async (index, expected) => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await type(wrapper, "say word now");
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+        selectInBox(wrapper, 4, 8);
+
+        formatButtons(wrapper)[index].click();
+        await nextTick();
+
+        // a code block takes whole lines, so it fences the line the selection is on
+        expect(boxText(wrapper)).toBe(expected);
+        wrapper.unmount();
+    });
+
+    test("a press keeps focus in the box", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await type(wrapper, "say word now");
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+        editorOf(wrapper).focus();
+        selectInBox(wrapper, 4, 8);
+
+        const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
+        formatButtons(wrapper)[0].dispatchEvent(down);
+        formatButtons(wrapper)[0].click();
+        await nextTick();
+
+        expect(down.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(editorOf(wrapper));
+        wrapper.unmount();
+    });
+
+    test("is one tab stop, and the arrows move between its buttons", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        expect(formatButtons(wrapper).map(button => button.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1]);
+
+        formatButtons(wrapper)[0].focus();
+        formatButtons(wrapper)[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        await nextTick();
+        expect(document.activeElement).toBe(formatButtons(wrapper)[1]);
+        expect(formatButtons(wrapper).map(button => button.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1, -1]);
+
+        formatButtons(wrapper)[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+        formatButtons(wrapper)[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+        await nextTick();
+        expect(document.activeElement).toBe(formatButtons(wrapper)[7]);
+
+        formatButtons(wrapper)[7].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+        await nextTick();
+        expect(document.activeElement).toBe(formatButtons(wrapper)[0]);
+        wrapper.unmount();
+    });
+
+    test("uses its own block quote mark, not the quote reply's", () => {
+        expect(composerSource()).toMatch(/icon: "blockquote"/);
+        expect(composerSource()).not.toMatch(/key: "quote", label: "Block quote", icon: "quote"/);
+    });
+});
+
+/** The composer's whole source, for what jsdom cannot show: tips drawn on a rest, and transitions. */
+function composerSource(): string {
+    return readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs"), "utf8");
+}
+
+// #endregion Formatting

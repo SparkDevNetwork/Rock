@@ -500,3 +500,309 @@ describe("the reader's highlight words", () => {
 });
 
 // #endregion Highlight words
+
+// #region Formatting
+
+// The server reads what a person typed and sends formatting as pieces: marks on text and link
+// pieces, a line piece opening each quoted or listed line, and a code block. Every value is read
+// through this client's own fixed lists, so a piece can never name an element to draw, and what
+// a person typed is only ever text.
+jest.mock("@Obsidian/Libs/highlightJs", () => ({
+    __esModule: true,
+    default: {
+        getLanguage: () => null,
+        highlight: () => ({ value: "" })
+    }
+}));
+
+/** The elements drawn under a root, by tag name, in order. */
+function tagsUnder(root: Element): string[] {
+    return Array.from(root.querySelectorAll("*")).map(element => element.tagName.toLowerCase());
+}
+
+describe("formatting marks", () => {
+    test("each mark draws its element around the text, and two marks nest", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "a " },
+                { type: "text", text: "bold", marks: ["bold"] },
+                { type: "text", text: " " },
+                { type: "text", text: "lean", marks: ["italic"] },
+                { type: "text", text: " " },
+                { type: "text", text: "gone", marks: ["strike"] },
+                { type: "text", text: " " },
+                { type: "text", text: "x = 1", marks: ["code"] },
+                { type: "text", text: " " },
+                { type: "text", text: "both", marks: ["bold", "italic"] }
+            ]
+        });
+
+        expect(body.get("strong").text()).toBe("bold");
+        expect(body.findAll("em")[0].text()).toBe("lean");
+        expect(body.get("s").text()).toBe("gone");
+        expect(body.get("code").text()).toBe("x = 1");
+        expect(body.get("code").classes()).toContain("chat-code");
+        const both = body.findAll("strong")[1];
+        expect(both.text()).toBe("both");
+        expect(both.find("em").text()).toBe("both");
+        expect(body.text()).toBe("a bold lean gone x = 1 both");
+    });
+
+    test("a link keeps its marks and stays a link", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text: "https://x.org/a", url: "https://x.org/a", marks: ["bold"] }] });
+
+        const link = body.get("a");
+        expect(link.attributes("href")).toBe("https://x.org/a");
+        expect(link.element.closest("strong")).not.toBeNull();
+    });
+
+    test("markup typed inside a mark is text, never an element", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "<img src=x onerror=alert(1)>", marks: ["bold"] },
+                { type: "text", text: "<script>alert(1)</script>", marks: ["code"] }
+            ]
+        });
+
+        expect(body.findAll("img")).toHaveLength(0);
+        expect(body.findAll("script")).toHaveLength(0);
+        expect(body.get("strong").text()).toBe("<img src=x onerror=alert(1)>");
+        expect(body.get("code").text()).toBe("<script>alert(1)</script>");
+    });
+
+    test("a mark this client does not know, or marks that are not a list, draw no element", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "one", marks: ["script", "img", "__proto__", "constructor", "toString", 7, null] },
+                { type: "text", text: " two", marks: "bold" },
+                { type: "text", text: " three", marks: { bold: true } }
+            ]
+        });
+
+        expect(tagsUnder(body.get("[data-testid='message-body']").element)).toEqual(["div"]);
+        expect(body.text()).toBe("one two three");
+    });
+});
+
+describe("formatted lines", () => {
+    test("a run of quoted lines is one block quote, and the line after it is a paragraph", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "line", text: "> ", line: "quote" },
+                { type: "text", text: "first\n" },
+                { type: "line", text: "> ", line: "quote" },
+                { type: "text", text: "second\nafter" }
+            ]
+        });
+
+        const quotes = body.findAll("blockquote");
+        expect(quotes).toHaveLength(1);
+        expect(quotes[0].text()).toBe("first\nsecond");
+        // the typed markers are the quote's bar, never its text
+        expect(body.text()).not.toContain(">");
+        const paragraphs = body.findAll(".chat-body-text");
+        expect(paragraphs.map(row => row.element.textContent)).toEqual(["after"]);
+    });
+
+    test("a run of bulleted lines is one list, whichever marker was typed", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "line", text: "- ", line: "bullet" },
+                { type: "text", text: "milk\n" },
+                { type: "line", text: "* ", line: "bullet" },
+                { type: "text", text: "eggs", marks: ["bold"] }
+            ]
+        });
+
+        const list = body.get("ul");
+        expect(list.findAll("li").map(item => item.text())).toEqual(["milk", "eggs"]);
+        expect(list.findAll("li")[1].find("strong").text()).toBe("eggs");
+        expect(body.findAll("ol")).toHaveLength(0);
+    });
+
+    test("a numbered run starts at its typed number and keeps each typed number", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "line", text: "3. ", line: "ordered", number: 3 },
+                { type: "text", text: "three\n" },
+                { type: "line", text: "7. ", line: "ordered", number: 7 },
+                { type: "text", text: "seven" }
+            ]
+        });
+
+        const list = body.get("ol");
+        expect(list.attributes("start")).toBe("3");
+        expect(list.findAll("li").map(item => [item.attributes("value"), item.text()])).toEqual([["3", "three"], ["7", "seven"]]);
+    });
+
+    test("a bulleted run and a numbered run beside it are two lists", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "line", text: "- ", line: "bullet" },
+                { type: "text", text: "a\n" },
+                { type: "line", text: "1. ", line: "ordered", number: 1 },
+                { type: "text", text: "b" }
+            ]
+        });
+
+        expect(body.findAll("ul")).toHaveLength(1);
+        expect(body.findAll("ol")).toHaveLength(1);
+    });
+
+    test("a line of a kind this client does not know is drawn as its typed text", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "line", text: "# ", line: "heading" },
+                { type: "text", text: "title\n" },
+                { type: "line", text: "> ", line: "__proto__" },
+                { type: "text", text: "x\n" },
+                { type: "line", text: "1. ", line: "ordered", number: "<b>1</b>" },
+                { type: "text", text: "y" }
+            ]
+        });
+
+        expect(body.findAll("blockquote")).toHaveLength(0);
+        expect(body.findAll("b")).toHaveLength(0);
+        expect(body.text()).toContain("# title");
+        expect(body.text()).toContain("> x");
+        // a number that is not one draws its list from 1
+        expect(body.get("ol").attributes("start")).toBeUndefined();
+    });
+});
+
+describe("a code block", () => {
+    test("stands on its own row between paragraphs, with no empty line beside it", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "before\n" },
+                { type: "code_block", text: "let a = 1;\nlet b = 2;" },
+                { type: "text", text: "\nafter" }
+            ]
+        });
+
+        const code = body.get("[data-testid='code-block']");
+        expect(code.text()).toBe("let a = 1;\nlet b = 2;");
+        expect(body.findAll(".chat-body-text").map(row => row.element.textContent)).toEqual(["before", "after"]);
+    });
+
+    test("a body that is only a code block draws the block alone", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "code_block", text: "SELECT 1;", lang: "sql" }] });
+
+        expect(body.findAll("[data-testid='code-block']")).toHaveLength(1);
+        expect(body.findAll(".chat-body-text")).toHaveLength(0);
+    });
+
+    test("markup in a code block is its text", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "code_block", text: "<script>alert(1)</script><img src=x onerror=alert(2)>", lang: "html" }] });
+
+        expect(body.findAll("script")).toHaveLength(0);
+        expect(body.findAll("img")).toHaveLength(0);
+        expect(body.get("[data-testid='code-block']").text()).toBe("<script>alert(1)</script><img src=x onerror=alert(2)>");
+    });
+
+    test("a hint that is not a language name is never handed on", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "code_block", text: "x", lang: "\"><img src=x>" }] });
+
+        expect(body.findAll("img")).toHaveLength(0);
+        expect(body.get("[data-testid='code-block']").attributes("data-lang")).toBeUndefined();
+    });
+
+    test("stands as a block in a body drawn inline", () => {
+        const body = draw({ text: "raw", isInline: true, pieces: [{ type: "text", text: "see\n" }, { type: "code_block", text: "x" }] });
+
+        const code = body.get("[data-testid='code-block']").element;
+        expect(code.closest(".chat-body-text")).toBeNull();
+    });
+
+    test("in a list's row it is clipped, with nothing to scroll or focus", () => {
+        const body = mount(MessageBody, { props: { text: "raw", isCompact: true, pieces: [{ type: "code_block", text: "x".repeat(400), lang: "js" }] } });
+
+        const code = body.get("[data-testid='code-block']");
+        expect(code.classes()).toContain("is-clipped");
+        expect(code.attributes("tabindex")).toBeUndefined();
+        expect(code.findAll("[tabindex]")).toHaveLength(0);
+    });
+
+    test("the threads and mentions lists draw their bodies clipped", async () => {
+        const { readFileSync } = await import("fs");
+        const { join } = await import("path");
+        for (const file of ["threadsPanel.partial.obs", "mentionsPanel.partial.obs"]) {
+            const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components", file), "utf8");
+
+            expect(source).toMatch(/<MessageBody [^>]*\bisCompact\b/);
+        }
+    });
+});
+
+describe("a labelled link", () => {
+    const labelled = [{ type: "text", text: "read " }, { type: "link", text: "the plan", url: "https://cedarhill.church/plan" }];
+
+    test("reads as its label and opens its address", () => {
+        const body = draw({ text: "raw", pieces: labelled });
+
+        const link = body.get("a");
+        expect(link.text()).toBe("the plan");
+        expect(link.attributes("href")).toBe("https://cedarhill.church/plan");
+        expect(link.attributes("rel")).toBe("noopener noreferrer nofollow");
+    });
+
+    test("shows its address in the body's tip on a rest", async () => {
+        const body = mount(MessageBody, { props: { text: "raw", pieces: labelled }, attachTo: document.body });
+        jest.useFakeTimers();
+        try {
+            body.get("a").element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+            jest.advanceTimersByTime(500);
+            await nextTick();
+
+            expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => tip.textContent?.trim())).toEqual(["https://cedarhill.church/plan"]);
+        }
+        finally {
+            jest.useRealTimers();
+            body.unmount();
+        }
+    });
+
+    test("shows its address on a keyboard's focus", async () => {
+        const body = mount(MessageBody, { props: { text: "raw", pieces: labelled }, attachTo: document.body });
+        jest.useFakeTimers();
+        try {
+            (body.get("a").element as HTMLElement).focus();
+            body.get("a").element.dispatchEvent(new FocusEvent("focus"));
+            jest.advanceTimersByTime(500);
+            await nextTick();
+
+            expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => tip.textContent?.trim())).toEqual(["https://cedarhill.church/plan"]);
+        }
+        finally {
+            jest.useRealTimers();
+            body.unmount();
+        }
+    });
+
+    test("a label holding markup is its text", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text: "<img src=x onerror=alert(1)>", url: "https://x.org/" }] });
+
+        expect(body.findAll("img")).toHaveLength(0);
+        expect(body.get("a").text()).toBe("<img src=x onerror=alert(1)>");
+    });
+
+    test("a labelled link to script or data is drawn as its label, never a link", () => {
+        for (const url of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "JaVaScRiPt:alert(1)", " https://x.org"]) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: "click me", url, marks: ["bold"] }] });
+
+            expect(body.findAll("a")).toHaveLength(0);
+            expect(body.text()).toBe("click me");
+        }
+    });
+});
+
+// #endregion Formatting

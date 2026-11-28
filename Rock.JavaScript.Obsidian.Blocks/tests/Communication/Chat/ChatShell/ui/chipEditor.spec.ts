@@ -441,3 +441,268 @@ describe("a chip's face", () => {
         expect(face.dataset.initial).toBe("A");
     });
 });
+
+// #region Formatting
+
+// A format is an edit the editor makes to its own plain text: markers typed around a selection or
+// at a line's start, as the server reads them. Nothing is styled in the box, and the edit is made
+// with the editor's own text, never the browser's rich-text commands.
+
+/** What the box holds, as a send would hand it over. */
+function textOf(w: VueWrapper): string {
+    return (w.vm as unknown as { getText: () => string }).getText();
+}
+
+/** The DOM point for an offset in the box's wire text, a chip counted as its token. */
+function pointAt(w: VueWrapper, offset: number): [Node, number] {
+    const root = editor(w);
+    let left = offset;
+    const nodes = Array.from(root.childNodes);
+    for (let index = 0; index < nodes.length; index++) {
+        const node = nodes[index];
+        const length = node.nodeType === Node.TEXT_NODE
+            ? (node as Text).data.length
+            : node.nodeName === "BR" ? 1 : ((node as HTMLElement).dataset.token ?? "").length;
+        if (node.nodeType === Node.TEXT_NODE && left <= length) {
+            return [node, left];
+        }
+        if (left === 0) {
+            return [root, index];
+        }
+        left -= length;
+    }
+    return [root, nodes.length];
+}
+
+/** Selects the wire text from one offset to another, or puts the caret at one. */
+function selectRange(w: VueWrapper, start: number, end = start): void {
+    const range = document.createRange();
+    range.setStart(...pointAt(w, start));
+    range.setEnd(...pointAt(w, end));
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+}
+
+/** The selection as wire offsets, read back through the box's own text. */
+function selectedText(w: VueWrapper): string {
+    const selection = window.getSelection()!;
+    const range = selection.getRangeAt(0);
+    const before = document.createRange();
+    before.setStart(editor(w), 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    const all = textOf(w);
+    const holder = document.createElement("div");
+    holder.append(before.cloneContents());
+    const start = (holder.textContent ?? "").length + holder.querySelectorAll("br").length;
+    return all.slice(start, start + range.toString().length + range.cloneContents().querySelectorAll("br").length);
+}
+
+const ctrl = (code: string, key: string, extra: KeyboardEventInit = {}): KeyboardEventInit & { key: string } => ({ key, code, ctrlKey: true, ...extra });
+
+async function press(w: VueWrapper, init: KeyboardEventInit & { key: string }): Promise<KeyboardEvent> {
+    const { key: name, ...extra } = init;
+    return key(w, name, extra);
+}
+
+describe("formatting with the keys", () => {
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+    });
+
+    test.each([
+        ["Ctrl+B bolds", ctrl("KeyB", "b"), "a *word* b"],
+        ["Ctrl+I italicises", ctrl("KeyI", "i"), "a _word_ b"],
+        ["Ctrl+Shift+X strikes through", ctrl("KeyX", "X", { shiftKey: true }), "a ~word~ b"],
+        ["Ctrl+E marks code", ctrl("KeyE", "e"), "a `word` b"],
+        ["Cmd+B bolds on a Mac", { key: "b", code: "KeyB", metaKey: true }, "a *word* b"]
+    ])("%s the selection", async (_what, init, expected) => {
+        const w = draw("a word b", null);
+        selectRange(w, 2, 6);
+
+        const event = await press(w, init);
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(textOf(w)).toBe(expected);
+        expect(selectedText(w)).toBe("word");
+    });
+
+    test("again, on a wrapped selection, unwraps it", async () => {
+        const w = draw("a *word* b", null);
+        selectRange(w, 2, 8);
+        await press(w, ctrl("KeyB", "b"));
+        expect(textOf(w)).toBe("a word b");
+
+        const inner = draw("a _word_ b", null);
+        selectRange(inner, 3, 7);
+        await press(inner, ctrl("KeyI", "i"));
+        expect(textOf(inner)).toBe("a word b");
+        inner.unmount();
+    });
+
+    test("a selection's edge white space stays outside the markers", async () => {
+        const w = draw("say word now", null);
+        selectRange(w, 3, 9);
+
+        await press(w, ctrl("KeyB", "b"));
+
+        expect(textOf(w)).toBe("say *word* now");
+    });
+
+    test("two selected lines are wrapped one line at a time", async () => {
+        const w = draw("one\ntwo", null);
+        selectRange(w, 0, 7);
+
+        await press(w, ctrl("KeyI", "i"));
+
+        expect(textOf(w)).toBe("_one_\n_two_");
+    });
+
+    test("with nothing selected, inserts the pair with the caret between", async () => {
+        const w = draw("hi ", null);
+        selectRange(w, 3);
+
+        await press(w, ctrl("KeyB", "b"));
+        (w.vm as unknown as { insertText: (text: string) => void }).insertText("x");
+
+        expect(textOf(w)).toBe("hi *x*");
+    });
+
+    test("a chip in a selection is kept as its chip", async () => {
+        const w = draw(`hi <@${lee}> there`, [mentionLee]);
+        selectRange(w, 0, textOf(w).length);
+
+        await press(w, ctrl("KeyB", "b"));
+
+        expect(textOf(w)).toBe(`*hi <@${lee}> there*`);
+        expect(chips(w)).toHaveLength(1);
+        expect(chips(w)[0].textContent).toContain("Lee Leader");
+    });
+
+    test.each([
+        ["Ctrl+Shift+8 bullets", ctrl("Digit8", "*", { shiftKey: true }), "- one\n- two"],
+        ["Ctrl+Shift+7 numbers", ctrl("Digit7", "&", { shiftKey: true }), "1. one\n2. two"],
+        ["Ctrl+Shift+9 quotes", ctrl("Digit9", "(", { shiftKey: true }), "> one\n> two"]
+    ])("%s each selected line, and again removes it", async (_what, init, expected) => {
+        const w = draw("one\ntwo", null);
+        selectRange(w, 1, 5);
+
+        await press(w, init);
+        expect(textOf(w)).toBe(expected);
+
+        selectRange(w, 0, textOf(w).length);
+        await press(w, init);
+        expect(textOf(w)).toBe("one\ntwo");
+    });
+
+    test("a line format with nothing selected changes the caret's line only", async () => {
+        const w = draw("one\ntwo", null);
+        selectRange(w, 6);
+
+        await press(w, ctrl("Digit9", "(", { shiftKey: true }));
+
+        expect(textOf(w)).toBe("one\n> two");
+    });
+
+    test("the line keys read the key's place, so any keyboard layout works", async () => {
+        const w = draw("one", null);
+        selectRange(w, 1);
+
+        // a layout where Shift and 8 types another character
+        await press(w, ctrl("Digit8", "(", { shiftKey: true }));
+
+        expect(textOf(w)).toBe("- one");
+    });
+
+    test("Ctrl+Shift+E puts fences on their own lines around the selected lines", async () => {
+        const w = draw("say\nlet a\nlet b", null);
+        selectRange(w, 6, 13);
+
+        await press(w, ctrl("KeyE", "E", { shiftKey: true }));
+
+        expect(textOf(w)).toBe("say\n```\nlet a\nlet b\n```");
+
+        selectRange(w, 9, 18);
+        await press(w, ctrl("KeyE", "E", { shiftKey: true }));
+        expect(textOf(w)).toBe("say\nlet a\nlet b");
+    });
+
+    test("a code block in an empty box leaves the caret inside it", async () => {
+        const w = draw("", null);
+        selectRange(w, 0);
+
+        await press(w, ctrl("KeyE", "E", { shiftKey: true }));
+        (w.vm as unknown as { insertText: (text: string) => void }).insertText("x");
+
+        expect(textOf(w)).toBe("```\nx\n```");
+    });
+
+    test("Ctrl+U still does nothing", async () => {
+        const w = draw("a word b", null);
+        selectRange(w, 2, 6);
+
+        const event = await press(w, ctrl("KeyU", "u"));
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(textOf(w)).toBe("a word b");
+    });
+
+    test("never uses the browser's rich-text commands", async () => {
+        const execCommand = jest.fn(() => true);
+        Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+        try {
+            const w = draw("a word b", null);
+            selectRange(w, 2, 6);
+            await press(w, ctrl("KeyB", "b"));
+            selectRange(w, 0);
+            await press(w, ctrl("Digit8", "*", { shiftKey: true }));
+
+            expect(execCommand).not.toHaveBeenCalled();
+            expect(textOf(w)).toBe("- a *word* b");
+        }
+        finally {
+            delete (document as unknown as { execCommand?: unknown }).execCommand;
+        }
+    });
+
+    test("tells its host the new text, as typing does", async () => {
+        const w = draw("a word b", null);
+        selectRange(w, 2, 6);
+
+        await press(w, ctrl("KeyB", "b"));
+
+        expect(w.emitted("update:text")?.slice(-1)).toEqual([["a *word* b"]]);
+    });
+});
+
+describe("applyFormat", () => {
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+    });
+
+    test("is how a toolbar asks for a format, and lands where the caret last was", async () => {
+        const w = draw("a word b", null);
+        selectRange(w, 2, 6);
+        // focus went to a toolbar button, which took the selection with it
+        window.getSelection()!.removeAllRanges();
+
+        (w.vm as unknown as { applyFormat: (kind: string) => void }).applyFormat("strike");
+        await nextTick();
+
+        expect(textOf(w)).toBe("a ~word~ b");
+    });
+
+    test("ignores a kind it does not know", async () => {
+        const w = draw("a word b", null);
+        selectRange(w, 2, 6);
+
+        (w.vm as unknown as { applyFormat: (kind: string) => void }).applyFormat("<img>");
+        await nextTick();
+
+        expect(textOf(w)).toBe("a word b");
+    });
+});
+
+// #endregion Formatting
