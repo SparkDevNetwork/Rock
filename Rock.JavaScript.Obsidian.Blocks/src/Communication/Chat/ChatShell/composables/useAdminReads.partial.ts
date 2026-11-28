@@ -131,7 +131,7 @@ export function createAdminReads(dependencies: AdminReadsDependencies): AdminRea
         const result = await dependencies.call("chat_list_admin_reads", {
             p_limit: adminReadsPageSize,
             p_before_at: last.read_at,
-            p_before_reader: last.reader,
+            p_before_reader: last.reader.person_alias_guid,
             p_before_channel: last.channel_id
         });
         if (isStopped || number !== asked) {

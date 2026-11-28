@@ -71,12 +71,12 @@
                             data-testid="admin-reads-empty" />
                 <template v-else>
                     <SettingRow v-for="read in adminReads.reads"
-                                :key="`${read.reader}/${read.channel_id}`"
+                                :key="`${read.reader.person_alias_guid}/${read.channel_id}`"
                                 :title="readerName(read)"
                                 :sub="readWhere(read)"
                                 data-testid="admin-read-row">
                         <template #lead>
-                            <Avatar :people="[{ name: read.name ?? '', photoUrl: read.photo_url }]" :size="32" />
+                            <Avatar :people="[personFace(read.reader)]" :size="32" />
                         </template>
                     </SettingRow>
                     <SettingRow v-if="adminReads.hasMore"
@@ -787,8 +787,8 @@
 
     /** A reader by name, their own row marked, and words for one the church no longer lists. */
     function readerName(read: AdminRead): string {
-        const called = read.name || unnamedBlocked;
-        return read.reader.toLowerCase() === props.personAliasGuid.toLowerCase() ? `${called} (you)` : called;
+        const called = nameOf(read.reader) || unnamedBlocked;
+        return read.reader.person_alias_guid.toLowerCase() === props.personAliasGuid.toLowerCase() ? `${called} (you)` : called;
     }
 
     /** The room by the name it had when read, and when, as a day and a time. */

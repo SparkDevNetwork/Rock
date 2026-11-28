@@ -292,13 +292,12 @@ export type DirectoryRow = {
 
 /**
  * One administrator's first read of a private channel they were not in, as chat_list_admin_reads
- * lists them for the church's Chat Administrators: who, named from their own record, the room by
- * the name it had then, and when.
+ * lists them for the church's Chat Administrators: who, as every answer names a person, the room
+ * by the name it had then, and when.
  */
 export type AdminRead = {
-    reader: string;
-    name: string | null;
-    photo_url: string | null;
+    /** The administrator who read it; their alias is also the page cursor's middle key. */
+    reader: ChatPerson;
     channel_id: string;
     channel_name: string | null;
     read_at: string;
