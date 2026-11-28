@@ -506,6 +506,11 @@ export type SoundPlayer = {
     notePress: () => void;
     /** Plays a chime at a volume of 0 to 100; false where this page may not play yet, so the banner keeps its sound. */
     play: (sound: PushSound, volume: number) => boolean;
+    /**
+     * Plays a chime the person pressed Play for. A context made in that very press reports
+     * suspended until it starts, so it is woken and the chime plays once it runs.
+     */
+    preview: (sound: PushSound, volume: number) => void;
 };
 
 /**
@@ -538,6 +543,36 @@ export function createSoundPlayer(createAudio: () => SoundAudio | null): SoundPl
     let audio: SoundAudio | null = null;
     let isMade = false;
 
+    /** Plays a chime on a running context: true once its notes are set going. */
+    function chime(sound: PushSound, volume: number): boolean {
+        if (!audio || audio.state !== "running") {
+            return false;
+        }
+        // An exponential ramp cannot reach zero, so silence is the smallest gain it takes.
+        const peak = Math.max(0.0001, chimePeak * Math.min(100, Math.max(0, volume)) / 100);
+        try {
+            chimeNotes[sound].forEach((frequency, index) => {
+                const context = audio as SoundAudio;
+                const oscillator = context.createOscillator();
+                const gain = context.createGain();
+                const at = context.currentTime + index * noteGap;
+                oscillator.type = "sine";
+                oscillator.frequency.value = frequency;
+                gain.gain.setValueAtTime(0.0001, at);
+                gain.gain.exponentialRampToValueAtTime(peak, at + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.0001, at + noteFade);
+                oscillator.connect(gain);
+                gain.connect(context.destination);
+                oscillator.start(at);
+                oscillator.stop(at + noteLength);
+            });
+        }
+        catch {
+            return false;
+        }
+        return true;
+    }
+
     return {
         notePress: (): void => {
             if (isMade) {
@@ -558,33 +593,16 @@ export function createSoundPlayer(createAudio: () => SoundAudio | null): SoundPl
             }
         },
 
-        play: (sound: PushSound, volume: number): boolean => {
-            if (!audio || audio.state !== "running") {
-                return false;
+        // A push answers at once whether it played, so the banner keeps its sound where it cannot;
+        // it never wakes a context, as a chime played on a later press would come long after.
+        play: (sound: PushSound, volume: number): boolean => chime(sound, volume),
+
+        preview: (sound: PushSound, volume: number): void => {
+            if (audio?.state === "suspended") {
+                void audio.resume().then(() => chime(sound, volume)).catch(() => undefined);
+                return;
             }
-            // An exponential ramp cannot reach zero, so silence is the smallest gain it takes.
-            const peak = Math.max(0.0001, chimePeak * Math.min(100, Math.max(0, volume)) / 100);
-            try {
-                chimeNotes[sound].forEach((frequency, index) => {
-                    const context = audio as SoundAudio;
-                    const oscillator = context.createOscillator();
-                    const gain = context.createGain();
-                    const at = context.currentTime + index * noteGap;
-                    oscillator.type = "sine";
-                    oscillator.frequency.value = frequency;
-                    gain.gain.setValueAtTime(0.0001, at);
-                    gain.gain.exponentialRampToValueAtTime(peak, at + 0.01);
-                    gain.gain.exponentialRampToValueAtTime(0.0001, at + noteFade);
-                    oscillator.connect(gain);
-                    gain.connect(context.destination);
-                    oscillator.start(at);
-                    oscillator.stop(at + noteLength);
-                });
-            }
-            catch {
-                return false;
-            }
-            return true;
+            chime(sound, volume);
         }
     };
 }

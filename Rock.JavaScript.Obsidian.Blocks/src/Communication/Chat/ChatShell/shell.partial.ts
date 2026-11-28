@@ -1586,7 +1586,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
 
         previewSound: (sound: PushSound, volume: number): void => {
-            sounds.play(sound, volume);
+            sounds.preview(sound, volume);
         },
 
         turnOffPush: async (): Promise<void> => {
