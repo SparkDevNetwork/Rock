@@ -899,11 +899,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// The process's client, built anew when the settings or the test transport changed.
+        /// The process's client, shared by the pushes, the posts and the events job so a run reuses
+        /// its sign-in, built anew when the settings or the test transport changed.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <returns>The client.</returns>
-        private static PlatformClient TransportFor( ChatPlatformConfiguration configuration )
+        internal static PlatformClient TransportFor( ChatPlatformConfiguration configuration )
         {
             var handler = Volatile.Read( ref _override )?.Handler;
             var current = Volatile.Read( ref _transport );

@@ -637,14 +637,152 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
             }
 
-            public Task<ClaimedEvents> ClaimEventsAsync( IReadOnlyCollection<string> kinds, int limit, CancellationToken cancellationToken )
+            /// <summary>
+            /// Takes up to a page of the events the platform holds for this church, of the kinds
+            /// named. Each one is hidden from the next claim for the platform's lease, and comes
+            /// back after it unless it is acknowledged.
+            /// </summary>
+            /// <param name="kinds">The kinds this Rock handles.</param>
+            /// <param name="limit">How many at most, from 1 to <see cref="MaximumClaim"/>.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The events, or why there are none. Never an exception.</returns>
+            /// <remarks>
+            /// Once, without a retry: a claim whose answer was lost has leased its events, so a
+            /// second claim would find nothing more, and the next run sees them after the lease.
+            /// </remarks>
+            public async Task<ClaimedEvents> ClaimEventsAsync( IReadOnlyCollection<string> kinds, int limit, CancellationToken cancellationToken )
             {
-                throw new NotImplementedException();
+                if ( limit < 1 || limit > MaximumClaim )
+                {
+                    throw new ArgumentOutOfRangeException( nameof( limit ) );
+                }
+
+                var request = new JObject
+                {
+                    ["p_kinds"] = new JArray( kinds ),
+                    ["p_limit"] = limit
+                };
+
+                var answer = await PostAsync( ClaimEventsPath, request, cancellationToken ).ConfigureAwait( false );
+                if ( answer.Failure != null )
+                {
+                    return new ClaimedEvents { Failure = answer.Failure };
+                }
+
+                if ( !( answer.Body is JArray rows ) )
+                {
+                    return new ClaimedEvents { Failure = "the chat platform answered a claim with something that is not a list of events" };
+                }
+
+                var events = new List<PlatformEvent>();
+                foreach ( var row in rows.OfType<JObject>() )
+                {
+                    var eventId = ReadGuid( row["event_id"] );
+                    var kind = ( string ) row["kind"];
+
+                    // A row without its id could never be acknowledged, so it is left for its
+                    // lease to end and the platform's purge to remove.
+                    if ( !eventId.HasValue || kind.IsNullOrWhiteSpace() )
+                    {
+                        continue;
+                    }
+
+                    events.Add( new PlatformEvent
+                    {
+                        EventId = eventId.Value,
+                        Kind = kind,
+                        Payload = row["payload"] as JObject,
+                        Attempts = row["attempts"]?.Type == JTokenType.Integer ? ( int ) row["attempts"] : 0
+                    } );
+                }
+
+                return new ClaimedEvents { Events = events };
             }
 
-            public Task<string> AckEventsAsync( IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken )
+            /// <summary>
+            /// Tells the platform these events are handled, so it deletes them. The platform deletes
+            /// only this church's, and answers the same whether an id was another church's or
+            /// unknown.
+            /// </summary>
+            /// <param name="eventIds">The events, at most <see cref="MaximumAck"/>.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>Why the acknowledgement did not land, or null where it did. Never an exception.</returns>
+            /// <remarks>
+            /// Once, without a retry: an event whose acknowledgement is lost comes back after its
+            /// lease, and its handler knows it by its id.
+            /// </remarks>
+            public async Task<string> AckEventsAsync( IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken )
             {
-                throw new NotImplementedException();
+                if ( eventIds.Count > MaximumAck )
+                {
+                    throw new ArgumentOutOfRangeException( nameof( eventIds ) );
+                }
+
+                if ( eventIds.Count == 0 )
+                {
+                    return null;
+                }
+
+                var request = new JObject
+                {
+                    ["p_event_ids"] = new JArray( eventIds.Select( id => id.ToString( "D" ) ) )
+                };
+
+                return ( await PostAsync( AckEventsPath, request, cancellationToken ).ConfigureAwait( false ) ).Failure;
+            }
+
+            /// <summary>
+            /// Posts one data call under the platform token, signing in first where it is needed,
+            /// and reads its answer as any JSON, since a list comes back as an array.
+            /// </summary>
+            /// <returns>The answer's body, or why there is no answer to read.</returns>
+            private async Task<(JToken Body, string Failure)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
+            {
+                try
+                {
+                    if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        return (null, "this church could not sign in to the chat platform");
+                    }
+
+                    var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+
+                    using ( var message = BuildDataRequest( path, content ) )
+                    using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
+                        JToken body = null;
+
+                        if ( text.IsNotNullOrWhiteSpace() )
+                        {
+                            try
+                            {
+                                using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
+                                {
+                                    body = JToken.Load( reader );
+                                }
+                            }
+                            catch ( JsonException )
+                            {
+                                // A gateway that answered in its own words rather than the project's.
+                            }
+                        }
+
+                        if ( response.IsSuccessStatusCode )
+                        {
+                            return (body, null);
+                        }
+
+                        // A refusal names its code in the message, as the data API reports a raise.
+                        var code = ( string ) ( body as JObject )?["message"] ?? "HTTP " + ( int ) response.StatusCode;
+
+                        return (null, "the chat platform refused the call: " + code);
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message);
+                }
             }
 
             /// <summary>
