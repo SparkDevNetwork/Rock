@@ -263,6 +263,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Runs SQL on the platform's database as its owner and answers the rows it returns.
+        /// </summary>
+        /// <remarks>
+        /// Through the database route a local stack serves its own studio under the service role
+        /// key. A hosted platform does not serve it, so a test that needs this, one that moves the
+        /// platform's clock or runs one of its scheduled jobs by hand, runs only against a local
+        /// stack and says why when the route is not there.
+        /// </remarks>
+        /// <param name="sql">The statements; the last one's rows are answered.</param>
+        /// <returns>The rows.</returns>
+        public JArray RunSql( string sql )
+        {
+            using ( var request = new HttpRequestMessage( HttpMethod.Post, _url + "/pg/query" ) )
+            {
+                request.Headers.TryAddWithoutValidation( "apikey", _serviceRoleKey );
+                request.Headers.TryAddWithoutValidation( "Authorization", "Bearer " + _serviceRoleKey );
+                request.Content = new StringContent( new JObject { ["query"] = sql }.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+
+                using ( var response = _http.SendAsync( request ).GetAwaiter().GetResult() )
+                {
+                    var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    if ( response.StatusCode == System.Net.HttpStatusCode.NotFound )
+                    {
+                        Assert.Inconclusive( "This platform serves no database route; run this against a local stack." );
+                    }
+
+                    Assert.IsTrue( response.IsSuccessStatusCode, $"the platform's database refused the statements: HTTP {( int ) response.StatusCode} {text}" );
+
+                    using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
+                    {
+                        return JArray.Load( reader );
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Puts the Rock system chat person in a church's mirror, as the church's first full sync
         /// does, so a system line has an author without running a whole sync.
         /// </summary>
