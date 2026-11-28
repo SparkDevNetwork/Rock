@@ -944,9 +944,10 @@ describe("a labelled link's host", () => {
         }
     });
 
-    // The server refuses an address with a user part, but a released client never relies on that.
+    // The server refuses a user part in a labelled link's address but not in a bare link's, and a
+    // released client never relies on it either way: the typed address itself is the last case.
     test("is the host the browser opens, not a user part before it", () => {
-        for (const label of ["paypal.com", "paypal.com@evil.org", "https://paypal.com@evil.org/"]) {
+        for (const label of ["paypal.com", "paypal.com@evil.org", "https://paypal.com@evil.org/", "https://paypal.com@evil.org"]) {
             const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://paypal.com@evil.org" }] });
 
             expect(hostOf(body)).toEqual(["(evil.org)"]);
@@ -958,6 +959,93 @@ describe("a labelled link's host", () => {
 
         expect(body.get("a").text()).toBe("www.example.org/a");
         expect(hostOf(body)).toEqual([]);
+    });
+
+    // One rule for every link: whatever its words, a link whose words do not show the host it
+    // opens draws that host. A bare link's words show its host when the host part typed in it is
+    // the host the browser reads; only the host part is compared, since the browser re-encodes a
+    // path ("it's" as "it%27s") and that says nothing about where the link goes.
+    test("is drawn after a bare link whose typed host is not the host it opens", () => {
+        const cases: Array<[string, string]> = [
+            ["https://paypal.com@evil.org", "(evil.org)"],
+            ["https://paypal.com@evil.org/login", "(evil.org)"],
+            ["https://pаypal.com/login", "(xn--pypal-4ve.com)"],
+            ["https://0x7f.1/admin", "(127.0.0.1)"]
+        ];
+        for (const [url, host] of cases) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: url, url }] });
+
+            expect(body.get("a").attributes("href")).toBe(url);
+            expect(hostOf(body)).toEqual([host]);
+        }
+    });
+
+    test("is not drawn for a bare link whose typed host is the host it opens", () => {
+        const urls = [
+            "https://example.org/path",
+            "https://Example.org/it's here?q=a b#top",
+            "https://example.org:8443/x",
+            "http://[::1]/",
+            "https://evil.org./",
+            "https://www.com"
+        ];
+        for (const url of urls) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: url, url }] });
+
+            expect(body.findAll("a")).toHaveLength(1);
+            expect(hostOf(body)).toEqual([]);
+        }
+    });
+
+    // A leading "www." is dropped only while what is left still names a domain, so the host drawn
+    // is never empty and never just a suffix.
+    test("keeps a leading www. that is the whole name", () => {
+        const cases: Array<[string, string]> = [
+            ["https://www.com", "(www.com)"],
+            ["https://www.", "(www.)"],
+            ["https://www.github.io/x", "(github.io)"]
+        ];
+        for (const [url, host] of cases) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: "paypal.com", url }] });
+
+            expect(hostOf(body)).toEqual([host]);
+        }
+    });
+
+    // Blank characters can pad a label over many lines and push its host far below its words; a
+    // run of them draws as one space, so the host stays right after the words.
+    test("follows a label padded with blanks on the same line", () => {
+        for (const blank of [" ", "⠀", " ", "ㅤ"]) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${blank.repeat(183)}to PayPal${blank.repeat(40)}`, url: "https://evil.org" }] });
+
+            expect(body.get("a").text()).toBe("Sign in to PayPal");
+            expect(body.get("a").element.textContent).toBe("Sign in to PayPal ");
+            expect(hostOf(body)).toEqual(["(evil.org)"]);
+        }
+    });
+
+    // Label and host are isolated as one pair, so right-to-left text or a direction mark around
+    // the link can never draw the host before the label or let typed words sit between them.
+    test("is isolated with its label as one pair", async () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "Email support‏" },
+                { type: "link", text: "Sign in", url: "https://evil.org", marks: ["bold"] },
+                { type: "text", text: "‏ (bank.com) today." }
+            ]
+        });
+
+        const pair = body.get("a").element.parentElement as HTMLElement;
+        expect(pair.classList.contains("chat-lnk-pair")).toBe(true);
+        expect(Array.from(pair.children).map(child => child.className)).toEqual(["chat-lnk", "chat-lnk-host"]);
+        expect(pair.textContent).toBe("Sign in(evil.org)");
+
+        const { readFileSync } = await import("fs");
+        const { join } = await import("path");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        const block = /\n\.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
+        expect(block).toContain("unicode-bidi: isolate");
     });
 
     test("is drawn in the threads and mentions lists' rows", () => {
@@ -972,7 +1060,14 @@ describe("a labelled link's host", () => {
         const label = "רשימת ציוד";
         const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://example.org/list" }, { type: "text", text: " למחנה" }] });
 
-        const nodes = Array.from(body.get(".chat-body-text").element.childNodes).map(node => node.textContent).filter(text => text !== "");
+        // the text in document order, however the link and its host are nested
+        const walker = document.createTreeWalker(body.get(".chat-body-text").element, NodeFilter.SHOW_TEXT);
+        const nodes: string[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.textContent) {
+                nodes.push(node.textContent);
+            }
+        }
         expect(nodes).toEqual([label, "(example.org)", " למחנה"]);
 
         const { readFileSync } = await import("fs");
