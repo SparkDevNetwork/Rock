@@ -83,11 +83,6 @@
     -webkit-line-clamp: 3;
 }
 
-/* A chip takes the list's line here, as in the other lists, so it never makes its line taller. */
-.chat-ls-text :deep(.chat-mn) {
-    line-height: inherit;
-}
-
 /*
     Who pinned it and when, in quiet words with the pin's mark, as the Mentions row says where a
     reply is: the whole row is the button, so this is never drawn as one.
