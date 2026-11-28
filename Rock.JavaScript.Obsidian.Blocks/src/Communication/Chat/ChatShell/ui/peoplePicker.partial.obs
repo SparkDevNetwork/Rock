@@ -812,8 +812,11 @@
         isListClosed.value = true;
         activeIndex.value = 0;
         newChipId.value = person.person_alias_guid;
+        const focused = document.activeElement;
         emit("choose", person);
-        if (document.activeElement !== inputElement.value) {
+        // The search keeps focus for the next name, unless the owner moved it as it took the
+        // choice, as a one-person picker in a popover does in closing back to its chip.
+        if (document.activeElement === focused && focused !== inputElement.value) {
             inputElement.value?.focus({ preventScroll: true });
         }
     }

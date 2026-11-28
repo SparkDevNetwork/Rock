@@ -141,7 +141,8 @@ describe("the panel's frame", () => {
         const first = popover?.querySelector<HTMLElement>("[role='option']");
         expect(first?.textContent).toContain("You");
 
-        first?.click();
+        // the picker takes a choice on the press, before the field would lose focus
+        first?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         await flush();
 
         expect(w.emitted("from")?.[0]?.[0]).toMatchObject({ person_alias_guid: me });

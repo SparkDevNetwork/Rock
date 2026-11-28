@@ -47,11 +47,12 @@
 
                 <!-- A set chip's clear is a button of its own beside it, since the chip is one button. -->
                 <div class="chat-sp-chips">
-                    <span class="chat-sp-chipset">
+                    <span ref="fromHost" class="chat-sp-chipset">
                         <Pill :selected="!!search.from"
                               data-testid="search-from"
+                              aria-haspopup="dialog"
                               :aria-expanded="isFromOpen ? 'true' : 'false'"
-                              @click="isFromOpen = !isFromOpen">{{ search.from ? `From: ${personName(search.from)}` : "From" }}</Pill>
+                              @click="fromPop.toggle()">{{ search.from ? `From: ${personName(search.from)}` : "From" }}</Pill>
                         <IconButton v-if="search.from" icon="x" size="sm" label="Clear From" data-testid="search-from-clear" @click="emit('from', null)" />
                     </span>
                     <span class="chat-sp-chipset">
@@ -64,26 +65,29 @@
                     </span>
                 </div>
 
-                <!-- From: one person, of the people the reader may see listed, You first. -->
-                <PeoplePicker v-if="isFromOpen"
-                              :chosen="[]"
-                              :query="fromQuery"
-                              :results="fromSearch.results"
-                              :isSearching="fromSearch.busy"
-                              :max="1"
-                              isInline
-                              isAutofocus
-                              isMatchMarked
-                              label="From"
-                              placeholder="Type a name"
-                              noneText="No one found"
-                              :suggestions="fromSuggestions"
-                              prefix="search-from"
-                              inputTestId="search-from-input"
-                              listTestId="search-from-list"
-                              @input="onFromInput"
-                              @choose="onFromChoose"
-                              @escape="isFromOpen = false" />
+                <!-- From: one person, of the people the reader may see listed, You first, in a popover over the list or a phone's sheet. -->
+                <Popover :popover="fromPop" label="From" :role="fromPop.isSheet.value ? '' : 'dialog'">
+                    <div class="chat-sp-from" :class="{ 'is-sheet': fromPop.isSheet.value }">
+                        <PeoplePicker :chosen="[]"
+                                      :query="fromQuery"
+                                      :results="fromSearch.results"
+                                      :isSearching="fromSearch.busy"
+                                      :max="1"
+                                      isInline
+                                      isAutofocus
+                                      isMatchMarked
+                                      label="From"
+                                      placeholder="Type a name"
+                                      noneText="No one found"
+                                      :suggestions="fromSuggestions"
+                                      prefix="search-from"
+                                      inputTestId="search-from-input"
+                                      listTestId="search-from-list"
+                                      @input="onFromInput"
+                                      @choose="onFromChoose"
+                                      @escape="fromPop.close({ isFocusReturned: true })" />
+                    </div>
+                </Popover>
             </div>
         </template>
 
@@ -156,6 +160,17 @@
     gap: 8px;
 }
 
+/* From's surface: the picker at a search box's width, or a phone sheet's. */
+.chat-sp-from {
+    box-sizing: border-box;
+    width: min(320px, calc(100vw - 16px));
+    padding: 8px;
+}
+
+.chat-sp-from.is-sheet {
+    width: 100%;
+}
+
 .chat-sp-chipset {
     display: inline-flex;
     gap: 2px;
@@ -199,6 +214,7 @@
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import PeoplePicker from "../ui/peoplePicker.partial.obs";
     import Pill from "../ui/pill.partial.obs";
+    import Popover from "../ui/popoverSurface.partial.obs";
     import Segmented from "../ui/segmented.partial.obs";
     import MessageBody from "./messageBody.partial.obs";
     import { messageOrOffline } from "../errors.partial";
@@ -209,6 +225,7 @@
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useChatSession } from "../chatSession.partial";
+    import { usePopover } from "../ui/popover.partial";
 
     // #region Types
 
@@ -297,7 +314,16 @@
     const { isPhone, me } = useChatSession();
     const listKeys = useListKeys(() => props.search.rows.map(row => row.message.id));
 
-    const isFromOpen = ref(false);
+    /** The From chip with its clear, which From's popover opens under. */
+    const fromHost = ref<HTMLElement>();
+
+    /** From's popover, under its chip, or a sheet at a phone's width; it closes back to the chip. */
+    const fromPop = usePopover(fromHost, ref<HTMLElement>(), {
+        placement: "bottom-start",
+        isSheet: () => isPhone.value,
+        returnTo: () => fromHost.value?.querySelector<HTMLElement>("[data-testid='search-from']") ?? null
+    });
+    const isFromOpen = fromPop.isOpen;
     const fromQuery = ref("");
 
     /** From's people search, the shared one every search box uses. */
@@ -426,7 +452,7 @@
     }
 
     function onFromChoose(person: PersonRow): void {
-        isFromOpen.value = false;
+        fromPop.close({ isFocusReturned: true });
         fromQuery.value = "";
         emit("from", person);
     }
