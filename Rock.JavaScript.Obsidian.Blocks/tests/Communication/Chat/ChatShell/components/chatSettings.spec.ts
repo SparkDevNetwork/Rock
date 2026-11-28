@@ -1126,12 +1126,19 @@ describe("the notify pages' spacing", () => {
 
     // The group under a part already stands 16px off it (SettingGroup's own section margin), and
     // margins in the page's flex column do not collapse, so a part above a group adds none.
-    test("a part above a group adds no gap of its own, and the empty line stands the group's 16px off the field", () => {
+    test("a part above a group adds no gap of its own, and the empty line stands the group's 16px off the field", async () => {
         const style = styleOf("../components/chatSettings.partial.obs");
 
         expect(marginsOf(ruleOf(style, ".chat-ms-info")).bottom).toBe("0");
-        expect(marginsOf(ruleOf(style, ".chat-ms-add")).bottom).toBe("0");
         expect(marginsOf(ruleOf(style, ".chat-ms-empty")).top).toBe("16px");
+
+        // The word field's wrapper as the page renders it: any class it carries is read from the
+        // page's style, so a class that brought a bottom margin back would widen the gap above the list.
+        const w = mountSettings({ notify });
+        await openNotifyPage(w, "words-row");
+        const field = w.get("[data-testid='word-field']");
+        const margins = field.classes().map(name => `${name}: ${marginsOf(ruleOf(style, `.${name}`)).bottom}`);
+        expect(margins).toEqual(field.classes().map(name => `${name}: 0`));
     });
 });
 
