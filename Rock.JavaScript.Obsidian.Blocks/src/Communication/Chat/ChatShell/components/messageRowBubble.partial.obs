@@ -49,7 +49,7 @@
                         <Badge tone="brand" icon="speaker" label="Announcement" isSpoken data-testid="announcement-pill" />
                     </div>
                     <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
-                    <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" @person="on.person" />
+                    <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn" @person="on.person" />
                 </div>
                 <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :data-tail="isBubbleShown ? undefined : 'box'" :items="view.files" :isOwn="view.isOwn" :isPending="view.isPending" />
                 <span v-if="view.isDockLent" :ref="on.setDock" class="chat-tools-dock"></span>

@@ -45,6 +45,12 @@ export type SessionContext = {
 
     /** The phone's history entries, which every layer opened over the frame holds one of. */
     backStack: BackStack;
+
+    /**
+     * The reader's highlight words, which the feed marks in others' messages and the notify
+     * choices name; absent, as for a part drawn alone, she has none.
+     */
+    highlightWords?: Readonly<Ref<readonly string[]>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

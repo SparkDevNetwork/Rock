@@ -502,7 +502,7 @@ button.chat-header-name-row:hover .chat-header-chev {
     }>();
 
     // The one-pane phone layout leads with Back and folds the actions into a menu.
-    const { isPhone } = useChatSession();
+    const { isPhone, highlightWords } = useChatSession();
 
     const props = defineProps({
         title: {
@@ -812,13 +812,13 @@ button.chat-header-name-row:hover .chat-header-chev {
 
     /** The bell's name and tooltip, which say the mode in the menu's own words, so the glyph is never the only sign. */
     const notifyWords = computed((): string => {
-        const title = notifyOptionsFor(props.kind).find(option => option.value === shownNotifyMode.value)?.title ?? "";
+        const title = notifyOptionsFor(props.kind, (highlightWords?.value.length ?? 0) > 0).find(option => option.value === shownNotifyMode.value)?.title ?? "";
         return `Notifications: ${title.toLowerCase()}`;
     });
 
     /** "Notify me about": the three modes with what each means, the room's own checked, then its details. */
     const notifyItems = computed((): MenuItem[] => [
-        ...notifyOptionsFor(props.kind).map(option => ({
+        ...notifyOptionsFor(props.kind, (highlightWords?.value.length ?? 0) > 0).map(option => ({
             key: option.value,
             label: option.title,
             description: option.description,

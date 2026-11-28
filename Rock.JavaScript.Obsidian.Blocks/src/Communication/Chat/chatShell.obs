@@ -1222,7 +1222,9 @@
         church: { name: organizationName },
         emojiSource,
         mentionSource: mentionSourceFor,
-        backStack
+        backStack,
+        // her highlight words, which the feed marks and the notify choices name
+        highlightWords: computed(() => shell.value.prefs.state.notify.highlight_words)
     });
 
     // The chat's one voice for a screen reader, speaking from its root; the shell's rooms and

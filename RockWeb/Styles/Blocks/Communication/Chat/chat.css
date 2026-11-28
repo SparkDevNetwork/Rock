@@ -1213,6 +1213,23 @@ body:has(#cms-admin-footer) .chat-shell {
     box-shadow: inset 0 0 0 1px var(--chat-mention-ring);
 }
 
+/*
+    One of the reader's highlight words in someone else's message takes her own chip's look, since
+    it does the same job: it says this message reached her. Its corners are the inline radius
+    rather than the chip's pill, because a phrase can wrap across lines where a chip never does,
+    and each line's piece is boxed alone.
+*/
+.chat-hl {
+    padding: 0 3px;
+    font-weight: 600;
+    color: var(--chat-brand-ink);
+    background: var(--chat-mn-bg);
+    border-radius: var(--chat-r-inline);
+    box-shadow: inset 0 0 0 1px var(--chat-mention-ring);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
 /* A holder may ring the @all chip that reached the reader by --chat-mn-ring; a washed row does. */
 .chat-mn.is-all {
     box-shadow: var(--chat-mn-ring, none);

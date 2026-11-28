@@ -34,6 +34,7 @@
                           aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span></component>{{ piece.trail }}</span>
                     <span v-else-if="piece.kind === 'emoji'" class="chat-emoji" data-testid="piece-emoji" role="img" :aria-label="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave">{{ piece.text }}</span>
                     <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
+                    <mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark>
                     <template v-else>{{ piece.text }}</template>
                 </template>
             </div>
@@ -124,12 +125,14 @@ button.chat-mn {
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
     import { MessageAction } from "../types.partial";
+    import { highlightMatcher } from "../composables/usePrefs.partial";
 
     // #region Types
 
     /** A piece as this client draws it, reduced to the kinds it knows. */
     type DrawnPiece = {
-        kind: "text" | "mention" | "link" | "emoji" | "image";
+        /** A highlight is one of the reader's highlight words, cut out of a text piece of someone else's message. */
+        kind: "text" | "mention" | "link" | "emoji" | "image" | "highlight";
         text: string;
         url?: string;
         label?: string;
@@ -220,6 +223,15 @@ button.chat-mn {
         isPersonOpenable: {
             type: Boolean,
             default: false
+        },
+
+        /**
+         * Marks the reader's highlight words in the text: someone else's message in the feed. Her
+         * own words never reached her as a notification, so her own message is not marked.
+         */
+        isMarkable: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -250,6 +262,9 @@ button.chat-mn {
     // #endregion Values
 
     // #region Computed Values
+
+    /** The reader's highlight words as one matcher, or null where nothing is marked. */
+    const matcher = computed((): RegExp | null => props.isMarkable ? highlightMatcher(session.highlightWords?.value ?? []) : null);
 
     /**
      * What is drawn. The server's pieces and blocks are read as untrusted shapes: a kind this
@@ -402,10 +417,56 @@ button.chat-mn {
     /** The pieces to draw, or the text as one piece when the server sent none. */
     function drawnPieces(pieces: unknown, text: string | null): DrawnPiece[] {
         if (Array.isArray(pieces) && pieces.length > 0) {
-            return withChipPunctuation(pieces.map(drawnPiece).filter((piece): piece is DrawnPiece => piece !== null));
+            return withHighlights(withChipPunctuation(pieces.map(drawnPiece).filter((piece): piece is DrawnPiece => piece !== null)));
         }
 
-        return text ? [{ kind: "text", text }] : [];
+        return text ? withHighlights([{ kind: "text", text }]) : [];
+    }
+
+    /**
+     * Cuts the reader's highlight words out of the text pieces, each into a piece of its own. A
+     * link and a mention chip are never marked, though the platform matches a link's text too: a
+     * mark inside a link or a chip would read as a second control.
+     */
+    function withHighlights(pieces: DrawnPiece[]): DrawnPiece[] {
+        const words = matcher.value;
+
+        if (!words) {
+            return pieces;
+        }
+
+        return pieces.flatMap((piece): DrawnPiece[] => {
+            if (piece.kind !== "text") {
+                return [piece];
+            }
+
+            const out: DrawnPiece[] = [];
+            let from = 0;
+            words.lastIndex = 0;
+
+            for (let match = words.exec(piece.text); match !== null; match = words.exec(piece.text)) {
+                // the first group is the edge before the word, kept with the text before it
+                const start = match.index + match[1].length;
+                const end = start + match[2].length;
+
+                if (start > from) {
+                    out.push({ kind: "text", text: piece.text.slice(from, start) });
+                }
+
+                out.push({ kind: "highlight", text: piece.text.slice(start, end) });
+                from = end;
+            }
+
+            if (out.length === 0) {
+                return [piece];
+            }
+
+            if (from < piece.text.length) {
+                out.push({ kind: "text", text: piece.text.slice(from) });
+            }
+
+            return out;
+        });
     }
 
     /** Moves the punctuation that follows a chip onto the chip, so the two never break apart. */

@@ -478,7 +478,7 @@
     // #region Values
 
     /** The session's church, which the leave confirm says a group is at. */
-    const { church } = useChatSession();
+    const { church, highlightWords } = useChatSession();
 
     /** Ties the name field to its label and notes, and the leave box to its question, once per dialog. */
     const renameId = `chat-rd-${newGuid()}`;
@@ -605,7 +605,8 @@
     });
 
     /** The three modes, in words chosen by the room's kind. */
-    const notifyOptions = computed(() => notifyOptionsFor(props.kind));
+    // Mentions only names her highlight words while she keeps any, which reach her under it too.
+    const notifyOptions = computed(() => notifyOptionsFor(props.kind, (highlightWords?.value.length ?? 0) > 0));
 
     /** The modes as the segmented control draws them, in the bell's own words, each described by the bell's line, read as the arrows reach it, since arrowing chooses and saves at once. */
     const notifySegments = computed((): SegmentedOption[] => notifyOptions.value.map(option => ({ value: option.value, label: option.title, icon: option.icon, description: option.description })));
