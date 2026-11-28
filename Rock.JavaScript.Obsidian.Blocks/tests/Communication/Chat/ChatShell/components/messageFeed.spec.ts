@@ -3376,27 +3376,40 @@ describe("Mark unread in the open conversation", () => {
     // A row is told seen once, as it comes into view, and the held visit let those go by. When the
     // hold ends, by a phone coming back to the room or any other way, the rows on screen are told
     // again, so what the person reads from then is saved without scrolling anything new into view.
-    test("when the visit's hold ends, the rows on screen are told seen again, and none that left the screen", async () => {
-        const { wrapper } = await opened(1, 2);
-        await wrapper.setProps({ isReadHeld: true });
-        FakeIntersectionObserver.report(wrapper.get("[data-message-id='1']").element, true);
-        FakeIntersectionObserver.report(wrapper.get("[data-message-id='2']").element, true);
-        FakeIntersectionObserver.report(wrapper.get("[data-message-id='3']").element, true);
-        FakeIntersectionObserver.report(wrapper.get("[data-message-id='1']").element, false);
-        const told = wrapper.emitted("seen")?.length ?? 0;
+    describe("its hold ending", () => {
+        // a row is told seen only in a page the reader is looking at, which jsdom's is not
+        beforeEach(() => {
+            Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+        });
 
-        await wrapper.setProps({ isReadHeld: false });
+        afterEach(() => {
+            delete (document as { visibilityState?: string }).visibilityState;
+        });
 
-        expect((wrapper.emitted("seen") ?? []).slice(told).map(e => e[0]).sort()).toEqual([2, 3]);
-    });
+        test("tells the rows on screen seen again, and none that left the screen", async () => {
+            const { wrapper } = await opened(1, 2);
+            await wrapper.setProps({ isReadHeld: true });
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='1']").element, true);
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='2']").element, true);
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='3']").element, true);
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='1']").element, false);
+            const told = wrapper.emitted("seen")?.length ?? 0;
+            expect(told).toBe(3);
 
-    test("tells nothing again while the hold goes on", async () => {
-        const { wrapper } = await opened(1, 2);
-        FakeIntersectionObserver.report(wrapper.get("[data-message-id='3']").element, true);
-        const told = wrapper.emitted("seen")?.length ?? 0;
+            await wrapper.setProps({ isReadHeld: false });
 
-        await wrapper.setProps({ isReadHeld: true });
+            expect((wrapper.emitted("seen") ?? []).slice(told).map(e => e[0]).sort()).toEqual([2, 3]);
+        });
 
-        expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
+        test("tells nothing again while the hold goes on", async () => {
+            const { wrapper } = await opened(1, 2);
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='3']").element, true);
+            const told = wrapper.emitted("seen")?.length ?? 0;
+            expect(told).toBe(1);
+
+            await wrapper.setProps({ isReadHeld: true });
+
+            expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
+        });
     });
 });
