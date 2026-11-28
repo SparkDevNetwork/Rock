@@ -109,11 +109,13 @@ function setup(): {
     search: ReturnType<typeof createSearch>,
     calls: Array<Record<string, unknown>>,
     answers: Array<CallResult | Deferred<CallResult>>,
-    blocked: Set<string>
+    blocked: Set<string>,
+    clock: { now: number }
 } {
     const calls: Array<Record<string, unknown>> = [];
     const answers: Array<CallResult | Deferred<CallResult>> = [];
     const blocked = new Set<string>();
+    const clock = { now: Date.parse("2026-11-28T15:00:00Z") };
     const search = createSearch({
         call: async (name, args) => {
             expect(name).toBe("chat_search_messages");
@@ -122,9 +124,9 @@ function setup(): {
             return "promise" in next ? next.promise : next;
         },
         mask: maskOver(blocked),
-        now: () => Date.parse("2026-11-28T15:00:00Z")
+        now: () => clock.now
     });
-    return { search, calls, answers, blocked };
+    return { search, calls, answers, blocked, clock };
 }
 
 const annaRow: PersonRow = { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null };
@@ -259,6 +261,53 @@ describe("paging", () => {
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([30, 29, 28]);
     });
+
+    test("a room switch with the field cleared runs the search on screen there, and Load more continues that room's rows", async () => {
+        const s = setup();
+        s.answers.push(
+            answer([row(900)], true, "k1.900"),
+            answer([row(100, { channel_id: otherChannel })], true, "k1.100"),
+            answer([row(90, { channel_id: otherChannel })], false)
+        );
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+
+        s.search.setQuery("");
+        await s.search.channelShown(otherChannel);
+        await s.search.loadMore();
+
+        expect(s.calls.map(c => [c.p_query, c.p_channel_id, c.p_cursor])).toEqual([
+            ["hike", channel, null],
+            ["hike", otherChannel, null],
+            ["hike", otherChannel, "k1.100"]
+        ]);
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([100, 90]);
+    });
+
+    test("after a new search fails, Load more continues the search whose rows are on screen", async () => {
+        const s = setup();
+        s.answers.push(answer([row(900)], true, "k1.900"), refusal("rpc.transport", 0), answer([row(800)], false));
+        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+
+        s.search.setQuery("bike");
+        await s.search.run();
+        expect(s.search.state.error?.code).toBe("rpc.transport");
+        await s.search.loadMore();
+
+        expect(s.calls[2]).toMatchObject({ p_query: "hike", p_cursor: "k1.900" });
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([900, 800]);
+    });
+
+    test("a later page asks with the first page's filters, its date window included, though the clock has moved", async () => {
+        const s = setup();
+        s.answers.push(answer([]), answer([row(900)], true, "k1.900"), answer([row(800)], false));
+        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.setDate("week");
+
+        s.clock.now += 3_600_000;
+        await s.search.loadMore();
+
+        expect(s.calls[2]).toMatchObject({ p_query: "hike", p_channel_id: null, p_from: null, p_since: "2026-11-21T15:00:00.000Z", p_cursor: "k1.900" });
+    });
 });
 
 describe("filters", () => {
@@ -276,6 +325,16 @@ describe("filters", () => {
             [null, anna, null],
             [null, anna, "2026-11-21T15:00:00.000Z"]
         ]);
+    });
+
+    test("with the field emptied, a filter change runs the search on screen again", async () => {
+        const s = setup();
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+
+        s.search.setQuery("h");
+        await s.search.setFrom(annaRow);
+
+        expect(s.calls[1]).toMatchObject({ p_query: "hike", p_from: anna, p_cursor: null });
     });
 
     test("before any search is run, a filter change asks nothing", async () => {
