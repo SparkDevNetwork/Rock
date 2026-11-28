@@ -447,13 +447,13 @@
 
     const gutterTime = computed((): string => gutterTimeLabel(props.view.at));
 
+    /** A live message pinned to its room is marked; a tombstone keeps no marker. */
+    const isPinShown = computed((): boolean => !!props.view.message?.pinned_at && !props.view.isTomb);
+
     /**
      * A message of files alone, which has no text line: its sending state takes the time's place,
      * in its head or its gutter, so no line is added above its files and then taken away.
      */
-    /** A live message pinned to its room is marked; a tombstone keeps no marker. */
-    const isPinShown = computed((): boolean => !!props.view.message?.pinned_at && !props.view.isTomb);
-
     const isStateAtTime = computed((): boolean => props.view.files.length > 0 && !props.view.text?.trim() && !props.view.isTomb);
 
     /** The head time's tooltip, such as "Today at 9:02 AM". */
