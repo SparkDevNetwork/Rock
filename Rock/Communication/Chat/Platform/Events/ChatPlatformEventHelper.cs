@@ -26,6 +26,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
@@ -705,14 +706,16 @@ namespace Rock.Communication.Chat.Platform.Events
             var listed = payload.Conversations.SelectMany( c => c.Senders.Concat( c.TitlePeople ) ).Distinct().ToList();
             var names = ReadPeople( rockContext, listed ).ToDictionary( p => p.Key, p => new ChatName { NickName = p.Value.NickName, LastName = p.Value.LastName } );
 
-            var channelGuids = payload.Conversations.Where( c => c.Kind == "channel" ).Select( c => c.Channel ).Distinct().ToList();
-            var channelNames = rockContext.Set<Group>()
-                .Where( g => channelGuids.Contains( g.Guid ) )
+            // A channel is titled by its name, and so is a group conversation someone renamed, as
+            // in the sidebar; a conversation of two never is.
+            var namedGuids = payload.Conversations.Where( c => c.Kind != "pair" ).Select( c => c.Channel ).Distinct().ToList();
+            var groupNames = rockContext.Set<Group>()
+                .Where( g => namedGuids.Contains( g.Guid ) )
                 .Select( g => new { g.Guid, g.Name } )
                 .ToList()
                 .ToDictionary( g => g.Guid, g => g.Name );
 
-            var email = ComposeMissedEmail( payload, names, channelNames, options.ChatPageUrl, options.TimeZone );
+            var email = ComposeMissedEmail( payload, names, groupNames, options.ChatPageUrl, options.TimeZone );
 
             var mergeFields = new Dictionary<string, object>
             {
@@ -897,15 +900,15 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// Writes the email for one event from its people's and channels' names.
+        /// Writes the email for one event from its people's, channels' and groups' names.
         /// </summary>
         /// <param name="payload">The event.</param>
         /// <param name="names">The names of the people the event lists, by alias.</param>
-        /// <param name="channelNames">The names of the channels the event lists, by channel.</param>
+        /// <param name="groupNames">Rock's names for the channels and group conversations the event lists, by channel.</param>
         /// <param name="chatPageUrl">The chat page's absolute address.</param>
         /// <param name="timeZone">The zone times are shown in.</param>
         /// <returns>The email.</returns>
-        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> channelNames, string chatPageUrl, TimeZoneInfo timeZone )
+        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone )
         {
             var email = new MissedEmail
             {
@@ -920,7 +923,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
             foreach ( var conversation in payload.Conversations )
             {
-                email.Conversations.Add( ComposeRow( conversation, names, channelNames, chatPageUrl, timeZone ) );
+                email.Conversations.Add( ComposeRow( conversation, names, groupNames, chatPageUrl, timeZone ) );
             }
 
             var total = payload.Conversations.Count + payload.More;
@@ -945,12 +948,12 @@ namespace Rock.Communication.Chat.Platform.Events
                     break;
 
                 case "group":
-                    email.Subject = "New messages in " + GroupSubjectTitle( only, names );
+                    email.Subject = "New messages in " + ( GroupConversationName( only, groupNames ) ?? GroupSubjectTitle( only, names ) );
                     email.Lead = "Your group conversation has new messages.";
                     break;
 
                 default:
-                    var channel = ChannelName( only, channelNames );
+                    var channel = ChannelName( only, groupNames );
                     email.Subject = only.Root.HasValue
                         ? $"{sender} mentioned you in a thread in {channel}"
                         : $"{sender} mentioned you in {channel}";
@@ -964,7 +967,7 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// One conversation's row.
         /// </summary>
-        private static MissedRow ComposeRow( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> channelNames, string chatPageUrl, TimeZoneInfo timeZone )
+        private static MissedRow ComposeRow( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone )
         {
             var time = conversation.LastAt.HasValue
                 ? TimeZoneInfo.ConvertTime( conversation.LastAt.Value, timeZone ).ToString( "h:mm tt", CultureInfo.InvariantCulture )
@@ -991,7 +994,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 case "group":
                     var people = conversation.TitlePeople.Select( g => NameOf( g, names ) ).Where( n => n != null ).ToList();
-                    row.Title = GroupRowTitle( people, conversation.Others );
+                    row.Title = GroupConversationName( conversation, groupNames ) ?? GroupRowTitle( people, conversation.Others );
 
                     var senders = conversation.Senders.Select( g => NameOf( g, names )?.ShortName ).Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
                     row.Detail = JoinDetail( senders.Count > 0 ? count + " from " + JoinNames( senders ) : count, time );
@@ -1007,7 +1010,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     break;
 
                 default:
-                    row.Title = ChannelName( conversation, channelNames );
+                    row.Title = ChannelName( conversation, groupNames );
                     row.Label = conversation.Root.HasValue ? "Mentioned you in a thread" : "Mentioned you";
                     row.Detail = JoinDetail( NameOf( conversation.Senders.FirstOrDefault(), names )?.FullName, time );
                     row.FaceKind = "channel";
@@ -1063,11 +1066,23 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// A group conversation's own name, as the sidebar titles it, or null where it has none:
+        /// blank, or the placeholder Rock creates every direct message group with, which the
+        /// platform's title rule also reads as no name.
+        /// </summary>
+        private static string GroupConversationName( MissedConversation conversation, IReadOnlyDictionary<Guid, string> groupNames )
+        {
+            var name = groupNames.TryGetValue( conversation.Channel, out var held ) ? ( held ?? string.Empty ).Trim() : string.Empty;
+
+            return name.Length == 0 || name == ChatDoorHelper.DirectMessageName ? null : name;
+        }
+
+        /// <summary>
         /// A channel's name from Rock, or a stand-in where its group is gone.
         /// </summary>
-        private static string ChannelName( MissedConversation conversation, IReadOnlyDictionary<Guid, string> channelNames )
+        private static string ChannelName( MissedConversation conversation, IReadOnlyDictionary<Guid, string> groupNames )
         {
-            return channelNames.TryGetValue( conversation.Channel, out var name ) && name.IsNotNullOrWhiteSpace() ? name : "a chat channel";
+            return groupNames.TryGetValue( conversation.Channel, out var name ) && name.IsNotNullOrWhiteSpace() ? name : "a chat channel";
         }
 
         /// <summary>

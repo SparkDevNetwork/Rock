@@ -65,8 +65,9 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         private const string DirectChannelType = "dm";
 
-        // Rock requires a group name, and the platform treats this one as no name at all.
-        private const string DirectMessageName = "Chat Direct Message";
+        // Rock requires a group name, and the platform treats this one as no name at all, as the
+        // missed chat email does.
+        internal const string DirectMessageName = "Chat Direct Message";
 
         // The namespace every derived direct message Guid is hashed under. Fixed for good: a new
         // value would give every existing set of people a second Guid.
