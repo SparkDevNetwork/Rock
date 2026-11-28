@@ -48,7 +48,8 @@
                 <!-- A set chip's clear is a button of its own beside it, since the chip is one button. -->
                 <div class="chat-sp-chips">
                     <span ref="fromHost" class="chat-sp-chipset">
-                        <Pill :selected="!!search.from"
+                        <Pill ref="fromChip"
+                              :selected="!!search.from"
                               data-testid="search-from"
                               aria-haspopup="dialog"
                               :aria-expanded="isFromOpen ? 'true' : 'false'"
@@ -317,11 +318,14 @@
     /** The From chip with its clear, which From's popover opens under. */
     const fromHost = ref<HTMLElement>();
 
+    /** The From chip itself, which its popover closes back to. */
+    const fromChip = ref<{ $el: HTMLElement }>();
+
     /** From's popover, under its chip, or a sheet at a phone's width; it closes back to the chip. */
     const fromPop = usePopover(fromHost, ref<HTMLElement>(), {
         placement: "bottom-start",
         isSheet: () => isPhone.value,
-        returnTo: () => fromHost.value?.querySelector<HTMLElement>("[data-testid='search-from']") ?? null
+        returnTo: () => fromChip.value?.$el ?? null
     });
     const isFromOpen = fromPop.isOpen;
     const fromQuery = ref("");
