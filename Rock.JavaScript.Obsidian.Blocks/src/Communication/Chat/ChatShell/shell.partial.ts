@@ -14,18 +14,19 @@
 // limitations under the License.
 // </copyright>
 //
-// The shell's wiring: one place that builds the call path, the timelines, the sender, the read
-// tracker, the threads, the mentions, the rooms, the profile and the person's settings, and joins
-// them to the sign-in (shellSession), the part that keeps them current (shellLive) and the one that
-// puts rooms on screen (pageLoad's opener). Each is its own tested module; what is here decides
-// which hears what.
+// The shell's wiring: one place that builds the timelines, the sender, the read tracker, the
+// threads, the mentions, the rooms, the profile and the person's settings, and joins them to the
+// sign-in (shellSession), the one call path (shellCall), the part that keeps them current
+// (shellLive), the one that puts rooms on screen (pageLoad's opener), Browse's preview read
+// (shellPreview), push and the chimes (shellPush) and the count of what waits (shellTitle). Each
+// is its own tested module; what is here decides which hears what.
 //
 // Each step marks the page's performance timeline (chat:mint, chat:exchange, chat:history,
 // chat:join, chat:sidebar, chat:first-message), so the time from opening the page to the first
 // message on screen can be split into the steps that make it up.
 import { reactive } from "vue";
 import { classifyPlatformError, errorKey, isReportedRefusal, messageForError } from "./errors.partial";
-import { CallResult, computeBackoff, createPlatformCall, PlatformCall } from "./platformCall.partial";
+import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
 import { createTimelines, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
@@ -55,6 +56,7 @@ import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
 import { createProblemReport, ProblemReporter } from "./problemReport.partial";
+import { createShellCall } from "./shellCall.partial";
 import { createShellPreview } from "./shellPreview.partial";
 import { createShellPush } from "./shellPush.partial";
 import { createShellTitle } from "./shellTitle.partial";
@@ -561,36 +563,17 @@ export function createChatShell(options: ShellOptions): ChatShell {
         await hub?.stop();
     }
 
-    const platform = createPlatformCall({
+    // The one call path every module is handed. The sender is made below, and a page's keyed
+    // messages reach it only a turn after the page lands.
+    const { platform, call, callFunction, thrown } = createShellCall({
         fetch: options.fetch,
         projectUrl,
         publishableKey,
-        currentToken: session.currentToken,
-        routes: () => session.settings().routes
+        session,
+        showSettings,
+        landed: message => sender.landed(message),
+        isStopped: () => isStopped
     });
-
-    /**
-     * Calls a platform function, refreshing once if the platform says the token has expired. A
-     * refusal for read only or maintenance puts its banner on the page at once, since the state
-     * changed after the last exchange.
-     */
-    async function call(name: string, args: Record<string, unknown>, callOptions?: { keepalive?: boolean, signal?: AbortSignal }): Promise<CallResult> {
-        const result = await session.withFreshToken(
-            () => platform.call(name, args, callOptions),
-            answer => !answer.ok && answer.error.code === "auth.expired"
-        );
-
-        if (!result.ok && (result.error.code === "rpc.read_only" || result.error.code === "rpc.maintenance")) {
-            session.applyServiceRefusal(result.error);
-            showSettings();
-        }
-
-        if (result.ok) {
-            reportPage(result.data);
-        }
-
-        return result;
-    }
 
     // Its own call goes straight through the call path, never through report, so a refused report
     // never reports itself.
@@ -599,34 +582,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reportCap: () => session.settings().limits.problem_reports_per_load,
         tallyCap: () => session.settings().limits.tally_reports_per_load
     });
-
-    /**
-     * Tells the sender of every keyed message in a page, whether or not a view keeps the page: a
-     * page dropped because its thread was left, or its channel was left, still shows the message
-     * was posted. It waits a turn, so a page a view does keep has already put the message in
-     * place, and the pending row is never taken out before the message that replaces it is in.
-     */
-    function reportPage(data: unknown): void {
-        const messages = (data as { messages?: unknown } | null)?.messages;
-        if (!Array.isArray(messages)) {
-            return;
-        }
-
-        const keyed = (messages as TimelineMessage[]).filter(m => typeof m?.id === "number" && !!m.client_key);
-        if (keyed.length > 0) {
-            // The turn can end after the shell stopped, when nothing it settles is on screen.
-            setTimeout(() => {
-                if (!isStopped) {
-                    keyed.forEach(m => sender.landed(m));
-                }
-            }, 0);
-        }
-    }
-
-    /** A refusal in the shape the classifier reads, for callers that throw it on. */
-    function thrown(result: Extract<CallResult, { ok: false }>): unknown {
-        return { message: result.error.code, hint: result.error.text, status: result.status };
-    }
 
     // The stores record each live change as they apply it, and the rows and views read it.
     const motion = createMessageMotion();
@@ -957,12 +912,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         remask: (added, asOf) => live.remask(added, asOf),
         notify: notice => options.notify?.(notice)
     });
-
-    // The platform's own functions, through the same fresh token every other call has.
-    const callFunction: PlatformCall["callFunction"] = (path, body, callOptions) => session.withFreshToken(
-        () => platform.callFunction(path, body, callOptions),
-        answer => !answer.ok && answer.error.code === "auth.expired"
-    );
 
     const attachments = createAttachments({
         call,
