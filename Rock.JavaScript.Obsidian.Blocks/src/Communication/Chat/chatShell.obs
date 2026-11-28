@@ -578,12 +578,16 @@
                           :statusClosedReason="statusClosedReason"
                           :isStatusRetrying="isStatusRetrying"
                           :notes="shell.prefs.state.meNotes"
+                          :notify="shell.prefs.state.notify"
+                          :notifyNotes="shell.prefs.state.notifyNotes"
                           :push="shell.state.push"
                           :blocked="shell.blocks.state"
                           @close="closeSettings"
                           @unblock="onSettingsUnblock"
                           @retryBlocked="shell.blocks.load"
                           @toggle="shell.prefs.setSwitch"
+                          @notify="onNotifySetting"
+                          @play="shell.previewSound"
                           @status="onStatusChoice"
                           @pushOn="onTurnOnPush"
                           @pushOff="shell.turnOffPush" />
@@ -900,7 +904,7 @@
     import { DirectMessageDraft } from "./ChatShell/composables/useDirectMessage.partial";
     import MentionsPanel from "./ChatShell/components/mentionsPanel.partial.obs";
     import MembersPanel from "./ChatShell/components/membersPanel.partial.obs";
-    import { StatusChoice } from "./ChatShell/composables/usePrefs.partial";
+    import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
     import RemoveMember from "./ChatShell/components/removeMember.partial.obs";
     import ErrorToast, { ToastNotice } from "./ChatShell/components/errorToast.partial.obs";
@@ -942,7 +946,7 @@
 
     /** What the push worker posts to a window of the site, in the worker's own names. */
     /* eslint-disable-next-line @typescript-eslint/naming-convention */
-    type WorkerMessage = { type?: string, channel_id?: string, root_id?: string, message_id?: string };
+    type WorkerMessage = { type?: string, channel_id?: string, root_id?: string, message_id?: string, sound?: string };
 
     // #endregion Types
 
@@ -1317,6 +1321,16 @@
         void shell.value.turnOnPush();
     }
 
+    /** One of her notification settings, from Chat settings, for her settings to save. */
+    function onNotifySetting(key: NotifyKey, value: NotifySettings[NotifyKey]): void {
+        void shell.value.prefs.setNotify(key, value);
+    }
+
+    /** A press anywhere in the page, which a browser requires before the page may play a sound. */
+    function onPress(): void {
+        shell.value.notePress();
+    }
+
     /** A choice in her status menu, from the sidebar's foot or the Chat settings group. */
     function onStatusChoice(choice: StatusChoice): void {
         void shell.value.prefs.setStatus(choice);
@@ -1342,6 +1356,11 @@
                 ? shell.value.isThreadOnScreen(rootId)
                 : !!message.channel_id && shell.value.isChannelOnScreen(message.channel_id);
             event.ports[0]?.postMessage({ open: isOpen });
+        }
+        // The worker hands one chat window the sound of a push not on screen; the answer says
+        // whether it played, so the banner then shows silently or keeps the system sound.
+        else if (message.type === "chat.push.play") {
+            event.ports[0]?.postMessage({ played: shell.value.playPushSound(message.sound) });
         }
         else if (message.type === "chat.push.open" && message.channel_id) {
             openFromTap(message.channel_id.toLowerCase(), rootId, messageIdOf(message.message_id));
@@ -1502,12 +1521,17 @@
         }
 
         navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
+        // On the window and captured, so a press anywhere counts, even one a part stops.
+        window.addEventListener("pointerdown", onPress, true);
+        window.addEventListener("keydown", onPress, true);
         void shell.value.start();
     });
 
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
         navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
+        window.removeEventListener("pointerdown", onPress, true);
+        window.removeEventListener("keydown", onPress, true);
         void shell.value.stop();
     });
 

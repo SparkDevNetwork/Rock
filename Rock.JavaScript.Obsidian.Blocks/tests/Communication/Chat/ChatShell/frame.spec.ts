@@ -305,6 +305,9 @@ function fakeShell(): Record<string, unknown> {
         send: jest.fn(),
         turnOnPush: jest.fn(),
         turnOffPush: jest.fn(),
+        notePress: jest.fn(),
+        playPushSound: jest.fn(() => false),
+        previewSound: jest.fn(),
         isChannelOnScreen: () => false,
         // as the shell answers it: the thread open in the drawer, on a page the test calls visible
         isThreadOnScreen: (rootId: number) => (threads.state as { thread: { rootId: number } | null }).thread?.rootId === rootId,
@@ -377,6 +380,9 @@ function fakePrefs(): Record<string, unknown> {
     const state = reactive({
         me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, busy_until: null as string | null, appear_offline: false },
         meNotes: {},
+        // her notification settings at their defaults, as a shell's are before a me is read
+        notify: { notify_default: "all", highlight_words: [] as string[], message_sound: true, message_volume: 70, mention_sound: true, mention_volume: 70, missed_email: true },
+        notifyNotes: {},
         rooms: {} as Record<string, unknown>,
         announcement: null,
         isStatusRetrying: false
@@ -393,6 +399,7 @@ function fakePrefs(): Record<string, unknown> {
         setReactionPush: jest.fn(async () => undefined),
         choose: jest.fn(async () => undefined),
         setSwitch: jest.fn(async () => undefined),
+        setNotify: jest.fn(async () => undefined),
         shownStatus: () => ({ busy_until: state.me.busy_until, appear_offline: state.me.appear_offline }),
         setStatus: jest.fn(async () => undefined),
         isStatusRetrying: () => state.isStatusRetrying,
@@ -4180,6 +4187,14 @@ describe("a push about a thread reply", () => {
         await settle();
 
         expect(fromWorker({ type: "chat.push.is-open", channel_id: team.channel_id, root_id: "40" })).toHaveBeenCalledWith({ open: false });
+    });
+
+    test("the ask to play a push's sound is handed to the shell, and its answer says whether it played", async () => {
+        await mountBlock(1200);
+        mockShell!.playPushSound = jest.fn((sound: unknown) => sound === "mention");
+
+        expect(fromWorker({ type: "chat.push.play", sound: "mention" })).toHaveBeenCalledWith({ played: true });
+        expect(fromWorker({ type: "chat.push.play", sound: "message" })).toHaveBeenCalledWith({ played: false });
     });
 
     test("the ask with no root still answers by the conversation on screen", async () => {

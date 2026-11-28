@@ -220,6 +220,11 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         locks: typeof navigator !== "undefined" && navigator.locks ? navigator.locks : undefined,
         channel: typeof BroadcastChannel === "function" ? name => new BroadcastChannel(name) : undefined,
         push: browserPush(),
+        // Safari before 14.1 names it webkitAudioContext; a browser with neither plays no chime.
+        createAudio: () => {
+            const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            return Context ? new Context() : null;
+        },
         mark: name => {
             try {
                 performance.mark(name);

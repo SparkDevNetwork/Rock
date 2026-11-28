@@ -31,7 +31,7 @@ import { createTimelines, TimelineDependencies, Timelines } from "./composables/
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
 import { createKeepaliveSave, createReadTracker, createTabReads, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
-import { createPushRegistration, PushDependencies, PushRegistration, PushState } from "./composables/usePush.partial";
+import { createPushRegistration, createSoundPlayer, PushDependencies, PushRegistration, PushSound, PushState, SoundAudio } from "./composables/usePush.partial";
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
@@ -144,6 +144,9 @@ export type ShellOptions = {
 
     /** The browser's push, or nothing where this browser has none. */
     push?: Omit<PushDependencies, "settings" | "call" | "choice">;
+
+    /** Makes the browser's audio context for the two chimes; without it, or answering null, the page plays nothing. */
+    createAudio?: () => SoundAudio | null;
 
     /** Loads the page again; the browser's own reload when not given. */
     reloadPage?: () => void;
@@ -349,6 +352,18 @@ export type ChatShell = {
 
     /** The person turned off notifications for this browser. */
     turnOffPush: () => Promise<void>;
+
+    /** A pointer or key press anywhere in the page, the first of which lets it play sounds. */
+    notePress: () => void;
+
+    /**
+     * The push worker hands this page a push's sound to play at the person's volume: true once it
+     * plays, false where it cannot, so the banner keeps its own sound.
+     */
+    playPushSound: (sound: unknown) => boolean;
+
+    /** Play on a sound's volume row in Chat settings: that chime at that volume. */
+    previewSound: (sound: PushSound, volume: number) => void;
 
     /** Whether a channel is the one on screen while the page is visible, for the push worker. */
     isChannelOnScreen: (channelId: string) => boolean;
@@ -985,7 +1000,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         told: people => presence.status.told(people)
     });
 
+    // The page's player for the two chimes, kept for the page whatever push does, so a press made
+    // before push starts still lets the page play.
+    const sounds = createSoundPlayer(() => options.createAudio?.() ?? null);
+
     const prefs = createPrefs({
+        // a saved default reads the sidebar again, as resync does, so each row shows its new level
+        reloadSidebar: () => live.reloadSidebar(),
         setPrefs: async (channelId, changes) => {
             const result = await call("chat_set_prefs", { p_channel_id: channelId, p_changes: changes });
             return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };
@@ -1552,6 +1573,20 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (failure) {
                 report(failure);
             }
+        },
+
+        notePress: (): void => sounds.notePress(),
+
+        playPushSound: (sound: unknown): boolean => {
+            // only a sound this client knows is played; any other keeps the banner's own
+            if (sound !== "message" && sound !== "mention") {
+                return false;
+            }
+            return sounds.play(sound, sound === "message" ? prefs.state.notify.message_volume : prefs.state.notify.mention_volume);
+        },
+
+        previewSound: (sound: PushSound, volume: number): void => {
+            sounds.play(sound, volume);
         },
 
         turnOffPush: async (): Promise<void> => {
