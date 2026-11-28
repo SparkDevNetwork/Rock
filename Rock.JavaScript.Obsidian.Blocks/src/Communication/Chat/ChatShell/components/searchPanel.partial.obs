@@ -147,11 +147,16 @@
 </template>
 
 <style scoped>
-/* The field, the scope and the chips over the list; the list, its rows and states are the list panel's. */
+/*
+ * The field, the scope and the chips over the list; the list, its rows and states are the list
+ * panel's. Inset as the Members panel's field over its list, so the two tops line up.
+ */
 .chat-sp-top {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: 10px;
+    padding: 12px 14px 6px;
 }
 
 /* The one new layout: the chips in a row, 8px apart, under the scope. */
