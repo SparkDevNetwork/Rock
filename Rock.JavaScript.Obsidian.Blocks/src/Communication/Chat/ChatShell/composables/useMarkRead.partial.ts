@@ -28,6 +28,7 @@
 // as it is read, over the browser's own line between tabs, and apply it as a read saved on another
 // device: a room read in one tab is read in the others at once, with nothing added at the
 // platform. Another device learns at the save, as before.
+import { shallowRef } from "vue";
 import { createPlatformCall } from "../platformCall.partial";
 import { MarkReadResult } from "../types.partial";
 import type { StatusChannel } from "./statusTabs.partial";
@@ -89,6 +90,21 @@ export type ReadTracker<K = string> = {
 
     /** Saves on background, lost focus and close. Returns what removes the listeners. */
     attach: (targets: PageEventTargets) => () => void;
+
+    /**
+     * Mark unread moved the open position back: from now the visit holds it, seeing nothing and
+     * saving nothing, until a new show, open or leave, or release. Held at once; resolves once
+     * any save of it still in flight has settled, so a call that moves the position back made
+     * after it cannot be overtaken by that save, with what puts the visit back as it was, for a
+     * refused mark.
+     */
+    hold: (key: K, cursor: number) => Promise<() => void>;
+
+    /** Ends the hold, keeping the held position as saved: a send, or Mark as read, which then saves as before. */
+    release: () => void;
+
+    /** Whether the visit holds this position marked unread; reactive, the one source of the open row's bold. */
+    isHeld: (key: K) => boolean;
 };
 
 /**
@@ -108,6 +124,34 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     // before then may be one already read, which would tell them nothing true.
     let told: number | null = null;
     let isTellQueued = false;
+
+    // The open visit's mark unread, by its turn, so an undo that comes after the hold ended takes
+    // nothing back; a ref, since the open row's bold is drawn from it.
+    const held = shallowRef<{ key: K, turn: number } | null>(null);
+    let holdTurn = 0;
+
+    // Each save on its way, by key, so a hold waits for the one of its room.
+    const inFlight = new Map<K, Promise<unknown>>();
+
+    /** Sends a save, kept as the one in flight for its key until it settles. */
+    function send(key: K, messageId: number): Promise<A | null> {
+        const saving = dependencies.save(key, messageId);
+        const settled = saving.then(() => undefined, () => undefined);
+        inFlight.set(key, settled);
+        void settled.then(() => {
+            if (inFlight.get(key) === settled) {
+                inFlight.delete(key);
+            }
+        });
+        return saving;
+    }
+
+    /** Lets go of a hold, whatever ended it. */
+    function endHold(): void {
+        if (held.value !== null) {
+            held.value = null;
+        }
+    }
 
     /**
      * Tells the other tabs of the newest message read, once the turn's seen messages are in: a room
@@ -143,7 +187,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         const previous = lastSaved;
         lastSaved = messageId;
 
-        const result = await dependencies.save(key, messageId);
+        const result = await send(key, messageId);
 
         if (!result) {
             // The next event tries again, unless the person has moved on since.
@@ -165,6 +209,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         // feed reports a message once, when it comes into view. A save made meanwhile is safe,
         // since the platform only ever moves a position forward.
         show: (key: K): void => {
+            endHold();
             activeKey = key;
             newestSeen = null;
             lastSaved = null;
@@ -172,6 +217,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         },
 
         open: (key: K, storedCursor: number | null): void => {
+            endHold();
             const isShown = activeKey === key;
             activeKey = key;
             lastSaved = isShown ? newer(lastSaved, storedCursor) : storedCursor;
@@ -182,6 +228,11 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         },
 
         seen: (messageId: number): void => {
+            // a held visit has moved its place back on purpose: what is scrolled past stays unread
+            if (held.value !== null) {
+                return;
+            }
+
             if (activeKey !== null && (newestSeen === null || messageId > newestSeen)) {
                 newestSeen = messageId;
                 queueTell();
@@ -197,6 +248,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
 
             // Let go at once, so what is opened while this save is in flight is tracked from its
             // own position and nothing seen in it is taken for what was left.
+            endHold();
             activeKey = null;
             newestSeen = null;
             lastSaved = null;
@@ -206,11 +258,45 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
                 return;
             }
 
-            const result = await dependencies.save(key, messageId);
+            const result = await send(key, messageId);
             if (result) {
                 dependencies.onSaved(key, result);
             }
         },
+
+        hold: (key: K, cursor: number): Promise<() => void> => {
+            // Only the open visit holds; a mark of a room left meanwhile has no visit to keep.
+            if (activeKey !== key) {
+                return Promise.resolve(() => undefined);
+            }
+
+            // Taken as both saved and seen, so nothing at or below it is sent and the leave sends
+            // nothing; the platform's position is the mark's from its answer on.
+            const before = { newestSeen, lastSaved, told };
+            const turn = ++holdTurn;
+            held.value = { key, turn };
+            newestSeen = cursor;
+            lastSaved = cursor;
+            told = cursor;
+
+            const undo = (): void => {
+                if (held.value?.turn !== turn) {
+                    return;
+                }
+
+                endHold();
+                newestSeen = before.newestSeen;
+                lastSaved = before.lastSaved;
+                told = before.told;
+            };
+
+            const saving = inFlight.get(key);
+            return saving ? saving.then(() => undo) : Promise.resolve(undo);
+        },
+
+        release: endHold,
+
+        isHeld: (key: K): boolean => held.value?.key === key,
 
         attach: (targets: PageEventTargets): (() => void) => {
             const onVisibility = (): void => {
@@ -356,7 +442,12 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
         }
 
         const body = result.data as Partial<MarkReadResult>;
-        return { read_cursor: body.read_cursor ?? null, last_message_id: body.last_message_id ?? null };
+        // A save that moves the position clears a mark unread and says so; an older platform says nothing.
+        return {
+            read_cursor: body.read_cursor ?? null,
+            last_message_id: body.last_message_id ?? null,
+            ...(typeof body.is_marked_unread === "boolean" ? { is_marked_unread: body.is_marked_unread } : {})
+        };
     };
 }
 

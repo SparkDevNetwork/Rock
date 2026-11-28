@@ -155,6 +155,12 @@ export type SidebarRow = {
      */
     all_mention_count: number;
 
+    /**
+     * Whether the reader marked the room unread and has not read past the mark since. It keeps the
+     * row bold over a last message they typed; absent from a platform older than mark unread.
+     */
+    is_marked_unread?: boolean;
+
     /** Whether the @ picker lists people here: the reader may see the roster, or leads the room. */
     can_mention: boolean;
     /** The same people by name only, which a platform older than the people sends alone. */
@@ -722,10 +728,38 @@ export type SendAnswer = {
     attachments?: AttachmentItem[] | null;
 };
 
-/** What chat_mark_read returns: the position as stored, and the channel's last message. */
+/**
+ * What chat_mark_read returns: the position as stored, and the channel's last message. A mark
+ * unread's answer is one too, with the rest of its fields; another tab's read names only the
+ * position.
+ */
 export type MarkReadResult = {
     read_cursor: number | null;
     last_message_id: number | null;
+
+    /**
+     * Whether the person marked the room unread and has not read past the mark since; a read that
+     * moves the position answers false. Absent from a platform older than mark unread.
+     */
+    is_marked_unread?: boolean;
+
+    /** A mark unread's first unread message, the one marked; absent from a save. */
+    first_unread_id?: number | null;
+
+    /** A mark unread's count of what is news from there, as the strip counts it; absent from a save. */
+    unread_count?: number;
+
+    /** A mark unread's mentions by name and with @all from there, as the sidebar counts them; absent from a save. */
+    mention_count?: number;
+    all_mention_count?: number;
+};
+
+/**
+ * What chat_mark_unread returns, and channel.read carries for a mark: the position moved back to
+ * just before the message, and the room's unread worked out from there by the platform's rule.
+ */
+export type MarkUnreadAnswer = Required<MarkReadResult> & {
+    channel_id: string;
 };
 
 /** One person chat_search_people answers. */

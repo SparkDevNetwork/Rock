@@ -180,6 +180,7 @@ export const finalRefusals = {
         "rpc.message_deleted",
         "rpc.message_hidden",
         "rpc.not_editable",
+        "rpc.not_markable",
         "rpc.not_pinnable",
         "rpc.person_not_found",
         "rpc.attachment_type",
