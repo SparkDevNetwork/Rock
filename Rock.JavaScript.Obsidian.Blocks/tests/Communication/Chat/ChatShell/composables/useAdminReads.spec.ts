@@ -30,10 +30,15 @@ function deferred<T>(): Deferred<T> {
     return { promise, resolve };
 }
 
-/** A read in the exact shape chat_list_admin_reads answers each one. */
+/**
+ * A read in the exact shape chat_list_admin_reads answers each one: the reader as the person their
+ * primary row names, and beside it the alias the read was recorded under, which differs once the
+ * reader's aliases were merged.
+ */
 function read(n: number): AdminRead {
     return {
         reader: { person_alias_guid: `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`, nick_name: "Reader", last_name: String(n), avatar_url: null },
+        reader_alias: `b0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         channel_id: `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
         channel_name: `room-${n}`,
         read_at: new Date(Date.UTC(2026, 10, 28, 12, 0) - n * 60000).toISOString()
@@ -86,7 +91,10 @@ describe("the administrators' reads", () => {
         expect(s.adminReads.state.hasMore).toBe(false);
     });
 
-    test("a full page offers more, and Show more asks the page after the last read by its whole cursor", async () => {
+    // The platform orders the reads by the alias each was recorded under, not by the person it names
+    // now, so the cursor's middle key is that recorded alias: a merged reader's person would page
+    // from the wrong place.
+    test("a full page offers more, and Show more asks the page after the last read by its whole cursor, the reader as recorded", async () => {
         const s = setup();
         const first = reads(20);
         const loading = s.adminReads.load();
@@ -97,7 +105,7 @@ describe("the administrators' reads", () => {
         const more = s.adminReads.loadMore();
         expect(s.adminReads.state.isLoadingMore).toBe(true);
         const last = first[19];
-        expect(s.calls[1].args).toEqual({ p_limit: 20, p_before_at: last.read_at, p_before_reader: last.reader.person_alias_guid, p_before_channel: last.channel_id });
+        expect(s.calls[1].args).toEqual({ p_limit: 20, p_before_at: last.read_at, p_before_reader: last.reader_alias, p_before_channel: last.channel_id });
 
         s.calls[1].answer.resolve(ok({ reads: reads(2, 20) }));
         await more;

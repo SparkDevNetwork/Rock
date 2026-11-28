@@ -29,6 +29,7 @@ import Button from "../../../../../src/Communication/Chat/ChatShell/ui/button.pa
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 import SettingGroup from "../../../../../src/Communication/Chat/ChatShell/ui/settingGroup.partial.obs";
+import SettingRow from "../../../../../src/Communication/Chat/ChatShell/ui/settingRow.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -1323,11 +1324,15 @@ describe("the Highlight words page", () => {
 describe("Administrator reads", () => {
     const own = "a0000007-0000-4000-8000-000000000000";
 
-    /** A read as chat_list_admin_reads answers it, its reader in the one person shape every answer uses. */
-    function adminRead(reader: string, name: string | null, channelName: string, readAt: Date, avatarUrl: string | null = null): Record<string, unknown> {
+    /**
+     * A read as chat_list_admin_reads answers it, its reader in the one person shape every answer uses
+     * and beside it the alias the read was recorded under, the reader's own unless said.
+     */
+    function adminRead(reader: string, name: string | null, channelName: string, readAt: Date, avatarUrl: string | null = null, readerAlias: string = reader): Record<string, unknown> {
         const [nickName, ...rest] = name ? name.split(" ") : [null];
         return {
             reader: { person_alias_guid: reader, nick_name: nickName, last_name: rest.length > 0 ? rest.join(" ") : null, avatar_url: avatarUrl },
+            reader_alias: readerAlias,
             channel_id: `c-${channelName}`,
             channel_name: channelName,
             read_at: readAt.toISOString()
@@ -1422,6 +1427,28 @@ describe("Administrator reads", () => {
         const row = w.get("[data-testid='admin-read-row']");
         expect(row.get(".chat-sg-title").text()).toBe("Tom Hale");
         expect(row.getComponent(Avatar).props("people")).toEqual([{ name: "Tom Hale", photoUrl: "https://example.org/tom.jpg" }]);
+    });
+
+    // A read recorded under an alias since merged into the viewer names the viewer's primary as its
+    // person, so it is still their own.
+    test("a read recorded under another of the viewer's aliases is still marked (you)", () => {
+        const merged = adminRead(own, "Jordan Lee", "elders", new Date(2026, 10, 28, 14, 14), null, "a0000008-0000-4000-8000-000000000000");
+        const w = mountSettings({ personAliasGuid: own, isChatAdministrator: true, adminReads: readsState({ reads: [merged] }) });
+
+        expect(w.get("[data-testid='admin-read-row'] .chat-sg-title").text()).toBe("Jordan Lee (you)");
+    });
+
+    // The platform keeps one row per alias a read was recorded under and room, so a person whose two
+    // aliases each read one room before they were merged has two rows that name the same person: each
+    // row is told apart by its recorded alias, never by the person.
+    test("two reads of one room by one person under two aliases are two rows, each keyed by its own row", () => {
+        const first = adminRead(own, "Jordan Lee", "elders", new Date(2026, 10, 28, 14, 14), null, "a0000008-0000-4000-8000-000000000000");
+        const second = adminRead(own, "Jordan Lee", "elders", new Date(2026, 10, 27, 14, 14));
+        const w = mountSettings({ personAliasGuid: own, isChatAdministrator: true, adminReads: readsState({ reads: [first, second] }) });
+
+        const rows = w.findAllComponents(SettingRow).filter(row => row.attributes("data-testid") === "admin-read-row");
+        expect(rows.map(row => row.get(".chat-sg-title").text())).toEqual(["Jordan Lee (you)", "Jordan Lee (you)"]);
+        expect(new Set(rows.map(row => row.vm.$.vnode.key)).size).toBe(2);
     });
 
     test("a reader with no name the church lists is still a row", () => {
