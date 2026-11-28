@@ -198,16 +198,18 @@ export function createPins(dependencies: PinsDependencies): Pins {
             }
 
             if (event === "message.pinned") {
-                const pinned = payload as MessagePinnedEvent;
-                if (pinned.pinned_at === null) {
-                    markUnpinned(id);
+                // A list read at or after a change already shows it, or something newer: an unpin
+                // heard late is older than a pin the list holds since, and a pin is in it already.
+                const rev = revOf(payload);
+                if (rev !== null && state.rev !== null && rev <= state.rev) {
                     return;
                 }
 
-                // The event names no one, so the list is read again for who pinned it, unless
-                // the list was read at or after it.
-                const rev = revOf(payload);
-                if (rev === null || state.rev === null || rev > state.rev) {
+                // An unpin dims its row; a pin names no one, so the list is read again for who pinned it.
+                if ((payload as MessagePinnedEvent).pinned_at === null) {
+                    markUnpinned(id);
+                }
+                else {
                     void read(channelId, false);
                 }
                 return;
