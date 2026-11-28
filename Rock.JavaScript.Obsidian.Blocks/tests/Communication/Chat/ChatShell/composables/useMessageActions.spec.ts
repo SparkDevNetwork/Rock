@@ -742,7 +742,8 @@ describe("the message menu", () => {
     test("a pinned message offers Unpin message instead", () => {
         const entries = messageMenu(message(42, { pinned_at: "2026-11-24T09:41:00Z" }), leader);
 
-        expect(entries.find(entry => entry.group === "place")).toEqual(expect.objectContaining({ key: "unpin", label: "Unpin message", icon: "pushpin-off" }));
+        expect(entries.filter(entry => entry.group === "place").map(entry => entry.key)).toEqual(["markUnread", "unpin"]);
+        expect(entries.find(entry => entry.key === "unpin")).toEqual(expect.objectContaining({ label: "Unpin message", icon: "pushpin-off" }));
     });
 
     test("a member who may not pin sees only Mark unread in the place group", () => {

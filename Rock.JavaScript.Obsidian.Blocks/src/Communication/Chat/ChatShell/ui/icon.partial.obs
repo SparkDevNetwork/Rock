@@ -154,7 +154,9 @@
         // Lines beside a bar, so it never reads as the quote reply's marks.
         "blockquote": [{ d: "M17 6H3M21 12H8M21 18H8M3 12v6" }],
         "list": [{ d: "M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01" }],
-        "list-numbers": [{ d: "M11 6h9M11 12h9M12 18h8M4 16a2 2 0 1 1 4 0c0 .59-.5 1-1 1.5L4 20h4M6 10V4L4 6" }]
+        "list-numbers": [{ d: "M11 6h9M11 12h9M12 18h8M4 16a2 2 0 1 1 4 0c0 .59-.5 1-1 1.5L4 20h4M6 10V4L4 6" }],
+        // the message bubble with the unread dot filled in its corner: Mark unread, since mail means email
+        "message-dot": [{ d: "M13 4H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3l3 3 3-3h3a2 2 0 0 0 2-2v-4" }, { d: "M16 5.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0", isFilled: true }]
     };
 
     // #endregion Values

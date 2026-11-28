@@ -15,8 +15,8 @@
 // </copyright>
 //
 // Acting on a message: editing the person's own message, deleting it behind a confirm, copying
-// its text, quoting it into the next message, pinning it to its room, and running an action the
-// server listed on it. The message's menu is one list here, drawn alike by the hover bar's More and
+// its text, quoting it into the next message, pinning it to its room, marking another's message
+// unread, and running an action the server listed on it. The message's menu is one list here, drawn alike by the hover bar's More and
 // the phone's sheet, so a new action is one key more in one place.
 //
 // Each call answers in its own time. An edit's answer that a newer edit or a conversation switch
@@ -33,10 +33,10 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { InjectionKey, reactive } from "vue";
 import { PickerOpening } from "../components/emojiPicker.partial.obs";
-import { inRoomKind, messageForError } from "../errors.partial";
+import { failedWords, inRoomKind, isRefusedForGood, isUnreached, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MessageAction, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
+import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
@@ -59,7 +59,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin" | "markUnread", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -104,6 +104,16 @@ export type MessageActionsDependencies = {
      * never hears the pin laid on before the answer, which it would read again too early to hold.
      */
     pins?: { applyEvent: (channelId: string, event: string, payload: unknown) => void };
+
+    /**
+     * The open visit's read position, which Mark unread moves back. The mark shows at once (the
+     * line, the bold) and the visit holds it; the promise settles once any save of the visit still
+     * in flight has, with what puts it all back for a refused mark. The answer is then laid on.
+     */
+    unread?: {
+        mark: (channelId: string, message: TimelineMessage) => Promise<() => void>;
+        answered: (channelId: string, answer: MarkUnreadAnswer) => void;
+    };
 };
 
 /** What the actions hold. */
@@ -161,6 +171,13 @@ export type MessageActions = {
      * platform took it.
      */
     setPinned: (channelId: string, message: TimelineMessage, isPinned: boolean) => Promise<boolean>;
+
+    /**
+     * Moves the person's place back to just before another's message: shown at once, called once
+     * the visit's save in flight has settled, and said by the line and the bold, never a toast; a
+     * refusal puts it all back and says why. True once the platform took it.
+     */
+    markUnread: (channelId: string, message: TimelineMessage) => Promise<boolean>;
 
     /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
@@ -304,7 +321,7 @@ export function canPinIn(kind: RoomKind | null | undefined, isLeader: boolean, i
  * The menu's keys, one per action: a server action by its place in the message's list, since its
  * id is the server's and may be anything.
  */
-export type MessageMenuKey = "edit" | "copy" | "pin" | "unpin" | "delete" | "block" | `action ${number}`;
+export type MessageMenuKey = "edit" | "copy" | "markUnread" | "pin" | "unpin" | "delete" | "block" | `action ${number}`;
 
 /**
  * The menu's groups, in order, split by a separator: the message itself, its place in the room,
@@ -341,7 +358,8 @@ export type MessageMenuContext = {
 
 /**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
- * the reader's own and Copy; Pin or Unpin for one who may pin, in the feed; the server's actions,
+ * the reader's own and Copy; Mark unread on another's message in the feed, and Pin or Unpin for
+ * one who may pin there; the server's actions,
  * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own
  * and Block for another person's. Each group is split from the next by a separator where drawn.
  *
@@ -361,6 +379,12 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
     }
 
     entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
+
+    // The reader's own messages are read already, and a thread keeps a place of its own; the
+    // messages that may be marked are those that may be pinned, a person's live words in the feed.
+    if (!context.isOwn && !context.isInThread && isPinnable(message)) {
+        entries.push({ key: "markUnread", label: "Mark unread", icon: "message-dot", group: "place" });
+    }
 
     if (context.canPin && !context.isInThread && isPinnable(message)) {
         entries.push(message.pinned_at
@@ -456,7 +480,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
             choose: (key: MessageMenuKey, message: TimelineMessage): void => {
-                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "pin" || key === "unpin") {
+                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "pin" || key === "unpin" || key === "markUnread") {
                     place.request({ kind: key, message });
                     return;
                 }
@@ -522,6 +546,18 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
     /** Toasts a refusal: the server's sentence, or the client's own for its severity. */
     function notifyRefusal(channelId: string, error: ChatError): void {
         dependencies.notify({ code: error.code, text: messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))), icon: "alert" });
+    }
+
+    /**
+     * Why a mark unread was refused, by the failure-note rule: offline, or another try that can
+     * pass, in the mark's own words; a refusal for good in the server's sentence.
+     */
+    function markUnreadRefusal(channelId: string, error: ChatError): string {
+        if (isUnreached(error)) {
+            return "Couldn't mark unread. You're offline.";
+        }
+
+        return isRefusedForGood(error) ? messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))) : failedWords("Couldn't mark unread.").alone;
     }
 
     /** Lays an answer over every copy the client holds: the timeline's, and the open thread's. */
@@ -731,6 +767,27 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             dependencies.notify(isPinned
                 ? { code: "message-pinned", text: "Message pinned", icon: "pushpin" }
                 : { code: "message-unpinned", text: "Message unpinned", icon: "pushpin-off" });
+            return true;
+        },
+
+        markUnread: async (channelId: string, message: TimelineMessage): Promise<boolean> => {
+            if (isStopped || !dependencies.unread) {
+                return false;
+            }
+
+            const undo = await dependencies.unread.mark(channelId, message);
+            const result = await dependencies.call("chat_mark_unread", { p_channel_id: channelId, p_message_id: message.id });
+            if (isStopped) {
+                return false;
+            }
+
+            if (!result.ok) {
+                undo();
+                dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert" });
+                return false;
+            }
+
+            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer);
             return true;
         },
 
