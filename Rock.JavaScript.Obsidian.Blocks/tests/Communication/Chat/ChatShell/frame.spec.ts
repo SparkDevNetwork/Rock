@@ -301,6 +301,8 @@ function fakeShell(): Record<string, unknown> {
         readPreview: jest.fn(async () => undefined),
         seen: jest.fn(),
         markRead: jest.fn(),
+        // no visit here holds a position marked unread
+        isReadHeld: () => false,
         firstMessageShown: jest.fn(),
         send: jest.fn(),
         turnOnPush: jest.fn(),

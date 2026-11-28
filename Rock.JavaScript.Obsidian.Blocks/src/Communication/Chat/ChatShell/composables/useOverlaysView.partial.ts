@@ -376,6 +376,13 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 void actions.setPinned(channelId, request.message, request.kind === "pin");
                 break;
 
+            // a thread keeps a place of its own, so only the conversation's feed offers it
+            case "markUnread":
+                if (rootId === null) {
+                    void actions.markUnread(channelId, request.message);
+                }
+                break;
+
             // the confirmation names the sender as the message does
             case "block":
                 askBlock({

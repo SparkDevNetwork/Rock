@@ -7309,3 +7309,61 @@ describe("her status through the shell", () => {
         expect(a.toasts.filter(t => t.code === "status")).toEqual([]);
     });
 });
+
+// Mark unread from the open conversation: the shell wires the message's action to the read
+// tracker's hold, the timeline's line and the sidebar row, and ends the hold on a send in the room
+// and on Mark as read.
+describe("Mark unread in the open conversation", () => {
+    const answer = { channel_id: channelA, read_cursor: 9, last_message_id: 10, is_marked_unread: true, first_unread_id: 10, unread_count: 1, mention_count: 0, all_mention_count: 0 };
+
+    /** The shell started on channel A, its row in the sidebar read up to message 10. */
+    async function startedOnRow(): Promise<ReturnType<typeof build>> {
+        const h = build();
+        h.bootstrap.value = { channels: [{ channel_id: channelA, name: "a", room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 }] };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        return h;
+    }
+
+    test("holds the visit at the mark: the open row is held, the line and the answer's count land, and nothing seen is saved", async () => {
+        const h = await startedOnRow();
+        h.listAnswers.chat_mark_unread = answer;
+        const message = h.shell.timelines.state(channelA).messages[0];
+        h.shell.seen(10);
+        const before = h.saves.length;
+
+        expect(await h.shell.messageActions.markUnread(channelA, message)).toBe(true);
+
+        expect(h.listCalls).toContainEqual({ name: "chat_mark_unread", body: { p_channel_id: channelA, p_message_id: 10 } });
+        expect(h.shell.isReadHeld(channelA)).toBe(true);
+        expect(h.shell.timelines.state(channelA)).toEqual(expect.objectContaining({ firstUnreadId: 10, readCursor: 9, unreadCount: 1 }));
+        expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 9, is_marked_unread: true }));
+
+        h.shell.seen(10);
+        h.fireBlur();
+        await settle();
+        expect(h.saves.length).toBe(before);
+    });
+
+    test("a send in the room and Mark as read each end the hold, and Mark as read then saves as before", async () => {
+        const h = await started();
+        h.listAnswers.chat_mark_unread = answer;
+        const message = h.shell.timelines.state(channelA).messages[0];
+
+        await h.shell.messageActions.markUnread(channelA, message);
+        await h.shell.send("on my way");
+        expect(h.shell.isReadHeld(channelA)).toBe(false);
+
+        await h.shell.messageActions.markUnread(channelA, message);
+        expect(h.shell.isReadHeld(channelA)).toBe(true);
+        const before = h.saves.length;
+        h.shell.markRead(10);
+        await settle();
+
+        expect(h.shell.isReadHeld(channelA)).toBe(false);
+        expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
+    });
+});

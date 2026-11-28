@@ -34,6 +34,7 @@
                  :style="isSidebarGone ? goneStyle : undefined">
                 <ChannelSidebar :rows="shell.channels.listed"
                                 :activeChannelId="shell.state.activeChannelId"
+                                :isActiveHeld="shell.isReadHeld(shell.state.activeChannelId)"
                                 :isNewMessageShown="shell.isNewMessageShown"
                                 :isNewMessageInert="shell.state.phase !== 'ready'"
                                 :loadState="shell.channels.loadState"

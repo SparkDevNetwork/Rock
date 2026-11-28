@@ -344,6 +344,12 @@ export type ChatShell = {
     /** The person asked to mark the open channel read up to a message: saved at once. */
     markRead: (messageId: number) => void;
 
+    /**
+     * Whether the open visit of a room holds a read position the person moved back with Mark
+     * unread, which keeps its sidebar row bold while it is open; reactive.
+     */
+    isReadHeld: (channelId: string | null) => boolean;
+
     /** The first message of the page load reached the screen. */
     firstMessageShown: () => void;
 
@@ -648,7 +654,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // with nothing open runs the page load again; with a conversation open, only the list is owed.
         retryFirstLoad: () => state.activeChannelId === null ? void opener.runPageLoad() : void live.loadSidebar().catch(() => undefined),
         // A room opened from outside the list is known by its facts, asked only once a room has none.
-        factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null
+        factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
+        // a room marked unread while not open here takes the platform's line on the page it holds
+        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount)
     });
 
     // The count of what waits, and the tab's title drawn from it while the page is hidden.
@@ -726,7 +734,27 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice),
         // the clipboard is only there on a secure page; without it copy says it isn't available
         writeText: globalThis.navigator?.clipboard ? text => globalThis.navigator.clipboard.writeText(text) : undefined,
-        mask: message => blocks.mask(message)
+        mask: message => blocks.mask(message),
+        // Mark unread moves the visit's place back to just before the message: the line at once,
+        // the visit holding the position, which bolds the row; undone together for a refusal.
+        unread: {
+            mark: async (channelId, message) => {
+                const undoLine = timelines.markUnread(channelId, message.id, message.id - 1);
+                const undoHold = await tracker.hold(channelId, message.id - 1);
+                return () => {
+                    undoHold();
+                    undoLine();
+                };
+            },
+            // The answer is a save's, laid on the row as one; the open room's strip takes its count.
+            answered: (channelId, answer) => {
+                applySave(channelId, answer, undefined);
+                live.noteSave(channelId, answer, undefined);
+                if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
+                    timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count);
+                }
+            }
+        }
     });
 
     // The favorites come with the sidebar, after the reactions are made, so the list is filled in place.
@@ -1308,11 +1336,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
         seen:(messageId: number): void => tracker.seen(messageId),
 
         // The same save as reading the message on screen, sent now rather than when the page
-        // next loses focus, because the person asked for it.
+        // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
         markRead: (messageId: number): void => {
+            tracker.release();
             tracker.seen(messageId);
             void tracker.flush();
         },
+
+        isReadHeld: (channelId: string | null): boolean => channelId !== null && tracker.isHeld(channelId),
 
         firstMessageShown: (): void => {
             if (!isFirstMessageMarked) {
@@ -1331,6 +1362,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 const place = quoteKey(state.activeChannelId);
                 // a send ends the person's typing turn here, so their next message's shows at once
                 presence.sent(state.activeChannelId, null);
+                // and a Mark unread's hold: sending means they have caught up, as the feed's line says
+                tracker.release();
                 await sender.send(state.activeChannelId, body, undefined, undefined, takeQuote(place), attachments.take(place) ?? undefined);
                 shellPush.noteSend();
             }

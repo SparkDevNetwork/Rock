@@ -105,9 +105,10 @@ export type TimelineState = {
 
     /**
      * The visit's last Mark unread, as an event record the feed takes as it takes a send's raise;
-     * null until the first. Never cleared, so a view mounted later never takes an old one.
+     * null until the first, and absent from a found conversation's stand-in, which is never
+     * marked. Never cleared, so a view mounted later never takes an old one.
      */
-    unreadMark: UnreadMark | null;
+    unreadMark?: UnreadMark | null;
 };
 
 /**
