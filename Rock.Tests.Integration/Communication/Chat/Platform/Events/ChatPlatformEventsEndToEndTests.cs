@@ -208,7 +208,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
                     var created = CommunicationHelper.CreateEmailMessage( recipient, new Dictionary<string, object> { ["MissedChat"] = composed.ToMergeFields() }, template, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance );
                     var message = ( RockEmailMessage ) created.Message;
-                    ChatPlatformEventHelper.PrepareMissedMessage( message, template, OrganizationEmail );
+                    ChatPlatformEventHelper.PrepareMissedMessage( message, template, OrganizationEmail, new[] { "church.example.org" } );
 
                     var sent = new List<RockEmailMessage>();
                     Assert.IsTrue( Transport( sent ).Send( message, 0, new Dictionary<string, string>(), out var errors ), string.Join( "; ", errors ) );

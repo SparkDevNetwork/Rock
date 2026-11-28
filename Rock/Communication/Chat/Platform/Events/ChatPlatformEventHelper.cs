@@ -731,7 +731,7 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.NotSent;
             }
 
-            PrepareMissedMessage( message, template, options.OrganizationEmail );
+            PrepareMissedMessage( message, template, options.OrganizationEmail, options.SafeSenderDomains );
 
             if ( !options.Send( message ) )
             {
@@ -748,7 +748,8 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <param name="message">The email as made from the template.</param>
         /// <param name="template">The template.</param>
         /// <param name="organizationEmail">The organization's address, for a no-reply sender's domain.</param>
-        internal static void PrepareMissedMessage( RockEmailMessage message, SystemCommunication template, string organizationEmail )
+        /// <param name="safeSenderDomains">The domains the church sends its email from.</param>
+        internal static void PrepareMissedMessage( RockEmailMessage message, SystemCommunication template, string organizationEmail, IReadOnlyCollection<string> safeSenderDomains )
         {
             // No communication record: Rock's history would keep who wrote to whom and when, a
             // copy of chat activity outside chat that no one reading chat can see or remove.
@@ -759,14 +760,19 @@ namespace Rock.Communication.Chat.Platform.Events
             message.CCEmails = new List<string>();
             message.BCCEmails = new List<string>();
 
-            // Replies cannot reach chat, so a template with no sender gets one that says so,
-            // at the organization's own domain so its mail still passes as the church's.
+            // Replies cannot reach chat, so a template with no sender gets one that says so, at
+            // the organization's domain, but only where the church has declared it sends from that
+            // domain. An organization address at a shared or free mail provider would otherwise
+            // name a mailbox someone else holds, where a reply would land. Elsewhere the sender is
+            // left blank, and Rock sends from the organization's address as it does any email.
             if ( template.From.IsNullOrWhiteSpace() )
             {
                 var at = organizationEmail?.LastIndexOf( '@' ) ?? -1;
-                if ( at > 0 && at < organizationEmail.Length - 1 )
+                var domain = at > 0 ? organizationEmail.Substring( at + 1 ).Trim() : string.Empty;
+
+                if ( domain.Length > 0 && safeSenderDomains != null && safeSenderDomains.Any( d => string.Equals( d?.Trim(), domain, StringComparison.OrdinalIgnoreCase ) ) )
                 {
-                    message.FromEmail = "no-reply@" + organizationEmail.Substring( at + 1 ).Trim();
+                    message.FromEmail = "no-reply@" + domain;
                 }
             }
         }

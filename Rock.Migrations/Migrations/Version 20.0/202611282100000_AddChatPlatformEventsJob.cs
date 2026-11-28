@@ -76,8 +76,9 @@ namespace Rock.Migrations
         public override void Up()
         {
             // No sender: the job sends from a no-reply address at the organization's domain where
-            // the template names none, since a reply cannot reach chat. No copies: the job clears
-            // any the church adds, since a copy would tell its reader who writes to whom.
+            // the template names none and the church sends from that domain, since a reply cannot
+            // reach chat. No copies: the job clears any the church adds, since a copy would tell its
+            // reader who writes to whom.
             RockMigrationHelper.UpdateSystemCommunication(
                 "Chat",
                 "Chat Missed Messages",

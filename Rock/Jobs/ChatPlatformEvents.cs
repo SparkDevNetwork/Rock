@@ -14,7 +14,9 @@
 // limitations under the License.
 // </copyright>
 //
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 
 using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
@@ -92,7 +94,8 @@ namespace Rock.Jobs
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
                         ChatPageUrl = chatPageUrl,
-                        OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" )
+                        OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
+                        SafeSenderDomains = SafeSenderDomains()
                     } );
             }
 
@@ -130,6 +133,17 @@ namespace Rock.Jobs
             }
 
             return publicApplicationRoot.TrimEnd( '/' ) + "/" + pageReference.BuildUrl().TrimStart( '/' );
+        }
+
+        /// <summary>
+        /// The domains the church sends its email from, its Safe Sender Domains.
+        /// </summary>
+        /// <returns>The domains, or none.</returns>
+        private static IReadOnlyCollection<string> SafeSenderDomains()
+        {
+            var domains = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.COMMUNICATION_SAFE_SENDER_DOMAINS.AsGuid() )?.DefinedValues;
+
+            return domains?.Select( v => v.Value ).Where( v => v.IsNotNullOrWhiteSpace() ).ToList() ?? new List<string>();
         }
 
         #endregion Links
