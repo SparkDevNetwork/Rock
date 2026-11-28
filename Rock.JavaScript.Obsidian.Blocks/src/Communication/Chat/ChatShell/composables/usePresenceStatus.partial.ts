@@ -80,8 +80,11 @@ export type PresenceStatusDependencies = {
     /** The page, whose input, hiding, closing and showing the status watches. */
     targets: PageEventTargets;
 
-    /** Says goodbye for a client id as the page closes, by a call that outlives the page and never asks for a token. */
-    leave: (clientId: string) => void;
+    /**
+     * Says goodbye for a client id as the page closes, by a call that outlives the page and never
+     * asks for a token, carrying the whole seconds since her last input on the page.
+     */
+    leave: (clientId: string, idleSeconds: number) => void;
 
     /** The session, which alone asks the platform: status reads when it refreshes next and asks it to refresh early. */
     session: Pick<ChatSession, "refresh" | "nextRefreshAt" | "tokenLifeSeconds" | "inFlight">;
@@ -760,7 +763,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
      */
     function onPageHide(): void {
         if (pageId !== null && pageId === carriedId && isBodySent() && !isStopped()) {
-            leave(pageId);
+            leave(pageId, 0);
         }
         pageId = null;
     }
@@ -985,7 +988,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
             // too, so her row ends now rather than running on beside the next page's; the session
             // still holds its token here, and a goodbye never mints.
             if (pageId !== null && pageId === carriedId && isBodySent()) {
-                leave(pageId);
+                leave(pageId, 0);
             }
             pageId = null;
             if (deadline !== null) {

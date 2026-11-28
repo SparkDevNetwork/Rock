@@ -95,9 +95,16 @@ namespace Rock.Blocks.Communication.Chat
             public const string ThreadRoot = "ThreadRoot";
 
             /// <summary>
-            /// The message to scroll to and flash in that thread, as a thread reply's push names it.
+            /// The message to scroll to and flash, in that thread as a thread reply's push names it,
+            /// or with no thread root in the channel, as a missed-message email names it.
             /// </summary>
             public const string Message = "Message";
+
+            /// <summary>
+            /// The part of Chat settings to open at, as a missed-message email's link to turn those
+            /// emails off names it.
+            /// </summary>
+            public const string ChatSettings = "ChatSettings";
         }
 
         #endregion Keys
@@ -118,7 +125,8 @@ namespace Rock.Blocks.Communication.Chat
                 GlobalAttributesCache.Value( Rock.SystemKey.GlobalAttributeKey.ORGANIZATION_NAME ),
                 PageParameter( PageParameterKey.ChannelGuid ),
                 PageParameter( PageParameterKey.ThreadRoot ),
-                PageParameter( PageParameterKey.Message ) );
+                PageParameter( PageParameterKey.Message ),
+                PageParameter( PageParameterKey.ChatSettings ) );
 
             box.AreSharedChannelsFilteredByCampus = GetAttributeValue( AttributeKey.FilterSharedChannelsByCampus ).AsBoolean();
             box.Campuses = ChatSessionHelper.ListActiveCampuses( CampusCache.All( RockContext ) );

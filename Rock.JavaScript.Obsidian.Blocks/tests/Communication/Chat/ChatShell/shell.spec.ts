@@ -6283,7 +6283,7 @@ describe("online status on the token exchange", () => {
         h.firePageHide();
         await advance(0);
 
-        expect(h.statusCalls).toEqual([{ body: { p_client: h.exchangeBodies[0]?.client_id, p_change: { client: "leave" } }, keepalive: true }]);
+        expect(h.statusCalls).toEqual([{ body: { p_client: h.exchangeBodies[0]?.client_id, p_change: { client: "leave", idle_seconds: 0 } }, keepalive: true }]);
         expect(h.counts.mints).toBe(mints);
     });
 
@@ -6410,7 +6410,7 @@ describe("online status on the token exchange", () => {
         h.firePageHide();
         await advance(0);
 
-        expect(h.statusCalls).toEqual([{ body: { p_client: h.exchangeBodies[0]?.client_id, p_change: { client: "leave" } }, keepalive: true }]);
+        expect(h.statusCalls).toEqual([{ body: { p_client: h.exchangeBodies[0]?.client_id, p_change: { client: "leave", idle_seconds: 0 } }, keepalive: true }]);
     });
 
     describe("asking early", () => {

@@ -52,10 +52,16 @@ export type ChatShellInitializationBox = {
     threadRootId?: number | null;
 
     /**
-     * Gets or sets the message named by the Message page parameter, which the thread drawer
-     * scrolls to and flashes when present, or null.
+     * Gets or sets the message named by the Message page parameter, which the thread drawer,
+     * or with no thread root the conversation, scrolls to and flashes when present, or null.
      */
     messageId?: number | null;
+
+    /**
+     * Gets or sets the part of Chat settings the ChatSettings page parameter names, which
+     * opens at that part once chat is ready: only "notifications", or null.
+     */
+    chatSettingsSection?: string | null;
 
     /**
      * Gets or sets a value indicating whether the page narrows the directory, the people

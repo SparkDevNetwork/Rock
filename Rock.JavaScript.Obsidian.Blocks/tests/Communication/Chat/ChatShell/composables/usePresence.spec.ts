@@ -173,6 +173,8 @@ function build(rawSettings: Record<string, unknown> = {}) {
     };
     // Every goodbye sent, by the id it named.
     const leaves: string[] = [];
+    // Every goodbye sent, with the whole seconds since her last input on the page it carried.
+    const goodbyes: Array<{ clientId: string, idleSeconds: number }> = [];
     // The session as the status reads it: when the next refresh is due, whether one is out, and every refresh asked.
     const session = {
         next: Date.now() + 210_000 as number | null,
@@ -214,7 +216,10 @@ function build(rawSettings: Record<string, unknown> = {}) {
         isStopped: () => stopped.value,
         prefs: prefsReach,
         targets,
-        leave: clientId => leaves.push(clientId),
+        leave: (clientId, idleSeconds) => {
+            leaves.push(clientId);
+            goodbyes.push({ clientId, idleSeconds });
+        },
         session: {
             refresh: async reason => {
                 session.asked.push(reason);
@@ -247,7 +252,7 @@ function build(rawSettings: Record<string, unknown> = {}) {
         presence.messageArrived(group, { id, channel_id: group, parent_id: parentId, person_alias_guid: alias });
     }
 
-    return { presence, calls, held, answers, rejections, settings, token, state, rows, people, blocked, reports, stopped, newest, behind, offScreen, records, hold, arrive, listeners, page, leaves, session, fire, me: prefs.state.me, prefs: prefs.state, toldInputs, choice: prefs };
+    return { presence, calls, held, answers, rejections, settings, token, state, rows, people, blocked, reports, stopped, newest, behind, offScreen, records, hold, arrive, listeners, page, leaves, goodbyes, session, fire, me: prefs.state.me, prefs: prefs.state, toldInputs, choice: prefs };
 }
 
 /** A typing signal as chat_typing writes it. */
@@ -1948,6 +1953,55 @@ describe("the page's id and each exchange's body", () => {
         h.fire("pagehide");
 
         expect(h.leaves).toEqual([]);
+    });
+
+    // The platform keeps when she last did something in chat, which a missed-message email reads
+    // as whether she was away, and a page closing between beats would otherwise lose what she did
+    // since the last one.
+    test("closing the page says goodbye with the whole seconds since her last input on this page", () => {
+        const h = buildStatus();
+        const body = h.status.exchangeBody("start");
+
+        jest.advanceTimersByTime(5000);
+        h.fire("keydown");
+        jest.advanceTimersByTime(42_500);
+        h.fire("pagehide");
+
+        expect(h.goodbyes).toEqual([{ clientId: body?.client_id, idleSeconds: 42 }]);
+    });
+
+    test("a page stopped in place says goodbye with them too", () => {
+        const h = buildStatus();
+        const body = h.status.exchangeBody("start");
+
+        jest.advanceTimersByTime(7000);
+        h.stopped.value = true;
+        h.presence.stop();
+
+        expect(h.goodbyes).toEqual([{ clientId: body?.client_id, idleSeconds: 7 }]);
+    });
+
+    // A tab left open in the background keeps beating on its timers; none of that is her input, so
+    // neither its bodies nor its goodbye may tell the platform she was there.
+    test("a hidden tab's timers move no input: its bodies and its goodbye count from her last input on a visible page", () => {
+        const h = buildStatus({ limits: { presence_idle_seconds: 600 } });
+        const body = h.status.exchangeBody("start");
+        h.status.exchanged([], exchangeAnswer());
+
+        jest.advanceTimersByTime(10_000);
+        h.fire("keydown");
+        h.page.visibilityState = "hidden";
+        h.fire("visibilitychange");
+        jest.advanceTimersByTime(300_000);
+        h.fire("pointerdown");
+        h.fire("pageshow", { persisted: false });
+
+        expect(h.status.exchangeBody("scheduled")?.idle_seconds).toBe(300);
+        h.status.exchanged([], exchangeAnswer());
+        jest.advanceTimersByTime(200_000);
+        h.fire("pagehide");
+
+        expect(h.goodbyes).toEqual([{ clientId: body?.client_id, idleSeconds: 500 }]);
     });
 
     test("a page restored from the back-forward cache counts as her input and holds one ask for the recheck's settle, asking nothing itself; a fresh load's pageshow does neither", () => {

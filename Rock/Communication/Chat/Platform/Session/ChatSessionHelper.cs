@@ -315,15 +315,17 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// Builds what the chat shell is given when it opens, with what the page's link names: the
-        /// channel to open first and, for a link to a thread reply, its root and the reply.
+        /// channel to open first, the message to land on in it and, for a link to a thread reply,
+        /// its root; and the part of Chat settings to open at.
         /// </summary>
         /// <param name="session">The session the gates opened, or refused.</param>
         /// <param name="organizationName">The church's name, from Rock's global attributes.</param>
         /// <param name="channelGuid">The ChannelGuid page parameter as the link spelled it, or null.</param>
         /// <param name="threadRoot">The ThreadRoot page parameter as the link spelled it, or null.</param>
         /// <param name="message">The Message page parameter as the link spelled it, or null.</param>
+        /// <param name="chatSettings">The ChatSettings page parameter as the link spelled it, or null.</param>
         /// <returns>The box, without the block's settings, which the block adds.</returns>
-        internal static ChatShellInitializationBox BuildInitializationBox( ChatShellSessionBag session, string organizationName, string channelGuid, string threadRoot, string message )
+        internal static ChatShellInitializationBox BuildInitializationBox( ChatShellSessionBag session, string organizationName, string channelGuid, string threadRoot, string message, string chatSettings )
         {
             var box = BuildInitializationBox( session, organizationName );
 

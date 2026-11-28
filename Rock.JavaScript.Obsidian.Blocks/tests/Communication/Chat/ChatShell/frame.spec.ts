@@ -4269,6 +4269,82 @@ describe("a push about a thread reply", () => {
     });
 });
 
+// A missed-message email links to the page twice: each conversation's button names its channel and
+// a message, with a thread root only for a reply, and the foot names Chat settings at Notifications,
+// where the person turns those emails off. Rock hands the block what the link named through the
+// init box, a settings part only once it is one the chat knows.
+describe("a missed-message email's links", () => {
+    let scrolledTo: Element[] = [];
+    const scrollIntoViewBefore = Element.prototype.scrollIntoView;
+
+    beforeEach(() => {
+        // jsdom lays nothing out and has no scrollIntoView, so where the block scrolls to is recorded.
+        scrolledTo = [];
+        Element.prototype.scrollIntoView = function (this: Element): void {
+            scrolledTo.push(this);
+        };
+    });
+
+    afterEach(() => {
+        Element.prototype.scrollIntoView = scrollIntoViewBefore;
+    });
+
+    const notificationsGroup = (): Element | null => document.querySelector("[data-testid='settings-notifications']");
+    const isSettingsOpen = (): boolean => document.querySelector("[data-testid='settings-close']") !== null;
+
+    test("a page opened at a message's link with no thread root opens its conversation landed on the message", async () => {
+        timelineOf(team.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
+        Object.assign(mockConfig, { channelGuid: team.channel_id.toUpperCase(), messageId: 30 });
+        const w = await mountBlock(1200);
+        await settle();
+
+        expect((mockShell!.state as { activeChannelId: string }).activeChannelId).toBe(team.channel_id);
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
+        expect((mockShell!.threads as Record<string, jest.Mock>).openThread).not.toHaveBeenCalled();
+    });
+
+    test("a page opened at Chat settings' Notifications opens the dialog once chat is ready, the Notifications group brought into view", async () => {
+        mockStarting = true;
+        Object.assign(mockConfig, { chatSettingsSection: "notifications" });
+        await mountBlock(1200);
+        expect(isSettingsOpen()).toBe(false);
+
+        (mockShell!.state as { phase: string }).phase = "ready";
+        await settle();
+        await settle();
+
+        expect(isSettingsOpen()).toBe(true);
+        expect(notificationsGroup()).not.toBeNull();
+        expect(scrolledTo).toContain(notificationsGroup());
+    });
+
+    test("any other settings part a link carries opens nothing", async () => {
+        Object.assign(mockConfig, { chatSettingsSection: "sounds" });
+        await mountBlock(1200);
+        await settle();
+
+        expect(isSettingsOpen()).toBe(false);
+    });
+
+    test("only the link's opening is at Notifications: closed and opened again from the sidebar's foot, the dialog opens at its top", async () => {
+        Object.assign(mockConfig, { chatSettingsSection: "notifications" });
+        const w = await mountBlock(1200);
+        await settle();
+        expect(isSettingsOpen()).toBe(true);
+
+        document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
+        await fadeOut();
+        expect(isSettingsOpen()).toBe(false);
+        scrolledTo = [];
+
+        w.findComponent(ChannelSidebarComponent).vm.$emit("settings");
+        await settle();
+
+        expect(isSettingsOpen()).toBe(true);
+        expect(scrolledTo).not.toContain(notificationsGroup());
+    });
+});
+
 // A toast reports on the conversation, so it centres over the conversation's column, not the whole
 // block: with a panel open beside it, a toast over the block would sit off the conversation. The
 // toast's status region is drawn inside that column.

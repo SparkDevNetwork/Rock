@@ -44,10 +44,16 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public long? ThreadRootId { get; set; }
 
         /// <summary>
-        /// Gets or sets the message named by the Message page parameter, which the thread drawer
-        /// scrolls to and flashes when present, or null.
+        /// Gets or sets the message named by the Message page parameter, which the thread drawer,
+        /// or with no thread root the conversation, scrolls to and flashes when present, or null.
         /// </summary>
         public long? MessageId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the part of Chat settings the ChatSettings page parameter names, which
+        /// opens at that part once chat is ready: only "notifications", or null.
+        /// </summary>
+        public string ChatSettingsSection { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether the page narrows the directory, the people

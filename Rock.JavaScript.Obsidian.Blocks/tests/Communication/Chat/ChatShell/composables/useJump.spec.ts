@@ -24,7 +24,7 @@
 // The landings these tests are written to, the frame's in useLandings.partial.ts, reached through
 // useFrameView.partial.ts and mounted in a bare host since the frame lives as long as the block does:
 //
-//   useFrameView(dependencies: { shell, activeChannelId, rootElement, linkedReply, campuses, showNotice }): {
+//   useFrameView(dependencies: { shell, activeChannelId, rootElement, linkedReply, linkedMessage, campuses, showNotice }): {
 //       landingReplyId: Ref<number | null>, landingMessageId: Ref<number | null>,
 //       landOnReply(landing, origin?): Promise<void>,
 //       onJump(messageId, isFromThread): Promise<void>,
@@ -84,8 +84,13 @@ afterEach(() => {
  * The landings over a stand-in shell with real timelines: selecting a conversation puts it on
  * screen and reads its newest page, as the shell's open does, and each older page waits for the
  * test to let it through while it holds them.
+ *
+ * A page opened by a link starts with no conversation on screen, as the page load's first
+ * conversation is still to open: the test opens it with openByLoad, as the load does, putting it on
+ * screen before its newest page has come. A thread whose replies have more before them fetches
+ * nothing older, so a reply it does not hold stays out of reach.
  */
-async function setup(): Promise<{
+async function setup(link: { linkedMessage?: { channelId: string, messageId: number }, linkedReply?: { channelId: string, rootId: number, messageId: number | null }, isThreadLong?: boolean } | null = null): Promise<{
     jump: Frame,
     timelines: ReturnType<typeof createTimelines>,
     active: { value: string | null },
@@ -93,11 +98,15 @@ async function setup(): Promise<{
     namedAtOpen: Array<number | null>,
     olderPages: Array<Deferred<void>>,
     holdOlderPages: () => void,
-    shell: { selectChannel: (channelId: string) => Promise<void> }
+    shell: { selectChannel: (channelId: string) => Promise<void> },
+    notices: string[],
+    openByLoad: (channelId: string) => Promise<void>
 }> {
     const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage });
-    const active = ref<string | null>(channel);
-    await timelines.loadNewest(channel);
+    const active = ref<string | null>(link ? null : channel);
+    if (!link) {
+        await timelines.loadNewest(channel);
+    }
 
     const olderPages: Array<Deferred<void>> = [];
     let isHolding = false;
@@ -133,7 +142,7 @@ async function setup(): Promise<{
             state: reactive({ thread: null as { channelId: string, rootId: number, replies: Array<{ id: number }>, hasMore: boolean } | null }),
             isOpen: (): boolean => false,
             openThread: async (channelId: string, rootId: number): Promise<void> => {
-                shell.threads.state.thread = { channelId, rootId, replies: [1, 2, 3].map(i => ({ id: rootId + i })), hasMore: false };
+                shell.threads.state.thread = { channelId, rootId, replies: [1, 2, 3].map(i => ({ id: rootId + i })), hasMore: link?.isThreadLong === true };
             },
             loadOlderReplies: async () => undefined
         },
@@ -142,15 +151,19 @@ async function setup(): Promise<{
         profile: { state: { card: null } }
     };
 
+    // every toast the frame showed, by its code
+    const notices: string[] = [];
+
     host = mount(defineComponent({
         setup() {
             jump = useFrameView({
                 shell: shallowRef(shell as unknown as ChatShell),
                 activeChannelId: active,
                 rootElement: ref(),
-                linkedReply: null,
+                linkedReply: link?.linkedReply ?? null,
+                linkedMessage: link?.linkedMessage ?? null,
                 campuses: [],
-                showNotice: () => undefined
+                showNotice: notice => notices.push(notice.code)
             });
             return () => h("div");
         }
@@ -169,7 +182,15 @@ async function setup(): Promise<{
         }
     }, { flush: "sync" });
 
-    return { jump, timelines, active, landed, namedAtOpen, olderPages, holdOlderPages: () => isHolding = true, shell };
+    // The page load's open: the conversation is on screen at once, its newest page still to come.
+    const openByLoad = async (channelId: string): Promise<void> => {
+        active.value = channelId;
+        opening = timelines.loadNewest(channelId);
+        await opening;
+        await settle();
+    };
+
+    return { jump, timelines, active, landed, namedAtOpen, olderPages, holdOlderPages: () => isHolding = true, shell, notices, openByLoad };
 }
 
 // #endregion Fixtures
@@ -342,5 +363,95 @@ describe("a landing in a conversation from elsewhere", () => {
         expect(await first).toBe("stop");
         expect(h.jump.landingMessageId.value).toBe(195);
 
+    });
+});
+
+// A link to this page names a message: a missed-message email's button names one in its
+// conversation, and a push's link a reply in its thread. Each lands as the mentions inbox's jump
+// lands, once the conversation the link names is the first to open, and past the pages a landing
+// fetches says the message is too far back, as the jump says it.
+describe("a link to a message", () => {
+    test("lands on it as the page load opens its conversation, saying nothing", async () => {
+        const h = await setup({ linkedMessage: { channelId: channel, messageId: 95 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.landed).toEqual([95]);
+        expect(h.notices).toEqual([]);
+    });
+
+    test("fetches an older page for a message just past the newest", async () => {
+        const h = await setup({ linkedMessage: { channelId: channel, messageId: 85 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.landed).toEqual([85]);
+    });
+
+    test("further back than the pages a landing fetches, stays at the newest and says it is too far back", async () => {
+        const h = await setup({ linkedMessage: { channelId: channel, messageId: 5 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.landed).toEqual([]);
+        expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.notices).toEqual(["mention-too-far-back"]);
+    });
+
+    // A message deleted since the email went, or a reply kept to its thread, is not in the
+    // conversation; it is not too far back either, so the conversation simply opens.
+    test("the conversation does not show, opens the conversation at its newest, saying nothing", async () => {
+        const h = await setup({ linkedMessage: { channelId: channel, messageId: 1000 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.active.value).toBe(channel);
+        expect(h.landed).toEqual([]);
+        expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.notices).toEqual([]);
+    });
+
+    // The page load falls back to another conversation when the linked one cannot open, and a
+    // link never pulls the person off the one they have.
+    test("in a conversation other than the first to open, lands nowhere and opens nothing", async () => {
+        const h = await setup({ linkedMessage: { channelId: otherChannel, messageId: 195 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.active.value).toBe(channel);
+        expect(h.namedAtOpen).toEqual([]);
+        expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.notices).toEqual([]);
+    });
+
+    test("lands once: a later visit to the conversation opens it at its newest", async () => {
+        const h = await setup({ linkedMessage: { channelId: channel, messageId: 95 } });
+        await h.openByLoad(channel);
+
+        await h.shell.selectChannel(otherChannel);
+        await settle();
+        await h.shell.selectChannel(channel);
+        await settle();
+
+        expect(h.landed).toEqual([95]);
+        expect(h.jump.landingMessageId.value).toBeNull();
+    });
+
+    test("to a reply the thread holds, opens the thread landed on it, saying nothing", async () => {
+        const h = await setup({ linkedReply: { channelId: channel, rootId: 40, messageId: 42 } });
+
+        await h.openByLoad(channel);
+
+        expect(h.jump.landingReplyId.value).toBe(42);
+        expect(h.notices).toEqual([]);
+    });
+
+    test("to a reply further back than the pages a landing fetches, opens the thread at its newest and says it is too far back", async () => {
+        const h = await setup({ linkedReply: { channelId: channel, rootId: 40, messageId: 2 }, isThreadLong: true });
+
+        await h.openByLoad(channel);
+
+        expect(h.jump.landingReplyId.value).toBeNull();
+        expect(h.notices).toEqual(["mention-too-far-back"]);
     });
 });

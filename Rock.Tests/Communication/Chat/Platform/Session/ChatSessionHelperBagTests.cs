@@ -263,7 +263,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             // A tap on a thread reply's push opens the page at that reply in its thread.
             var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );
 
-            var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "6f1c2a9e-0000-4000-8000-000000000001", "970", "981" );
+            var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "6f1c2a9e-0000-4000-8000-000000000001", "970", "981", null );
 
             Assert.AreSame( session, box.Session );
             Assert.AreEqual( "Cedar Hill Church", box.OrganizationName );
@@ -281,7 +281,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
 
             foreach ( var malformed in new[] { null, "", " ", "abc", "0", "-5", "1.5", "970abc", "99999999999999999999999" } )
             {
-                var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "6f1c2a9e-0000-4000-8000-000000000001", malformed, malformed );
+                var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "6f1c2a9e-0000-4000-8000-000000000001", malformed, malformed, null );
 
                 Assert.IsNull( box.ThreadRootId, $"'{malformed}' reached the box as a thread root" );
                 Assert.IsNull( box.MessageId, $"'{malformed}' reached the box as a message" );
@@ -294,9 +294,52 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         {
             var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );
 
-            var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "not-a-guid", "970", "981" );
+            var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "not-a-guid", "970", "981", null );
 
             Assert.IsNull( box.ChannelGuid );
+        }
+
+        [TestMethod]
+        public void BuildInitializationBox_LinkToAMessage_CarriesTheChannelAndTheMessageWithNoThreadRoot()
+        {
+            // A missed-message email's button opens the page at a message in its conversation.
+            var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );
+
+            var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", "6f1c2a9e-0000-4000-8000-000000000001", null, "981", null );
+
+            Assert.AreEqual( Guid.Parse( "6f1c2a9e-0000-4000-8000-000000000001" ), box.ChannelGuid );
+            Assert.IsNull( box.ThreadRootId );
+            Assert.AreEqual( 981L, box.MessageId );
+        }
+
+        [TestMethod]
+        public void BuildInitializationBox_LinkToNotificationSettings_CarriesTheSectionInOneSpelling()
+        {
+            // The email's foot opens Chat settings at Notifications. Rock's page parameters are
+            // matched without regard to case, so the value is too, and the chat reads one spelling.
+            var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );
+
+            foreach ( var spelled in new[] { "notifications", "Notifications", "NOTIFICATIONS" } )
+            {
+                var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", null, null, null, spelled );
+
+                Assert.AreEqual( "notifications", box.ChatSettingsSection, $"'{spelled}' did not open Notifications" );
+            }
+        }
+
+        [TestMethod]
+        public void BuildInitializationBox_AnyOtherSettingsSection_IsDropped()
+        {
+            // Only the parts the chat knows are passed on; anything else a link carries, markup
+            // included, never reaches the page, which opens as it would without it.
+            var session = ChatSessionHelper.OpenSession( Adult(), SigningConfig(), _rockContext );
+
+            foreach ( var other in new[] { null, "", " ", "sounds", "privacy", " notifications", "notifications ", "notification", "notifications2", "<script>alert(1)</script>" } )
+            {
+                var box = ChatSessionHelper.BuildInitializationBox( session, "Cedar Hill Church", null, null, null, other );
+
+                Assert.IsNull( box.ChatSettingsSection, $"'{other}' reached the box as a settings section" );
+            }
         }
 
         [TestMethod]
