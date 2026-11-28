@@ -76,6 +76,12 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         public const string SignedInCookieName = "rock_chat_signed_in";
 
+        /// <summary>
+        /// The one part of Chat settings a link may open at, as the ChatSettings page parameter
+        /// and the chat both spell it: Notifications, where a missed-message email is turned off.
+        /// </summary>
+        public const string NotificationsSettingsSection = "notifications";
+
         #endregion Constants
 
         #region Methods
@@ -334,6 +340,13 @@ namespace Rock.Communication.Chat.Platform.Session
             box.ChannelGuid = channelGuid.AsGuidOrNull();
             box.ThreadRootId = ToMessageIdOrNull( threadRoot );
             box.MessageId = ToMessageIdOrNull( message );
+
+            // Only a part the chat knows is passed on, in its one spelling, so nothing else a link
+            // carries ever reaches the page. Rock matches the parameter's name without regard to
+            // case, and the value is matched the same way.
+            box.ChatSettingsSection = string.Equals( chatSettings, NotificationsSettingsSection, StringComparison.OrdinalIgnoreCase )
+                ? NotificationsSettingsSection
+                : null;
 
             return box;
         }
