@@ -239,7 +239,7 @@
 </script>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+    import { computed, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { usePlaceInView } from "../composables/useSeenObserver.partial";
 
     const props = defineProps({
