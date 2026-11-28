@@ -65,7 +65,11 @@ export type Landings = {
      */
     landingMessageId: Ref<number | null>;
 
-    landOnReply: (landing: ReplyLanding, origin?: ThreadOrigin) => Promise<void>;
+    /**
+     * Opens a thread at a reply. Answers "more" when the pages a landing fetches ran out still
+     * looking, so a link can say the reply is too far back; "held" once it landed; "stop" otherwise.
+     */
+    landOnReply: (landing: ReplyLanding, origin?: ThreadOrigin) => Promise<LandingCheck>;
 
     onJump: (messageId: number, isFromThread: boolean) => Promise<void>;
 
@@ -161,7 +165,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
      * closed or replaced meanwhile asks for nothing more and flashes nothing. A reply opened from
      * a list keeps the list to go back to.
      */
-    async function landOnReply(landing: ReplyLanding, origin: ThreadOrigin = null): Promise<void> {
+    async function landOnReply(landing: ReplyLanding, origin: ThreadOrigin = null): Promise<LandingCheck> {
         const thisLanding = beginLanding(landing.channelId);
         // Let go first, and let the drawer see it before landing, so a landing on the reply it
         // last landed on lands again, in the thread already open as in one newly opened.
@@ -172,7 +176,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         await nextTick();
 
         const threads = shell.value.threads;
-        await loadUntilHeld(() => {
+        return loadUntilHeld(() => {
             const thread = threads.state.thread;
             if (thisLanding !== landingCount || thisOpen !== threadOpenCount() || !thread || thread.rootId !== landing.rootId || landing.messageId === null) {
                 return "stop";

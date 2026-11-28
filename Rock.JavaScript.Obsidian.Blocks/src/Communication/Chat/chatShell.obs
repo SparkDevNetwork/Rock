@@ -588,6 +588,7 @@
 
             <!-- The person's own settings, kept mounted so closing plays the dialog's exit. -->
             <ChatSettings :isOpen="isSettingsOpen"
+                          :section="settingsSection"
                           :personAliasGuid="personAliasGuid"
                           :personName="personName"
                           :personPhotoUrl="personPhotoUrl"
@@ -980,6 +981,13 @@
     /** The person's own campus, which the church's campus note in Browse channels names. */
     const personCampusGuid = ref(config.session?.personCampusGuid ?? null);
 
+    /**
+     * The part of Chat settings a link to this page named, which the dialog opens at once chat is
+     * ready: only Notifications, where a missed-message email is turned off. Only that opening is
+     * at it; closed and opened again, the dialog opens at its top.
+     */
+    const settingsSection = ref<"notifications" | null>(config.chatSettingsSection === "notifications" ? "notifications" : null);
+
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
     const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
 
@@ -1062,6 +1070,9 @@
         rootElement,
         linkedReply: config.channelGuid && config.threadRootId
             ? { channelId: config.channelGuid.toLowerCase(), rootId: config.threadRootId, messageId: config.messageId ?? null }
+            : null,
+        linkedMessage: config.channelGuid && !config.threadRootId && config.messageId
+            ? { channelId: config.channelGuid.toLowerCase(), messageId: config.messageId }
             : null,
         campuses,
         showNotice
@@ -1350,6 +1361,20 @@
     // #endregion Functions
 
     // #region Watchers
+
+    // A link to Chat settings opens it once chat is ready, so her settings have been read; a page
+    // refused, or asking a birthdate first, never opens it.
+    watch(() => shell.value.state.phase, phase => {
+        if (phase === "ready" && settingsSection.value) {
+            isSettingsOpen.value = true;
+        }
+    }, { immediate: true });
+
+    watch(isSettingsOpen, isOpen => {
+        if (!isOpen) {
+            settingsSection.value = null;
+        }
+    });
 
     // The start speaks through the chat's one voice, whose regions sit at the root: outside the
     // frame, so they outlive its swap for a refusal's notice, and outside every veil, inert and busy

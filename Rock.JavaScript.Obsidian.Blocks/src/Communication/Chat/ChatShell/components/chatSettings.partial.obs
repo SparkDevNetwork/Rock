@@ -51,7 +51,7 @@
                         @click="isBlockedOpen = true" />
         </SettingGroup>
 
-        <SettingGroup label="Notifications" data-testid="settings-notifications">
+        <SettingGroup ref="notificationsGroup" label="Notifications" data-testid="settings-notifications">
             <SettingRow icon="monitor"
                         title="This browser"
                         :sub="pushRow.sub"
@@ -357,6 +357,15 @@
             default: false
         },
 
+        /**
+         * The group an opening starts at, brought to the top of the dialog as it opens: a link's
+         * Notifications, where a missed-message email is turned off. Null opens at the top.
+         */
+        section: {
+            type: String as PropType<"notifications" | null>,
+            default: null
+        },
+
         /** The person's primary alias, whose own face the identity draws. */
         personAliasGuid: {
             type: String,
@@ -474,6 +483,9 @@
 
     /** The list of blocked people, whose rows focus moves along as one leaves. */
     const blockedList = ref<InstanceType<typeof SettingGroup>>();
+
+    /** The Notifications group, which a link opens the dialog at. */
+    const notificationsGroup = ref<InstanceType<typeof SettingGroup>>();
 
     /** The empty page, which focus lands on once the last person is unblocked. */
     const blockedEmpty = ref<InstanceType<typeof EmptyState>>();
@@ -786,15 +798,19 @@
 
     // #region Watchers
 
-    // Each opening starts on the dialog's own page, with no unblock out.
-    watch(() => props.isOpen, () => {
+    // Each opening starts on the dialog's own page, with no unblock out, at the group it was
+    // opened at once that page is drawn; a dialog mounted open is an opening too.
+    watch(() => props.isOpen, isOpen => {
         unblocking.value = [];
         isBlockedOpen.value = false;
         isStatusOpen.value = false;
         isSoundsOpen.value = false;
         isWordsOpen.value = false;
         wordDraft.value = "";
-    });
+        if (isOpen && props.section === "notifications") {
+            void nextTick(() => (notificationsGroup.value?.$el as HTMLElement | undefined)?.scrollIntoView({ block: "start" }));
+        }
+    }, { immediate: true });
 
     // Leaving the page drops its question.
     watch(isBlockedOpen, () => {

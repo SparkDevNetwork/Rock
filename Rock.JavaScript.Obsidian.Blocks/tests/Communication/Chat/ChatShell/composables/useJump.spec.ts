@@ -183,11 +183,15 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     }, { flush: "sync" });
 
     // The page load's open: the conversation is on screen at once, its newest page still to come.
+    // Settled long enough for a link's landing to fetch the older pages it may, so a test reads
+    // where it ended.
     const openByLoad = async (channelId: string): Promise<void> => {
         active.value = channelId;
         opening = timelines.loadNewest(channelId);
         await opening;
-        await settle();
+        for (let i = 0; i < 5; i++) {
+            await settle();
+        }
     };
 
     return { jump, timelines, active, landed, namedAtOpen, olderPages, holdOlderPages: () => isHolding = true, shell, notices, openByLoad };

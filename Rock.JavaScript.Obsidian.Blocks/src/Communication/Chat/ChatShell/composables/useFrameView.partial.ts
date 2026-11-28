@@ -44,7 +44,8 @@ import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.p
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
-import { Landings, ReplyLanding, useLandings } from "./useLandings.partial";
+import { LandingCheck, Landings, ReplyLanding, useLandings } from "./useLandings.partial";
+import { tooFarBackNotice } from "./useMentions.partial";
 import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
@@ -81,6 +82,12 @@ export type FrameViewDependencies = {
 
     /** The reply a link to this page named, which opens its thread over that conversation once it is the first to open. */
     linkedReply: ReplyLanding | null;
+
+    /**
+     * The message a link to this page named in its conversation, with no thread root, which is
+     * landed on once that conversation is the first to open, as the mentions inbox's jump lands.
+     */
+    linkedMessage: { channelId: string, messageId: number } | null;
 
     /** The church's campuses, from the init box, which Add people's search names. */
     campuses: Array<{ guid: string, name?: string | null }>;
@@ -419,9 +426,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      */
     let linkedReply = dependencies.linkedReply;
 
+    /** The message a link to this page named in its conversation, held as the reply is, until the first conversation opens. */
+    let linkedMessage = dependencies.linkedMessage;
+
     // Made from the drawer's open and close below, which are hoisted, and read by them in turn.
     const landings = useLandings({ shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount: () => threadOpenCount });
-    const { landingReplyId, landOnReply } = landings;
+    const { landingReplyId, landOnReply, landInConversation } = landings;
 
     /** The sidebar laid over the conversation on the Escape stack, under anything opened over it since. */
     const sidebarLayer: EscapeLayer = { takeEscape: () => onSidebarAway() };
@@ -808,6 +818,16 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
+     * Says a link's message is too far back once its landing ran out of the pages it fetches
+     * still looking; the conversation, or the thread, stays at its newest.
+     */
+    async function sayIfTooFarBack(landing: Promise<LandingCheck>): Promise<void> {
+        if (await landing === "more") {
+            dependencies.showNotice(tooFarBackNotice);
+        }
+    }
+
+    /**
      * Lets go of the full view, without moving focus. Open holds Browse's preview to let it go
      * itself, once the room it opens is on screen.
      */
@@ -851,6 +871,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         if (shell.value.state.phase === "starting") {
             shell.value.relink(channelId);
             linkedReply = rootId !== null ? { channelId, rootId, messageId } : null;
+            linkedMessage = null;
             return;
         }
 
@@ -1307,18 +1328,25 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // A link to a reply opens its thread once the conversation it names is the first to open; a
-    // page load that fell back to another conversation, or a person who chose one first, drops it.
-    // Made before the watch below, which would otherwise close the thread this opens.
+    // A link to a reply opens its thread, and a link to a message lands on it in its conversation,
+    // once the conversation it names is the first to open; a page load that fell back to another
+    // conversation, or a person who chose one first, drops it. Past the pages a landing fetches
+    // the link says the message is too far back, as the mentions inbox's jump says it. Made before
+    // the watch below, which would otherwise close the thread this opens.
     watch(activeChannelId, channelId => {
-        const landing = linkedReply;
-        if (!landing || !channelId) {
+        const reply = linkedReply;
+        const message = linkedMessage;
+        if ((!reply && !message) || !channelId) {
             return;
         }
 
         linkedReply = null;
-        if (channelId === landing.channelId) {
-            void landOnReply(landing);
+        linkedMessage = null;
+        if (reply?.channelId === channelId) {
+            void sayIfTooFarBack(landOnReply(reply));
+        }
+        else if (message?.channelId === channelId) {
+            void sayIfTooFarBack(landInConversation(channelId, message.messageId));
         }
     });
 
