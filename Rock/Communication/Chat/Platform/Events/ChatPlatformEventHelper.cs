@@ -499,36 +499,718 @@ namespace Rock.Communication.Chat.Platform.Events
 
         #region Running
 
+        /// <summary>
+        /// Claims this church's events a page at a time, handles each and acknowledges the ones
+        /// that are done, up to <see cref="PagesPerRun"/> pages.
+        /// </summary>
+        /// <param name="rockContext">The context people, channels and the template are read in.</param>
+        /// <param name="client">The process's client to the chat platform.</param>
+        /// <param name="options">Where links go, how times are shown, and the parts a test replaces.</param>
+        /// <returns>What the run did, in counts.</returns>
         internal static RunReport Run( RockContext rockContext, PlatformClient client, DeliveryOptions options )
         {
-            throw new NotImplementedException();
+            var report = new RunReport();
+
+            var templateGuid = Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
+            var template = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == templateGuid );
+
+            if ( template == null )
+            {
+                report.Problem = "Nothing was claimed. The Chat Missed Messages system communication is missing, so no missed chat email can be sent.";
+                report.IsFailure = true;
+                return report;
+            }
+
+            // The church turns these emails off by making the template inactive. Its events are then
+            // not claimed at all, and the platform drops them when they pass their life.
+            if ( template.IsActive != true )
+            {
+                report.Problem = "Nothing was claimed. The Chat Missed Messages system communication is inactive, so missed chat emails are off.";
+                return report;
+            }
+
+            var kinds = new[] { MissedMessagesKind };
+            var seenThisRun = new HashSet<Guid>();
+
+            ForgetOldHandledIds( options.Clock() );
+
+            for ( var page = 0; page < PagesPerRun; page++ )
+            {
+                ClaimedEvents claimed;
+                using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+                {
+                    claimed = client.ClaimEventsAsync( kinds, PlatformClient.MaximumClaim, timeout.Token ).GetAwaiter().GetResult();
+                }
+
+                if ( claimed.Failure != null )
+                {
+                    report.Problem = "The claim failed: " + claimed.Failure + ".";
+                    report.IsFailure = true;
+                    break;
+                }
+
+                report.Claimed += claimed.Events.Count;
+
+                var done = new List<Guid>();
+
+                foreach ( var platformEvent in claimed.Events )
+                {
+                    // An event this process already handled, whose acknowledgement was lost, is
+                    // acknowledged again and nothing more.
+                    if ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || !seenThisRun.Add( platformEvent.EventId ) )
+                    {
+                        report.Repeated++;
+                        done.Add( platformEvent.EventId );
+                        continue;
+                    }
+
+                    var outcome = Handle( rockContext, platformEvent, template, options );
+
+                    switch ( outcome )
+                    {
+                        case EventOutcome.Sent:
+                            report.Sent++;
+                            break;
+
+                        case EventOutcome.NotSent:
+                            report.NotSent++;
+                            break;
+
+                        case EventOutcome.Unhandled:
+                            report.Unhandled++;
+                            continue;
+
+                        default:
+                            report.Failed++;
+                            report.IsFailure = true;
+                            continue;
+                    }
+
+                    // Remembered before the acknowledgement is sent, so a lost one is still known.
+                    _handledUnacknowledged[platformEvent.EventId] = options.Clock();
+                    done.Add( platformEvent.EventId );
+                }
+
+                string ackFailure;
+                using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+                {
+                    ackFailure = client.AckEventsAsync( done, timeout.Token ).GetAwaiter().GetResult();
+                }
+
+                if ( ackFailure != null )
+                {
+                    options.Logger.LogWarning( "Chat events were handled but not acknowledged ({Count}); they come back after their lease and are acknowledged then.", done.Count );
+                    report.Problem = "The acknowledgement failed: " + ackFailure + ".";
+                    report.IsFailure = true;
+                    break;
+                }
+
+                foreach ( var eventId in done )
+                {
+                    _handledUnacknowledged.TryRemove( eventId, out _ );
+                }
+
+                // A short page means the platform holds no more right now.
+                if ( claimed.Events.Count < PlatformClient.MaximumClaim )
+                {
+                    break;
+                }
+            }
+
+            return report;
         }
 
+        /// <summary>
+        /// Forgets the handled ids older than <see cref="HandledMemory"/>, whose events the platform
+        /// has dropped by now whatever became of their acknowledgement.
+        /// </summary>
+        private static void ForgetOldHandledIds( DateTime now )
+        {
+            foreach ( var entry in _handledUnacknowledged )
+            {
+                if ( now - entry.Value > HandledMemory )
+                {
+                    _handledUnacknowledged.TryRemove( entry.Key, out _ );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Forgets every handled id. For tests, which each start from a process that has handled
+        /// nothing.
+        /// </summary>
         internal static void ForgetHandledIds()
         {
             _handledUnacknowledged.Clear();
         }
 
-        internal static MissedPayload ReadMissedPayload( JObject payload )
+        /// <summary>
+        /// Hands one event to what handles its kind.
+        /// </summary>
+        private static EventOutcome Handle( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, DeliveryOptions options )
         {
-            throw new NotImplementedException();
-        }
+            if ( platformEvent.Kind != MissedMessagesKind )
+            {
+                options.Logger.LogWarning( "A chat event of a kind this Rock does not handle was left for the platform to drop: {Kind} {EventId}.", platformEvent.Kind, platformEvent.EventId );
+                return EventOutcome.Unhandled;
+            }
 
-        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> channelNames, string chatPageUrl, TimeZoneInfo timeZone )
-        {
-            throw new NotImplementedException();
-        }
-
-        internal static int AvatarHue( string name )
-        {
-            throw new NotImplementedException();
-        }
-
-        internal static string HslToHex( int hue, double saturation, double lightness )
-        {
-            throw new NotImplementedException();
+            try
+            {
+                return SendMissedEmail( rockContext, platformEvent, template, options );
+            }
+            catch ( Exception exception )
+            {
+                // The exception's own text is not logged, since a mail transport's can quote the
+                // address it was sending to.
+                options.Logger.LogWarning( "A missed chat email failed and comes back after its lease: {EventId} ({ExceptionType}).", platformEvent.EventId, exception.GetType().Name );
+                return EventOutcome.Failed;
+            }
         }
 
         #endregion Running
+
+        #region The missed messages email
+
+        /// <summary>
+        /// Sends the missed messages email one event asks for, or says why none goes.
+        /// </summary>
+        private static EventOutcome SendMissedEmail( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, DeliveryOptions options )
+        {
+            var payload = ReadMissedPayload( platformEvent.Payload );
+            if ( payload == null )
+            {
+                options.Logger.LogWarning( "A missed chat email was not sent: its event could not be read. {EventId}", platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            var recipient = ReadPeople( rockContext, new[] { payload.Person } ).TryGetValue( payload.Person, out var person ) ? person : null;
+
+            var refusal = WhyNotSent( rockContext, recipient );
+            if ( refusal != null )
+            {
+                options.Logger.LogInformation( "A missed chat email was not sent: {Reason}. {EventId}", refusal, platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            // Names only for the people the event lists: the platform has already applied the
+            // sidebar's rule to a group, so someone it leaves out is never named here.
+            var listed = payload.Conversations.SelectMany( c => c.Senders.Concat( c.TitlePeople ) ).Distinct().ToList();
+            var names = ReadPeople( rockContext, listed ).ToDictionary( p => p.Key, p => new ChatName { NickName = p.Value.NickName, LastName = p.Value.LastName } );
+
+            var channelGuids = payload.Conversations.Where( c => c.Kind == "channel" ).Select( c => c.Channel ).Distinct().ToList();
+            var channelNames = rockContext.Set<Group>()
+                .Where( g => channelGuids.Contains( g.Guid ) )
+                .Select( g => new { g.Guid, g.Name } )
+                .ToList()
+                .ToDictionary( g => g.Guid, g => g.Name );
+
+            var email = ComposeMissedEmail( payload, names, channelNames, options.ChatPageUrl, options.TimeZone );
+
+            var mergeFields = new Dictionary<string, object>
+            {
+                ["MissedChat"] = email.ToMergeFields()
+            };
+
+            // Its own checks have been made above, so its logger, which names the person, has
+            // nothing to say.
+            var created = CommunicationHelper.CreateEmailMessage( recipient, mergeFields, template, NullLogger.Instance );
+            if ( !( created?.Message is RockEmailMessage message ) )
+            {
+                options.Logger.LogInformation( "A missed chat email was not sent: it could not be made. {EventId}", platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            PrepareMissedMessage( message, template, options.OrganizationEmail );
+
+            if ( !options.Send( message ) )
+            {
+                options.Logger.LogWarning( "A missed chat email failed and comes back after its lease: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
+            return EventOutcome.Sent;
+        }
+
+        /// <summary>
+        /// Makes the email go to the one person and nowhere else, and leave no copy in Rock.
+        /// </summary>
+        /// <param name="message">The email as made from the template.</param>
+        /// <param name="template">The template.</param>
+        /// <param name="organizationEmail">The organization's address, for a no-reply sender's domain.</param>
+        internal static void PrepareMissedMessage( RockEmailMessage message, SystemCommunication template, string organizationEmail )
+        {
+            // No communication record: Rock's history would keep who wrote to whom and when, a
+            // copy of chat activity outside chat that no one reading chat can see or remove.
+            message.CreateCommunicationRecord = false;
+            message.CreateCommunicationRecordImmediately = false;
+
+            // A copy to anyone the template names would tell them who is writing to this person.
+            message.CCEmails = new List<string>();
+            message.BCCEmails = new List<string>();
+
+            // Replies cannot reach chat, so a template with no sender gets one that says so,
+            // at the organization's own domain so its mail still passes as the church's.
+            if ( template.From.IsNullOrWhiteSpace() )
+            {
+                var at = organizationEmail?.LastIndexOf( '@' ) ?? -1;
+                if ( at > 0 && at < organizationEmail.Length - 1 )
+                {
+                    message.FromEmail = "no-reply@" + organizationEmail.Substring( at + 1 ).Trim();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Why no email goes to this person, or null where one may.
+        /// </summary>
+        /// <returns>A reason without a name in it, or null.</returns>
+        private static string WhyNotSent( RockContext rockContext, Person person )
+        {
+            if ( person == null )
+            {
+                return "the person is not in Rock";
+            }
+
+            if ( person.IsDeceased )
+            {
+                return "the record is deceased";
+            }
+
+            if ( person.RecordStatusValueId.HasValue )
+            {
+                var inactiveGuid = Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid();
+                var inactive = rockContext.Set<DefinedValue>().FirstOrDefault( v => v.Guid == inactiveGuid );
+                if ( inactive != null && person.RecordStatusValueId.Value == inactive.Id )
+                {
+                    return "the record is inactive";
+                }
+            }
+
+            if ( person.Email.IsNullOrWhiteSpace() )
+            {
+                return "the record has no email address";
+            }
+
+            if ( !person.IsEmailActive )
+            {
+                return "the email address is inactive";
+            }
+
+            if ( person.EmailPreference == EmailPreference.DoNotEmail )
+            {
+                return "the record is marked do not email";
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The people behind these aliases, by alias.
+        /// </summary>
+        private static Dictionary<Guid, Person> ReadPeople( RockContext rockContext, IReadOnlyCollection<Guid> aliasGuids )
+        {
+            if ( aliasGuids.Count == 0 )
+            {
+                return new Dictionary<Guid, Person>();
+            }
+
+            var aliases = rockContext.Set<PersonAlias>()
+                .Where( a => aliasGuids.Contains( a.Guid ) )
+                .Select( a => new { a.Guid, a.PersonId } )
+                .ToList();
+
+            var personIds = aliases.Select( a => a.PersonId ).Distinct().ToList();
+            var people = rockContext.Set<Person>()
+                .Where( p => personIds.Contains( p.Id ) )
+                .ToList()
+                .ToDictionary( p => p.Id );
+
+            return aliases
+                .Where( a => people.ContainsKey( a.PersonId ) )
+                .ToDictionary( a => a.Guid, a => people[a.PersonId] );
+        }
+
+        /// <summary>
+        /// Reads a missed messages event, or null where it is not one this Rock can read.
+        /// </summary>
+        /// <param name="payload">The event's payload.</param>
+        /// <returns>The event, or null.</returns>
+        internal static MissedPayload ReadMissedPayload( JObject payload )
+        {
+            var person = ReadGuid( payload?["person"] );
+            if ( !person.HasValue )
+            {
+                return null;
+            }
+
+            var missed = new MissedPayload
+            {
+                Person = person.Value,
+                More = ReadCount( payload["more"] )
+            };
+
+            foreach ( var item in ( payload["conversations"] as JArray ?? new JArray() ).OfType<JObject>().Take( MostConversations ) )
+            {
+                var channel = ReadGuid( item["channel"] );
+                var kind = ( string ) item["kind"];
+                var first = item["first"]?.Type == JTokenType.Integer ? ( long? ) item["first"] : null;
+
+                if ( !channel.HasValue || !first.HasValue || ( kind != "pair" && kind != "group" && kind != "channel" ) )
+                {
+                    continue;
+                }
+
+                missed.Conversations.Add( new MissedConversation
+                {
+                    Channel = channel.Value,
+                    Kind = kind,
+                    First = first.Value,
+                    Root = item["root"]?.Type == JTokenType.Integer ? ( long? ) item["root"] : null,
+                    Messages = Math.Max( 1, ReadCount( item["messages"] ) ),
+                    Mentions = ReadCount( item["mentions"] ),
+                    Senders = ReadGuids( item["senders"] ).Take( MostSenders ).ToList(),
+                    TitlePeople = ReadGuids( item["title_people"] ).Where( g => g != person.Value ).Take( MostTitlePeople ).ToList(),
+                    Others = ReadCount( item["others"] ),
+                    LastAt = ReadTime( item["last_at"] )
+                } );
+            }
+
+            if ( missed.Conversations.Count == 0 )
+            {
+                return null;
+            }
+
+            // Newest first, whatever order they arrived in.
+            missed.Conversations = missed.Conversations
+                .OrderByDescending( c => c.LastAt ?? DateTimeOffset.MinValue )
+                .ToList();
+
+            return missed;
+        }
+
+        /// <summary>
+        /// Writes the email for one event from its people's and channels' names.
+        /// </summary>
+        /// <param name="payload">The event.</param>
+        /// <param name="names">The names of the people the event lists, by alias.</param>
+        /// <param name="channelNames">The names of the channels the event lists, by channel.</param>
+        /// <param name="chatPageUrl">The chat page's absolute address.</param>
+        /// <param name="timeZone">The zone times are shown in.</param>
+        /// <returns>The email.</returns>
+        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> channelNames, string chatPageUrl, TimeZoneInfo timeZone )
+        {
+            var email = new MissedEmail
+            {
+                Heading = "You have unread messages in chat",
+                MoreCount = payload.More,
+                More = payload.More > 0
+                    ? $"And {payload.More} more {Plural( payload.More, "conversation", "conversations" )}. Open chat to see them."
+                    : string.Empty,
+                SettingsLink = AddQuery( chatPageUrl, "ChatSettings=notifications" ),
+                ChatLink = chatPageUrl
+            };
+
+            foreach ( var conversation in payload.Conversations )
+            {
+                email.Conversations.Add( ComposeRow( conversation, names, channelNames, chatPageUrl, timeZone ) );
+            }
+
+            var total = payload.Conversations.Count + payload.More;
+            if ( total > 1 )
+            {
+                email.Subject = $"You have messages in {total} conversations";
+                email.Lead = "These came in while you were away.";
+                return email;
+            }
+
+            var only = payload.Conversations[0];
+            var sender = NameOf( only.Senders.FirstOrDefault(), names )?.FullName ?? "Someone";
+
+            switch ( only.Kind )
+            {
+                case "pair":
+                    var other = NameOf( only.TitlePeople.FirstOrDefault(), names )?.FullName ?? sender;
+                    email.Subject = only.Messages == 1
+                        ? $"{other} sent you a message"
+                        : $"{other} sent you {only.Messages} messages";
+                    email.Lead = $"{other} wrote to you while you were away.";
+                    break;
+
+                case "group":
+                    email.Subject = "New messages in " + GroupSubjectTitle( only, names );
+                    email.Lead = "Your group conversation has new messages.";
+                    break;
+
+                default:
+                    var channel = ChannelName( only, channelNames );
+                    email.Subject = only.Root.HasValue
+                        ? $"{sender} mentioned you in a thread in {channel}"
+                        : $"{sender} mentioned you in {channel}";
+                    email.Lead = "You were mentioned while you were away.";
+                    break;
+            }
+
+            return email;
+        }
+
+        /// <summary>
+        /// One conversation's row.
+        /// </summary>
+        private static MissedRow ComposeRow( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> channelNames, string chatPageUrl, TimeZoneInfo timeZone )
+        {
+            var time = conversation.LastAt.HasValue
+                ? TimeZoneInfo.ConvertTime( conversation.LastAt.Value, timeZone ).ToString( "h:mm tt", CultureInfo.InvariantCulture )
+                : null;
+
+            var link = $"ChannelGuid={conversation.Channel:D}&Message={conversation.First.ToString( CultureInfo.InvariantCulture )}";
+            if ( conversation.Root.HasValue )
+            {
+                link += "&ThreadRoot=" + conversation.Root.Value.ToString( CultureInfo.InvariantCulture );
+            }
+
+            var row = new MissedRow { Link = AddQuery( chatPageUrl, link ), Label = string.Empty };
+            var count = $"{conversation.Messages} new {Plural( conversation.Messages, "message", "messages" )}";
+
+            switch ( conversation.Kind )
+            {
+                case "pair":
+                    var other = NameOf( conversation.TitlePeople.FirstOrDefault(), names ) ?? NameOf( conversation.Senders.FirstOrDefault(), names );
+                    row.Title = other?.FullName ?? "A direct message";
+                    row.Detail = JoinDetail( count, time );
+                    row.FaceKind = "person";
+                    row.Faces.Add( Face( other ) );
+                    break;
+
+                case "group":
+                    var people = conversation.TitlePeople.Select( g => NameOf( g, names ) ).Where( n => n != null ).ToList();
+                    row.Title = GroupRowTitle( people, conversation.Others );
+
+                    var senders = conversation.Senders.Select( g => NameOf( g, names )?.ShortName ).Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
+                    row.Detail = JoinDetail( senders.Count > 0 ? count + " from " + JoinNames( senders ) : count, time );
+                    row.FaceKind = "pair";
+                    // A group's face is two small discs, each with one letter, as in the sidebar.
+                    foreach ( var person in people.Take( 2 ) )
+                    {
+                        var face = Face( person );
+                        face.Initials = FirstLetter( person.ShortName );
+                        row.Faces.Add( face );
+                    }
+
+                    break;
+
+                default:
+                    row.Title = ChannelName( conversation, channelNames );
+                    row.Label = conversation.Root.HasValue ? "Mentioned you in a thread" : "Mentioned you";
+                    row.Detail = JoinDetail( NameOf( conversation.Senders.FirstOrDefault(), names )?.FullName, time );
+                    row.FaceKind = "channel";
+                    break;
+            }
+
+            return row;
+        }
+
+        /// <summary>
+        /// A group's title as the sidebar draws it from its people: "Anna", "Anna and Ben",
+        /// "Anna, Ben and Cara", or "Anna, Ben, Cara, Dee and 2 more".
+        /// </summary>
+        private static string GroupRowTitle( List<ChatName> people, int others )
+        {
+            var labels = people.Select( p => p.ShortName ).Where( n => n.IsNotNullOrWhiteSpace() ).ToList();
+
+            if ( labels.Count == 0 )
+            {
+                return "A group conversation";
+            }
+
+            if ( others > 0 )
+            {
+                return string.Join( ", ", labels ) + $" and {others} more";
+            }
+
+            return JoinNames( labels );
+        }
+
+        /// <summary>
+        /// A group's title cut short for a subject line: two names, and the rest counted.
+        /// </summary>
+        private static string GroupSubjectTitle( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names )
+        {
+            var labels = conversation.TitlePeople
+                .Select( g => NameOf( g, names )?.ShortName )
+                .Where( n => n.IsNotNullOrWhiteSpace() )
+                .ToList();
+
+            if ( labels.Count == 0 )
+            {
+                return "a group conversation";
+            }
+
+            var rest = labels.Count - 2 + conversation.Others;
+            if ( rest <= 0 )
+            {
+                return JoinNames( labels );
+            }
+
+            return string.Join( ", ", labels.Take( 2 ) ) + $" and {rest} {Plural( rest, "other", "others" )}";
+        }
+
+        /// <summary>
+        /// A channel's name from Rock, or a stand-in where its group is gone.
+        /// </summary>
+        private static string ChannelName( MissedConversation conversation, IReadOnlyDictionary<Guid, string> channelNames )
+        {
+            return channelNames.TryGetValue( conversation.Channel, out var name ) && name.IsNotNullOrWhiteSpace() ? name : "a chat channel";
+        }
+
+        /// <summary>
+        /// The face for a person: initials on the colour chat gives their name.
+        /// </summary>
+        private static MissedFace Face( ChatName name )
+        {
+            var fullName = name?.FullName ?? string.Empty;
+            var hue = AvatarHue( fullName );
+
+            return new MissedFace
+            {
+                Initials = Initials( name ),
+                Background = HslToHex( hue, FaceSaturation, FaceLightness ),
+                Color = HslToHex( hue, FaceTextSaturation, FaceTextLightness )
+            };
+        }
+
+        /// <summary>
+        /// A name's initials, the first letter of each part it has.
+        /// </summary>
+        private static string Initials( ChatName name )
+        {
+            if ( name == null )
+            {
+                return "?";
+            }
+
+            var initials = FirstLetter( name.NickName ) + FirstLetter( name.LastName );
+
+            return initials.Length > 0 ? initials : "?";
+        }
+
+        /// <summary>
+        /// A word's first letter, upper case, whole even where it takes two characters.
+        /// </summary>
+        private static string FirstLetter( string word )
+        {
+            var trimmed = ( word ?? string.Empty ).Trim();
+
+            return trimmed.Length == 0 ? string.Empty : StringInfo.GetNextTextElement( trimmed ).ToUpper( CultureInfo.InvariantCulture );
+        }
+
+        /// <summary>
+        /// The hue chat gives a name, by the same FNV-1a over its code points as the chat page.
+        /// </summary>
+        /// <param name="name">The name as chat shows it.</param>
+        /// <returns>A hue from 0 to 359.</returns>
+        internal static int AvatarHue( string name )
+        {
+            var trimmed = ( name ?? string.Empty ).Trim();
+            var hash = 2166136261u;
+
+            for ( var i = 0; i < trimmed.Length; i++ )
+            {
+                int codePoint = trimmed[i];
+                if ( char.IsHighSurrogate( trimmed[i] ) && i + 1 < trimmed.Length && char.IsLowSurrogate( trimmed[i + 1] ) )
+                {
+                    codePoint = char.ConvertToUtf32( trimmed[i], trimmed[i + 1] );
+                    i++;
+                }
+
+                hash = unchecked( ( hash ^ ( uint ) codePoint ) * 16777619u );
+            }
+
+            return ( int ) ( hash % 360 );
+        }
+
+        /// <summary>
+        /// A colour as a hex value, from hue, saturation and lightness.
+        /// </summary>
+        internal static string HslToHex( int hue, double saturation, double lightness )
+        {
+            var chroma = ( 1 - Math.Abs( 2 * lightness - 1 ) ) * saturation;
+            var sector = hue / 60.0;
+            var x = chroma * ( 1 - Math.Abs( sector % 2 - 1 ) );
+
+            double r = 0, g = 0, b = 0;
+            if ( sector < 1 ) { r = chroma; g = x; }
+            else if ( sector < 2 ) { r = x; g = chroma; }
+            else if ( sector < 3 ) { g = chroma; b = x; }
+            else if ( sector < 4 ) { g = x; b = chroma; }
+            else if ( sector < 5 ) { r = x; b = chroma; }
+            else { r = chroma; b = x; }
+
+            var m = lightness - chroma / 2;
+
+            int Channel( double value ) => ( int ) Math.Round( ( value + m ) * 255 );
+
+            return string.Format( CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", Channel( r ), Channel( g ), Channel( b ) );
+        }
+
+        #endregion The missed messages email
+
+        #region Wire and words
+
+        private static ChatName NameOf( Guid aliasGuid, IReadOnlyDictionary<Guid, ChatName> names )
+        {
+            return aliasGuid != Guid.Empty && names.TryGetValue( aliasGuid, out var name ) ? name : null;
+        }
+
+        private static string JoinNames( IReadOnlyList<string> names )
+        {
+            if ( names.Count <= 1 )
+            {
+                return names.FirstOrDefault() ?? string.Empty;
+            }
+
+            return string.Join( ", ", names.Take( names.Count - 1 ) ) + " and " + names[names.Count - 1];
+        }
+
+        private static string JoinDetail( string first, string time )
+        {
+            return string.Join( " · ", new[] { first, time }.Where( part => part.IsNotNullOrWhiteSpace() ) );
+        }
+
+        private static string Plural( int count, string one, string many )
+        {
+            return count == 1 ? one : many;
+        }
+
+        private static string AddQuery( string url, string query )
+        {
+            var page = url ?? string.Empty;
+
+            return page + ( page.Contains( "?" ) ? "&" : "?" ) + query;
+        }
+
+        private static Guid? ReadGuid( JToken token )
+        {
+            return token != null && token.Type == JTokenType.String && Guid.TryParse( ( string ) token, out var parsed ) ? parsed : ( Guid? ) null;
+        }
+
+        private static IEnumerable<Guid> ReadGuids( JToken token )
+        {
+            return ( token as JArray ?? new JArray() ).Select( ReadGuid ).Where( g => g.HasValue ).Select( g => g.Value ).Distinct();
+        }
+
+        private static int ReadCount( JToken token )
+        {
+            return token != null && token.Type == JTokenType.Integer ? Math.Max( 0, ( int ) token ) : 0;
+        }
+
+        private static DateTimeOffset? ReadTime( JToken token )
+        {
+            var value = token != null && token.Type == JTokenType.String ? ( string ) token : null;
+
+            return value != null && DateTimeOffset.TryParse( value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed ) ? parsed : ( DateTimeOffset? ) null;
+        }
+
+        #endregion Wire and words
     }
 }
