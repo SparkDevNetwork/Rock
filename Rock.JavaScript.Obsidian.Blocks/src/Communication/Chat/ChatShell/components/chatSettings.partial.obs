@@ -71,7 +71,7 @@
                             data-testid="admin-reads-empty" />
                 <template v-else>
                     <SettingRow v-for="read in adminReads.reads"
-                                :key="`${read.reader.person_alias_guid}/${read.channel_id}`"
+                                :key="`${read.reader_alias}/${read.channel_id}`"
                                 :title="readerName(read)"
                                 :sub="readWhere(read)"
                                 data-testid="admin-read-row">

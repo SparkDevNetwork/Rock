@@ -296,8 +296,15 @@ export type DirectoryRow = {
  * by the name it had then, and when.
  */
 export type AdminRead = {
-    /** The administrator who read it; their alias is also the page cursor's middle key. */
+    /** The administrator who read it, named from their primary row, so a merge names the survivor. */
     reader: ChatPerson;
+
+    /**
+     * The alias the read was recorded under, which with the room keys the row and which the
+     * platform orders by, so it is the page cursor's middle key; it differs from the reader's
+     * alias once their aliases were merged.
+     */
+    reader_alias: string;
     channel_id: string;
     channel_name: string | null;
     read_at: string;
