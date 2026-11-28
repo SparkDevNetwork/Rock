@@ -1040,8 +1040,12 @@ describe("the Notifications group", () => {
         const options = channels.findAll("[role='radio']");
         expect(options.map(option => plain(option.text()))).toEqual(["All messages", "Mentions only"]);
         expect(options.map(option => option.attributes("aria-checked"))).toEqual(["true", "false"]);
+        // The line that changes with the choice and the fixed line on what the default reaches are
+        // two parts, each with its own name.
         expect(channels.findAll("[data-testid='channels-caption']").map(line => plain(line.text()))).toEqual([
-            "Every new message, unless a channel is set to less.",
+            "Every new message, unless a channel is set to less."
+        ]);
+        expect(channels.findAll("[data-testid='channels-scope']").map(line => plain(line.text()))).toEqual([
             "Direct messages keep their own setting. A channel you set yourself keeps its own."
         ]);
 
