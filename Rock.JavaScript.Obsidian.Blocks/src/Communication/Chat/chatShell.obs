@@ -56,6 +56,7 @@
                                 @status="onStatusChoice"
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
+                                @searchMessages="openSearch('sidebar', $event)"
                                 @settings="isSettingsOpen = true"
                                 @retry="shell.channels.retryLoad">
                     <template #veil>
@@ -114,6 +115,8 @@
                                 :notifyMode="activeRow?.notify_mode ?? null"
                                 :isStarred="!!activeRow?.is_favorite"
                                 :isEmpty="!activeChannelId"
+                                :isSearchOffered="!!activeChannelId"
+                                :isSearchOpen="panelKind === 'search'"
                                 :isThreadsOffered="!!activeChannelId"
                                 :isMembersOffered="isMembersOffered"
                                 :isMembersOpen="panelKind === 'members'"
@@ -121,6 +124,7 @@
                                 :isPinsOffered="!!activeChannelId"
                                 :isPinsOpen="panelKind === 'pins'"
                                 :isSidebarFolded="sidebarFold === 'folded'"
+                                @search="openSearch('header')"
                                 @threads="onListPanel('threads')"
                                 @pins="onListPanel('pins')"
                                 @members="onListPanel('members')"
@@ -420,6 +424,25 @@
                                       @dismissRemoval="shell.members.dismissRemoval"
                                       @close="closePanel" />
 
+                        <SearchPanel v-else-if="shownList === 'search'"
+                                     :search="shell.search.state"
+                                     :isConversationOpen="!!activeChannelId"
+                                     :conversationTitle="activeTitle"
+                                     :isChannel="activeKind === 'channel'"
+                                     :roomTitles="roomTitles"
+                                     :roomKinds="roomKinds"
+                                     :searchPeople="shell.directMessages.search"
+                                     @query="shell.search.setQuery"
+                                     @run="shell.search.run"
+                                     @scope="shell.search.setScope"
+                                     @from="shell.search.setFrom"
+                                     @date="shell.search.setDate"
+                                     @open="onSearchOpen"
+                                     @loadMore="shell.search.loadMore"
+                                     @widen="shell.search.setScope('all')"
+                                     @refresh="shell.search.refresh"
+                                     @close="closePanel" />
+
                         <ThreadDrawer v-else-if="shownList === 'thread' && drawnThread"
                                       :key="drawnThread.rootId"
                                       :root="drawnThread.root"
@@ -431,7 +454,7 @@
                                       :isChannel="threadKind === 'channel'"
                                       :isDirectMessage="threadKind === 'person'"
                                       :isFromList="threadOrigin !== null"
-                                      :listTitle="threadOrigin === 'activity' ? 'Activity' : 'Threads'"
+                                      :listTitle="threadOrigin === 'activity' ? 'Activity' : threadOrigin === 'search' ? 'Search' : 'Threads'"
                                       :hasMore="drawnThread.hasMore"
                                       :isLoading="drawnThread.isLoading"
                                       :error="drawnThread.error"
@@ -935,6 +958,7 @@
     import PinsPanel from "./ChatShell/components/pinsPanel.partial.obs";
     import { canPinIn } from "./ChatShell/composables/useMessageActions.partial";
     import MembersPanel from "./ChatShell/components/membersPanel.partial.obs";
+    import SearchPanel from "./ChatShell/components/searchPanel.partial.obs";
     import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
     import RemoveMember from "./ChatShell/components/removeMember.partial.obs";
@@ -1093,6 +1117,7 @@
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation,
+        openSearch, onSearchOpen,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
