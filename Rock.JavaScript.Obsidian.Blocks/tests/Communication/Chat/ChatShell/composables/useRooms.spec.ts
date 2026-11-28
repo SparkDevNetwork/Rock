@@ -274,7 +274,7 @@ describe("the directory", () => {
         s.rooms.openDirectory();
 
         expect(s.directoryCalls.map(c => c.request)).toEqual([
-            { query: null, campusId: null, wholeChurch: false, notJoined: false, after: null, limit: directoryPageSize }
+            { query: null, campusId: null, wholeChurch: false, notJoined: false, isPrivate: false, after: null, limit: directoryPageSize }
         ]);
         expect(s.rooms.state.directory).toEqual(expect.objectContaining({ isOpen: true, isLoading: true, rows: [] }));
 
@@ -1598,5 +1598,103 @@ describe("the doors once stopped", () => {
         await s.rooms.rename(group, "Hike crew");
         expect(s.leaveCalls).toHaveLength(1);
         expect(s.renameCalls).toHaveLength(1);
+    });
+});
+
+// A Chat Administrator's Private option lists the church's private channels instead of its public
+// ones; a private channel they are not in waits for their Read before Browse reads anything of it,
+// and once Read, or read before, it is read as a public preview is.
+describe("private channels for a Chat Administrator", () => {
+    const elders = "c0000005-0000-4000-8000-000000000000";
+    const staffCare = "c0000006-0000-4000-8000-000000000000";
+
+    /** A private channel's row as the private list answers it: not joined, refused not_member, its read if any. */
+    function privateRow(channelId: string, name: string, extra: Partial<DirectoryRow> = {}): DirectoryRow {
+        return directoryRow(channelId, name, { can_post_code: "authz.not_member", admin_read_at: null, ...extra });
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("Private asks for the private list at once, and not for rooms not joined", async () => {
+        const s = setup();
+        await opened(s, rows(2));
+
+        s.rooms.setShow("private");
+
+        expect(s.directoryCalls[1].request).toEqual(expect.objectContaining({ isPrivate: true, notJoined: false }));
+        expect(s.rooms.state.directory.show).toBe("private");
+
+        s.rooms.setShow("all");
+        expect(s.directoryCalls[2].request).toEqual(expect.objectContaining({ isPrivate: false, notJoined: false }));
+    });
+
+    test("a fresh visit, and Clear filters, go back to the public list", async () => {
+        const s = setup();
+        await opened(s, rows(2));
+        s.rooms.setShow("private");
+
+        s.rooms.clearFilters();
+        expect(s.directoryCalls[2].request).toEqual(expect.objectContaining({ isPrivate: false }));
+
+        s.rooms.setShow("private");
+        s.rooms.openDirectory();
+        expect(s.directoryCalls[s.directoryCalls.length - 1].request).toEqual(expect.objectContaining({ isPrivate: false }));
+    });
+
+    test("a private channel the person is not in and never read is gated; one read before, joined or public is not", async () => {
+        const s = setup();
+        await opened(s, [
+            privateRow(elders, "elders"),
+            privateRow(staffCare, "staff-care", { admin_read_at: "2026-11-21T16:02:00Z" }),
+            directoryRow(team, "Tech Team", { is_member: true }),
+            directoryRow(volunteers, "Volunteers", { can_post_code: "authz.join_required" })
+        ]);
+
+        expect(s.rooms.isPreviewGated(elders)).toBe(true);
+        expect(s.rooms.isPreviewGated(staffCare)).toBe(false);
+        expect(s.rooms.isPreviewGated(team)).toBe(false);
+        expect(s.rooms.isPreviewGated(volunteers)).toBe(false);
+        // a room the list does not hold is not Browse's to gate; the platform answers for it
+        expect(s.rooms.isPreviewGated(outreach)).toBe(false);
+    });
+
+    test("a Read that lands opens the gate and keeps its time, through a page read again", async () => {
+        const s = setup();
+        await opened(s, [privateRow(elders, "elders")]);
+
+        s.rooms.adminRead(elders, "2026-11-28T21:14:00Z");
+
+        expect(s.rooms.isPreviewGated(elders)).toBe(false);
+        expect(s.rooms.state.adminReads).toEqual({ [elders]: "2026-11-28T21:14:00Z" });
+
+        s.rooms.setShow("private");
+        s.directoryCalls[1].answer.resolve(page([privateRow(elders, "elders")]));
+        await settle();
+        expect(s.rooms.isPreviewGated(elders)).toBe(false);
+    });
+
+    test("a Read the platform recorded no time for, the room being open to the person already, still opens the gate", async () => {
+        const s = setup();
+        await opened(s, [privateRow(elders, "elders")]);
+
+        s.rooms.adminRead(elders, null);
+
+        expect(s.rooms.isPreviewGated(elders)).toBe(false);
+        expect(s.rooms.state.adminReads).toEqual({ [elders]: null });
+    });
+
+    test("a private room opened from its row never gets a stand-in sidebar row", async () => {
+        const s = setup();
+        await opened(s, [privateRow(elders, "elders", { admin_read_at: "2026-11-21T16:02:00Z" })]);
+
+        s.rooms.previewRoom(elders);
+
+        expect(s.channels.rows).toEqual([]);
     });
 });

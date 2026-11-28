@@ -471,3 +471,66 @@ describe("in the preview's footer", () => {
         expect(document.activeElement).toBe(elsewhere);
     });
 });
+
+// A private channel a Chat Administrator is not in has nothing to join: the footer says what the
+// room is until their Read, then that they read it as an administrator and since when. Opened in
+// the conversation's place, from the inbox, its facts carry no time, so it says no date.
+describe("a private channel read by a Chat Administrator", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date(2026, 10, 28, 15, 0));
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("before the Read, the footer names the room private and how people come to be in it, with no button", () => {
+        const w = mountBar({ kind: "idle" }, { place: "preview", name: "elders", isPrivate: true, isRead: false });
+
+        const bar = w.get("[data-testid='join-bar']");
+        expect(bar.attributes("data-state")).toBe("private");
+        expect(w.get("[data-testid='join-bar-title']").text()).toBe("Private channel");
+        expect(w.get("[data-testid='join-bar-text']").text()).toBe("A leader adds people to this channel.");
+        expect(w.findAll("button")).toHaveLength(0);
+        expect(w.findComponent(Icon).props("name")).toBe("lock");
+    });
+
+    test("once read, it says the person reads it as a Chat Administrator, can't post, and when they first read it", () => {
+        const w = mountBar({ kind: "idle" }, { place: "preview", name: "elders", isPrivate: true, isRead: true, readAt: new Date(2026, 10, 28, 14, 14).toISOString() });
+
+        expect(w.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
+        expect(w.get("[data-testid='join-bar-title']").text()).toBe("Reading as a Chat Administrator");
+        expect(w.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post. First read today at 2:14 PM.");
+        expect(w.findAll("button")).toHaveLength(0);
+    });
+
+    test("a first read on an earlier day says the day", () => {
+        const w = mountBar({ kind: "idle" }, { place: "preview", name: "elders", isPrivate: true, isRead: true, readAt: new Date(2026, 10, 21, 9, 2).toISOString() });
+
+        expect(w.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post. First read on November 21 at 9:02 AM.");
+    });
+
+    test("a Read that recorded no time says no date", () => {
+        const w = mountBar({ kind: "idle" }, { place: "preview", name: "elders", isPrivate: true, isRead: true, readAt: null });
+
+        expect(w.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post.");
+    });
+
+    test("in the conversation's place it says the same, with no date and no Join", () => {
+        const w = mountBar({ kind: "idle" }, { name: "elders", isPrivate: true });
+
+        const bar = w.get("[data-testid='join-bar']");
+        expect(bar.attributes("data-state")).toBe("adminReading");
+        expect(w.get("[data-testid='join-bar-title']").text()).toBe("Reading as a Chat Administrator");
+        expect(w.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post.");
+        expect(w.find("[data-testid='join-channel']").exists()).toBe(false);
+    });
+
+    test("a public channel's bar is unchanged", () => {
+        const w = mountBar({ kind: "idle" }, { place: "preview" });
+
+        expect(w.get("[data-testid='join-bar']").attributes("data-state")).toBe("preview");
+        expect(w.find("[data-testid='join-channel']").exists()).toBe(true);
+    });
+});

@@ -1274,3 +1274,171 @@ describe("under reduced motion", () => {
         expect(rules().some(r => /\.chat-fd-preview/.test(r.selector))).toBe(false);
     });
 });
+
+// A Chat Administrator's Browse gains a third option, Private: the church's private channels with a
+// lock mark, under a note saying who sees them. Opening one they are not in shows its summary with
+// the gate in the feed's place, and the footer says what the room is; anyone else sees today's
+// directory, unchanged.
+describe("private channels, for a Chat Administrator", () => {
+    const elders = room({ channel_id: "c0000005-0000-4000-8000-000000000000", name: "elders", description: "Elder board planning and prayer.", campus_id: downtown.guid, member_count: 9, can_post_code: "authz.not_member", admin_read_at: null });
+    const staffCare = room({ channel_id: "c0000006-0000-4000-8000-000000000000", name: "staff-care", member_count: 14, can_post_code: "authz.not_member", admin_read_at: "2026-11-21T16:02:00Z" });
+    const praise = room({ channel_id: "c0000007-0000-4000-8000-000000000000", name: "worship-team", member_count: 22, is_member: true, admin_read_at: null });
+
+    /** Browse showing the private list, as useRooms holds it. */
+    function privateDirectory(): DirectoryState {
+        return directory({ show: "private", rows: [elders, staffCare, praise], total: 3 });
+    }
+
+    /** The preview's read as the shell holds it: gated, its Read on its way, refused, or open. */
+    function previewRead(channelId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+        return { channelId, isLoading: false, error: null, isGated: true, ...overrides };
+    }
+
+    test("offers Private only to a Chat Administrator", () => {
+        const plain = mountDirectory();
+        expect(plain.findAll("[data-testid='directory-show-option']").map(option => option.text())).toEqual(["All", "Not joined"]);
+        plain.unmount();
+
+        const admin = mountDirectory({ isChatAdministrator: true });
+        expect(admin.findAll("[data-testid='directory-show-option']").map(option => option.text())).toEqual(["All", "Not joined", "Private"]);
+
+        admin.get("[data-testid='directory-show-option'][data-value='private']").trigger("click");
+        expect(admin.emitted("show")).toEqual([["private"]]);
+    });
+
+    test("the private list says what it lists and who sees it, and counts private channels", () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory() });
+
+        expect(w.get("[data-testid='directory-subtitle']").text()).toBe("Private channels at Cedar Hill Church");
+        expect(w.get("[data-testid='directory-private-note']").text()).toBe("Only Chat Administrators see private channels here. Direct messages are never listed.");
+        expect(w.get("[data-testid='directory-count']").text()).toBe("3 private channels");
+    });
+
+    test("the public list keeps its own words, and no note", () => {
+        const w = mountDirectory({ isChatAdministrator: true });
+
+        expect(w.get("[data-testid='directory-subtitle']").text()).toBe("Public channels at Cedar Hill Church");
+        expect(w.find("[data-testid='directory-private-note']").exists()).toBe(false);
+        expect(w.get("[data-testid='directory-count']").text()).toBe("3 channels");
+    });
+
+    test("each private row draws a lock and says Private before its campus and count; the joined check as today", () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory() });
+
+        const row = rowOf(w, elders.channel_id);
+        expect(row.getComponent(ChannelMark).props("isPublic")).toBe(false);
+        expect(row.findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Private", "Downtown Campus", "9 members"]);
+        expect(rowOf(w, praise.channel_id).find("[data-testid='directory-row-joined']").exists()).toBe(true);
+    });
+
+    test("a private channel never read shows its summary and the gate in the feed's place, its footer naming the room private", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: previewRead(elders.channel_id),
+            slots: { feed: "<div data-testid='the-feed'>messages</div>" }
+        });
+
+        const preview = w.get("[data-testid='directory-preview']");
+        expect(preview.get("[data-testid='directory-preview-name']").text()).toBe("elders");
+        expect(preview.get("[data-testid='directory-preview-summary']").getComponent(ChannelMark).props("isPublic")).toBe(false);
+        expect(preview.find("[data-testid='the-feed']").exists()).toBe(false);
+
+        const gate = preview.get("[data-testid='admin-read-gate']");
+        expect(gate.text()).toContain("Read elders as a Chat Administrator?");
+        expect(gate.text()).toContain("You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told.");
+        expect(gate.get("[data-testid='admin-read']").text()).toBe("Read channel");
+
+        const bar = preview.getComponent(JoinBar);
+        expect(bar.props("isPrivate")).toBe(true);
+        expect(bar.props("isRead")).toBe(false);
+    });
+
+    test("Read asks the shell to read the room previewed, once, held while it is out", async () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory(), previewId: elders.channel_id, previewRead: previewRead(elders.channel_id) });
+
+        await w.get("[data-testid='admin-read']").trigger("click");
+        expect(w.emitted("read")).toEqual([[elders.channel_id]]);
+
+        await w.setProps({ previewRead: previewRead(elders.channel_id, { isLoading: true }) });
+        const button = w.get("[data-testid='admin-read']");
+        expect(button.text()).toBe("Opening");
+        expect(button.attributes("aria-busy")).toBe("true");
+        await button.trigger("click");
+        expect(w.emitted("read")).toHaveLength(1);
+    });
+
+    test("a refusal says the server's sentence under the gate's words, with no way to ask again", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: previewRead(elders.channel_id, { error: { code: "authz.not_administrator", severity: "permission", text: "Only Chat Administrators can read private channels they aren't in." } })
+        });
+
+        const gate = w.get("[data-testid='admin-read-gate']");
+        expect(gate.get("[data-testid='admin-read-error']").text()).toBe("Only Chat Administrators can read private channels they aren't in.");
+        expect(gate.find("[data-testid='admin-read']").exists()).toBe(false);
+    });
+
+    test("a Read that did not reach the platform says so and keeps Read, which asks again", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: previewRead(elders.channel_id, { error: { code: "rpc.transport", severity: "failed" } })
+        });
+
+        expect(w.get("[data-testid='admin-read-error']").text()).not.toBe("");
+        expect(w.get("[data-testid='admin-read']").text()).toBe("Read channel");
+    });
+
+    test("a room read before opens to its feed, its footer saying who reads it and since when", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: staffCare.channel_id,
+            previewRead: { channelId: staffCare.channel_id, isLoading: false, error: null },
+            slots: { feed: "<div data-testid='the-feed'>messages</div>" }
+        });
+
+        expect(w.find("[data-testid='admin-read-gate']").exists()).toBe(false);
+        expect(w.get("[data-testid='the-feed']").text()).toBe("messages");
+        const bar = w.getComponent(JoinBar);
+        expect(bar.props("isPrivate")).toBe(true);
+        expect(bar.props("isRead")).toBe(true);
+        expect(bar.props("readAt")).toBe("2026-11-21T16:02:00Z");
+    });
+
+    test("a Read landed this session counts as read, with the time it recorded", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: { channelId: elders.channel_id, isLoading: true, error: null },
+            adminReads: { [elders.channel_id]: "2026-11-28T21:14:00Z" }
+        });
+
+        const bar = w.getComponent(JoinBar);
+        expect(bar.props("isRead")).toBe(true);
+        expect(bar.props("readAt")).toBe("2026-11-28T21:14:00Z");
+    });
+
+    test("a private room the person is in previews as any room they are in", () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory(), previewId: praise.channel_id, previewRead: { channelId: praise.channel_id, isLoading: false, error: null } });
+
+        const bar = w.getComponent(JoinBar);
+        expect(bar.props("isPrivate")).toBe(false);
+        expect(bar.props("isMember")).toBe(true);
+    });
+
+    test("an empty private list says there are none to read", () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: directory({ show: "private", rows: [], total: 0, emptyKind: "none" }) });
+
+        const empty = w.get("[data-testid='directory-empty']");
+        expect(empty.text()).toContain("No private channels");
+        expect(empty.text()).not.toContain("opens channels to everyone");
+    });
+});
+

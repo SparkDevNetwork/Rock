@@ -28,7 +28,7 @@ import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composa
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
-import { messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
+import { isRefusedForGood, messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
 import { FakeRequest, limits as attachmentLimits, nextUpload } from "./attachmentFakes";
 import { asOf, away, busy, createChannelFake, createLockFake, dmPreview, nothing, online, pgTime, readerPerson, serverNow, statusSaveFailures, typingRow } from "./statusShapes";
 
@@ -149,6 +149,10 @@ function build(options: {
     channelReads: string[],
     channelFacts: Record<string, unknown>,
     directoryCalls: Array<Record<string, unknown>>,
+    directoryAnswer: { value: unknown },
+    adminReadCalls: Array<Record<string, unknown>>,
+    adminReadAnswer: { value: { status: number, body: unknown } },
+    adminListCalls: Array<Record<string, unknown>>,
     sendRefusals: { value: Array<{ status: number, body: unknown }> },
     personCalls: Array<Record<string, unknown>>,
     personAnswer: { value: { status: number, body: unknown } },
@@ -222,6 +226,13 @@ function build(options: {
     const channelReads: string[] = [];
     const channelFacts: Record<string, unknown> = {};
     const directoryCalls: Array<Record<string, unknown>> = [];
+    // What every directory page answers; none by default.
+    const directoryAnswer: { value: unknown } = { value: { channels: [], total: 0 } };
+    // Every Read of a private channel asked, and what each answers: by default a first read recorded now.
+    const adminReadCalls: Array<Record<string, unknown>> = [];
+    const adminReadAnswer: { value: { status: number, body: unknown } } = { value: { status: 200, body: { read_at: "2026-11-28T21:14:00Z" } } };
+    // Every page of the administrators' reads asked; each answers with none.
+    const adminListCalls: Array<Record<string, unknown>> = [];
     // Refusals the next sends answer, in order, before the sends that post.
     const sendRefusals: { value: Array<{ status: number, body: unknown }> } = { value: [] };
     // What chat_get_person answers next, and every call it was asked.
@@ -443,7 +454,15 @@ function build(options: {
             }
             if (url.endsWith("/rest/v1/rpc/chat_list_directory")) {
                 directoryCalls.push(body);
-                return fakeResponse(200, { channels: [], total: 0 });
+                return fakeResponse(200, directoryAnswer.value);
+            }
+            if (url.endsWith("/rest/v1/rpc/chat_read_as_administrator")) {
+                adminReadCalls.push(body);
+                return fakeResponse(adminReadAnswer.value.status, adminReadAnswer.value.body);
+            }
+            if (url.endsWith("/rest/v1/rpc/chat_list_admin_reads")) {
+                adminListCalls.push(body);
+                return fakeResponse(200, { reads: [] });
             }
             if (url.endsWith("/rest/v1/rpc/chat_set_prefs")) {
                 prefsCalls.push(body);
@@ -530,7 +549,7 @@ function build(options: {
 
     return {
         shell, history, saves, joined, removed, stored, topics, counts, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
-        channelReads, channelFacts, directoryCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
+        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, adminListCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
@@ -7424,5 +7443,140 @@ describe("Mark unread in the open conversation", () => {
         personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
 
         expect(h.shell.channels.rowOf(channelA)?.mention_count).toBe(1);
+    });
+});
+
+// A Chat Administrator reads a private channel they are not in only after one explicit Read: until
+// then Browse's preview reads nothing of it, whatever asks for the preview, and the Read is the one
+// call that opens it, after which the room is read as any preview is.
+describe("a Chat Administrator's Read of a private channel", () => {
+    const elders = "c0000e01-0000-4000-8000-000000000000";
+    const readBefore = "c0000e02-0000-4000-8000-000000000000";
+
+    /** A private channel's row as the private list answers it. */
+    function privateRow(channelId: string, name: string, adminReadAt: string | null): Record<string, unknown> {
+        return {
+            channel_id: channelId, name, icon_url: null, campus_id: null, is_member: false, can_post_code: "authz.not_member",
+            description: null, group_type_name: "Elders", member_count: 9, admin_read_at: adminReadAt
+        };
+    }
+
+    /** Chat started for an administrator, with Browse's private list open and answered. */
+    async function privateListOpen(): Promise<ReturnType<typeof build>> {
+        const h = build({ isChatAdministrator: true });
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        h.directoryAnswer.value = { channels: [privateRow(elders, "elders", null), privateRow(readBefore, "staff-care", "2026-11-21T16:02:00Z")], total: 2 };
+        h.shell.rooms.openDirectory();
+        h.shell.rooms.setShow("private");
+        await settle();
+        return h;
+    }
+
+    test("Private asks the directory for the private list by p_private; the public list never sends it", async () => {
+        const h = await privateListOpen();
+
+        expect(h.directoryCalls.map(call => call.p_private)).toEqual([undefined, true]);
+        expect(h.directoryCalls[1]).toEqual(expect.objectContaining({ p_not_joined: false }));
+    });
+
+    test("previewing a private channel never read reads none of its history or facts, and holds the preview gated", async () => {
+        const h = await privateListOpen();
+        const reads = h.historyCalls.length;
+        const facts = h.channelReads.length;
+
+        await h.shell.readPreview(elders);
+        // asked again, as a join that landed or a Try again would ask it
+        await h.shell.readPreview(elders);
+        await settle();
+
+        expect(h.history[elders] ?? []).toEqual([]);
+        expect(h.historyCalls).toHaveLength(reads);
+        expect(h.channelReads).toHaveLength(facts);
+        expect(h.shell.state.preview).toEqual({ channelId: elders, isLoading: false, error: null, isGated: true });
+        expect(h.adminReadCalls).toEqual([]);
+    });
+
+    test("Read records the first read in one call, then reads the room's newest page as a preview does", async () => {
+        const h = await privateListOpen();
+        await h.shell.readPreview(elders);
+        const topicsBefore = [...h.joined];
+
+        const reading = h.shell.readAsAdministrator(elders);
+        await settle();
+        expect(h.adminReadCalls).toEqual([{ p_channel_id: elders }]);
+        expect(h.shell.rooms.state.adminReads).toEqual({ [elders]: "2026-11-28T21:14:00Z" });
+
+        h.history[elders]?.shift()?.resolve(fakeResponse(200, page(40)));
+        await reading;
+
+        expect(h.shell.timelines.state(elders).messages.map(m => m.id)).toEqual([40]);
+        expect(h.shell.state.preview).toEqual({ channelId: elders, isLoading: false, error: null });
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.joined).toEqual(topicsBefore);
+    });
+
+    test("while the Read is out the gate shows it on its way", async () => {
+        const h = await privateListOpen();
+        await h.shell.readPreview(elders);
+
+        void h.shell.readAsAdministrator(elders);
+
+        expect(h.shell.state.preview).toEqual({ channelId: elders, isLoading: true, error: null, isGated: true });
+    });
+
+    test("a refusal stays in the gate with the server's sentence, final, and nothing of the room is read", async () => {
+        const h = await privateListOpen();
+        await h.shell.readPreview(elders);
+        h.adminReadAnswer.value = {
+            status: 403,
+            body: { message: "authz.not_administrator", hint: "Only Chat Administrators can read private channels they aren't in." }
+        };
+
+        await h.shell.readAsAdministrator(elders);
+        await settle();
+
+        expect(h.shell.state.preview.isGated).toBe(true);
+        expect(h.shell.state.preview.isLoading).toBe(false);
+        expect(h.shell.state.preview.error).toEqual(expect.objectContaining({ code: "authz.not_administrator", text: "Only Chat Administrators can read private channels they aren't in." }));
+        expect(isRefusedForGood(h.shell.state.preview.error!)).toBe(true);
+        expect(h.history[elders] ?? []).toEqual([]);
+        expect(h.shell.rooms.state.adminReads).toEqual({});
+    });
+
+    test("a room read before opens straight to its feed, with no Read asked", async () => {
+        const h = await privateListOpen();
+
+        const reading = h.shell.readPreview(readBefore);
+        await settle();
+        h.history[readBefore]?.shift()?.resolve(fakeResponse(200, page(50)));
+        await reading;
+
+        expect(h.adminReadCalls).toEqual([]);
+        expect(h.shell.timelines.state(readBefore).messages.map(m => m.id)).toEqual([50]);
+    });
+
+    test("a Read answered after the preview moved on lands its time but reads nothing", async () => {
+        const h = await privateListOpen();
+        await h.shell.readPreview(elders);
+
+        const reading = h.shell.readAsAdministrator(elders);
+        void h.shell.readPreview(null);
+        await reading;
+        await settle();
+
+        expect(h.history[elders] ?? []).toEqual([]);
+        expect(h.shell.state.preview.channelId).toBeNull();
+    });
+
+    test("the administrators' reads are asked through the one call path, a page of 20 first", async () => {
+        const h = await privateListOpen();
+
+        await h.shell.adminReads.load();
+
+        expect(h.adminListCalls).toEqual([{ p_limit: 20 }]);
     });
 });

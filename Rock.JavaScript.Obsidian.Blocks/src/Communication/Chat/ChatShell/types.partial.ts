@@ -282,6 +282,26 @@ export type DirectoryRow = {
      * shows no count rather than 0, and absent from a platform before Browse showed it.
      */
     member_count?: number | null;
+
+    /**
+     * On a Chat Administrator's list of private channels only: when they first read this room as
+     * an administrator, or null for a room they have not read; absent from every public row.
+     */
+    admin_read_at?: string | null;
+};
+
+/**
+ * One administrator's first read of a private channel they were not in, as chat_list_admin_reads
+ * lists them for the church's Chat Administrators: who, named from their own record, the room by
+ * the name it had then, and when.
+ */
+export type AdminRead = {
+    reader: string;
+    name: string | null;
+    photo_url: string | null;
+    channel_id: string;
+    channel_name: string | null;
+    read_at: string;
 };
 
 /** What chat_list_directory answers: a page of rows, and every room matching, counted past the page. */

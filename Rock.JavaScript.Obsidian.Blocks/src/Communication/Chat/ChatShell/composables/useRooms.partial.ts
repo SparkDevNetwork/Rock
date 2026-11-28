@@ -56,8 +56,11 @@ export type DirectoryCampus =
     | { kind: "campus", campusId: string }
     | { kind: "wholeChurch" };
 
-/** The segmented control under the search: every room, or only those the person is not in. */
-export type DirectoryShow = "all" | "notJoined";
+/**
+ * The segmented control under the search: every public room, only those the person is not in, or,
+ * offered to a Chat Administrator alone, the church's private channels.
+ */
+export type DirectoryShow = "all" | "notJoined" | "private";
 
 /**
  * Which empty state an empty answer draws: nothing public at all, nothing matching a search,
@@ -71,6 +74,9 @@ export type DirectoryRequest = {
     campusId: string | null;
     wholeChurch: boolean;
     notJoined: boolean;
+
+    /** The church's private channels instead of its public ones, which only a Chat Administrator may ask. */
+    isPrivate: boolean;
     after: string | null;
     limit: number;
 };
@@ -175,6 +181,13 @@ export type RoomsState = {
 
     /** Whether Rock lets the person rename each room, by its id, as its details last asked; a room not here is not offered it. */
     canRename: Record<string, boolean>;
+
+    /**
+     * Each private channel a Chat Administrator's Read opened this session, by its id, with the
+     * time the platform recorded as their first read, or null where it recorded none because the
+     * room was already open to them.
+     */
+    adminReads: Record<string, string | null>;
 };
 
 /** What the rooms reach outside themselves. */
@@ -280,6 +293,15 @@ export type Rooms = {
 
     /** A directory row is about to open: its room shows in the sidebar at once if it has no row. */
     previewRoom: (channelId: string) => void;
+
+    /**
+     * Whether Browse's preview of a room waits for a Chat Administrator's Read before anything of
+     * it is read: a private channel they are not in, with no first read on its row or this session.
+     */
+    isPreviewGated: (channelId: string) => boolean;
+
+    /** A Chat Administrator's Read of a private channel landed, with the first read the platform recorded, if any. */
+    adminRead: (channelId: string, readAt: string | null) => void;
 
     /** A conversation was opened: its facts are read beside its history. */
     channelOpened: (channelId: string) => Promise<void>;
@@ -417,7 +439,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         joins: {},
         leaves: {},
         renames: {},
-        canRename: {}
+        canRename: {},
+        adminReads: {}
     }) as RoomsState;
 
     let isStopped = false;
@@ -452,6 +475,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             campusId: campus.kind === "campus" ? campus.campusId : null,
             wholeChurch: campus.kind === "wholeChurch",
             notJoined: directory.show === "notJoined",
+            isPrivate: false,
             after,
             limit: dependencies.limits().directory_page_size
         };
@@ -1006,6 +1030,10 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
             channels.setPreview(previewRow(row));
         },
+
+        isPreviewGated: (_channelId: string): boolean => false,
+
+        adminRead: (_channelId: string, _readAt: string | null): void => undefined,
 
         channelOpened: (channelId: string): Promise<void> => readFacts(channelId),
 

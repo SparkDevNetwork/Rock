@@ -36,6 +36,7 @@ import { PushDependencies, PushSound, PushState, SoundAudio } from "./composable
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
+import { AdminReads, createAdminReads } from "./composables/useAdminReads.partial";
 import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, Sender } from "./composables/useSend.partial";
 import { AttachmentTypes, ChatSettings, PlatformLimits, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
@@ -244,8 +245,10 @@ export type ShellState = {
     /**
      * Browse's preview: the room it reads, whether that room's newest page is on its way, and why
      * the last read failed, which its feed's place says with Try again; none while nothing is previewed.
+     * A private channel a Chat Administrator is not in is gated: nothing of it is read until their
+     * Read, which isLoading and error then describe in the gate's place.
      */
-    preview: { channelId: string | null; isLoading: boolean; error: ChatError | null };
+    preview: { channelId: string | null; isLoading: boolean; error: ChatError | null; isGated?: boolean };
 };
 
 /** The shell a block holds. */
@@ -298,6 +301,9 @@ export type ChatShell = {
     /** The people the person blocked: the set live events are read through, the list, block and unblock. */
     blocks: Blocks;
 
+    /** The administrators' reads Chat settings lists for a Chat Administrator. */
+    adminReads: AdminReads;
+
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
 
@@ -343,6 +349,12 @@ export type ChatShell = {
      * drops every page it read.
      */
     readPreview: (channelId: string | null) => Promise<void>;
+
+    /**
+     * A Chat Administrator's Read of the private channel Browse previews, which they are not in:
+     * one call records their first read, then the preview reads the room as it reads any other.
+     */
+    readAsAdministrator: (channelId: string) => Promise<void>;
 
     /** A message of the open channel was on screen. */
     seen: (messageId: number) => void;
@@ -577,6 +589,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         members.stop();
         prefs.stop();
         blocks.stop();
+        adminReads.stop();
         presence.stop();
         session.stop();
         // Chat has ended for this tab as a sign-out ends it: her other tabs' reads are no longer
@@ -974,6 +987,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice)
     });
 
+    // The administrators' reads, which Chat settings lists for a Chat Administrator alone.
+    const adminReads = createAdminReads({ call, isChatAdministrator: options.session.isChatAdministrator ?? false });
+
     const attachments = createAttachments({
         call,
         callFunction,
@@ -1229,7 +1245,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     // Browse's preview read, which keeps its own record of the visit.
-    const preview = createShellPreview({ state, timelines, report, isStopped: () => isStopped });
+    const preview = createShellPreview({ state, timelines, rooms, call, report, isStopped: () => isStopped });
 
     const opener = createRoomOpener({
         state,
@@ -1265,6 +1281,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pins,
         prefs,
         blocks,
+        adminReads,
         drafts,
         attachments,
         gifs,
@@ -1350,6 +1367,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         selectChannel: (channelId: string): Promise<void> => opener.select(channelId),
 
         readPreview: preview.readPreview,
+
+        readAsAdministrator: preview.readAsAdministrator,
 
         seen:(messageId: number): void => tracker.seen(messageId),
 
@@ -1478,6 +1497,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             members.stop();
             prefs.stop();
             blocks.stop();
+            adminReads.stop();
             presence.stop();
             drafts.stop();
             attachments.stop();

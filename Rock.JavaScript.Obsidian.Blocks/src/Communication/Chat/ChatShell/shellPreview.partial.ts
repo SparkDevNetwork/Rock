@@ -20,6 +20,8 @@
 // so it is the one owner of every read a preview makes, whatever asks for it.
 import { classifyPlatformError } from "./errors.partial";
 import type { Timelines } from "./composables/useHistory.partial";
+import type { Rooms } from "./composables/useRooms.partial";
+import type { CallResult } from "./platformCall.partial";
 import type { ShellState } from "./shell.partial";
 import { ChatError } from "./types.partial";
 
@@ -29,6 +31,12 @@ export type ShellPreviewDependencies = {
 
     /** The timelines the preview's pages are read into, as every room's are. */
     timelines: Timelines;
+
+    /** Browse's rooms, whose rows say which private channel waits for a Chat Administrator's Read. */
+    rooms: Pick<Rooms, "isPreviewGated" | "adminRead">;
+
+    /** The shell's one call path, for the Read. */
+    call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
     /** Tells the person about a failure. */
     report: (error: ChatError) => void;
@@ -41,6 +49,9 @@ export type ShellPreviewDependencies = {
 export type ShellPreview = {
     /** Reads the room Browse previews, or with null ends the visit; the shell's readPreview. */
     readPreview: (channelId: string | null) => Promise<void>;
+
+    /** A Chat Administrator's Read of the gated room previewed; the shell's readAsAdministrator. */
+    readAsAdministrator: (channelId: string) => Promise<void>;
 };
 
 /**
@@ -117,5 +128,9 @@ export function createShellPreview(dependencies: ShellPreviewDependencies): Shel
         }
     }
 
-    return { readPreview };
+    async function readAsAdministrator(_channelId: string): Promise<void> {
+        return;
+    }
+
+    return { readPreview, readAsAdministrator };
 }

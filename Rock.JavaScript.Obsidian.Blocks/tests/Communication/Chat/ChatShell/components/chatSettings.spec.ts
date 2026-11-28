@@ -1316,3 +1316,102 @@ describe("the Highlight words page", () => {
 });
 
 // #endregion Her notification settings
+
+// For a Chat Administrator, Chat settings lists each administrator's first read of a private channel
+// they were not in, newest first, under Privacy and its Blocked people: a face, the name, "(you)" for
+// their own, the room and when, Show more for the next page, and a note saying who sees the list.
+describe("Administrator reads", () => {
+    const own = "a0000007-0000-4000-8000-000000000000";
+
+    /** A read as chat_list_admin_reads answers it. */
+    function adminRead(reader: string, name: string | null, channelName: string, readAt: Date): Record<string, unknown> {
+        return { reader, name, photo_url: null, channel_id: `c-${channelName}`, channel_name: channelName, read_at: readAt.toISOString() };
+    }
+
+    /** The reads as useAdminReads holds them. */
+    function readsState(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+        return {
+            reads: [
+                adminRead("a0000001-0000-4000-8000-000000000000", "Tom Hale", "elders", new Date(2026, 10, 28, 14, 14)),
+                adminRead(own.toUpperCase(), "Jordan Lee", "staff-care", new Date(2026, 10, 21, 9, 2))
+            ],
+            listState: "loaded",
+            hasMore: false,
+            isLoadingMore: false,
+            error: null,
+            moreError: null,
+            ...overrides
+        };
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date(2026, 10, 28, 15, 0));
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("is not drawn for anyone but a Chat Administrator", () => {
+        const w = mountSettings({ personAliasGuid: own, adminReads: readsState() });
+
+        expect(w.find("[data-testid='settings-admin-reads']").exists()).toBe(false);
+    });
+
+    test("lists each read newest first, by face, name and the room and when, their own marked (you)", () => {
+        const w = mountSettings({ personAliasGuid: own, isChatAdministrator: true, adminReads: readsState() });
+
+        const group = w.get("[data-testid='settings-admin-reads']");
+        expect(group.text()).toContain("Administrator reads");
+        const rows = group.findAll("[data-testid='admin-read-row']");
+        expect(rows.map(row => row.get(".chat-sg-title").text())).toEqual(["Tom Hale", "Jordan Lee (you)"]);
+        expect(rows.map(row => row.get(".chat-sg-sub").text())).toEqual(["elders · Today, 2:14 PM", "staff-care · November 21, 9:02 AM"]);
+        expect(rows[0].getComponent(Avatar).props("size")).toBe(32);
+        expect(w.get("[data-testid='admin-reads-note']").text()).toBe("Each Chat Administrator's first read of a private channel they aren't in. Only Chat Administrators see this.");
+    });
+
+    test("stands after the Privacy group, where Blocked people is", () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState() });
+
+        const privacy = w.get("[data-testid='settings-privacy']").element;
+        const reads = w.get("[data-testid='settings-admin-reads']").element;
+        expect(privacy.compareDocumentPosition(reads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(w.get("[data-testid='settings-notifications']").element.compareDocumentPosition(reads) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    });
+
+    test("Show more asks the next page while there may be more, held while it is out", async () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState({ hasMore: true }) });
+
+        await w.get("[data-testid='admin-reads-more']").trigger("click");
+        expect(w.emitted("moreAdminReads")).toHaveLength(1);
+
+        await w.setProps({ adminReads: readsState({ hasMore: true, isLoadingMore: true }) });
+        expect(w.get("[data-testid='admin-reads-more']").attributes("aria-busy")).toBe("true");
+    });
+
+    test("no Show more once the list has ended", () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState() });
+
+        expect(w.find("[data-testid='admin-reads-more']").exists()).toBe(false);
+    });
+
+    test("says when no administrator has read a private channel yet", () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState({ reads: [] }) });
+
+        expect(w.get("[data-testid='admin-reads-empty']").text()).toBe("No administrator has read a private channel yet.");
+    });
+
+    test("a list that did not load says so with Try again", async () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState({ reads: [], listState: "failed", error: { code: "rpc.transport", severity: "failed" } }) });
+
+        await w.get("[data-testid='admin-reads-failed'] button").trigger("click");
+        expect(w.emitted("retryAdminReads")).toHaveLength(1);
+    });
+
+    test("a reader with no name the church lists is still a row", () => {
+        const w = mountSettings({ isChatAdministrator: true, adminReads: readsState({ reads: [adminRead("a0000009-0000-4000-8000-000000000000", null, "elders", new Date(2026, 10, 28, 14, 14))] }) });
+
+        expect(w.get("[data-testid='admin-read-row'] .chat-sg-title").text()).toBe("Someone no longer in chat");
+    });
+});
