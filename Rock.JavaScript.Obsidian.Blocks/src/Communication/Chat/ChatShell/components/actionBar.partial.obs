@@ -220,7 +220,7 @@ img.chat-tool-glyph {
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
-    import { isGroupStart, messageMenu } from "../composables/useMessageActions.partial";
+    import { isGroupStart, messageMenu, MessageMenuContext } from "../composables/useMessageActions.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { BoxLayer, ReactionFavorite, TimelineMessage } from "../types.partial";
 
@@ -271,10 +271,10 @@ img.chat-tool-glyph {
             default: false
         },
 
-        /** The reader may pin in the message's room, which offers Pin or Unpin in the menu. */
-        canPin: {
-            type: Boolean,
-            default: false
+        /** What More's menu needs beyond the message, as the row builds it for its sheet too. */
+        menu: {
+            type: Object as PropType<MessageMenuContext>,
+            default: (): MessageMenuContext => ({ isOwn: false, isInThread: false, isJoined: true, canPin: false })
         },
 
         /** The column shows its one box on this message: the pointer rested here, or a keyboard reached it. */
@@ -459,7 +459,7 @@ img.chat-tool-glyph {
             return [];
         }
 
-        const entries = messageMenu(message, { isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: props.canPin });
+        const entries = messageMenu(message, props.menu);
         return entries.map((entry, index): MenuItem => ({
             key: entry.key,
             label: entry.label,

@@ -455,7 +455,7 @@ img.chat-sheet-glyph {
     import { attachmentViewsKey } from "../composables/useAttachments.partial";
     import { ListItemAttrs, useRowKeys } from "../composables/useListKeys.partial";
     import { useLongPress } from "../composables/useLongPress.partial";
-    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, messageRowRequests } from "../composables/useMessageActions.partial";
+    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, messageRowRequests } from "../composables/useMessageActions.partial";
     import { ThreadPlace, threadPlaceOf } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { blockedRunText, FeedLayout, RowPosition } from "../feedLayout.partial";
@@ -733,6 +733,9 @@ img.chat-sheet-glyph {
     const canPin = computed((): boolean => !props.isInThread
         && canPinIn(props.isChannel ? "channel" : "group", props.isPersonLeader, session.isChatAdministrator?.value ?? false));
 
+    /** What the menu needs beyond the message, one object for the bar and the sheet; the bar opens only on a room the reader has joined. */
+    const menuContext = computed((): MessageMenuContext => ({ isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value }));
+
     /** Chips to draw under the message. */
     const hasReactions = computed((): boolean => isReactable.value && (props.message?.reactions?.length ?? 0) > 0);
 
@@ -815,8 +818,7 @@ img.chat-sheet-glyph {
 
         list.push({ key: "quote", label: "Quote", icon: "quote" });
 
-        // the sheet opens only where the bar would, so on a room the reader has joined
-        const entries = messageMenu(message, { isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value });
+        const entries = messageMenu(message, menuContext.value);
         entries.forEach((entry, index) => {
             list.push({ key: entry.key, label: entry.label, icon: entry.icon, isDanger: entry.isDanger, isDisabled: entry.isDisabled, isSeparatorBefore: isGroupStart(entries, index) });
         });
@@ -829,7 +831,7 @@ img.chat-sheet-glyph {
         message: props.message,
         isOwn: props.isOwn,
         isInThread: props.isInThread,
-        canPin: canPin.value,
+        menu: menuContext.value,
         isCommunity: layout.value === "community",
         senderName: displayName.value,
         favorites: props.reactionHost?.favorites ?? []

@@ -127,7 +127,10 @@ async function settle(): Promise<void> {
 
 /** Mounts the bar as its column shows it, so it is drawn if it may be. */
 async function shown(props: BarProps): Promise<VueWrapper> {
-    wrapper = mount(ActionBar, { props: { message: null, isShown: true, favorites, ...props }, attachTo: document.body });
+    // the menu's context as the row builds it from the same facts
+    const { canPin = false, ...rest } = props;
+    const menu = { isOwn: props.isOwn ?? false, isInThread: props.isInThread ?? false, isJoined: true, canPin };
+    wrapper = mount(ActionBar, { props: { message: null, isShown: true, favorites, menu, ...rest }, attachTo: document.body });
     await settle();
     return wrapper;
 }
