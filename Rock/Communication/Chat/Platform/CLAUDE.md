@@ -20,6 +20,7 @@ integration. It is not touched and not referenced from here.
 | `Session/` | Gating, enrolment, token minting and the birthdate chat asks for, for a person opening chat; `ChatSessionHelper` answers each chat block action in one call, reading the settings and the Direct Message Access data view itself |
 | `Sync/` | `ChatPlatformSyncHelper`, split into partial files: everything the full sync says to the platform, the immediate sync that pushes what a save touched (`ChatPlatformSyncHelper.Immediate.cs`), and what Sync Now on a chat block may start and report |
 | `Configuration/` | The settings model, its cached parsed form, and secret handling |
+| `Events/` | `ChatPlatformEventHelper`: what the Chat Platform Events job (`Rock/Jobs/ChatPlatformEvents.cs`) does each minute, claiming the events the platform keeps for Rock, delivering each by its kind (today the missed chat email) and acknowledging the ones that are done |
 | `Contract/` | The vendored wire contract and its hash |
 
 Folders appear when a file needs them. The scheduled sync follows Rock's job and helper pattern, as
