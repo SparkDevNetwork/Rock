@@ -79,6 +79,14 @@
                 <span v-if="membersButton.count" class="chat-header-pile-count" data-testid="header-members-count" aria-hidden="true">{{ membersButton.count }}</span>
             </button>
 
+            <IconButton v-if="isSearchOffered && !isPhone"
+                        icon="search"
+                        :label="searchWords"
+                        data-testid="header-search"
+                        data-focus-stop="search-button"
+                        :aria-expanded="isSearchOpen ? 'true' : 'false'"
+                        @click="emit('search')" />
+
             <IconButton v-if="isThreadsOffered && !isPhone"
                         icon="thread"
                         :label="threadsWords"
@@ -498,6 +506,8 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "backOnline"): void,
         (e: "threads"): void,
         (e: "pins"): void,
+        /** Search in this conversation, from the header's button or the phone's More. */
+        (e: "search"): void,
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
         (e: "membersIntent"): void,
@@ -611,6 +621,18 @@ button.chat-header-name-row:hover .chat-header-chev {
 
         /** Whether the room is among the person's Favorites, which presses the star. */
         isStarred: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether to offer Search in this conversation, which needs a conversation that exists. */
+        isSearchOffered: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether Search is open, which its button shows as expanded. */
+        isSearchOpen: {
             type: Boolean,
             default: false
         },
@@ -777,6 +799,9 @@ button.chat-header-name-row:hover .chat-header-chev {
     /** What the title button opens, said in its tooltip. */
     const detailsWords = computed((): string => props.kind === "channel" ? "Channel details" : "Conversation details");
 
+    /** What the header's Search looks through: this room. */
+    const searchWords = computed((): string => `Search in ${props.title}`);
+
     /** This room's threads, as Threads names them. */
     const threadsWords = computed((): string => `Threads in ${props.title}`);
 
@@ -800,6 +825,10 @@ button.chat-header-name-row:hover .chat-header-chev {
      */
     const moreItems = computed((): MenuItem[] => {
         const items: MenuItem[] = [];
+
+        if (props.isSearchOffered) {
+            items.push({ key: "search", label: "Search", icon: "search" });
+        }
 
         if (props.isThreadsOffered) {
             items.push({ key: "threads", label: threadsWords.value, icon: "thread" });
@@ -896,6 +925,9 @@ button.chat-header-name-row:hover .chat-header-chev {
         }
         else if (key === "star") {
             emit("star");
+        }
+        else if (key === "search") {
+            emit("search");
         }
         else if (key === "threads") {
             emit("threads");
