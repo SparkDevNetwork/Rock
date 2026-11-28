@@ -608,6 +608,15 @@ describe("formatted lines", () => {
         expect(paragraphs.map(row => row.element.textContent)).toEqual(["after"]);
     });
 
+    // line-strong all but vanished on one's own tinted bubble, so the bar has its own translucent token.
+    test("a quote's bar is drawn in the quote bar token", async () => {
+        const { readFileSync } = await import("fs");
+        const { join } = await import("path");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+
+        expect(/\.chat-body-quote\s*\{[^}]*border-left:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
+    });
+
     test("a run of bulleted lines is one list, whichever marker was typed", () => {
         const body = draw({
             text: "raw",
@@ -740,6 +749,88 @@ describe("a code block", () => {
 
             expect(source).toMatch(/<MessageBody [^>]*\bisCompact\b/);
         }
+    });
+
+    // A list's row clamps its text to a few lines; it counts a block's lines only when the block
+    // draws one line and clips nothing of its own, so the row draws the block's first line.
+    test("in a list's row it draws its first line only", () => {
+        const lines = Array.from({ length: 12 }, (_, index) => `select ${index} from t;`).join("\n");
+        const body = mount(MessageBody, { props: { text: "raw", isCompact: true, pieces: [{ type: "code_block", text: lines, lang: "sql" }] } });
+
+        expect(body.get("[data-testid='code-block']").text()).toBe("select 0 from t;");
+    });
+
+    test("a line holding only its list marker before a block draws no empty item", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "line", text: "- ", line: "bullet" }, { type: "code_block", text: "x" }] });
+
+        expect(body.findAll("li")).toHaveLength(0);
+        expect(body.get("[data-testid='code-block']").text()).toBe("x");
+    });
+});
+
+// The server splits a fenced block around a mention it admitted, the block resuming after it in
+// the same language. What the person typed is one block, so it is drawn as one, the chip in place.
+describe("a mention in a fenced block", () => {
+    const ben = { type: "mention", text: "@Ben Booth", person_alias_guid: "a0000008-0000-4000-8000-000000000000" };
+
+    test("draws one block holding the chip, with no row between", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "before\n" },
+                { type: "code_block", text: "ping ", lang: "sql" },
+                ben,
+                { type: "code_block", text: " here\nsecond", lang: "sql" },
+                { type: "text", text: "\nafter" }
+            ]
+        });
+
+        const blocks = body.findAll("[data-testid='code-block']");
+        expect(blocks).toHaveLength(1);
+        expect(blocks[0].findAll("[data-testid='piece-mention']")).toHaveLength(1);
+        expect(blocks[0].get("code").element.textContent).toBe("ping @Ben Booth here\nsecond");
+        expect(body.findAll(".chat-body-text").map(row => row.element.textContent)).toEqual(["before", "after"]);
+        // a block holding a chip is drawn plain, never handed to the highlighter
+        expect(blocks[0].attributes("data-lang")).toBeUndefined();
+    });
+
+    test("a block opening or closing on a chip is still one block", () => {
+        const body = draw({ text: "raw", pieces: [ben, { type: "code_block", text: " first" }, { type: "code_block", text: "x" }, ben] });
+
+        const blocks = body.findAll("[data-testid='code-block']");
+        expect(blocks).toHaveLength(1);
+        expect(blocks[0].findAll("[data-testid='piece-mention']")).toHaveLength(2);
+    });
+
+    test("a mention after a block on a line of its own stays its own line", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "code_block", text: "x" }, { type: "text", text: "\n" }, ben] });
+
+        expect(body.get("[data-testid='code-block']").findAll("[data-testid='piece-mention']")).toHaveLength(0);
+        expect(body.get(".chat-body-text").findAll("[data-testid='piece-mention']")).toHaveLength(1);
+    });
+
+    test("in a list's row the block draws its first line only, the chip in place", () => {
+        const body = mount(MessageBody, {
+            props: { text: "raw", isCompact: true, pieces: [{ type: "code_block", text: "ping " }, ben, { type: "code_block", text: " here\nsecond line" }] }
+        });
+
+        expect(body.get("[data-testid='code-block']").get("code").element.textContent).toBe("ping @Ben Booth here");
+    });
+});
+
+describe("a mention in inline code", () => {
+    test("the space beside the chip is drawn outside the code's fill", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "text", text: "ask ", marks: ["code"] },
+                { type: "mention", text: "@Ben Booth", person_alias_guid: "a0000008-0000-4000-8000-000000000000" },
+                { type: "text", text: " first", marks: ["code"] }
+            ]
+        });
+
+        expect(body.findAll("code.chat-code").map(code => code.element.textContent)).toEqual(["ask", "first"]);
+        expect(body.get(".chat-body-text").element.textContent).toBe("ask @Ben Booth first");
     });
 });
 

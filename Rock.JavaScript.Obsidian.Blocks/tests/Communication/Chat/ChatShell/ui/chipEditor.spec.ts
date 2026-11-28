@@ -560,6 +560,25 @@ describe("formatting with the keys", () => {
         expect(textOf(w)).toBe("_one_\n_two_");
     });
 
+    // A marker before a line's typed list or quote mark would turn the line into bold text.
+    test("a selected list or quote line keeps its line mark outside the markers", async () => {
+        const w = draw("- one\n> two\n3. three", null);
+        selectRange(w, 0, 20);
+
+        await press(w, ctrl("KeyB", "b"));
+
+        expect(textOf(w)).toBe("- *one*\n> *two*\n3. *three*");
+    });
+
+    test("two marked words on one selected line become one marked run, not unwrapped from the outside in", async () => {
+        const w = draw("*a* and *b*", null);
+        selectRange(w, 0, 11);
+
+        await press(w, ctrl("KeyB", "b"));
+
+        expect(textOf(w)).toBe("*a and b*");
+    });
+
     test("with nothing selected, inserts the pair with the caret between", async () => {
         const w = draw("hi ", null);
         selectRange(w, 3);

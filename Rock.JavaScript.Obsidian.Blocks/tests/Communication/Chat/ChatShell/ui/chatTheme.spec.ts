@@ -196,6 +196,9 @@ const tokens: Token[] = [
     { name: "icon", light: "#7A7A94", dark: "#8B8BA7", darkRock: "color-interface-medium" },
     { name: "line", light: "#E4E4EC", dark: "#22272F" },
     { name: "line-strong", light: "#D9D9E3", dark: "#30363D", rock: "color-interface-soft" },
+    // A typed quote's bar: translucent, as code's fill is, so it reads on the neutral bubble, the
+    // church's tint bubble and Community's surface alike, where line-strong vanished on a tint.
+    { name: "quote-bar", light: "rgba(13,17,23,.24)", dark: "rgba(248,248,252,.28)" },
     { name: "hover", light: "rgba(13,17,23,.045)", dark: "rgba(248,248,252,.05)" },
     { name: "press", light: "rgba(13,17,23,.08)", dark: "rgba(248,248,252,.09)" },
     { name: "tip-bg", light: "#1B2029", dark: "#F8F8FC" },

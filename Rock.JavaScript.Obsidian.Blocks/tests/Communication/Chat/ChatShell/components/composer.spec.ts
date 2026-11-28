@@ -2009,6 +2009,27 @@ describe("the formatting strip", () => {
         wrapper.unmount();
     });
 
+    // A row people tap while typing: the small round close at a 24px pitch let a finger's 44px
+    // reach land on the next format, so the tools are the chat's toolbar tools, and under a
+    // finger they spread across the strip so no two reaches overlap.
+    test("its tools are toolbar tools, spread across the strip under a finger", async () => {
+        const wrapper = mountComposer({ attachTo: document.body });
+        await wrapper.get("[data-testid='composer-format']").trigger("click");
+
+        expect(formatButtons(wrapper).every(button => !button.classList.contains("is-sm"))).toBe(true);
+        const style = composerStyle();
+        expect(/\.chat-composer-format\s*\{[^}]*--chat-icon-btn-s:\s*28px;/.exec(style)).not.toBeNull();
+        expect(/@media \(pointer: coarse\)\s*\{\s*\.chat-composer-format\s*\{[^}]*justify-content:\s*space-between;/.exec(style)).not.toBeNull();
+        wrapper.unmount();
+    });
+
+    test("the Formatting button is disabled with the box's other buttons", () => {
+        const wrapper = mountComposer({ props: { isDisabled: true }, attachTo: document.body });
+
+        expect((wrapper.get("[data-testid='composer-format']").element as HTMLButtonElement).disabled).toBe(true);
+        wrapper.unmount();
+    });
+
     test("uses its own block quote mark, not the quote reply's", () => {
         expect(composerSource()).toMatch(/icon: "blockquote"/);
         expect(composerSource()).not.toMatch(/key: "quote", label: "Block quote", icon: "quote"/);

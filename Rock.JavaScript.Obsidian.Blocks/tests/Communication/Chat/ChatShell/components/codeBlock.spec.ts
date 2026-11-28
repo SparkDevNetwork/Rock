@@ -127,8 +127,8 @@ describe("a code block", () => {
         const wrapper = draw({ text: "let a = 1;", lang: "js" });
         await runIdle();
 
-        expect(wrapper.get(".hljs-keyword").text()).toBe("let");
-        expect(wrapper.get(".hljs-number").text()).toBe("1");
+        expect(wrapper.get(".chat-syn-keyword").text()).toBe("let");
+        expect(wrapper.get(".chat-syn-number").text()).toBe("1");
         expect(wrapper.get("code").element.textContent).toBe("let a = 1;");
     });
 
@@ -173,6 +173,20 @@ describe("a code block", () => {
         expect(wrapper.get("pre").classes()).toContain("is-clipped");
         expect(wrapper.get("pre").attributes("tabindex")).toBeUndefined();
     });
+
+    // A block that clips its own overflow is a box of its own, whose lines a row's line clamp
+    // neither counts nor cuts, so a clipped block leaves the clipping to the row around it.
+    test("clipped, it clips nothing of its own, so a row's line clamp counts it", async () => {
+        const { readFileSync } = await import("fs");
+        const { join } = await import("path");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/codeBlock.partial.obs"), "utf8");
+        const clipped = /\.chat-code-block\.is-clipped\s*\{([^}]*)\}/.exec(source);
+
+        expect(clipped).not.toBeNull();
+        // visible, taking back the scroller a feed's block is
+        expect(clipped?.[1]).toMatch(/overflow:\s*visible;/);
+        expect(clipped?.[1]).not.toMatch(/overflow:\s*(hidden|auto|scroll|clip)/);
+    });
 });
 
 describe("the highlighter's markup", () => {
@@ -203,7 +217,7 @@ describe("the highlighter's markup", () => {
             expect(tags(wrapper).every(tag => tag === "span")).toBe(true);
             expect(added.filter(tag => tag === "img" || tag === "script")).toEqual([]);
             expect(liveWrites).toEqual([]);
-            const keyword = wrapper.get(".hljs-keyword");
+            const keyword = wrapper.get(".chat-syn-keyword");
             expect(keyword.attributes("onclick")).toBeUndefined();
             expect(keyword.attributes("style")).toBeUndefined();
             expect(wrapper.get("code").element.textContent).toBe("alert(1)");
@@ -214,13 +228,56 @@ describe("the highlighter's markup", () => {
         }
     });
 
-    test("keeps only the highlighter's own class names", async () => {
+    // Rock's highlighter puts its own light sheet on the page, so a class of its reaching the page
+    // would be coloured by that sheet; the block draws only the chat's own role classes.
+    test("draws each span's role in the chat's own class, never a class of the highlighter's or anyone's", async () => {
         mockHighlighter.current = answering(() => "<span class=\"hljs-title function_ evil HLJS-KEYWORD hljs- chat-shell x_y hljs-keyword2\">run</span>");
         const wrapper = draw({ text: "run", lang: "js" });
         await runIdle();
 
         const span = wrapper.get("code span");
-        expect(Array.from(span.element.classList).sort()).toEqual(["function_", "hljs-title"]);
+        expect(Array.from(span.element.classList)).toEqual(["chat-syn-title"]);
+    });
+
+    test("reads every scope through one table: built-ins, variables, operators, a class's title, emphasis and strong", async () => {
+        const scopes: ReadonlyArray<readonly [string, string]> = [
+            ["hljs-built_in", "chat-syn-meta"],
+            ["hljs-variable", "chat-syn-number"],
+            ["hljs-variable language_", "chat-syn-keyword"],
+            ["hljs-operator", "chat-syn-number"],
+            ["hljs-title class_", "chat-syn-title"],
+            ["hljs-title class_ inherited__", "chat-syn-title"],
+            ["hljs-title function_", "chat-syn-title"],
+            ["hljs-emphasis", "chat-syn-emphasis"],
+            ["hljs-strong", "chat-syn-strong"]
+        ];
+        mockHighlighter.current = answering(() => scopes.map(([scope], index) => `<span class="${scope}">w${index}</span>`).join(" "));
+        const text = scopes.map((_, index) => `w${index}`).join(" ");
+        const wrapper = draw({ text, lang: "js" });
+        await runIdle();
+
+        expect(wrapper.findAll("code span").map(span => [span.text(), span.attributes("class")])).toEqual(scopes.map(([, role], index) => [`w${index}`, role]));
+    });
+
+    test("a scope the table does not name draws as plain text, though it sits in a coloured one", async () => {
+        mockHighlighter.current = answering(() => "<span class=\"hljs-string\">`Hello <span class=\"hljs-subst\">${name}</span>`</span> <span class=\"hljs-params\">p</span> <span class=\"hljs-constructor\">c</span>");
+        const wrapper = draw({ text: "`Hello ${name}` p c", lang: "js" });
+        await runIdle();
+
+        expect(wrapper.findAll("code span").map(span => [span.text(), span.attributes("class")])).toEqual([["`Hello ", "chat-syn-string"], ["`", "chat-syn-string"]]);
+        expect(wrapper.get("code").element.textContent).toBe("`Hello ${name}` p c");
+    });
+
+    test("Rock's real highlighter draws no class of its own, and a function's name in the title role", async () => {
+        mockHighlighter.current = realHighlighter();
+        const wrapper = draw({ text: "function greet(name) { return `Hello ${name}`; }", lang: "javascript" });
+        await runIdle();
+
+        const classes = wrapper.findAll("code span").map(span => span.attributes("class"));
+        expect(classes.length).toBeGreaterThan(0);
+        expect(classes.every(name => /^chat-syn-[a-z]+$/.test(name ?? ""))).toBe(true);
+        expect(wrapper.findAll(".chat-syn-title").map(span => span.text())).toContain("greet");
+        expect(wrapper.findAll("code span").some(span => span.text().includes("${name}"))).toBe(false);
     });
 
     test("takes class names from spans only, never from another element", async () => {
@@ -259,10 +316,10 @@ describe("when the colouring runs", () => {
         const third = draw({ text: "three block", lang: "js" });
 
         await runIdle(1);
-        expect([first, second, third].map(wrapper => wrapper.findAll(".hljs-string").length)).toEqual([1, 0, 0]);
+        expect([first, second, third].map(wrapper => wrapper.findAll(".chat-syn-string").length)).toEqual([1, 0, 0]);
 
         await runIdle();
-        expect([first, second, third].map(wrapper => wrapper.findAll(".hljs-string").length)).toEqual([1, 1, 1]);
+        expect([first, second, third].map(wrapper => wrapper.findAll(".chat-syn-string").length)).toEqual([1, 1, 1]);
     });
 
     test("only a block on screen is coloured, once it comes on screen", async () => {
@@ -304,7 +361,7 @@ describe("when the colouring runs", () => {
 
             report(true);
             await runIdle();
-            expect(wrapper.findAll(".hljs-string")).toHaveLength(1);
+            expect(wrapper.findAll(".chat-syn-string")).toHaveLength(1);
         }
         finally {
             (window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver = original;
@@ -315,13 +372,13 @@ describe("when the colouring runs", () => {
         mockHighlighter.current = answering(text => `<span class="hljs-string">${escape(text)}</span>`);
         const first = draw({ text: "cached text", lang: "js" });
         await runIdle();
-        expect(first.findAll(".hljs-string")).toHaveLength(1);
+        expect(first.findAll(".chat-syn-string")).toHaveLength(1);
         first.unmount();
         mounted.splice(mounted.indexOf(first), 1);
 
         const again = draw({ text: "cached text", lang: "js" });
 
-        expect(again.findAll(".hljs-string")).toHaveLength(1);
+        expect(again.findAll(".chat-syn-string")).toHaveLength(1);
         expect(mockHighlighter.calls).toEqual(["cached text"]);
     });
 
