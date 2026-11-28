@@ -148,6 +148,18 @@ describe("the pinned list", () => {
         expect(pins.state.unpinnedIds).toEqual([9]);
     });
 
+    // A list read at a revision already shows every change up to it, so an unpin heard late, at or
+    // under it, is older than the row: the message was pinned again since.
+    test("an unpin the list was read after leaves its row as read", async () => {
+        const { pins } = setup([ok({ pins: [pin(9, "2026-11-28T10:00:00Z")], rev: 12 })]);
+        await pins.open(team);
+
+        pins.applyEvent(team, "message.pinned", { id: 9, channel_id: team, pinned_at: null, rev: 11 });
+        pins.applyEvent(team, "message.pinned", { id: 9, channel_id: team, pinned_at: null, rev: 12 });
+
+        expect(pins.state.unpinnedIds).toEqual([]);
+    });
+
     test("a pin the list already holds by its revision reads nothing again", async () => {
         const { pins, calls } = setup([ok({ pins: [pin(9, "2026-11-28T10:00:00Z")], rev: 12 })]);
         await pins.open(team);
