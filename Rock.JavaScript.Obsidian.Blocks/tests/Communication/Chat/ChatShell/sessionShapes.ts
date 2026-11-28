@@ -35,6 +35,9 @@ export type SessionShape = {
 
     /** Whether the reader is a Chat Administrator, who may pin in any channel they read; not by default. */
     isChatAdministrator?: boolean;
+
+    /** The church's campus names by guid in lower case; none by default. */
+    campusNames?: Record<string, string>;
 };
 
 /**
@@ -57,7 +60,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             mentionSource: () => null,
             backStack: shape.backStack ?? noBackStack,
             highlightWords: ref(shape.highlightWords ?? []),
-            isChatAdministrator: ref(shape.isChatAdministrator ?? false)
+            isChatAdministrator: ref(shape.isChatAdministrator ?? false),
+            campusNames: ref(shape.campusNames ?? {})
         }
     };
 }

@@ -57,6 +57,12 @@ export type SessionContext = {
      * absent, as for a part drawn alone, she is not.
      */
     isChatAdministrator?: Readonly<Ref<boolean>>;
+
+    /**
+     * The church's campus names by guid in lower case, from the init box, which name a person's
+     * campus wherever people are listed; absent, as for a part drawn alone, no campus is named.
+     */
+    campusNames?: Readonly<Ref<Readonly<Record<string, string>>>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

@@ -1144,3 +1144,70 @@ describe("a labelled link's host", () => {
 });
 
 // #endregion Formatting
+
+// #region Words handed in to mark
+
+describe("words handed in to mark, as a search's matched words", () => {
+    function marks(body: VueWrapper): string[] {
+        return body.findAll("mark.chat-hl").map(mark => mark.text());
+    }
+
+    test("are marked in any message, the reader's own included, whole words and case ignored", () => {
+        const body = mount(MessageBody, { props: { text: "Who's in for Saturday's hike? hikers welcome", marks: ["saturday", "hike"] } });
+
+        expect(marks(body)).toEqual(["Saturday", "hike"]);
+        expect(body.text()).toBe("Who's in for Saturday's hike? hikers welcome");
+    });
+
+    test("go through the one mark path with her highlight words, in someone else's message", () => {
+        const body = mount(MessageBody, {
+            props: { text: "the hike up the trail", marks: ["hike"], isMarkable: true },
+            global: { provide: providedSession({ highlightWords: ["trail"] }) }
+        });
+
+        expect(marks(body)).toEqual(["hike", "trail"]);
+    });
+
+    test("never mark a link or a mention chip", () => {
+        const body = mount(MessageBody, {
+            props: {
+                text: "raw",
+                marks: ["hike"],
+                pieces: [
+                    { type: "mention", text: "@Hike Lead", person_alias_guid: "a0000007-0000-4000-8000-000000000000" },
+                    { type: "text", text: " see " },
+                    { type: "link", text: "https://hike.org", url: "https://hike.org" },
+                    { type: "text", text: " before the hike" }
+                ]
+            }
+        });
+
+        expect(marks(body)).toEqual(["hike"]);
+        expect(body.get("a").find("mark").exists()).toBe(false);
+    });
+});
+
+describe("the window before the first mark", () => {
+    const long = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen then the hike starts";
+
+    test("a first mark far into the text starts the text a few words before it, behind an ellipsis", () => {
+        const body = mount(MessageBody, { props: { text: long, marks: ["hike"], markWindow: true } });
+
+        expect(body.text()).toBe("…eighteen then the hike starts");
+        expect(body.find("mark.chat-hl").text()).toBe("hike");
+    });
+
+    test("a first mark near the start draws the text whole", () => {
+        const body = mount(MessageBody, { props: { text: "the hike starts at eight", marks: ["hike"], markWindow: true } });
+
+        expect(body.text()).toBe("the hike starts at eight");
+    });
+
+    test("without the window the text is whole however far the mark is", () => {
+        const body = mount(MessageBody, { props: { text: long, marks: ["hike"] } });
+
+        expect(body.text()).toBe(long);
+    });
+});
+
+// #endregion Words handed in to mark

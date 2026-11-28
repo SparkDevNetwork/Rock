@@ -389,3 +389,71 @@ describe("online status", () => {
         expect(states.map(state => state.ring)).toEqual(states.map(state => state.fill));
     });
 });
+
+describe("suggestions for an empty field", () => {
+    const recent = { heading: "Recent", people: [aaron, andre] };
+
+    async function focused(w: VueWrapper): Promise<void> {
+        input(w).focus();
+        await nextTick();
+    }
+
+    test("open under their heading while the field is focused and empty", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+
+        expect(w.get("[data-testid='pp-suggestions-heading']").text()).toBe("Recent");
+        expect(optionNames(w)).toEqual(["Aaron Park", "Andre Lin"]);
+    });
+
+    test("give way to the results for a name typed", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+
+        await answer(w, "an", [anna]);
+
+        expect(w.find("[data-testid='pp-suggestions-heading']").exists()).toBe(false);
+        expect(optionNames(w)).toEqual(["Anna Reyes"]);
+    });
+
+    test("leave out the people already chosen", async () => {
+        const w = draw({ suggestions: recent, chosen: [aaron] });
+        await focused(w);
+
+        expect(optionNames(w)).toEqual(["Andre Lin"]);
+    });
+
+    test("are chosen by a press, or by Down then Enter", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+
+        w.findAll("[data-testid='pp-option']")[1].element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        await nextTick();
+        expect(w.emitted("choose")?.[0]).toEqual([andre]);
+
+        w.unmount();
+        const v = draw({ suggestions: recent });
+        await focused(v);
+        await press(v, "ArrowDown");
+        await press(v, "Enter");
+        expect(v.emitted("choose")?.[0]).toEqual([andre]);
+        expect(v.emitted("submit")).toBeUndefined();
+    });
+
+    test("Enter with no suggestion moved to is still the owner's next step", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+
+        await press(w, "Enter");
+
+        expect(w.emitted("submit")).toHaveLength(1);
+        expect(w.emitted("choose")).toBeUndefined();
+    });
+
+    test("with none given, as Add people, an empty field opens no list", async () => {
+        const w = draw();
+        await focused(w);
+
+        expect(w.find("[data-testid='pp-list']").exists()).toBe(false);
+    });
+});

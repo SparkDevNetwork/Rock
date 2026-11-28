@@ -1327,13 +1327,15 @@ describe("a jump from the inbox", () => {
         expect(h.toasts).toEqual([]);
     });
 
-    test("says the message is too far back when the landing ran out of pages still looking", async () => {
+    // The landing itself says the message is too far back (useJump.spec), so the inbox says it once.
+    test("leaves the too-far notice to the landing when it ran out of pages still looking", async () => {
         const h = setup();
         h.landingAnswer.value = "more";
 
         await h.mentions.jump(mentionRow(5, "2026-10-18T09:00:00Z"));
 
-        expect(h.toasts.map(t => t.text)).toEqual(["That message is too far back to jump to."]);
+        expect(h.landings).toEqual([[channel, 5]]);
+        expect(h.toasts).toEqual([]);
     });
 
     test("says nothing when the landing stopped, as when the person opened another conversation or asked for another landing", async () => {

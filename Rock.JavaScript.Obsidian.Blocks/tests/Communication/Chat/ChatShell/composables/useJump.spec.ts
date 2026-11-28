@@ -99,7 +99,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     olderPages: Array<Deferred<void>>,
     holdOlderPages: () => void,
     shell: { selectChannel: (channelId: string) => Promise<void> },
-    notices: string[],
+    notices: Array<{ code: string, text: string }>,
     openByLoad: (channelId: string) => Promise<void>
 }> {
     const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage });
@@ -109,6 +109,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     }
 
     const olderPages: Array<Deferred<void>> = [];
+    const notices: Array<{ code: string, text: string }> = [];
     let isHolding = false;
     let opening: Promise<void> = Promise.resolve();
     // the message named for the feed as each open starts, which the room's feed is drawn with
@@ -152,7 +153,6 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     };
 
     // every toast the frame showed, by its code
-    const notices: string[] = [];
 
     host = mount(defineComponent({
         setup() {
@@ -163,7 +163,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
                 linkedReply: link?.linkedReply ?? null,
                 linkedMessage: link?.linkedMessage ?? null,
                 campuses: [],
-                showNotice: notice => notices.push(notice.code)
+                showNotice: notice => notices.push(notice)
             });
             return () => h("div");
         }
@@ -399,7 +399,7 @@ describe("a link to a message", () => {
 
         expect(h.landed).toEqual([]);
         expect(h.jump.landingMessageId.value).toBeNull();
-        expect(h.notices).toEqual(["mention-too-far-back"]);
+        expect(h.notices.map(n => n.code)).toEqual(["mention-too-far-back"]);
     });
 
     // A message deleted since the email went, or a reply kept to its thread, is not in the
@@ -456,6 +456,27 @@ describe("a link to a message", () => {
         await h.openByLoad(channel);
 
         expect(h.jump.landingReplyId.value).toBeNull();
-        expect(h.notices).toEqual(["mention-too-far-back"]);
+        expect(h.notices.map(n => n.code)).toEqual(["mention-too-far-back"]);
+    });
+});
+
+// The rule "fetch older pages, then say it is too far back" is the landing's own, so the inbox,
+// search and every list that lands in a conversation say it the same way and once.
+describe("a landing too far back", () => {
+    test("says the message is too far back to jump to", async () => {
+        const h = await setup();
+
+        await h.jump.landInConversation(channel, 5);
+
+        expect(h.notices.map(n => n.text)).toEqual(["That message is too far back to jump to."]);
+    });
+
+    test("says nothing when it landed or stopped", async () => {
+        const h = await setup();
+
+        await h.jump.landInConversation(otherChannel, 195);
+        await h.jump.landInConversation(otherChannel, 1000);
+
+        expect(h.notices).toEqual([]);
     });
 });

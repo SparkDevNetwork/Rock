@@ -23,10 +23,11 @@ import {
     DoorResult,
     isNewMessageShown,
     isTextKeptOnSend,
-    PersonRow
+    PersonRow,
+    recentPeople
 } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
-import { ChatError, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChatError, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 type Deferred<T> = { promise: Promise<T>, resolve: (value: T) => void };
 
@@ -1842,5 +1843,47 @@ describe("the first message's phase, as New message draws it on the draft", () =
         await dm.open();
 
         expect(dm.error).toBe("Couldn't open the conversation. Try again in a moment.");
+    });
+});
+
+describe("Recent, the people New message suggests before a name is typed", () => {
+    function dm(n: number, at: string | null, extra: Partial<SidebarRow> = {}): SidebarRow {
+        const other = { person_alias_guid: `a00000${20 + n}-0000-4000-8000-000000000000`, nick_name: `Nick${n}`, last_name: "Lee", avatar_url: null };
+        return { channel_id: `c00000${20 + n}-0000-4000-8000-000000000000`, room_kind: "person", dm_people: [other], dm_other_count: 1, last_message_at: at, can_post: true, can_post_code: null, ...extra } as SidebarRow;
+    }
+
+    const alias = (n: number): string => `a00000${20 + n}-0000-4000-8000-000000000000`;
+    const none = (): boolean => false;
+
+    test("are the other people of two-person conversations, newest first, at most five", () => {
+        const rows = [1, 2, 3, 4, 5, 6].map(n => dm(n, `2026-11-${10 + n}T09:00:00Z`));
+
+        expect(recentPeople(rows, none, []).map(p => p.person_alias_guid)).toEqual([6, 5, 4, 3, 2].map(alias));
+        expect(recentPeople(rows, none, [])[0]).toEqual({ person_alias_guid: alias(6), nick_name: "Nick6", last_name: "Lee", avatar_url: null, campus_id: null });
+    });
+
+    test("leave out groups and channels", () => {
+        const group = { ...dm(2, "2026-11-20T09:00:00Z"), room_kind: "group", dm_other_count: 2 } as SidebarRow;
+        const channel = { ...dm(3, "2026-11-21T09:00:00Z"), room_kind: "channel", dm_people: null } as SidebarRow;
+
+        expect(recentPeople([dm(1, "2026-11-10T09:00:00Z"), group, channel], none, []).map(p => p.person_alias_guid)).toEqual([alias(1)]);
+    });
+
+    test("leave out a person no longer listed or blocked either way, a person the reader blocked, and a person already chosen", () => {
+        const rows = [
+            dm(1, "2026-11-11T09:00:00Z", { can_post: false, can_post_code: "authz.dm_unavailable" }),
+            dm(2, "2026-11-12T09:00:00Z", { can_post: false, can_post_code: "authz.dm_blocked" }),
+            dm(3, "2026-11-13T09:00:00Z"),
+            dm(4, "2026-11-14T09:00:00Z"),
+            dm(5, "2026-11-15T09:00:00Z")
+        ];
+
+        expect(recentPeople(rows, guid => guid === alias(3), [alias(4)]).map(p => p.person_alias_guid)).toEqual([alias(5)]);
+    });
+
+    test("keep a person whose conversation is only read-only or under maintenance", () => {
+        const rows = [dm(1, "2026-11-11T09:00:00Z", { can_post: false, can_post_code: "rpc.read_only" })];
+
+        expect(recentPeople(rows, none, []).map(p => p.person_alias_guid)).toEqual([alias(1)]);
     });
 });

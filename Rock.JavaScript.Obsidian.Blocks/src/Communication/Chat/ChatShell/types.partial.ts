@@ -886,8 +886,8 @@ export type ChatBadge = {
     sort_order: number;
 };
 
-/** One person chat_search_mentionable answers. */
-export type MentionPerson = ChatPerson;
+/** One person chat_search_mentionable answers, with their campus by the guid the init box names it under, or null for none. */
+export type MentionPerson = ChatPerson & { campus_id?: string | null };
 
 /** What chat_search_mentionable returns. */
 export type MentionSearchAnswer = {
@@ -934,6 +934,41 @@ export type MessagePinnedEvent = {
 export type MentionListPage = {
     mentions: MentionRow[];
     has_more: boolean;
+};
+
+/**
+ * One room a page of chat_search_messages names, once: its kind and title by the sidebar's own
+ * naming rule, read with the reader's blocks, for a room the reader may have no sidebar row of.
+ */
+export type SearchRoom = {
+    channel_id: string;
+    room_kind: RoomKind;
+    channel_type: string;
+    is_public: boolean;
+    title: string;
+    people: ChatPerson[];
+    icon_url: string | null;
+};
+
+/**
+ * One result of chat_search_messages: the message as a page of history carries it, its
+ * conversation, for a reply the root it answers, and the words to mark. The answer carries more
+ * (a score, and from a later ranker perhaps a passage) that the screen never reads, so no ranker
+ * is promised to the screen.
+ */
+export type SearchResult = {
+    channel_id: string;
+    parent_id: number | null;
+    message: TimelineMessage;
+    highlights: string[];
+};
+
+/** What chat_search_messages returns: a page of results, the rooms they are in, and the cursor that continues them. */
+export type SearchPage = {
+    results: SearchResult[];
+    rooms: SearchRoom[];
+    has_more: boolean;
+    cursor: string | null;
 };
 
 /**

@@ -44,7 +44,7 @@
 import { reactive, toRaw } from "vue";
 import { failedWords, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
-import { ChatError, PersonRow, TimelineMessage } from "../types.partial";
+import { ChatError, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { newLocalId, noKeySentence, SendTry } from "./useSend.partial";
@@ -281,6 +281,10 @@ type FirstMessage = {
  *
  * @returns True when the button shows.
  */
+export function recentPeople(_rows: readonly SidebarRow[], _isBlocked: (personAliasGuid: string) => boolean, _chosen: readonly string[]): PersonRow[] {
+    return [];
+}
+
 export function isNewMessageShown(session: { canStartDm?: boolean | null }): boolean {
     return session.canStartDm === true;
 }

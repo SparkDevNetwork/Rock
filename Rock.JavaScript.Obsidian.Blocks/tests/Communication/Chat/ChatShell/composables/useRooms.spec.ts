@@ -37,7 +37,7 @@ import { searchPause } from "../../../../../src/Communication/Chat/ChatShell/com
 import { MemberRights } from "../../../../../src/Communication/Chat/ChatShell/composables/useMembers.partial";
 import { JoinResult } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { createChannelStore } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
-import { ChannelFacts, DirectoryRow, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChannelFacts, DirectoryRow, SearchRoom, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 // #region Fixtures
 
@@ -1696,5 +1696,49 @@ describe("private channels for a Chat Administrator", () => {
         s.rooms.previewRoom(elders);
 
         expect(s.channels.rows).toEqual([]);
+    });
+});
+
+describe("a room a search result is in", () => {
+    function room(channelId: string, extra: Partial<SearchRoom> = {}): SearchRoom {
+        return { channel_id: channelId, room_kind: "channel", channel_type: "shared", is_public: true, title: "Volunteers", people: [], icon_url: null, ...extra };
+    }
+
+    test("with no sidebar row stands in as a room not joined, from the answer's entry, before its facts", () => {
+        const s = setup();
+        s.channels.setSidebar([sidebarRow(team, { name: "Tech Team" })]);
+
+        s.rooms.searchRoomFound(room(volunteers));
+
+        expect(s.channels.previewChannelId).toBe(volunteers);
+        expect(s.channels.rowOf(volunteers)).toEqual(expect.objectContaining({ title: "Volunteers", is_member: false, is_public: true, channel_type: "shared", room_kind: "channel" }));
+        expect(s.channelCalls).toEqual([]);
+    });
+
+    test("a private room an administrator has Read stands in as not public, so its reading footer shows", () => {
+        const s = setup();
+
+        s.rooms.searchRoomFound(room(volunteers, { is_public: false, title: "Elders" }));
+
+        expect(s.channels.rowOf(volunteers)).toEqual(expect.objectContaining({ is_member: false, is_public: false, title: "Elders" }));
+    });
+
+    test("a conversation between people stands in as the reader's own, titled as the answer titles it", () => {
+        const s = setup();
+        const sam = { person_alias_guid: "a0000009-0000-4000-8000-000000000000", nick_name: "Sam", last_name: "Ortiz", avatar_url: null };
+
+        s.rooms.searchRoomFound(room(volunteers, { room_kind: "person", channel_type: "dm", is_public: false, title: "Sam Ortiz", people: [sam] }));
+
+        expect(s.channels.rowOf(volunteers)).toEqual(expect.objectContaining({ is_member: true, room_kind: "person", title: "Sam Ortiz" }));
+    });
+
+    test("with a sidebar row changes nothing", () => {
+        const s = setup();
+        s.channels.setSidebar([sidebarRow(volunteers, { name: "Volunteers", is_member: true })]);
+
+        s.rooms.searchRoomFound(room(volunteers));
+
+        expect(s.channels.previewChannelId).toBeNull();
+        expect(s.channels.rowOf(volunteers)?.is_member).toBe(true);
     });
 });

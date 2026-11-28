@@ -30,7 +30,7 @@
 import { reactive } from "vue";
 import { failedWords, isOfflineFailure, offlineWords } from "../errors.partial";
 import { ChannelStore, startedTitle } from "../stores/channelStore.partial";
-import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SidebarRow } from "../types.partial";
+import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SearchRoom, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
 import type { MemberRights } from "./useMembers.partial";
@@ -302,6 +302,8 @@ export type Rooms = {
 
     /** A Chat Administrator's Read of a private channel landed, with the first read the platform recorded, if any. */
     adminRead: (channelId: string, readAt: string | null) => void;
+
+    searchRoomFound: (room: SearchRoom) => void;
 
     /** A conversation was opened: its facts are read beside its history. */
     channelOpened: (channelId: string) => Promise<void>;
@@ -1046,6 +1048,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                 state.adminReads[channelId] = readAt;
             }
         },
+
+        searchRoomFound: (): void => undefined,
 
         channelOpened: (channelId: string): Promise<void> => readFacts(channelId),
 

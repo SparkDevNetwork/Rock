@@ -39,6 +39,7 @@
 //   emits: mentionQuery(query: string | null)           the @ query at the caret after each change, null for none
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
+import { providedSession } from "../sessionShapes";
 import MentionPicker from "../../../../../src/Communication/Chat/ChatShell/components/mentionPicker.partial.obs";
 import Composer from "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
@@ -697,5 +698,24 @@ describe("a person's face in the picker", () => {
         await nextTick();
 
         expect(w.emitted("choose")?.[0]).toEqual([`<@${anna}>`, "Anna Reyes", "https://photos.example/anna.jpg"]);
+    });
+});
+
+describe("the picker's campus line", () => {
+    const north = "ca000001-0000-4000-8000-000000000000";
+
+    test("names each person's campus under the name, from the church's campus names", () => {
+        const target = document.createElement("div");
+        target.setAttribute("contenteditable", "true");
+        document.body.append(target);
+        wrapper = mount(MentionPicker, {
+            props: { isOpen: true, target, people: [{ ...annaPerson, campus_id: north.toUpperCase() }, benPerson], isAllOffered: false },
+            attachTo: document.body,
+            global: { provide: providedSession({ campusNames: { [north]: "North campus" } }) }
+        });
+
+        expect(options()[0].querySelector("[data-testid='mention-option-campus']")?.textContent).toBe("North campus");
+        expect(options()[1].querySelector("[data-testid='mention-option-campus']")).toBeNull();
+        expect(nameOf(options()[0])).toBe("Anna Reyes");
     });
 });
