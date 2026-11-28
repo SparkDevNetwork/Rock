@@ -29,6 +29,10 @@
 // back, unless the server answered about the choice itself, and the one her other tabs of chat in
 // this browser share: a choice shows at once in every one of them and is saved by whichever still
 // lives, one at a time under a Web Lock.
+// Her notification settings (a default for channels, highlight words, the two sounds with their
+// volumes, and the email switch) are one person's, the same on every device: each goes to
+// chat_set_prefs with no room, by its own key, under the same save rule as her switches. A saved
+// default reads this device's sidebar again, since a row carries only the level it resolves to.
 // A sidebar load while a room's save is out leaves that setting as the person chose it, as the
 // person's own switches are left; its own answer settles it. Another device sees a change at its
 // next load. Once stopped, nothing more is asked and no answer
@@ -101,9 +105,46 @@ export type RoomPrefs = {
 /** One of the person's own switches, by the key the dialog names it. */
 export type MeKey = PersonSettingKey | "reaction_push";
 
+/** The level she chose for every channel that has no level of its own: the quieter of hers and the church's wins. */
+export type NotifyDefault = "all" | "mentions";
+
+/** Her notification settings, as the bootstrap's me and chat_set_prefs's me answer them, resolved. */
+export type NotifySettings = {
+    notify_default: NotifyDefault;
+    /** Words and phrases that notify her like a mention, lower case, at most the platform's limit. */
+    highlight_words: string[];
+    /** The chime for an ordinary message, a thread reply or a reaction. */
+    message_sound: boolean;
+    /** 0 to 100. */
+    message_volume: number;
+    /** The chime for a mention, a direct message or a highlight word. */
+    mention_sound: boolean;
+    mention_volume: number;
+    /** Whether mentions and direct messages she missed are emailed to her. */
+    missed_email: boolean;
+};
+
+/** One of her notification settings, by the key chat_set_prefs takes it under. */
+export type NotifyKey = keyof NotifySettings;
+
+/** Her notification settings before a me is read: what the platform answers for a key she never set. */
+export const notifyDefaults: Readonly<NotifySettings> = {
+    notify_default: "all",
+    highlight_words: [],
+    message_sound: true,
+    message_volume: 70,
+    mention_sound: true,
+    mention_volume: 70,
+    missed_email: true
+};
+
 /** What the settings hold for the screen. */
 export type PrefsState = {
     me: MeSettings;
+    /** Her notification settings as they stand, each shown at once as she changes it. */
+    notify: NotifySettings;
+    /** The note under each notification setting: only a refused save's. */
+    notifyNotes: Partial<Record<NotifyKey, Note>>;
 
     /** Whether a me has been read: until then me holds this page's defaults, not what she chose. */
     isMeRead: boolean;
@@ -129,7 +170,7 @@ export type RoomChoice =
 /** What the settings reach outside themselves. */
 export type PrefsDependencies = {
     /** chat_set_prefs through the shell's call path: a room, or null for the reaction switch, and the patch. */
-    setPrefs: (channelId: string | null, changes: Record<string, boolean | string | null>) => Promise<PrefsCallResult>;
+    setPrefs: (channelId: string | null, changes: Record<string, boolean | string | number | string[] | null>) => Promise<PrefsCallResult>;
 
     /** Rock's SavePersonSetting door; without it, a privacy switch is refused. */
     savePersonSetting?: (setting: PersonSettingKey, value: boolean) => Promise<PersonSettingResult>;
@@ -148,6 +189,8 @@ export type PrefsDependencies = {
 
     /** Her status's own reach; without it a status choice is not saved. */
     status?: StatusDependencies;
+    /** Reads the sidebar again, as resync does, once a saved default changes every channel row's level. */
+    reloadSidebar?: () => void;
 };
 
 /** The settings a shell holds. */
@@ -183,6 +226,8 @@ export type Prefs = {
 
     /** A Chat settings switch: the reaction switch is the platform's, the other two Rock's. */
     setSwitch: (key: MeKey, value: boolean) => Promise<void>;
+    /** Writes one of her notification settings, shown at once and put back with a note if refused. */
+    setNotify: <K extends NotifyKey>(key: K, value: NotifySettings[K]) => Promise<void>;
 
     /**
      * Chooses her status: shown at once in every tab of hers, and saved by whichever tab still
@@ -259,14 +304,17 @@ export type NotifyOption = { value: NotifyMode, title: string, description: stri
  * channel; a direct message or group is a conversation.
  *
  * @param kind The room's kind.
+ * @param hasHighlightWords Whether she keeps highlight words, which then reach her under Mentions only too.
  *
  * @returns The modes, in order.
  */
-export function notifyOptionsFor(kind: string | null): NotifyOption[] {
+export function notifyOptionsFor(kind: string | null, hasHighlightWords = false): NotifyOption[] {
     const room = kind === "channel" ? "channel" : "conversation";
+    const mentions = hasHighlightWords ? "Your name, @all or a highlight word." : "When someone mentions you by name or uses @all.";
+
     return [
         { value: "all", title: notifyWords.all.title, description: `Every new message in this ${room}.`, icon: notifyWords.all.icon },
-        { value: "mentions", title: notifyWords.mentions.title, description: "When someone mentions you by name or uses @all.", icon: notifyWords.mentions.icon },
+        { value: "mentions", title: notifyWords.mentions.title, description: mentions, icon: notifyWords.mentions.icon },
         { value: "silent", title: notifyWords.silent.title, description: "Nothing, unless someone mentions you by name.", icon: notifyWords.silent.icon }
     ];
 }
@@ -285,6 +333,47 @@ const meFields: Record<MeKey, "show_profile_details" | "is_open_dm_allowed" | "r
     reaction_push: "reaction_push"
 };
 
+/**
+ * Her highlight words as one matcher, by the edge rule the platform matches them by: a word stands
+ * alone where neither side is a letter, a digit or an underscore, so "c++" and "pushpay.com" match
+ * and "pushpays" and "café" for "caf" do not. The word itself is matched literally. The left edge
+ * is captured rather than looked behind, which Safari before 16.4 cannot parse.
+ *
+ * @param words Her words.
+ *
+ * @returns The matcher, global, case ignored; null with no words.
+ */
+export function highlightMatcher(words: readonly string[]): RegExp | null {
+    const literal = words.filter(word => word.length > 0).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
+    if (literal.length === 0) {
+        return null;
+    }
+
+    return new RegExp(`(^|[^\\p{L}\\p{N}_])(${literal.join("|")})(?=[^\\p{L}\\p{N}_]|$)`, "giu");
+}
+
+/**
+ * Her notification settings from a me, each key read alone: one missing, or in a shape this
+ * client does not know, keeps its default, so one bad key never costs the rest.
+ */
+function readNotify(me: Record<string, unknown>): NotifySettings {
+    const flag = (key: NotifyKey): boolean => typeof me[key] === "boolean" ? me[key] as boolean : notifyDefaults[key] as boolean;
+    const volume = (key: NotifyKey): number => typeof me[key] === "number" ? Math.min(100, Math.max(0, me[key] as number)) : notifyDefaults[key] as number;
+    const words = Array.isArray(me.highlight_words) ? me.highlight_words.filter((word): word is string => typeof word === "string") : [];
+
+    return {
+        // only Mentions only quiets a channel; a null or unknown default changes nothing
+        notify_default: me.notify_default === "mentions" ? "mentions" : "all",
+        highlight_words: words,
+        message_sound: flag("message_sound"),
+        message_volume: volume("message_volume"),
+        mention_sound: flag("mention_sound"),
+        mention_volume: volume("mention_volume"),
+        missed_email: flag("missed_email")
+    };
+}
+
 const noDoorSentence = "That setting can't be changed right now.";
 const leavesListSentence = "It leaves your list when you open another conversation.";
 
@@ -298,6 +387,8 @@ const leavesListSentence = "It leaves your list when you open another conversati
 export function createPrefs(dependencies: PrefsDependencies): Prefs {
     const state = reactive<PrefsState>({
         me: { show_profile_details: false, is_open_dm_allowed: false, reaction_push: true, busy_until: null, appear_offline: false },
+        notify: { ...notifyDefaults, highlight_words: [] },
+        notifyNotes: {},
         isMeRead: false,
         meNotes: {},
         ownInputAt: 0,
@@ -380,6 +471,14 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     state.me[meFields[key]] = read[meFields[key]];
                 }
             }
+            // Her notification settings, each kept as she chose it while its own save is out.
+            const notify = readNotify(me as Record<string, unknown>);
+            for (const key of Object.keys(notify) as NotifyKey[]) {
+                if (!rule.isOut(`notify:${key}`)) {
+                    (state.notify as Record<NotifyKey, unknown>)[key] = notify[key];
+                }
+            }
+
             // Every load states her status as the platform holds it, a choice pending or not, since
             // what her faces show is the pending choice until it settles; a save landing later replaces it.
             state.me.busy_until = read.busy_until;
@@ -573,6 +672,36 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         },
 
         setSwitch: (key: MeKey, value: boolean): Promise<void> => key === "reaction_push" ? prefs.setReactionPush(value) : prefs.setPersonSetting(key, value),
+
+        setNotify: async <K extends NotifyKey>(key: K, value: NotifySettings[K]): Promise<void> => {
+            if (isStopped) {
+                return;
+            }
+
+            delete state.notifyNotes[key];
+
+            await save<NotifySettings[K]>(`notify:${key}`, {
+                was: state.notify[key],
+                value,
+                show: shown => {
+                    state.notify[key] = shown;
+                },
+                ask: async (): Promise<SaveOutcome> => {
+                    const result = await dependencies.setPrefs(null, { [key]: value });
+                    return result.ok ? { isSaved: true } : { isSaved: false, failure: refusalWords(result.error) };
+                },
+                landed: () => {
+                    // A row carries only the level it resolves to, so the rows are read again: a
+                    // row still showing the old level would take All as no change and save nothing.
+                    if (key === "notify_default") {
+                        dependencies.reloadSidebar?.();
+                    }
+                },
+                refused: failure => {
+                    state.notifyNotes[key] = refusalNote(failure, () => prefs.setNotify(key, value));
+                }
+            });
+        },
 
         setStatus: status.setStatus,
         shownStatus: status.shownStatus,
