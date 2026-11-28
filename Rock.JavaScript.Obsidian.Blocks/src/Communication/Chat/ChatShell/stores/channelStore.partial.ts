@@ -60,6 +60,12 @@ export type ChannelStoreDependencies = {
      * if any, takes the platform's line, position and count now, so its next open does not step.
      */
     markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
+
+    /**
+     * Whether the open visit of a room holds a position marked unread: the read tracker's answer,
+     * never a copy. A held visit saves nothing, so what arrives in it stays unread.
+     */
+    isHeld?: (channelId: string) => boolean;
 };
 
 /** The sidebar a shell holds. */
@@ -234,6 +240,15 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     }
 
     /**
+     * Whether what arrives in a room is read as it arrives: the room is on screen and its visit
+     * saves what is seen. A visit held at a mark unread saves nothing, not even on leaving, so no
+     * answer would put the row right later; it keeps the platform's unread and counts its mentions.
+     */
+    function isReadOnArrival(channelId: string): boolean {
+        return channelId === store.activeChannelId && dependencies.isHeld?.(channelId) !== true;
+    }
+
+    /**
      * A message newer than the hide brings a hidden room back, as the platform's sidebar reads its
      * hide, so a row kept while it was open stays once another opens.
      */
@@ -254,7 +269,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         unhideOnNew(row);
 
         // The person is looking at it; their save when they leave settles it.
-        if (signal.channel_id === store.activeChannelId) {
+        if (isReadOnArrival(signal.channel_id)) {
             return;
         }
 
@@ -278,7 +293,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const signal = payload as Partial<Record<keyof ChannelMentionEvent, unknown>> | null;
         // The sidebar counts what the conversation shows; a reply kept to its thread counts in
         // the thread. The conversation on screen is read as it arrives, so it counts nothing.
-        if (!signal || typeof signal.channel_id !== "string" || signal.in_channel !== true || signal.channel_id === store.activeChannelId) {
+        if (!signal || typeof signal.channel_id !== "string" || signal.in_channel !== true || isReadOnArrival(signal.channel_id)) {
             return;
         }
 
@@ -357,8 +372,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         // Worked out again from the new pointer rather than only set, so a walk-back past an unread
         // message that was deleted leaves the row read. A message the person typed, or one in the
-        // room on screen, is read already.
-        row.is_unread = messageId !== null && !isReadByOwnLast(row) && row.channel_id !== store.activeChannelId
+        // room on screen, is read already, unless that room's visit holds a mark unread.
+        row.is_unread = messageId !== null && !isReadByOwnLast(row) && !isReadOnArrival(row.channel_id)
             && (row.read_cursor === null || messageId > row.read_cursor);
 
         sortRows();

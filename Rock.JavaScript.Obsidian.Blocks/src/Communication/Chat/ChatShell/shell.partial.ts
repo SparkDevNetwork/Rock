@@ -656,7 +656,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A room opened from outside the list is known by its facts, asked only once a room has none.
         factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
         // a room marked unread while not open here takes the platform's line on the page it holds
-        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount)
+        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount),
+        // the open room's visit, held at a mark unread, reads nothing that arrives in it
+        isHeld: channelId => tracker.isHeld(channelId)
     });
 
     // The count of what waits, and the tab's title drawn from it while the page is hidden.
