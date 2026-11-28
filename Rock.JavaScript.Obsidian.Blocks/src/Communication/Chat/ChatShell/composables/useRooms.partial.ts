@@ -303,6 +303,11 @@ export type Rooms = {
     /** A Chat Administrator's Read of a private channel landed, with the first read the platform recorded, if any. */
     adminRead: (channelId: string, readAt: string | null) => void;
 
+    /**
+     * A search result is about to open in a room: one with no sidebar row stands in at once from
+     * the answer's entry, so a public room not joined shows its Join bar and a room an
+     * administrator has Read its reading footer from the first frame, before its facts land.
+     */
     searchRoomFound: (room: SearchRoom) => void;
 
     /** A conversation was opened: its facts are read beside its history. */
@@ -1049,7 +1054,23 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
         },
 
-        searchRoomFound: (): void => undefined,
+        searchRoomFound: (room: SearchRoom): void => {
+            if (isStopped || channels.rowOf(room.channel_id)) {
+                return;
+            }
+
+            // A conversation between people is only ever found by someone in it; a channel with no
+            // row is one the reader has not joined, public or Read by an administrator.
+            if (room.room_kind !== "channel") {
+                channels.setPreview({ ...startedRow(room.channel_id, room.people), room_kind: room.room_kind, title: room.title });
+                return;
+            }
+
+            channels.setPreview({
+                ...previewRow({ channel_id: room.channel_id, name: room.title, icon_url: room.icon_url, is_member: false, channel_type: room.channel_type, is_public: room.is_public }),
+                title: room.title
+            });
+        },
 
         channelOpened: (channelId: string): Promise<void> => readFacts(channelId),
 
