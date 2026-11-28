@@ -5,27 +5,77 @@
            min="0"
            max="100"
            step="1"
-           :value="value"
+           :value="shown"
+           :style="{ '--chat-vol-fill': `${shown}%` }"
            :aria-label="label"
-           :aria-valuetext="`${value} percent`"
+           :aria-valuetext="`${shown} percent`"
+           @input="onInput"
            @change="onChange" />
 </template>
 
 <style scoped>
 /*
-    The chat's one range control, a volume from 0 to 100. The browser draws the track and thumb,
-    which keeps it a native control for a keyboard and a screen reader, tinted in the church's fill
-    as a switch that is on is. A browser too old for accent-color draws its own look instead.
+    The chat's one range control, a volume from 0 to 100, kept a native range for a keyboard and a
+    screen reader. It draws its own track and thumb, as the switch draws its own: a browser's range
+    tinted by accent-color ignores the theme (Chromium draws a light unfilled track under a dark
+    accent in dark mode), so the track is the switch's off line, filled in the church's fill to the
+    volume, and the thumb is the switch's knob. The fill's edge is --chat-vol-fill, set from the
+    thumb as it moves. Each browser names its track and thumb its own way, so each pair is written
+    twice; a selector one browser does not know would drop the other's rule with it.
 */
 .chat-vol {
     flex: 1;
     min-width: 0;
+    height: 16px;
     margin: 0;
-    accent-color: var(--chat-brand-fill);
+    cursor: pointer;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.chat-vol:focus-visible {
+    outline-offset: 3px;
+}
+
+.chat-vol::-webkit-slider-runnable-track {
+    height: 4px;
+    background: linear-gradient(to right, var(--chat-brand-fill) var(--chat-vol-fill), var(--chat-line-strong) var(--chat-vol-fill));
+    border-radius: var(--chat-r-full);
+}
+
+.chat-vol::-moz-range-track {
+    height: 4px;
+    background: linear-gradient(to right, var(--chat-brand-fill) var(--chat-vol-fill), var(--chat-line-strong) var(--chat-vol-fill));
+    border-radius: var(--chat-r-full);
+}
+
+/* The thumb is centred on the 4px track: half the track less half the thumb. */
+.chat-vol::-webkit-slider-thumb {
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    background: var(--chat-knob);
+    border: 0;
+    border-radius: var(--chat-r-full);
+    box-shadow: var(--chat-shadow-knob);
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.chat-vol::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    background: var(--chat-knob);
+    border: 0;
+    border-radius: var(--chat-r-full);
+    box-shadow: var(--chat-shadow-knob);
 }
 </style>
 
 <script setup lang="ts">
+    import { ref, watch } from "vue";
+
     const props = defineProps({
         /** The volume as it stands, 0 to 100. */
         value: {
@@ -45,7 +95,22 @@
         (e: "change", value: number): void;
     }>();
 
+    // #region Values
+
+    /**
+     * Where the thumb stands, which the fill follows through a drag before the volume is saved.
+     * The input is bound to it rather than to the saved volume: Vue sets a bound value again on
+     * every render, so the fill's render mid-drag would snap the thumb back to the saved volume.
+     */
+    const shown = ref(props.value);
+
+    // #endregion Values
+
     // #region Event Handlers
+
+    function onInput(event: Event): void {
+        shown.value = Number((event.target as HTMLInputElement).value);
+    }
 
     /**
      * Only a let go is told, never each step of a drag, so one drag is one save; a key press
@@ -60,4 +125,13 @@
     }
 
     // #endregion Event Handlers
+
+    // #region Watchers
+
+    // A volume saved, here or on another device, or put back after a refused save.
+    watch(() => props.value, value => {
+        shown.value = value;
+    });
+
+    // #endregion Watchers
 </script>
