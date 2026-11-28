@@ -971,6 +971,22 @@ describe("marking a message unread", () => {
         expect(noticeTexts(notices)).toEqual([words]);
     });
 
+    // The one offline rule: a call that reached nothing says offline only while the shell's live
+    // connection is lost too; with it holding, it was a blip another try can pass.
+    test.each([
+        ["lost", true, "Couldn't mark unread. You're offline."],
+        ["holding", false, "Couldn't mark unread. Try again in a moment."]
+    ])("a call that reached nothing with the connection %s toasts by the one offline rule", async (_case, isOffline, words) => {
+        const { unread } = position();
+        const target = message(42);
+        const unreached = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult;
+        const { actions, notices } = await setup([target], [unreached], { unread, isOffline: () => isOffline } as never);
+
+        expect(await actions.markUnread(channel, target)).toBe(false);
+
+        expect(noticeTexts(notices)).toEqual([words]);
+    });
+
     test("after stop, shows and calls nothing", async () => {
         const { log, unread } = position();
         const target = message(42);
