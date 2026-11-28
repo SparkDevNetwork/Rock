@@ -102,7 +102,7 @@
                          @keydown="onFormatKeydown">
                         <IconButton v-for="tool in formatTools"
                                     :key="tool.kind"
-                                    size="sm"
+                                    icon-size="sm"
                                     :icon="tool.icon"
                                     :label="tool.label"
                                     :tooltip="`${tool.label} (${shortcutKey}${tool.keys})`"
@@ -172,6 +172,7 @@
                             label="Formatting"
                             :aria-pressed="isFormatOpen ? 'true' : 'false'"
                             data-testid="composer-format"
+                            :disabled="isDisabled"
                             @pointerdown.prevent
                             @click="isFormatOpen = !isFormatOpen" />
                 <!--
@@ -288,7 +289,7 @@
 
 /*
  * The formats' strip, the quote strip's family over the box: its fill, line and corners, holding a
- * row of small icon buttons. It enters as the failure strip leaves, its row opening from nothing,
+ * row of the chat's toolbar tools, the action bar's family at the strip's height. It enters as the failure strip leaves, its row opening from nothing,
  * so the feed above gives way smoothly; reduced motion takes the row's timing to nothing and fades.
  */
 .chat-composer-format-wrap {
@@ -320,6 +321,19 @@
     background: var(--chat-sidebar);
     border: 1px solid var(--chat-line);
     border-radius: var(--chat-r-field);
+    --chat-icon-btn-s: 28px;
+}
+
+/*
+ * Under a finger each tool's reach is 44px, wider than its pitch packed together, and where two
+ * reaches overlap the later tool takes the tap, so a press just right of a glyph's middle set the
+ * next format. Spread across the strip, the tools sit about 41px apart at 360px wide and 46px at
+ * 390px, so neighbouring reaches overlap by a hair at most.
+ */
+@media (pointer: coarse) {
+    .chat-composer-format {
+        justify-content: space-between;
+    }
 }
 
 /* The message being quoted, above the box, rising into place as it appears. */
