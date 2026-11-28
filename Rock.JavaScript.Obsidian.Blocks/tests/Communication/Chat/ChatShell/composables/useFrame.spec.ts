@@ -728,7 +728,9 @@ describe("Search", () => {
         frame.onSearchOpen(9);
         await settle();
 
-        expect(calls.indexOf(`rooms.searchRoomFound:${volunteers}`)).toBeLessThan(calls.indexOf(`selectChannel:${volunteers}`));
+        const found = calls.indexOf(`rooms.searchRoomFound:${volunteers}`);
+        expect(found).toBeGreaterThan(-1);
+        expect(found).toBeLessThan(calls.indexOf(`selectChannel:${volunteers}`));
         expect(frame.panelKind.value).toBe("thread");
         expect(frame.threadOrigin.value).toBe("search");
     });
