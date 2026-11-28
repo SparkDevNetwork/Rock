@@ -327,7 +327,7 @@
 /*
  * Under a finger each tool's reach is 44px, wider than its pitch packed together, and where two
  * reaches overlap the later tool takes the tap, so a press just right of a glyph's middle set the
- * next format. Spread across the strip, the tools sit about 41px apart at 360px wide and 46px at
+ * next format. Spread across the strip, the tools sit about 43px apart at 360px wide and 47px at
  * 390px, so neighbouring reaches overlap by a hair at most.
  */
 @media (pointer: coarse) {
