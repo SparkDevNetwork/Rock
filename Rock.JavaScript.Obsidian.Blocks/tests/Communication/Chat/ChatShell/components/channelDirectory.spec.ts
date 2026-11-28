@@ -1504,6 +1504,21 @@ describe("private channels, for a Chat Administrator", () => {
         expect(said).toContain("You're not in this channel, so you can't post. First read");
     });
 
+    // The gate is the empty state with one brand action, so Read stands where that part draws its
+    // own action, at its spacing under the words, the refusal line with it.
+    test("Read and a refusal stand in the empty state's own action place", () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: previewRead(elders.channel_id, { error: { code: "rpc.transport", severity: "failed" } })
+        });
+
+        const place = w.get("[data-testid='admin-read-gate'] .chat-empty .chat-empty-action");
+        expect(place.find("[data-testid='admin-read']").exists()).toBe(true);
+        expect(place.find("[data-testid='admin-read-error']").exists()).toBe(true);
+    });
+
     test("a gate that closes while focus is elsewhere leaves focus where it is and says nothing", async () => {
         const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory(), previewId: elders.channel_id, previewRead: previewRead(elders.channel_id) });
         const search = w.get("[data-testid='directory-search']").element as HTMLElement;
