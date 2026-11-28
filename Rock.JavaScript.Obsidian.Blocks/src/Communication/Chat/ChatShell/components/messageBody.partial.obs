@@ -19,7 +19,7 @@
             <component :is="row.kind === 'code' ? CodeBlock : row.tag ?? 'div'" v-else v-bind="rowAttributes(row)">
                 <Wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
                     <template v-for="(piece, pieceIndex) in item.pieces" :key="pieceIndex">
-                        <Wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><template v-if="piece.kind === 'link'"><a
+                        <Wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><span v-if="piece.kind === 'link'" class="chat-lnk-pair"><a
                               class="chat-lnk"
                               :href="piece.url"
                               target="_blank"
@@ -27,7 +27,7 @@
                               @mouseenter="onLinkEnter($event, piece)"
                               @mouseleave="bodyTip.onPointerLeave"
                               @focus="onLinkFocus($event, piece)"
-                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></template><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></Wrap>
+                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></Wrap>
                         <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
                               :is="isOpenable(piece) ? 'button' : 'span'"
                               :type="isOpenable(piece) ? 'button' : undefined"
@@ -83,7 +83,16 @@ button.chat-mn {
     border: 0;
 }
 
-/* Isolated, as its host is, so a right-to-left label never carries the host before it. */
+/*
+    A link and its host are one isolated pair: two isolates side by side are each a neutral to the
+    text around them, so right-to-left text or a direction mark either side would swap them and
+    let typed words sit right after the label.
+*/
+.chat-lnk-pair {
+    unicode-bidi: isolate;
+}
+
+/* Isolated inside the pair, as its host is, so a right-to-left label never carries the host before it. */
 .chat-lnk {
     color: var(--chat-brand-ink);
     text-decoration: underline;
@@ -92,8 +101,8 @@ button.chat-mn {
 }
 
 /*
-    The host a labelled link opens, after the label and outside the link, so the label cannot hide
-    where it goes, on a phone too, where no address shows before a tap. It is its own style because
+    The host a link opens where its words do not show it, after them and outside the link, so the
+    words cannot hide where it goes, on a phone too, where no address shows before a tap. It is its own style because
     nothing a sender types draws it: the quote's second text colour, which holds on every bubble,
     at the code's size, with no underline. A host longer than the line breaks anywhere.
 */
@@ -226,7 +235,10 @@ button.chat-mn {
          */
         isLabelled?: boolean;
 
-        /** The host a labelled link opens, drawn after it, outside it, so the label cannot hide where it goes. */
+        /**
+         * The host a link opens where its words do not show it, drawn after it, outside it, so
+         * the words cannot hide where it goes.
+         */
         host?: string;
 
         /**
@@ -539,20 +551,21 @@ button.chat-mn {
             return { ...mentionPiece(piece, text), isPending: true, guid: undefined };
         }
 
-        // A bare link's words are its address; a labelled one's are the person's, so the host it
-        // opens is drawn beside them and its whole address is shown on a rest.
+        // Every link draws the host it opens beside its words unless the words already show it. A
+        // bare link's words are its address; a labelled one's are the person's, whose whole
+        // address is shown on a rest too.
         if (piece.type === "link" && isWebAddress(piece.url)) {
-            if (text === piece.url) {
-                return { ...marked(piece, false), kind: "link", text: linkText(text), url: piece.url, isWrapped: true };
-            }
-
             // an address the browser cannot read has no host to show, so it is not opened at all
             const address = readAddress(piece.url);
             if (!address) {
                 return { ...marked(piece, true), kind: "text", text };
             }
 
-            return { ...marked(piece, false), kind: "link", text, url: piece.url, isLabelled: true, host: labelHost(text, address), isWrapped: true };
+            if (text === piece.url) {
+                return { ...marked(piece, false), kind: "link", text: linkText(text), url: piece.url, host: bareHost(text, address), isWrapped: true };
+            }
+
+            return { ...marked(piece, false), kind: "link", text: labelText(text), url: piece.url, isLabelled: true, host: labelHost(text, address), isWrapped: true };
         }
 
         if (piece.type === "line") {
@@ -646,9 +659,25 @@ button.chat-mn {
     }
 
     /**
-     * The host a labelled link draws beside its label: the one the browser opens, without a
-     * leading "www.", or none where the label already reads as it ("cedarhill.church" opening
-     * https://www.cedarhill.church/camp).
+     * A label as drawn: a run of blanks in it is one space, so blanks typed to pad the label over
+     * many lines can never push its host far below its words.
+     */
+    function labelText(label: string): string {
+        return label.replace(/[\s⠀ㅤﾠᅟᅠ]{2,}/g, " ");
+    }
+
+    /**
+     * A value as a link's words and host are compared: lower case, without its scheme, a trailing
+     * "/" or a leading "www.". The "www." goes only while what is left still names a domain, so
+     * "www.com" stays itself rather than reading as "com", and "www." never reads as nothing.
+     */
+    function plainAddress(value: string): string {
+        return value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\.(?=[^/?#]*\.[^./?#])/, "").replace(/\/$/, "");
+    }
+
+    /**
+     * The host a labelled link draws beside its label: the one the browser opens, or none where
+     * the label already reads as it ("cedarhill.church" opening https://www.cedarhill.church/camp).
      *
      * The label is only compared, never judged: any label that is not plainly this host or this
      * address gets the host, so whatever a label looks like, the real place is on screen beside it.
@@ -656,11 +685,23 @@ button.chat-mn {
      * ("paypal.com@evil.org") never passes for it.
      */
     function labelHost(label: string, address: URL): string | undefined {
-        const plain = (value: string): string => value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
-        const host = plain(address.hostname);
-        const words = plain(label);
+        const host = plainAddress(address.hostname);
+        const words = plainAddress(label);
 
-        return words === host || words === plain(`${address.host}${address.pathname}${address.search}${address.hash}`) ? undefined : host;
+        return words === host || words === plainAddress(`${address.host}${address.pathname}${address.search}${address.hash}`) ? undefined : host;
+    }
+
+    /**
+     * The host a bare link draws after its address: none where the host typed in the address is
+     * the host the browser opens, which is every ordinary link; else the one it opens, so a user
+     * part ("paypal.com@evil.org") or a look-alike letter the browser turns into punycode never
+     * reads as the place it goes. Only the host is compared: the browser re-encodes a path, and a
+     * path says nothing about where a link goes.
+     */
+    function bareHost(url: string, address: URL): string | undefined {
+        const typed = url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
+
+        return typed === address.host ? undefined : plainAddress(address.hostname);
     }
 
     /** The pieces to draw, or the text as one piece when the server sent none. */
