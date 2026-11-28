@@ -486,3 +486,101 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         }
     };
 }
+
+/** The sound a push asks for: the ordinary chime, or the one for mentions, direct messages and highlight words. */
+export type PushSound = "message" | "mention";
+
+/** The part of the browser's AudioContext the player uses. */
+export type SoundAudio = Pick<AudioContext, "state" | "currentTime" | "destination" | "createOscillator" | "createGain" | "resume">;
+
+/**
+ * The page's player for the two chimes: the push worker hands it each push that is not on
+ * screen, and Chat settings' Play previews a chime at the volume shown.
+ */
+export type SoundPlayer = {
+    /** A pointer or key press anywhere in the page, the first of which makes the audio context. */
+    notePress: () => void;
+    /** Plays a chime at a volume of 0 to 100; false where this page may not play yet, so the banner keeps its sound. */
+    play: (sound: PushSound, volume: number) => boolean;
+};
+
+/**
+ * Each chime's notes in hertz, synthesized so no sound file ships or loads: one soft note for a
+ * message, and a rising fifth for what names the person, which reads as more urgent.
+ */
+const chimeNotes: Record<PushSound, number[]> = {
+    message: [659.25],
+    mention: [880, 1318.5]
+};
+
+/** The loudest a chime gets at full volume; a sine at full scale is harsh beside a system sound. */
+const chimePeak = 0.3;
+
+/** When each note starts after the one before, how long it takes to fade, and when its oscillator stops, in seconds. */
+const noteGap = 0.12;
+const noteFade = 0.35;
+const noteLength = 0.4;
+
+/**
+ * Creates the page's sound player. A browser keeps a page silent until the person presses
+ * something in it, so the audio context is made at the first press and never before: a context
+ * made earlier would start suspended and play nothing.
+ *
+ * @param createAudio Makes the browser's audio context; one that throws or answers null means this browser plays nothing.
+ *
+ * @returns The player.
+ */
+export function createSoundPlayer(createAudio: () => SoundAudio | null): SoundPlayer {
+    let audio: SoundAudio | null = null;
+    let isMade = false;
+
+    return {
+        notePress: (): void => {
+            if (isMade) {
+                // A context the browser suspended since, as some do on a tab left in the
+                // background, is woken by the person's next press.
+                if (audio?.state === "suspended") {
+                    void audio.resume().catch(() => undefined);
+                }
+                return;
+            }
+            isMade = true;
+            try {
+                audio = createAudio();
+            }
+            catch {
+                // no audio in this browser: every push keeps its system sound
+                audio = null;
+            }
+        },
+
+        play: (sound: PushSound, volume: number): boolean => {
+            if (!audio || audio.state !== "running") {
+                return false;
+            }
+            // An exponential ramp cannot reach zero, so silence is the smallest gain it takes.
+            const peak = Math.max(0.0001, chimePeak * Math.min(100, Math.max(0, volume)) / 100);
+            try {
+                chimeNotes[sound].forEach((frequency, index) => {
+                    const context = audio as SoundAudio;
+                    const oscillator = context.createOscillator();
+                    const gain = context.createGain();
+                    const at = context.currentTime + index * noteGap;
+                    oscillator.type = "sine";
+                    oscillator.frequency.value = frequency;
+                    gain.gain.setValueAtTime(0.0001, at);
+                    gain.gain.exponentialRampToValueAtTime(peak, at + 0.01);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, at + noteFade);
+                    oscillator.connect(gain);
+                    gain.connect(context.destination);
+                    oscillator.start(at);
+                    oscillator.stop(at + noteLength);
+                });
+            }
+            catch {
+                return false;
+            }
+            return true;
+        }
+    };
+}
