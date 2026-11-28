@@ -952,6 +952,37 @@ describe("the sound player", () => {
         none.notePress();
         expect(none.play("message", 70)).toBe(false);
     });
+
+    // A context made in a press reports suspended until it starts rendering, so the Play pressed
+    // that made it would find it not yet running. Play is itself a press, so it may wake the
+    // context and play once it runs; a push, with no press behind it, still answers false.
+    test("Play's chime waits for a context still starting, as one made in that very press is, then plays", async () => {
+        const audio = fakeAudio("suspended");
+        audio.resume = async (): Promise<void> => {
+            (audio as { state: AudioContextState }).state = "running";
+        };
+        const player = createSoundPlayer(() => audio);
+        player.notePress();
+
+        player.preview("message", 50);
+        expect(audio.notes).toHaveLength(0);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(audio.notes.map(note => note.frequency)).toEqual([659.25]);
+    });
+
+    test("Play plays at once on a running context, and nothing where the browser has no audio", () => {
+        const audio = fakeAudio();
+        const player = createSoundPlayer(() => audio);
+        player.notePress();
+        player.preview("mention", 70);
+        expect(audio.notes.map(note => note.frequency)).toEqual([880, 1318.5]);
+
+        const none = createSoundPlayer(() => null);
+        none.notePress();
+        expect(() => none.preview("message", 70)).not.toThrow();
+    });
 });
 
 // #endregion The sound player
