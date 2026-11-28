@@ -146,8 +146,8 @@
 
             <SurfacePage :isOpen="isWordsOpen" title="Highlight words" @back="isWordsOpen = false">
                 <p class="chat-ms-lead" data-testid="words-lead">A message with one of these words notifies you like a mention, except in a conversation set to Off. Case is ignored; whole words only.</p>
-                <!-- Add sits inside the field at its end, as the details' rename row holds its Save. -->
                 <div data-testid="word-field">
+                    <!-- Add sits inside the field at its end, as the details' rename row holds its Save. -->
                     <Field v-model="wordDraft"
                            placeholder="Add a word or phrase"
                            aria-label="Add a highlight word"

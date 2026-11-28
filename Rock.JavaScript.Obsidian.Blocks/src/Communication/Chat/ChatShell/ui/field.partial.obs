@@ -1,7 +1,11 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div class="chat-fld" :class="[`is-${size}`, { 'is-invalid': invalid }, $attrs.class]" :style="$attrs.style as StyleValue">
-        <!-- A label around a plain input, so a press anywhere in the box puts focus in it; a box holding its own controls is not one. -->
+        <!--
+            A label around a plain input, so a press anywhere in the box puts focus in it; a box
+            holding its own controls is not one. A screen's own control at the end, such as an
+            Add, sits in the box's 6px end that the close also keeps.
+        -->
         <component :is="$slots.content ? 'div' : 'label'" class="chat-fld-box" :class="{ 'is-holding': !!$slots.content }">
             <Icon v-if="leadingIcon" :name="leadingIcon" size="sm" />
             <slot name="content">
@@ -20,7 +24,6 @@
                         size="sm"
                         :label="clearLabel"
                         @click="onClear" />
-            <!-- A screen's own control at the end, such as an Add, in the box's 6px end the close also keeps. -->
             <slot name="end"></slot>
         </component>
         <p v-if="helper" :id="helperId" class="chat-fld-helper">{{ helper }}</p>
