@@ -896,4 +896,111 @@ describe("a labelled link", () => {
     });
 });
 
+// A label can say anything, so whatever it says, the place a labelled link opens is on screen
+// beside it, on a phone too, where no address shows before a tap. No list of characters that look
+// like a dot can tell whether a label reads as another host; showing the real host makes that
+// question moot. The host is drawn outside the link, so it is never underlined like the label.
+describe("a labelled link's host", () => {
+    const hostOf = (body: VueWrapper): string[] => body.findAll(".chat-lnk-host").map(host => host.text());
+
+    test("is drawn after the link, outside it, in the link's marks", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "text", text: "Details in the " }, { type: "link", text: "packing list", url: "https://example.org/camp/packing?week=2" }] });
+
+        const link = body.get("a");
+        expect(link.text()).toBe("packing list");
+        expect(link.find(".chat-lnk-host").exists()).toBe(false);
+        expect(link.element.nextElementSibling?.classList.contains("chat-lnk-host")).toBe(true);
+        expect(hostOf(body)).toEqual(["(example.org)"]);
+
+        // a bold link draws its host bold too
+        const bold = draw({ text: "raw", pieces: [{ type: "link", text: "sign-up sheet", url: "https://www.example.org/signup", marks: ["bold"] }] });
+        expect(bold.get(".chat-lnk-host").text()).toBe("(example.org)");
+        expect(bold.get(".chat-lnk-host").element.closest("strong")).not.toBeNull();
+    });
+
+    test("is not drawn where the label already reads as its host", () => {
+        const body = draw({
+            text: "raw",
+            pieces: [
+                { type: "link", text: "cedarhill.church", url: "https://www.cedarhill.church/camp/" },
+                { type: "text", text: " " },
+                { type: "link", text: "https://x.org", url: "https://x.org/" },
+                { type: "text", text: " " },
+                { type: "link", text: "WWW.Cedarhill.Church/camp", url: "https://www.cedarhill.church/camp/" }
+            ]
+        });
+
+        expect(body.findAll("a")).toHaveLength(3);
+        expect(hostOf(body)).toEqual([]);
+    });
+
+    test("shows the real host beside a label that looks like another", () => {
+        const labels = ["paypal.com", "paypal·com", "paypalᑿcom", "paypal⸳com", "paypal་com", "paypal⦁com", "paypal。com", "ｐａｙｐａｌ.com"];
+        for (const label of labels) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://evil.org/login" }] });
+
+            expect(body.get("a").text()).toBe(label);
+            expect(hostOf(body)).toEqual(["(evil.org)"]);
+        }
+    });
+
+    // The server refuses an address with a user part, but a released client never relies on that.
+    test("is the host the browser opens, not a user part before it", () => {
+        for (const label of ["paypal.com", "paypal.com@evil.org", "https://paypal.com@evil.org"]) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://paypal.com@evil.org" }] });
+
+            expect(hostOf(body)).toEqual(["(evil.org)"]);
+        }
+    });
+
+    test("is not drawn for a bare link, whose words are its address", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text: "https://www.example.org/a", url: "https://www.example.org/a" }] });
+
+        expect(body.get("a").text()).toBe("www.example.org/a");
+        expect(hostOf(body)).toEqual([]);
+    });
+
+    test("is drawn in the threads and mentions lists' rows", () => {
+        const body = mount(MessageBody, { props: { text: "raw", isCompact: true, pieces: [{ type: "link", text: "packing list", url: "https://example.org/packing" }] } });
+
+        expect(hostOf(body)).toEqual(["(example.org)"]);
+    });
+
+    // A right-to-left label is isolated, as the host is, so its direction never carries the host
+    // before it.
+    test("follows a right-to-left label", async () => {
+        const label = "רשימת ציוד";
+        const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://example.org/list" }, { type: "text", text: " למחנה" }] });
+
+        const nodes = Array.from(body.get(".chat-body-text").element.childNodes).map(node => node.textContent).filter(text => text !== "");
+        expect(nodes).toEqual([label, "(example.org)", " למחנה"]);
+
+        const { readFileSync } = await import("fs");
+        const { join } = await import("path");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        for (const rule of ["\\.chat-lnk", "\\.chat-lnk-host"]) {
+            const block = new RegExp(`\\n${rule} \\{[^}]*\\}`).exec(source)?.[0] ?? "";
+            expect(block).toContain("unicode-bidi: isolate");
+        }
+    });
+
+    test("leaves the tip showing the whole address on a rest", async () => {
+        const url = "https://example.org/camp/packing?week=2";
+        const body = mount(MessageBody, { props: { text: "raw", pieces: [{ type: "link", text: "packing list", url }] }, attachTo: document.body });
+        jest.useFakeTimers();
+        try {
+            expect(hostOf(body)).toEqual(["(example.org)"]);
+            body.get("a").element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+            jest.advanceTimersByTime(500);
+            await nextTick();
+
+            expect(Array.from(document.querySelectorAll("[role='tooltip']")).map(tip => tip.textContent?.trim())).toEqual([url]);
+        }
+        finally {
+            jest.useRealTimers();
+            body.unmount();
+        }
+    });
+});
+
 // #endregion Formatting
