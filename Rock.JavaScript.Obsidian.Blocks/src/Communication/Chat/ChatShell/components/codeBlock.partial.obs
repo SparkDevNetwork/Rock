@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <pre ref="blockElement" class="chat-code-block" :class="{ 'is-clipped': isClipped }" data-testid="code-block" :data-lang="hint ?? undefined"><code class="chat-code-block-text"><template v-if="segments"><template v-for="(segment, index) in segments" :key="index"><span v-if="segment.classes.length > 0" :class="segment.classes">{{ segment.text }}</span><template v-else>{{ segment.text }}</template></template></template><template v-else>{{ text }}</template></code></pre>
+    <pre ref="blockElement" class="chat-code-block" :class="{ 'is-clipped': isClipped }" data-testid="code-block" :data-lang="hint ?? undefined"><code class="chat-code-block-text"><template v-if="segments"><template v-for="(segment, index) in segments" :key="index"><span v-if="segment.role" :class="`chat-syn-${segment.role}`">{{ segment.text }}</span><template v-else>{{ segment.text }}</template></template></template><template v-else>{{ text }}</template></code></pre>
 </template>
 
 <style scoped>
@@ -27,9 +27,13 @@
     border-radius: var(--chat-r-control);
 }
 
-/* In a list's row, which is itself a button, the block is cut at its edge with nothing to scroll. */
+/*
+    In a list's row, which is itself a button, the block draws its first line only and clips nothing
+    of its own: a box that clips is one whose lines the row's line clamp neither counts nor cuts, so
+    the row's own edge does the cutting.
+*/
 .chat-code-block.is-clipped {
-    overflow: hidden;
+    overflow: visible;
 }
 
 .chat-code-block-text {
@@ -41,68 +45,49 @@
     border-radius: 0;
 }
 
-/* The highlighter's classes, gathered into the six roles the token sheet colours. */
-.hljs-keyword,
-.hljs-doctag,
-.hljs-selector-tag,
-.hljs-template-tag,
-.hljs-template-variable,
-.hljs-deletion {
+/*
+    The chat's own syntax roles. The highlighter's class names never reach the page (its light
+    stylesheet, which Rock loads with it, would colour them), so these are the only rules that
+    colour code.
+*/
+.chat-syn-keyword {
     color: var(--chat-syn-keyword);
 }
 
-.hljs-string,
-.hljs-regexp,
-.hljs-addition,
-.hljs-selector-attr,
-.hljs-selector-pseudo {
+.chat-syn-string {
     color: var(--chat-syn-string);
 }
 
-.hljs-number,
-.hljs-literal,
-.hljs-symbol,
-.hljs-bullet,
-.hljs-link {
+.chat-syn-number {
     color: var(--chat-syn-number);
 }
 
-.hljs-comment,
-.hljs-quote {
+.chat-syn-comment {
     color: var(--chat-syn-comment);
 }
 
-.hljs-title,
-.hljs-section,
-.hljs-name,
-.hljs-selector-id,
-.hljs-selector-class {
+.chat-syn-title {
     color: var(--chat-syn-title);
 }
 
-.hljs-meta,
-.hljs-attr,
-.hljs-attribute,
-.hljs-built_in,
-.hljs-type,
-.hljs-property {
+.chat-syn-meta {
     color: var(--chat-syn-meta);
 }
 
-.hljs-emphasis {
+.chat-syn-emphasis {
     font-style: italic;
 }
 
-.hljs-strong {
+.chat-syn-strong {
     font-weight: 700;
 }
 </style>
 
 <script lang="ts">
-    /** A run of the block's text and the highlighter's class names for it; none for plain text. */
+    /** A run of the block's text and the chat's syntax role for it; null for plain text. */
     type Segment = {
         text: string;
-        classes: string[];
+        role: string | null;
     };
 
     /** As much of Rock's highlighter as the block uses. */
@@ -132,8 +117,23 @@
     /** A language name as the server passes it: lower case, as a fence's hint is written. */
     const hintPattern = /^[a-z0-9+#-]{1,20}$/;
 
-    /** The highlighter's own class names: hljs-keyword, and a sub-scope such as function_. */
-    const classPattern = /^hljs-[a-z-]+$|^[a-z]+_$/;
+    /**
+     * The highlighter's scopes, read into the chat's syntax roles: six colours, and emphasis and
+     * strong for marked-up prose. A scope with a sub-scope ("variable language_", this or self) is
+     * looked up with it first. Scopes not here, such as an interpolation inside a string, a
+     * function's parameters or punctuation, draw as plain text. A map, so no scope name can reach
+     * an object's own properties.
+     */
+    const roles: ReadonlyMap<string, string> = new Map([
+        ...["keyword", "doctag", "selector-tag", "template-tag", "template-variable", "deletion", "variable.language_"].map(scope => [scope, "keyword"] as const),
+        ...["string", "regexp", "char", "addition", "selector-attr", "selector-pseudo"].map(scope => [scope, "string"] as const),
+        ...["number", "literal", "symbol", "bullet", "link", "variable", "operator"].map(scope => [scope, "number"] as const),
+        ...["comment", "quote"].map(scope => [scope, "comment"] as const),
+        ...["title", "section", "name", "selector-id", "selector-class"].map(scope => [scope, "title"] as const),
+        ...["meta", "attr", "attribute", "built_in", "type", "property"].map(scope => [scope, "meta"] as const),
+        ["emphasis", "emphasis"],
+        ["strong", "strong"]
+    ]);
 
     const kept = new Map<string, Segment[] | null>();
     const waiting: Array<(highlighter: Highlighter) => void> = [];
@@ -189,27 +189,42 @@
         holder.innerHTML = markup;
 
         const segments: Segment[] = [];
-        const walk = (parent: Node, classes: string[]): void => {
+        const walk = (parent: Node, role: string | null): void => {
             for (const node of Array.from(parent.childNodes)) {
                 if (node.nodeType === Node.TEXT_NODE) {
                     const last = segments[segments.length - 1];
-                    if (last && last.classes === classes) {
+                    if (last && last.role === role) {
                         last.text += (node as Text).data;
                     }
                     else {
-                        segments.push({ text: (node as Text).data, classes });
+                        segments.push({ text: (node as Text).data, role });
                     }
                 }
                 else if (node.nodeType === Node.ELEMENT_NODE) {
+                    // only a span with a scope of the highlighter's names a role; any other element is its text
                     const element = node as Element;
-                    const own = element.tagName === "SPAN" ? Array.from(element.classList).filter(name => classPattern.test(name)) : [];
-                    walk(element, own.length > 0 ? own : classes);
+                    walk(element, element.tagName === "SPAN" ? roleOf(element, role) : role);
                 }
             }
         };
-        walk(holder.content, []);
+        walk(holder.content, null);
 
         return segments.map(segment => segment.text).join("") === text ? segments : null;
+    }
+
+    /**
+     * A span's role: its scope's in the table, or none for a scope not in it; a span with no scope
+     * of the highlighter's (a wrapper around another language) keeps the role it sits in.
+     */
+    function roleOf(span: Element, around: string | null): string | null {
+        const names = Array.from(span.classList);
+        const scope = names.find(name => name.startsWith("hljs-"))?.slice("hljs-".length);
+        if (!scope) {
+            return around;
+        }
+
+        const subScope = names.find(name => roles.has(`${scope}.${name}`));
+        return roles.get(subScope ? `${scope}.${subScope}` : scope) ?? null;
     }
 
     /** A text coloured in a language, from what is kept or by the highlighter; null for plain. */
@@ -256,8 +271,8 @@
         },
 
         /**
-         * Whether the block sits in a list's row, which is itself a button: cut at its edge with
-         * nothing to scroll, and never coloured, since the row shows only its first lines.
+         * Whether the block sits in a list's row, which is itself a button: its holder hands it the
+         * first line only, the row's edge cuts it with nothing to scroll, and it is never coloured.
          */
         isClipped: {
             type: Boolean,

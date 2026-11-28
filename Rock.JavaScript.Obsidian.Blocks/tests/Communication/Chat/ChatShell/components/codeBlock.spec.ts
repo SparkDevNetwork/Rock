@@ -264,7 +264,7 @@ describe("the highlighter's markup", () => {
         const wrapper = draw({ text: "`Hello ${name}` p c", lang: "js" });
         await runIdle();
 
-        expect(wrapper.findAll("code span").map(span => [span.text(), span.attributes("class")])).toEqual([["`Hello ", "chat-syn-string"], ["`", "chat-syn-string"]]);
+        expect(wrapper.findAll("code span").map(span => [span.element.textContent, span.attributes("class")])).toEqual([["`Hello ", "chat-syn-string"], ["`", "chat-syn-string"]]);
         expect(wrapper.get("code").element.textContent).toBe("`Hello ${name}` p c");
     });
 
