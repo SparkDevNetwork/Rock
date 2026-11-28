@@ -26,14 +26,18 @@ namespace Rock.Migrations
         /// The email's body. The church may edit it; the merge fields are named in the job's own
         /// code. It carries no message text, only who wrote and where, and its faces are initials,
         /// never a photo. Rock orange stands in for the church's colour on the buttons and the
-        /// channel mark, since an email cannot read the theme. The church's email header styles
-        /// every cell, heading and link: on a phone it stretches each cell to the whole width, and it
-        /// recolours links on hover and once visited. So the body pins those of its own inline with
-        /// !important, which beats a style sheet's !important, and Rock's shared header is left as
-        /// every other email of the church's uses it.
+        /// channel mark, since an email cannot read the theme. Rock's shared header is left as every
+        /// other email of the church's uses it, and the body holds its own against the header's
+        /// styles. The header recolours links on hover and once visited with !important, which
+        /// classic Outlook for Windows will not let an inline style beat, so each link's text and
+        /// underline sit on a span the header never styles, and the link's own colour, which those
+        /// rules change, shows nowhere. The heading's plain colour beats the header's plain grey.
+        /// Only the cell widths are pinned with !important, against the header's phone rule that
+        /// stretches each cell to the whole width, since only clients that honour an inline
+        /// !important run that rule. The body uses none of the header's classes.
         /// </summary>
         internal const string MissedMessagesBody = @"{{ 'Global' | Attribute:'EmailHeader' }}
-<h1 style=""color:#0D1117 !important;font-size:20px;line-height:1.3;margin:0 0 6px;"">{{ MissedChat.Heading | Escape }}</h1>
+<h1 style=""color:#0D1117;font-size:20px;line-height:1.3;margin:0 0 6px;"">{{ MissedChat.Heading | Escape }}</h1>
 <p style=""color:#3D444D;margin:0 0 18px;"">{{ MissedChat.Lead | Escape }}</p>
 <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""border-collapse:collapse;"">
 {% for row in MissedChat.Conversations %}
@@ -59,15 +63,15 @@ namespace Rock.Migrations
 <div style=""font-size:13px;color:#66667E;"">{% if row.Label != '' %}<span style=""color:#7A3608;font-weight:600;"">{{ row.Label | Escape }}</span>{% if row.Detail != '' %} &middot; {% endif %}{% endif %}{{ row.Detail | Escape }}</div>
 </td>
 <td align=""right"" valign=""middle"" style=""width:1% !important;white-space:nowrap;padding:14px 0 14px 12px;{{ line }}"">
-<a href=""{{ row.Link | Escape }}"" style=""display:inline-block;background:#CD4B00;color:#ffffff !important;text-decoration:none !important;font-weight:600;font-size:14px;padding:9px 16px;border-radius:8px;"">Open</a>
+<a href=""{{ row.Link | Escape }}"" style=""display:inline-block;background:#CD4B00;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:9px 16px;border-radius:8px;""><span style=""color:#ffffff;"">Open</span></a>
 </td>
 </tr>
 {% endfor %}
 </table>
 {% if MissedChat.MoreCount > 0 %}
-<p style=""color:#66667E;font-size:13px;margin:0;padding-top:12px;border-top:1px solid #E4E4EC;"">{{ MissedChat.More | Escape }} <a href=""{{ MissedChat.ChatLink | Escape }}"" style=""color:#7A3608 !important;text-decoration:underline !important;"">Open chat to see them.</a></p>
+<p style=""color:#66667E;font-size:13px;margin:0;padding-top:12px;border-top:1px solid #E4E4EC;"">{{ MissedChat.More | Escape }} <a href=""{{ MissedChat.ChatLink | Escape }}"" style=""color:#7A3608;text-decoration:none;""><span style=""color:#7A3608;text-decoration:underline;"">Open chat to see them.</span></a></p>
 {% endif %}
-<p style=""color:#66667E;font-size:12.5px;margin:18px 0 0;padding-top:18px;border-top:1px solid #E4E4EC;"">You got this because you were away from chat. Replies to this email do not reach chat. <a href=""{{ MissedChat.SettingsLink | Escape }}"" style=""color:#7A3608 !important;text-decoration:underline !important;"">Turn these emails off in Chat settings</a>.</p>
+<p style=""color:#66667E;font-size:12.5px;margin:18px 0 0;padding-top:18px;border-top:1px solid #E4E4EC;"">You got this because you were away from chat. Replies to this email do not reach chat. <a href=""{{ MissedChat.SettingsLink | Escape }}"" style=""color:#7A3608;text-decoration:none;""><span style=""color:#7A3608;text-decoration:underline;"">Turn these emails off in Chat settings</span></a>.</p>
 {{ 'Global' | Attribute:'EmailFooter' }}";
 
         /// <summary>
