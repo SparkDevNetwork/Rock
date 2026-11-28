@@ -32,6 +32,7 @@ import SettingGroup from "../../../../../src/Communication/Chat/ChatShell/ui/set
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession } from "../sessionShapes";
 
@@ -1097,6 +1098,40 @@ describe("the Sounds page", () => {
         expect(plain(info.text())).toContain("Sounds play when this browser's notifications are on.");
         await info.get("button").trigger("click");
         expect(w.emitted("pushOn")).toHaveLength(1);
+    });
+});
+
+describe("the notify pages' spacing", () => {
+    /** A rule's top and bottom margins, its declarations read in order so a later one wins. */
+    function marginsOf(rule: string): { top: string, bottom: string } {
+        const margins = { top: "0", bottom: "0" };
+
+        for (const declaration of rule.split(";").map(one => one.trim()).filter(one => one)) {
+            const [property, value] = declaration.split(":").map(part => part.trim());
+            const sides = value?.split(/\s+/) ?? [];
+            if (property === "margin") {
+                margins.top = sides[0];
+                margins.bottom = sides[2] ?? sides[0];
+            }
+            else if (property === "margin-top") {
+                margins.top = value;
+            }
+            else if (property === "margin-bottom") {
+                margins.bottom = value;
+            }
+        }
+
+        return margins;
+    }
+
+    // The group under a part already stands 16px off it (SettingGroup's own section margin), and
+    // margins in the page's flex column do not collapse, so a part above a group adds none.
+    test("a part above a group adds no gap of its own, and the empty line stands the group's 16px off the field", () => {
+        const style = styleOf("../components/chatSettings.partial.obs");
+
+        expect(marginsOf(ruleOf(style, ".chat-ms-info")).bottom).toBe("0");
+        expect(marginsOf(ruleOf(style, ".chat-ms-add")).bottom).toBe("0");
+        expect(marginsOf(ruleOf(style, ".chat-ms-empty")).top).toBe("16px");
     });
 });
 
