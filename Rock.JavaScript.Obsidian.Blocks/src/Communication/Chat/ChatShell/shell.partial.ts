@@ -31,7 +31,7 @@ import { createTimelines, TimelineDependencies, Timelines } from "./composables/
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
 import { createKeepaliveSave, createReadTracker, createTabReads, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
-import { createPushRegistration, createSoundPlayer, PushDependencies, PushRegistration, PushSound, PushState, SoundAudio } from "./composables/usePush.partial";
+import { PushDependencies, PushSound, PushState, SoundAudio } from "./composables/usePush.partial";
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
@@ -56,6 +56,7 @@ import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
 import { createProblemReport, ProblemReporter } from "./problemReport.partial";
 import { createShellPreview } from "./shellPreview.partial";
+import { createShellPush } from "./shellPush.partial";
 import { createShellTitle } from "./shellTitle.partial";
 
 /**
@@ -443,7 +444,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
     let detachThreads: (() => void) | null = null;
     let detachProblems: (() => void) | null = null;
     let detachTitle: (() => void) | null = null;
-    let push: PushRegistration | null = null;
     let isFirstMessageMarked = false;
 
     /** A signal on the person's own topic, from the live connection or another of her tabs. */
@@ -903,9 +903,19 @@ export function createChatShell(options: ShellOptions): ChatShell {
         told: people => presence.status.told(people)
     });
 
-    // The page's player for the two chimes, kept for the page whatever push does, so a press made
-    // before push starts still lets the page play.
-    const sounds = createSoundPlayer(() => options.createAudio?.() ?? null);
+    // This browser's push and the page's chimes, the player made here for the page whatever push
+    // does; push itself registers once the first channel is on screen.
+    const shellPush = createShellPush({
+        state,
+        options,
+        tenantId,
+        personAliasGuid,
+        settings: () => session.settings().push,
+        call: (name, args) => platform.call(name, args),
+        // made below, and read only as a chime plays
+        notify: () => prefs.state.notify,
+        report
+    });
 
     const prefs = createPrefs({
         // a saved default reads the sidebar again, as resync does, so each row shows its new level
@@ -1071,12 +1081,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         return quoted?.id;
     }
 
-    /** Counts a send toward offering notifications, which waits for the person's first send. */
-    function notePushSend(): void {
-        push?.noteSend();
-        state.isPushOffered = push?.isOffered() ?? false;
-    }
-
     const drafts = createDrafts({
         storage: options.storage,
         tenantId,
@@ -1122,7 +1126,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         send: async (channelId, body, attempt) => {
             const isSent = await sender.send(channelId, body, attempt);
-            notePushSend();
+            shellPush.noteSend();
             return isSent;
         },
         retryDelay: () => ({ baseMs: session.settings().limits.reconnect_base_ms, capMs: session.settings().limits.reconnect_cap_ms }),
@@ -1135,7 +1139,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // From the shell's creation, which is the block's mount: the skeleton is drawn and the ceiling runs
     // from here. It draws the look of the room opened last, as nothing else is known yet.
     const reveal = createPageReveal({ kind: readRememberedKind(options.storage, storageKey), room: readRememberedChannel(options.storage, storageKey) });
-    const pushOffKey = `rock-chat:push-off:${tenantId.toLowerCase()}:${personAliasGuid.toLowerCase()}`;
 
     const presence = createPresence({
         callFunction,
@@ -1325,28 +1328,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
             // After the first channel is on screen, so push never delays it; a stop during the
             // page load leaves it unstarted.
-            if (options.push && !isStopped) {
-                push = createPushRegistration({
-                    ...options.push,
-                    settings: () => session.settings().push,
-                    call: (name, args) => platform.call(name, args),
-                    // Per church and person, so each person on a shared browser keeps their own
-                    // choice. The key and its values are the ones a Turn off and Turn on always
-                    // wrote, "true" for off and "false" for on, so a yes given before is kept.
-                    choice: {
-                        read: () => {
-                            const stored = options.storage?.getItem(pushOffKey);
-                            return stored === "true" ? "off" : stored === "false" ? "on" : null;
-                        },
-                        write: choice => options.storage?.setItem(pushOffKey, choice === "off" ? "true" : "false")
-                    }
-                });
-                // drawn now, as a browser's first registration can take half a minute
-                state.isPushOffered = push.isOffered();
-                state.push = push.state();
-                await push.start();
-                state.isPushOffered = push.isOffered();
-                state.push = push.state();
+            if (!isStopped) {
+                await shellPush.start();
             }
         },
 
@@ -1384,7 +1367,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 // a send ends the person's typing turn here, so their next message's shows at once
                 presence.sent(state.activeChannelId, null);
                 await sender.send(state.activeChannelId, body, undefined, undefined, takeQuote(place), attachments.take(place) ?? undefined);
-                notePushSend();
+                shellPush.noteSend();
             }
         },
 
@@ -1397,49 +1380,19 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 const place = quoteKey(channelId, rootId);
                 presence.sent(channelId, rootId);
                 await sender.send(channelId, body, undefined, { parentId: rootId, isShownInChannel }, takeQuote(place), attachments.take(place) ?? undefined);
-                notePushSend();
+                shellPush.noteSend();
             }
         },
 
-        turnOnPush: async (): Promise<void> => {
-            if (!push) {
-                return;
-            }
+        turnOnPush: shellPush.turnOn,
 
-            // Busy from the click, the header's offer gone at once; on waits for the register to
-            // settle, and a register that fails is told.
-            const turning = push.turnOn();
-            state.isPushOffered = push.isOffered();
-            state.push = push.state();
-            const failure = await turning;
-            state.isPushOffered = push.isOffered();
-            state.push = push.state();
-            if (failure) {
-                report(failure);
-            }
-        },
+        notePress: shellPush.notePress,
 
-        notePress: (): void => sounds.notePress(),
+        playPushSound: shellPush.playPushSound,
 
-        playPushSound: (sound: unknown): boolean => {
-            // only a sound this client knows is played; any other keeps the banner's own
-            if (sound !== "message" && sound !== "mention") {
-                return false;
-            }
-            return sounds.play(sound, sound === "message" ? prefs.state.notify.message_volume : prefs.state.notify.mention_volume);
-        },
+        previewSound: shellPush.previewSound,
 
-        previewSound: (sound: PushSound, volume: number): void => {
-            sounds.preview(sound, volume);
-        },
-
-        turnOffPush: async (): Promise<void> => {
-            const failure = await push?.turnOff() ?? null;
-            state.push = push?.state() ?? "unavailable";
-            if (failure) {
-                report(failure);
-            }
-        },
+        turnOffPush: shellPush.turnOff,
 
         // Only while its pane is the one in view: a phone's list or thread can cover it.
         isChannelOnScreen: (channelId: string): boolean => {
@@ -1482,8 +1435,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         stop: async (): Promise<void> => {
             isStopped = true;
             reveal.stop();
-            push?.stop();
-            state.isPushOffered = false;
+            shellPush.stop();
             live.stop();
             timelines.stop();
             motion.stop();
