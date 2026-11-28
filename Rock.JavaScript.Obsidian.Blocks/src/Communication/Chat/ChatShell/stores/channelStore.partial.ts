@@ -54,6 +54,12 @@ export type ChannelStoreDependencies = {
      * row; asked only after the rows. Null where its facts are not held.
      */
     factsKindOf?: (channelId: string) => RoomKind | null;
+
+    /**
+     * A room not open here was marked unread, on this device or another: the timeline held for it,
+     * if any, takes the platform's line, position and count now, so its next open does not step.
+     */
+    markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
 };
 
 /** The sidebar a shell holds. */
@@ -161,6 +167,19 @@ export type RowPrefs = Partial<Pick<SidebarRow, "is_favorite" | "hidden" | "noti
  */
 export function isTypedByReader(row: Pick<SidebarRow, "last_message_is_own" | "last_message_posted_by_rock">): boolean {
     return row.last_message_is_own && !row.last_message_posted_by_rock;
+}
+
+/**
+ * Whether a row is read because its last message is the reader's own: typed by them, and not
+ * marked unread since, which the platform's sidebar lets beat the own-last rule, since marking
+ * unread above one's own reply is the commonest mark.
+ *
+ * @param row The row.
+ *
+ * @returns True when the own-last rule leaves the row read.
+ */
+function isReadByOwnLast(row: SidebarRow): boolean {
+    return isTypedByReader(row) && row.is_marked_unread !== true;
 }
 
 /**
@@ -339,7 +358,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // Worked out again from the new pointer rather than only set, so a walk-back past an unread
         // message that was deleted leaves the row read. A message the person typed, or one in the
         // room on screen, is read already.
-        row.is_unread = messageId !== null && !isTypedByReader(row) && row.channel_id !== store.activeChannelId
+        row.is_unread = messageId !== null && !isReadByOwnLast(row) && row.channel_id !== store.activeChannelId
             && (row.read_cursor === null || messageId > row.read_cursor);
 
         sortRows();
@@ -356,11 +375,21 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         store.rows = [...store.rows].sort((a, b) => Number(b.is_favorite) - Number(a.is_favorite) || at(b) - at(a) || byId(a, b));
     }
 
-    /** A save of the read position, from this device or, as channel.read, from another of the person's. */
+    /**
+     * A save of the read position, from this device or, as channel.read, from another of the
+     * person's; a mark unread's answer is one too, and the one thing that moves the position back.
+     */
     function applyMarkRead(channelId: string, result: MarkReadResult, sentAt?: number): void {
         const row = find(channelId);
         if (!row) {
             return;
+        }
+
+        // The flag says whether the room is marked unread now; a word without it, as another
+        // tab's, changes nothing of it.
+        const isMark = result.is_marked_unread === true;
+        if (typeof result.is_marked_unread === "boolean") {
+            row.is_marked_unread = result.is_marked_unread;
         }
 
         // An answer that comes back after a newer message reached the row carries the pointer as
@@ -373,15 +402,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const isRowNewer = row.last_message_id !== null
             && (result.last_message_id === null || row.last_message_id > result.last_message_id);
         const isKept = isRowNewer && (sentAt === undefined || (movedAt.get(channelId) ?? 0) > sentAt);
-        // A message the reader typed is read already; one the answer names instead is nobody's
-        // the row knows of.
-        const isTyped = (isKept || row.last_message_id === result.last_message_id) && isTypedByReader(row);
+        // A message the reader typed is read already, unless they marked the room unread; one the
+        // answer names instead is nobody's the row knows of.
+        const isTyped = (isKept || row.last_message_id === result.last_message_id) && isReadByOwnLast(row);
         if (!isKept && result.last_message_id !== null) {
             row.last_message_id = result.last_message_id;
         }
         // A read position only ever moves forward, so one behind what the row holds, from a tab
-        // that saw less or an answer overtaken on its way, takes nothing back.
-        if (row.read_cursor === null || (result.read_cursor !== null && result.read_cursor > row.read_cursor)) {
+        // that saw less or an answer overtaken on its way, takes nothing back. A mark unread moves
+        // it back on purpose, and is taken as stated.
+        if (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor))) {
             row.read_cursor = result.read_cursor;
         }
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
@@ -390,11 +420,21 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         // they are looking at it, and their next save settles it.
         row.is_unread = channelId !== store.activeChannelId && !isTyped && isUnreadAfterSave(saved);
 
-        // A save that reached the newest message read every mention in it; one behind may not
-        // have, and the next save settles it.
-        if (!isUnreadAfterSave(saved)) {
+        // A mark's counts are the platform's, worked out from the new position. A save that
+        // reached the newest message read every mention in it; one behind may not have, and the
+        // next save settles it.
+        if (typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
+            row.mention_count = result.mention_count;
+            row.all_mention_count = result.all_mention_count;
+        }
+        else if (!isUnreadAfterSave(saved)) {
             row.mention_count = 0;
             row.all_mention_count = 0;
+        }
+
+        // A room held but not open here takes the platform's line now; one open keeps its visit.
+        if (isMark && channelId !== store.activeChannelId && typeof result.first_unread_id === "number" && result.read_cursor !== null) {
+            dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0);
         }
     }
 
@@ -408,9 +448,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
+        // A mark's fields ride on the same signal; each is taken only where it is sent.
+        const counted = (value: unknown): number | undefined => typeof value === "number" ? value : undefined;
         applyMarkRead(signal.channel_id, {
             read_cursor: typeof signal.read_cursor === "number" ? signal.read_cursor : null,
-            last_message_id: typeof signal.last_message_id === "number" ? signal.last_message_id : null
+            last_message_id: typeof signal.last_message_id === "number" ? signal.last_message_id : null,
+            is_marked_unread: typeof signal.is_marked_unread === "boolean" ? signal.is_marked_unread : undefined,
+            first_unread_id: counted(signal.first_unread_id),
+            unread_count: counted(signal.unread_count),
+            mention_count: counted(signal.mention_count),
+            all_mention_count: counted(signal.all_mention_count)
         });
     }
 

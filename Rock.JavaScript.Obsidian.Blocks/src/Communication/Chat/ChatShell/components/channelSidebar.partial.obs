@@ -698,6 +698,16 @@
             default: null
         },
 
+        /**
+         * Whether the open conversation's visit holds a read position the person moved back with
+         * Mark unread, which draws its row unread though it is open, with its mentions, until the
+         * hold ends.
+         */
+        isActiveHeld: {
+            type: Boolean,
+            default: false
+        },
+
         isNewMessageShown: {
             type: Boolean,
             default: false
@@ -949,11 +959,12 @@
     }
 
     /**
-     * The room on screen is being read, so it never shows as unread; nor does a room the person
-     * has not joined, which has no reading of theirs to be behind.
+     * The room on screen is being read, so it shows as unread only while its visit holds a
+     * position marked unread, a fact of the visit, never of the stored flag; a room the person has
+     * not joined has no reading of theirs to be behind.
      */
     function isUnread(row: SidebarRow): boolean {
-        return row.is_unread && row.is_member && !isActive(row);
+        return row.is_member && (isActive(row) ? props.isActiveHeld : row.is_unread);
     }
 
     function isMuted(row: SidebarRow): boolean {
@@ -966,7 +977,7 @@
      * name does, so the badge counts both; the app's icon counts by name alone.
      */
     function mentionsOf(row: SidebarRow): number {
-        return row.room_kind !== "channel" || isActive(row) ? 0 : row.mention_count + row.all_mention_count;
+        return row.room_kind !== "channel" || (isActive(row) && !props.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
     }
 
     /** The dot marks an unread direct message only; an unread channel is bold alone. */
