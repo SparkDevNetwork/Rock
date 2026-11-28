@@ -5545,6 +5545,30 @@ describe("message search", () => {
         expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
     });
 
+    test("a result in a private room an administrator has Read, with no sidebar row, opens with the reading footer, before the room's facts land", async () => {
+        const elders = "c0000e02-0000-4000-8000-000000000000";
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
+        await settle();
+        Object.assign(searchOf().state, {
+            ranQuery: "hike",
+            rows: [found(elders, 3)],
+            rooms: { [elders]: { channel_id: elders, room_kind: "channel", channel_type: "shared", is_public: false, title: "Elders", people: [], icon_url: null } }
+        });
+        await settle();
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        // the facts are never answered here: the footer is chosen from the stand-in row alone
+        expect(roomsOf().state.facts[elders]).toBeUndefined();
+        const main = w.get("[data-testid='frame-main']");
+        expect(main.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
+        expect(main.find("[data-testid='join-channel']").exists()).toBe(false);
+        expect(main.find("[data-testid='composer-input']").exists()).toBe(false);
+    });
+
     test("a reply found opens in its thread with a way back to Search", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
