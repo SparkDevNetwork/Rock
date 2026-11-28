@@ -183,6 +183,7 @@
                              ref="joinBar"
                              :name="activeTitle"
                              :state="shell.rooms.joinOf(activeChannelId)"
+                             :isPrivate="isActiveAdminRead"
                              @join="onJoin"
                              @browse="openMainView('directory')" />
 
@@ -229,6 +230,10 @@
                                       :previewId="previewId"
                                       :campuses="campuses"
                                       :personCampusGuid="personCampusGuid"
+                                      :isChatAdministrator="shell.members.state.isChatAdministrator"
+                                      :previewRead="shell.state.preview"
+                                      :adminReads="shell.rooms.state.adminReads"
+                                      @read="shell.readAsAdministrator"
                                       @back="stepBack"
                                       @close="closeMainView"
                                       @query="shell.rooms.setQuery"
@@ -605,6 +610,10 @@
                           :push="shell.state.push"
                           :limits="shell.state.limits"
                           :blocked="shell.blocks.state"
+                          :isChatAdministrator="shell.members.state.isChatAdministrator"
+                          :adminReads="shell.adminReads.state"
+                          @moreAdminReads="shell.adminReads.loadMore"
+                          @retryAdminReads="shell.adminReads.load"
                           @close="closeSettings"
                           @unblock="onSettingsUnblock"
                           @retryBlocked="shell.blocks.load"
@@ -1392,6 +1401,20 @@
         isFeedEntering.value = !!now && !!before && now !== before;
     });
 
+    // A private channel the person is not in, open in the conversation: one a Chat Administrator
+    // reads, reached from a mention or a followed thread, so its bar says so rather than offer a
+    // Join. Its facts say it, since they carry no first read; a public room keeps the join bar.
+    const isActiveAdminRead = computed((): boolean => {
+        const facts = activeFacts.value;
+        return !!facts && !facts.is_member && !facts.is_public && facts.can_post_code === "authz.not_member";
+    });
+
+    // Chat settings reads the administrators' reads afresh each time it opens, for a Chat Administrator.
+    watch(isSettingsOpen, isOpen => {
+        if (isOpen) {
+            void shell.value.adminReads.load();
+        }
+    });
     // The join bar gives way to the composer in the same channel once the join settles, and the
     // composer rises into its place; one opened another way is simply there. Focus in the bar
     // goes with it to the composer, or on a phone, where a focused composer would raise the
