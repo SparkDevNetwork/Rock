@@ -114,14 +114,6 @@
 <style scoped>
 /* The list's frame and states are the list panel's, and its row the list row; what is here is the threads list's own. */
 
-/*
-    A chip here is as tall as the list's own line, so two lines holding a chip are as tall as two
-    without. In the conversation it stands on a 20px line of its own.
-*/
-.chat-ls-text :deep(.chat-mn) {
-    line-height: inherit;
-}
-
 .chat-ls-foot {
     display: flex;
     gap: 6px;

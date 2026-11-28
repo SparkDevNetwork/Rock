@@ -1435,3 +1435,11 @@ body:has(#cms-admin-footer) .chat-shell {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
+
+/*
+    A chip in a list's text takes the list's line, so it is exactly as tall as that line and two lines
+    holding a chip are as tall as two without; in the conversation it stands on its own 20px line.
+*/
+.chat-shell .chat-ls-text .chat-mn {
+    line-height: inherit;
+}
