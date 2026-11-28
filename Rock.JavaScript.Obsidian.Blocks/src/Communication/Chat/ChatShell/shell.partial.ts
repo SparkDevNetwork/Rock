@@ -46,6 +46,7 @@ import { createMentions, Mentions, MentionsDependencies } from "./composables/us
 import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, Rooms } from "./composables/useRooms.partial";
 import { createProfile, PersonProfileResult, Profile, ProfileDependencies } from "./composables/useProfile.partial";
 import { createMembers, MemberDoors, Members } from "./composables/useMembers.partial";
+import { createPins, Pins } from "./composables/usePins.partial";
 import { AttachmentTray, Attachments, createAttachments } from "./composables/useAttachments.partial";
 import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
@@ -281,6 +282,9 @@ export type ChatShell = {
 
     /** The members panel's roster and its search. */
     members: Members;
+
+    /** The Pinned panel's list of the open conversation's pins, held while the panel is open. */
+    pins: Pins;
 
     /** Each room's notify mode, star and hide, and the person's own switches. */
     prefs: Prefs;
@@ -544,6 +548,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         problems.stop();
         threads.stop();
         messageActions.stop();
+        pins.stop();
         reactions.stop();
         mentions.stop();
         rooms.stop();
@@ -702,10 +707,20 @@ export function createChatShell(options: ShellOptions): ChatShell {
     /** What kind of room a channel is, for every place a refusal is worded; the channel store's one answer. */
     const roomKindOf = channels.roomKindOf;
 
+    // The Pinned panel's list unpins through the message's actions, made just below, so a row's
+    // Unpin marks every copy and toasts as the menu's does; the actions tell the list each answer.
+    const pins = createPins({
+        call,
+        mask: message => blocks.mask(message),
+        isBlocked: personAliasGuid => blocks.isBlocked(personAliasGuid),
+        setPinned: (channelId, message, isPinned) => messageActions.setPinned(channelId, message, isPinned)
+    });
+
     const messageActions = createMessageActions({
         call,
         timelines,
         threads,
+        pins,
         personAliasGuid,
         roomKind: roomKindOf,
         notify: notice => options.notify?.(notice),
@@ -1152,7 +1167,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const live = createShellLive({
         state,
-        modules: { reveal, channels, timelines, threads, messageActions, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence },
+        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence },
         call,
         report,
         thrown,
@@ -1201,6 +1216,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         profile,
         roomKindOf,
         members,
+        pins,
         prefs,
         blocks,
         drafts,
@@ -1397,6 +1413,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             const threadSaved = threads.closeThread();
             threads.stop();
             messageActions.stop();
+            pins.stop();
             reactions.stop();
             mentions.stop();
             rooms.stop();

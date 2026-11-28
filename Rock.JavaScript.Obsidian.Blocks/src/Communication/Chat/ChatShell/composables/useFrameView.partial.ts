@@ -45,7 +45,7 @@ import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
 import { Landings, ReplyLanding, useLandings } from "./useLandings.partial";
-import { ActivityTab, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
+import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
 
@@ -90,7 +90,7 @@ export type FrameViewDependencies = {
 };
 
 /** What the template draws of the frame, and the ways the block moves between its columns. */
-export type Frame = MembersPanelViews & ThreadsPanelWiring & Landings & {
+export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & Landings & {
     /** Whether the block itself is narrower than a phone's layout allows, wherever it sits in the window. */
     isPhone: Ref<boolean>;
 
@@ -997,7 +997,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         threadOpener = opener;
 
-        if (origin === null && (panelKind.value === "threads" || panelKind.value === "activity" || panelKind.value === "members")) {
+        if (origin === null && isListPanel(panelKind.value)) {
             releasePanel();
         }
         shell.value.mentions.threadOpened(channelId, rootId);
@@ -1326,14 +1326,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // The threads list and the roster are the open conversation's, so each follows it, re-pointing
-    // at the conversation now open; a draft has neither, and a room known to have no faces to show
-    // no roster, so they close there, as the header offers them. A room whose facts are still on
-    // their way keeps the roster until they land. Activity spans every conversation, so it stays
-    // as it is.
+    // The threads list, the roster and the pinned list are the open conversation's, so each
+    // follows it, re-pointing at the conversation now open; a draft has none, and a room known to
+    // have no faces to show no roster, so they close there, as the header offers them. A room
+    // whose facts are still on their way keeps the roster until they land. Activity spans every
+    // conversation, so it stays as it is.
     watch(activeChannelId, channelId => {
         const kind = panelKind.value;
-        if (kind !== "threads" && kind !== "members") {
+        if (!isConversationList(kind)) {
             return;
         }
 
@@ -1446,6 +1446,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         focusStop,
         ...landings,
         ...membersPanelViews(shell, rooms, dependencies.campuses),
-        ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice)
+        ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
+        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel, dependencies.showNotice)
     };
 }

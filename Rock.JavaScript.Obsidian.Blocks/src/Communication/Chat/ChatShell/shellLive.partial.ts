@@ -55,7 +55,7 @@ export type ShellLiveDependencies = {
     state: ShellState;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "reactions" | "mentions" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -124,7 +124,7 @@ export type ShellLive = {
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, closeActive, mark, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, messageActions, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
+    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -382,6 +382,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             });
         mentions.resync();
         threads.resync();
+        pins.resync();
         members.rejoined();
         if (channelId) {
             // The newest page redraws only the latest messages, so the channel then catches up from
@@ -404,6 +405,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         mentions.remask();
         directMessages.remask();
         messageActions.remask();
+        pins.remask();
         presence.remask();
         // a face holding someone now blocked draws nothing from the block's decision time
         presence.status.blockChanged(added, asOf);
@@ -440,6 +442,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 reactions.applyThreadEvent(channelId, event, payload);
             }
             timelines.applyEvent(channelId, event, payload);
+            // the Pinned panel's list, open on this room or not, takes what changes its rows
+            pins.applyEvent(channelId, event, payload);
 
             // Any copy settles the send, after the views have taken theirs: a reply kept to a thread
             // that is not open is kept by no view. A message of a channel still loading settles at

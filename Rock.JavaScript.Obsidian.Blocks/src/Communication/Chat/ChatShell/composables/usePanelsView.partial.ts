@@ -16,7 +16,8 @@
 //
 // The panel column's kinds and what each panel asks of the shell: what the column can hold, the
 // lists it opens and lets go of on the shell by their kind, and the panels' wiring (the members
-// panel and its two dialogs, the threads list and the drawer's follow and older replies). Which
+// panel and its two dialogs, the threads list and the drawer's follow and older replies, the
+// pinned list's rows). Which
 // panel shows, and how the column and the panes move, is the frame's (useFrameView); a new kind of
 // panel is named and wired here, and the frame shows it.
 
@@ -26,24 +27,51 @@ import { ChatShell } from "../shell.partial";
 import { searchStatus, shownMembers, successorChoices } from "./useMembers.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
+import type { LandingCheck } from "./useLandings.partial";
+import { tooFarBackNotice } from "./useMentions.partial";
 
 // #region Types
 
 /**
  * What the panel column can hold: the open conversation's threads, Activity (the mentions inbox
- * and every thread followed, across conversations), the members panel, one thread in its drawer,
- * or a person's full profile.
+ * and every thread followed, across conversations), the members panel, the open conversation's
+ * pinned messages, one thread in its drawer, or a person's full profile.
  */
-export type PanelKind = "threads" | "activity" | "members" | "thread" | "person";
+export type PanelKind = "threads" | "activity" | "members" | "pins" | "thread" | "person";
 
 /** The panels that list something, which a thread can be opened from or which take a thread's place. */
-export type ListPanelKind = "threads" | "activity" | "members";
+export type ListPanelKind = "threads" | "activity" | "members" | "pins";
+
+/** The lists of the open conversation, which follow it to the next; Activity spans every conversation. */
+export type ConversationListKind = "threads" | "members" | "pins";
+
+/**
+ * Whether a panel lists something, so a thread opened from the conversation takes its place.
+ *
+ * @param kind What the column holds.
+ *
+ * @returns True for a list.
+ */
+export function isListPanel(kind: PanelKind | null): kind is ListPanelKind {
+    return kind === "threads" || kind === "activity" || kind === "members" || kind === "pins";
+}
+
+/**
+ * Whether a panel lists the open conversation's own, so it follows the conversation to the next.
+ *
+ * @param kind What the column holds.
+ *
+ * @returns True for the threads list, the roster and the pinned list.
+ */
+export function isConversationList(kind: PanelKind | null): kind is ConversationListKind {
+    return kind === "threads" || kind === "members" || kind === "pins";
+}
 
 /** Activity's two lists: the mentions inbox, and every thread the reader follows. */
 export type ActivityTab = "mentions" | "threads";
 
 /** The list the column draws: Activity's shown tab, or the open panel itself. */
-export type ShownList = "threads" | "mentions" | "members" | "thread" | "person";
+export type ShownList = "threads" | "mentions" | "members" | "pins" | "thread" | "person";
 
 /** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
 export type ThreadOrigin = "threads" | "activity" | null;
@@ -56,6 +84,9 @@ export type MembersPanelViews = ReturnType<typeof membersPanelViews>;
 
 /** What the threads list and the drawer read of the shell's threads, and what they ask of it. */
 export type ThreadsPanelWiring = ReturnType<typeof threadsPanelWiring>;
+
+/** What the pinned list's rows ask of the frame and the shell. */
+export type PinsPanelWiring = ReturnType<typeof pinsPanelWiring>;
 
 /** The lists the column opens on the shell, each by its own kind. */
 export type PanelLists = {
@@ -90,6 +121,10 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         }
 
         if (channelId) {
+            if (kind === "pins") {
+                return shell.value.pins.open(channelId);
+            }
+
             return kind === "threads" ? shell.value.threads.openList(channelId, "channel") : shell.value.members.open(channelId);
         }
 
@@ -106,6 +141,9 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         }
         else if (list === "members") {
             shell.value.members.close();
+        }
+        else if (list === "pins") {
+            shell.value.pins.close();
         }
     }
 
@@ -248,4 +286,40 @@ export function threadsPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChanne
     }
 
     return { threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread };
+}
+
+/**
+ * The pinned list's rows: a press lands on the message in the conversation, scrolled to, flashed
+ * and focused, as a Mentions row does; the panel stays beside it on a wide screen and gives way to
+ * it on a phone. A message further back than a landing fetches says so. Unpin asks the list.
+ *
+ * @param shell The block's shell, read on every use since a birthdate replaces it.
+ * @param isPhone Whether the chat shows one pane at a time.
+ * @param landInConversation Opens the conversation and lands on a message in it.
+ * @param endPanel Closes the column without moving focus, which the landing takes.
+ * @param showNotice Shows a toast that is not a failure, one per code.
+ *
+ * @returns The rows' handlers.
+ */
+export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readonly<Ref<boolean>>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, endPanel: () => void, showNotice: (notice: ToastNotice) => void) {
+    async function onPinOpen(messageId: number): Promise<void> {
+        const channelId = shell.value.pins.state.channelId;
+        if (!channelId) {
+            return;
+        }
+
+        if (isPhone.value) {
+            endPanel();
+        }
+
+        if (await landInConversation(channelId, messageId) === "more") {
+            showNotice(tooFarBackNotice);
+        }
+    }
+
+    function onPinUnpin(messageId: number): void {
+        void shell.value.pins.unpin(messageId);
+    }
+
+    return { onPinOpen, onPinUnpin };
 }

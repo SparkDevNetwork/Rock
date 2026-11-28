@@ -117,8 +117,11 @@
                                 :isMembersOffered="isMembersOffered"
                                 :isMembersOpen="panelKind === 'members'"
                                 :isThreadsOpen="panelKind === 'threads'"
+                                :isPinsOffered="!!activeChannelId"
+                                :isPinsOpen="panelKind === 'pins'"
                                 :isSidebarFolded="sidebarFold === 'folded'"
                                 @threads="onListPanel('threads')"
+                                @pins="onListPanel('pins')"
                                 @members="onListPanel('members')"
                                 @sidebar="onSidebarOver"
                                 @membersIntent="activeChannelId && shell.members.readAhead(activeChannelId)"
@@ -381,6 +384,20 @@
                                 <div class="chat-frame-activity-place" aria-hidden="true"></div>
                             </template>
                         </MentionsPanel>
+
+                        <PinsPanel v-else-if="shownList === 'pins'"
+                                   :rows="shell.pins.state.rows"
+                                   :unpinnedIds="shell.pins.state.unpinnedIds"
+                                   :isLoading="shell.pins.state.isLoading"
+                                   :error="shell.pins.state.error"
+                                   :channelId="shell.pins.state.channelId ?? activeChannelId ?? ''"
+                                   :kind="activeKind ?? 'channel'"
+                                   :roomTitles="roomTitles"
+                                   :canPin="canPinHere"
+                                   @jump="onPinOpen"
+                                   @unpin="onPinUnpin"
+                                   @refresh="activeChannelId && shell.pins.open(activeChannelId)"
+                                   @close="closePanel" />
 
                         <MembersPanel v-else-if="shownList === 'members'"
                                       v-bind="membersView"
@@ -904,6 +921,8 @@
     import ConversationDetails from "./ChatShell/components/conversationDetails.partial.obs";
     import { DirectMessageDraft } from "./ChatShell/composables/useDirectMessage.partial";
     import MentionsPanel from "./ChatShell/components/mentionsPanel.partial.obs";
+    import PinsPanel from "./ChatShell/components/pinsPanel.partial.obs";
+    import { canPinIn } from "./ChatShell/composables/useMessageActions.partial";
     import MembersPanel from "./ChatShell/components/membersPanel.partial.obs";
     import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
@@ -1054,7 +1073,8 @@
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation,
         membersView, removeView, addView,
-        threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread
+        threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
+        onPinOpen, onPinUnpin
     } = frame;
 
     // The phone's history entries, one per step deep: every layer opened over the frame holds one
@@ -1164,8 +1184,17 @@
         mentionSource: mentionSourceFor,
         backStack,
         // her highlight words, which the feed marks and the notify choices name
-        highlightWords: computed(() => shell.value.prefs.state.notify.highlight_words)
+        highlightWords: computed(() => shell.value.prefs.state.notify.highlight_words),
+        // who may pin in any channel they have joined, which a message's menu offers
+        isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator)
     });
+
+    /**
+     * Whether the reader may pin in the open room, which the Pinned panel's Unpin and empty words
+     * follow, as a message's menu does: a member, by the room's kind and their standing in it.
+     */
+    const canPinHere = computed((): boolean => !!activeRow.value?.is_member
+        && canPinIn(activeKind.value, !!activeRow.value.is_leader, shell.value.members.state.isChatAdministrator));
 
     // The chat's one voice for a screen reader, speaking from its root; the shell's rooms and
     // settings speak in it too.

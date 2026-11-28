@@ -87,6 +87,14 @@
                         :aria-expanded="isThreadsOpen ? 'true' : 'false'"
                         @click="emit('threads')" />
 
+            <IconButton v-if="isPinsOffered && !isPhone"
+                        icon="pushpin"
+                        label="Pinned messages"
+                        data-testid="header-pins"
+                        data-focus-stop="pins-button"
+                        :aria-expanded="isPinsOpen ? 'true' : 'false'"
+                        @click="emit('pins')" />
+
             <!-- A worded pill with no glyph, so the room's notify menu stays the header's only bell. -->
             <Button v-if="isPushOffered && !isPhone"
                     class="chat-header-push"
@@ -489,6 +497,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "back"): void,
         (e: "backOnline"): void,
         (e: "threads"): void,
+        (e: "pins"): void,
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
         (e: "membersIntent"): void,
@@ -614,6 +623,18 @@ button.chat-header-name-row:hover .chat-header-chev {
 
         /** Whether the Threads panel is open, which its button shows as expanded. */
         isThreadsOpen: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether to offer the Pinned panel, which needs a conversation that exists; it shows no count. */
+        isPinsOffered: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the Pinned panel is open, which its button shows as expanded. */
+        isPinsOpen: {
             type: Boolean,
             default: false
         },
@@ -784,6 +805,10 @@ button.chat-header-name-row:hover .chat-header-chev {
             items.push({ key: "threads", label: threadsWords.value, icon: "thread" });
         }
 
+        if (props.isPinsOffered) {
+            items.push({ key: "pins", label: "Pinned messages", icon: "pushpin" });
+        }
+
         if (membersButton.value) {
             items.push({ key: "members", label: "Members", icon: "users" });
         }
@@ -874,6 +899,9 @@ button.chat-header-name-row:hover .chat-header-chev {
         }
         else if (key === "threads") {
             emit("threads");
+        }
+        else if (key === "pins") {
+            emit("pins");
         }
         else if (key === "members") {
             emit("members");
