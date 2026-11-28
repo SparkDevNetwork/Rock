@@ -101,13 +101,13 @@ button.chat-mn {
     border-radius: var(--chat-r-inline);
 }
 
-/* A run of quoted lines: one bar in the strong line colour, its words in the second text colour. */
+/* A run of quoted lines: one bar in the quote bar's colour, which reads on every bubble, its words in the second text colour. */
 .chat-body-quote {
     padding: 0 0 0 10px;
     margin: 2px 0;
     font-size: inherit;
     color: var(--chat-text-2);
-    border-left: 3px solid var(--chat-line-strong);
+    border-left: 3px solid var(--chat-quote-bar);
 }
 
 /* A list keeps the browser's own markers and numbers, indented clear of the bubble's edge. */

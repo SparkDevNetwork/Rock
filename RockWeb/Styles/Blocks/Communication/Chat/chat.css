@@ -75,6 +75,11 @@
     --chat-syn-comment: #57606A;
     --chat-syn-title: #6639BA;
     --chat-syn-meta: #953800;
+    /*
+        A typed quote's bar, translucent for code-fill's reason: line-strong all but vanishes on the
+        church's tint bubble, while this reads about 1.7 to 2.2 to 1 on every fill, both themes.
+    */
+    --chat-quote-bar: rgba(13, 17, 23, .24);
 
     /* Status colors. The soft fills are written out, since the browsers Rock supports cannot mix them. */
     --chat-danger: var(--base-danger, #D70015);
@@ -412,6 +417,7 @@
     --chat-syn-comment: #C0C6CE;
     --chat-syn-title: #E0C4FF;
     --chat-syn-meta: #FFC796;
+    --chat-quote-bar: rgba(248, 248, 252, .28);
     --chat-danger-ink: #FF7A85;
     --chat-danger-soft: #310E17;
     --chat-warning-ink: #FFB547;
@@ -494,6 +500,7 @@
         --chat-syn-comment: #C0C6CE;
         --chat-syn-title: #E0C4FF;
         --chat-syn-meta: #FFC796;
+        --chat-quote-bar: rgba(248, 248, 252, .28);
         --chat-danger-ink: #FF7A85;
         --chat-danger-soft: #310E17;
         --chat-warning-ink: #FFB547;
