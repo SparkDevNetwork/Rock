@@ -204,7 +204,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
                 foreach ( var entry in cases )
                 {
                     var payload = ChatPlatformEventHelper.ReadMissedPayload( entry.Value );
-                    var composed = ChatPlatformEventHelper.ComposeMissedEmail( payload, names, channelNames, ChatPageUrl, TimeZoneInfo.Utc );
+                    var composed = ChatPlatformEventHelper.ComposeMissedEmail( payload, names, channelNames, ChatPageUrl, TimeZoneInfo.Utc, at );
 
                     var created = CommunicationHelper.CreateEmailMessage( recipient, new Dictionary<string, object> { ["MissedChat"] = composed.ToMergeFields() }, template, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance );
                     var message = ( RockEmailMessage ) created.Message;

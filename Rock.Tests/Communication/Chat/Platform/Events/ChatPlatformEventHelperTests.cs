@@ -91,6 +91,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         // 8:42 AM in Phoenix.
         private const string LastAt = "2026-11-28T15:42:00+00:00";
 
+        // 9:00 AM the same day in Phoenix, when the emails are written.
+        private static readonly DateTimeOffset Now = new DateTimeOffset( 2026, 11, 28, 16, 0, 0, TimeSpan.Zero );
+
         #endregion Fields
 
         #region Setup
@@ -261,7 +264,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         public void APageAddressWithItsOwnQuery_KeepsIt()
         {
             var payload = ChatPlatformEventHelper.ReadMissedPayload( Payload( Pair( messages: 1 ) ) );
-            var email = ChatPlatformEventHelper.ComposeMissedEmail( payload, Names(), ChannelNames(), "https://church.example.org/page/12?Theme=Dark", Phoenix );
+            var email = ChatPlatformEventHelper.ComposeMissedEmail( payload, Names(), ChannelNames(), "https://church.example.org/page/12?Theme=Dark", Phoenix, Now );
 
             Assert.AreEqual( "https://church.example.org/page/12?Theme=Dark&ChannelGuid=" + DirectMessage + "&Message=48211", email.Conversations.Single().Link );
             Assert.AreEqual( "https://church.example.org/page/12?Theme=Dark&ChatSettings=notifications", email.SettingsLink );
@@ -669,7 +672,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             var read = ChatPlatformEventHelper.ReadMissedPayload( payload );
             Assert.IsNotNull( read, "the payload could not be read" );
 
-            return ChatPlatformEventHelper.ComposeMissedEmail( read, Names(), groupNames, ChatPage, Phoenix );
+            return ChatPlatformEventHelper.ComposeMissedEmail( read, Names(), groupNames, ChatPage, Phoenix, Now );
         }
 
         private static Dictionary<Guid, ChatName> Names()

@@ -157,7 +157,7 @@ namespace Rock.Communication.Chat.Platform.Events
             }
 
             /// <summary>
-            /// The clock the remembered ids are aged by.
+            /// The clock, in UTC: remembered ids are aged by it, and a time before its today carries its day.
             /// </summary>
             public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
         }
@@ -715,7 +715,8 @@ namespace Rock.Communication.Chat.Platform.Events
                 .ToList()
                 .ToDictionary( g => g.Guid, g => g.Name );
 
-            var email = ComposeMissedEmail( payload, names, groupNames, options.ChatPageUrl, options.TimeZone );
+            var now = new DateTimeOffset( DateTime.SpecifyKind( options.Clock(), DateTimeKind.Utc ) );
+            var email = ComposeMissedEmail( payload, names, groupNames, options.ChatPageUrl, options.TimeZone, now );
 
             var mergeFields = new Dictionary<string, object>
             {
@@ -913,8 +914,9 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <param name="groupNames">Rock's names for the channels and group conversations the event lists, by channel.</param>
         /// <param name="chatPageUrl">The chat page's absolute address.</param>
         /// <param name="timeZone">The zone times are shown in.</param>
+        /// <param name="now">When the email is written, which decides whether a time needs its day.</param>
         /// <returns>The email.</returns>
-        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone )
+        internal static MissedEmail ComposeMissedEmail( MissedPayload payload, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone, DateTimeOffset now )
         {
             var email = new MissedEmail
             {
@@ -929,7 +931,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
             foreach ( var conversation in payload.Conversations )
             {
-                email.Conversations.Add( ComposeRow( conversation, names, groupNames, chatPageUrl, timeZone ) );
+                email.Conversations.Add( ComposeRow( conversation, names, groupNames, chatPageUrl, timeZone, now ) );
             }
 
             var total = payload.Conversations.Count + payload.More;
@@ -973,11 +975,9 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// One conversation's row.
         /// </summary>
-        private static MissedRow ComposeRow( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone )
+        private static MissedRow ComposeRow( MissedConversation conversation, IReadOnlyDictionary<Guid, ChatName> names, IReadOnlyDictionary<Guid, string> groupNames, string chatPageUrl, TimeZoneInfo timeZone, DateTimeOffset now )
         {
-            var time = conversation.LastAt.HasValue
-                ? TimeZoneInfo.ConvertTime( conversation.LastAt.Value, timeZone ).ToString( "h:mm tt", CultureInfo.InvariantCulture )
-                : null;
+            var time = conversation.LastAt.HasValue ? TimeLabel( conversation.LastAt.Value, now, timeZone ) : null;
 
             var link = $"ChannelGuid={conversation.Channel:D}&Message={conversation.First.ToString( CultureInfo.InvariantCulture )}";
             if ( conversation.Root.HasValue )
@@ -1069,6 +1069,38 @@ namespace Rock.Communication.Chat.Platform.Events
             }
 
             return string.Join( ", ", labels.Take( 2 ) ) + $" and {rest} {Plural( rest, "other", "others" )}";
+        }
+
+        /// <summary>
+        /// When a message arrived, as chat's own day labels read: the time alone today, and before
+        /// today the day as well, since an email held while the person was Busy can go out the day
+        /// after. Yesterday, the weekday within the past six days, then the date, with the year only
+        /// when it is not this year.
+        /// </summary>
+        private static string TimeLabel( DateTimeOffset at, DateTimeOffset now, TimeZoneInfo timeZone )
+        {
+            var local = TimeZoneInfo.ConvertTime( at, timeZone );
+            var today = TimeZoneInfo.ConvertTime( now, timeZone );
+            var time = local.ToString( "h:mm tt", CultureInfo.InvariantCulture );
+
+            // Calendar days in the church's zone, not elapsed hours.
+            var daysAgo = ( today.Date - local.Date ).Days;
+
+            if ( daysAgo <= 0 )
+            {
+                return time;
+            }
+
+            if ( daysAgo == 1 )
+            {
+                return "Yesterday " + time;
+            }
+
+            var day = daysAgo <= 6
+                ? local.ToString( "dddd", CultureInfo.InvariantCulture )
+                : local.ToString( local.Year == today.Year ? "MMMM d" : "MMMM d, yyyy", CultureInfo.InvariantCulture );
+
+            return day + " " + time;
         }
 
         /// <summary>
