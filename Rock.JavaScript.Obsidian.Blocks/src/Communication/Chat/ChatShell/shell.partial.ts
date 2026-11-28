@@ -350,6 +350,13 @@ export type ChatShell = {
      */
     isReadHeld: (channelId: string | null) => boolean;
 
+    /**
+     * The person came back to the open room after being elsewhere in chat with it still open
+     * under them, as a phone's list lies over it: a new look at the room, which ends a Mark
+     * unread's hold, so what they read from then is saved. Any other room is not a come-back.
+     */
+    cameBack: (channelId: string) => void;
+
     /** The first message of the page load reached the screen. */
     firstMessageShown: () => void;
 
@@ -1346,6 +1353,12 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
 
         isReadHeld: (channelId: string | null): boolean => channelId !== null && tracker.isHeld(channelId),
+
+        cameBack: (channelId: string): void => {
+            if (channelId === state.activeChannelId) {
+                tracker.release();
+            }
+        },
 
         firstMessageShown: (): void => {
             if (!isFirstMessageMarked) {

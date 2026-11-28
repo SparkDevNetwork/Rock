@@ -491,6 +491,11 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     async function onSelect(channelId: string): Promise<void> {
         // Choosing the conversation already open behind the list or a full view brings it back too.
         const isFolding = sidebarFold.value === "over";
+        // A phone's Back leaves the room open under the list, its visit going on; choosing it
+        // there is the person coming back to it, which the shell hears.
+        if (isPhone.value && pane.value !== "conversation" && channelId === activeChannelId.value) {
+            shell.value.cameBack(channelId);
+        }
         leaveMainView();
         // A panel open beside a wider block's conversation stays its own pane over it.
         movePanes(panelKind.value ? ["list", "conversation", "panel"] : ["list", "conversation"]);

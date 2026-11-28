@@ -25,6 +25,13 @@ import { onMounted, onScopeDispose, readonly, Ref, ref } from "vue";
 export type SeenObserver = {
     /** Watches every row under the container that matches the selector and is not watched yet. */
     observeAll: (container: HTMLElement, selector: string) => void;
+
+    /**
+     * Tells again every watched row on screen now, as the browser last reported it: a row is told
+     * once as it comes into view, so a reader whose reads went unsaved for a while, a visit held
+     * at a mark unread, asks again for what is in front of them.
+     */
+    reportInView: () => void;
 };
 
 /**
@@ -42,13 +49,25 @@ export type SeenObserver = {
 export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element: HTMLElement) => void): SeenObserver {
     let observer: IntersectionObserver | null = null;
 
+    // The rows on screen as the browser last reported, so they can be told again; a row the list
+    // has since dropped is passed over, and the set is let go with the list.
+    const inView = new Set<HTMLElement>();
+
     /** Made on the first rows, when the scroller is drawn to be watched within. */
     function observerFor(): IntersectionObserver | null {
         if (!observer && typeof IntersectionObserver !== "undefined") {
             observer = new IntersectionObserver(entries => {
                 for (const entry of entries) {
+                    const row = entry.target as HTMLElement;
+                    if (entry.isIntersecting) {
+                        inView.add(row);
+                    }
+                    else {
+                        inView.delete(row);
+                    }
+
                     if (entry.isIntersecting && document.visibilityState === "visible") {
-                        onSeen(entry.target as HTMLElement);
+                        onSeen(row);
                     }
                 }
             }, { root: root() });
@@ -60,6 +79,7 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
     onScopeDispose(() => {
         observer?.disconnect();
         observer = null;
+        inView.clear();
     });
 
     return {
@@ -75,6 +95,22 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
                     watching.observe(element);
                 }
             });
+        },
+
+        reportInView(): void {
+            if (document.visibilityState !== "visible") {
+                return;
+            }
+
+            const list = root();
+            for (const row of Array.from(inView)) {
+                if (!list?.contains(row)) {
+                    inView.delete(row);
+                    continue;
+                }
+
+                onSeen(row);
+            }
         }
     };
 }

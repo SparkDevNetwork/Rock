@@ -622,6 +622,15 @@
             default: null
         },
 
+        /**
+         * Whether the visit holds a position marked unread, during which what is seen is not
+         * saved; as it ends, the rows on screen are told seen again.
+         */
+        isReadHeld: {
+            type: Boolean,
+            default: false
+        },
+
         /** A channel draws Community's flat rows; a direct message, Conversational's bubbles. */
         isChannel: {
             type: Boolean,
@@ -1312,6 +1321,15 @@
     // drops to the position the person moved back to and a line faded by Mark as read draws again,
     // with its strip, and the mark is said. An undo, for a refused mark, puts the line back as it
     // stood. Not immediate, so a feed mounted after a mark never takes it again.
+    // A row is told seen once, as it comes into view, and a held visit let those go by. As the hold
+    // ends, a phone coming back to the room under its list or any other way, the rows on screen are
+    // told again, so what the person reads from then is saved without scrolling a new row in.
+    watch(() => props.isReadHeld, (isHeld, wasHeld) => {
+        if (wasHeld && !isHeld) {
+            seen.reportInView();
+        }
+    });
+
     watch(() => props.timeline.unreadMark, mark => {
         if (!mark) {
             return;
