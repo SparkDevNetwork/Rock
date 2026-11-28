@@ -18,7 +18,7 @@
 // where focus goes as each move ends.
 //
 // The panel column holds one panel at a time (the threads list, the mentions inbox, the members
-// panel or a thread in its drawer), with the way back from a thread to the list it came from and
+// panel, message search or a thread in its drawer), with the way back from a thread to the list it came from and
 // focus handed back to what opened a panel. The main column's full views (Browse channels, New
 // message) take the conversation's place. On a phone one of the three panes is in front, worked
 // out in one place from everything that can take a column.
@@ -46,8 +46,9 @@ import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
 import { LandingCheck, Landings, ReplyLanding, useLandings } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
-import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
+import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
+import { SearchEntrance } from "./useSearch.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
 
 // #region Types
@@ -97,7 +98,7 @@ export type FrameViewDependencies = {
 };
 
 /** What the template draws of the frame, and the ways the block moves between its columns. */
-export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & Landings & {
+export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & SearchPanelWiring & Landings & {
     /** Whether the block itself is narrower than a phone's layout allows, wherever it sits in the window. */
     isPhone: Ref<boolean>;
 
@@ -210,6 +211,12 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & L
     onBack: () => Promise<void>;
 
     onListPanel: (kind: ListPanelKind) => Promise<void>;
+
+    /**
+     * Opens Search in the column: from the header scoped to the open conversation, where pressing
+     * it again closes it, or from the sidebar's search across every conversation with its words run.
+     */
+    openSearch: (entrance: SearchEntrance, query?: string) => Promise<void>;
 
     /** Activity's Segmented chose its other tab. */
     onActivityTab: (tab: ActivityTab) => void;
@@ -386,6 +393,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** What had focus as the full view opened, which its close and a phone's Back return to. */
     let mainViewOpener: HTMLElement | null = null;
 
+    /** Where the open search was entered: the sidebar's goes over the list on a phone, as Activity does. */
+    let searchEntrance: SearchEntrance = "header";
+
+    /** What had focus as Search opened, which its close returns to: the sidebar's row, or the header's button. */
+    let searchOpener: HTMLElement | null = null;
+
     let panelClearTimer: number | undefined;
 
     const drawnThread = shallowRef<OpenThreadState | null>(null);
@@ -532,10 +545,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const uncovered = paneOrder.value.slice(0, -1);
         movePanes(uncovered);
 
-        // A conversation opened from Activity uncovers it on its tab and scroll, with focus on the
-        // row the person opened, as Back from a thread gives it.
+        // A conversation opened from Activity or Search uncovers it on its tab and scroll, with
+        // focus on the row the person opened, as Back from a thread gives it.
         if (uncovered[uncovered.length - 1] === "panel") {
-            await askFocus([{ stop: "mentions-row", match: "[aria-current='true']" }, "panel-start"], { within: "panel" });
+            await askFocus([currentRow(), "panel-start"], { within: "panel" });
             return;
         }
 
@@ -567,9 +580,27 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         await openPanel(kind, kind === "activity" && shell.value.mentions.state.hasDot ? "mentions" : activityTab.value);
     }
 
+    async function openSearch(entrance: SearchEntrance, query?: string): Promise<void> {
+        if (entrance === "header" && panelKind.value === "search") {
+            closePanel();
+            return;
+        }
+
+        const active = document.activeElement;
+        searchOpener = active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
+        searchEntrance = entrance;
+        const channelId = activeChannelId.value;
+        // Search open already, as the sidebar's row asks again, keeps its place and takes the new words.
+        const opening = panelKind.value === "search" ? askFocus(["panel-start"], { preventScroll: true }) : openPanel("search", activityTab.value);
+        // Begun only once the column has let go of what it held, so a search it held is not let go after.
+        void shell.value.search.begin({ scope: entrance === "header" && channelId ? "conversation" : "all", channelId, query, entrance });
+        await opening;
+    }
+
     /** Opens a list in the column, Activity on the tab given, with focus on its first control. */
     async function openPanel(kind: ListPanelKind, tab: ActivityTab): Promise<void> {
-        if ((kind !== "activity" && !activeChannelId.value) || (kind === "members" && !isMembersOffered.value)) {
+        // Activity and Search span every conversation, so they open with none open.
+        if ((kind !== "activity" && kind !== "search" && !activeChannelId.value) || (kind === "members" && !isMembersOffered.value)) {
             return;
         }
 
@@ -670,10 +701,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         panelKind.value = origin;
         shownPanel.value = origin;
 
-        // The inbox marks the row opened as its current one.
+        // The inbox and Search mark the row opened as their current one.
         await askFocus([shownList.value === "threads"
             ? { stop: "threads-row", match: `[data-root-id='${rootId}']` }
-            : { stop: "mentions-row", match: "[aria-current='true']" }], { within: "panel" });
+            : currentRow()], { within: "panel" });
     }
 
     /**
@@ -941,6 +972,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         const closed = panelKind.value;
         const isFromMembers = closed === "person" && personOrigin.value === "members";
+        // Search may have been opened from the sidebar, whose row it goes back to.
+        returnTo ??= closed === "search" ? searchOpener : null;
         endPanel();
 
         // A thread or a profile is opened from a message or a list, never from a header button of
@@ -1146,6 +1179,13 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         paneOrder.value = next;
     }
 
+    /** A result opened in the conversation comes over the results where one pane shows, and Back uncovers them. */
+    function showResult(): void {
+        if (isPhone.value) {
+            movePanes([...paneOrder.value.filter(place => place !== "conversation"), "conversation"]);
+        }
+    }
+
     /** Puts the open conversation's pane in front when no pane holds it. */
     function showConversation(): void {
         if (!paneOrder.value.includes("conversation")) {
@@ -1208,6 +1248,11 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
                 closePanel();
             }
         }
+    }
+
+    /** The row the list in the column marks as the one opened: the inbox's or Search's. */
+    function currentRow(): FocusTarget {
+        return { stop: shownList.value === "search" ? "search-row" : "mentions-row", match: "[aria-current='true']" };
     }
 
     /** The sidebar's row of the open conversation, as a place for focus. */
@@ -1278,7 +1323,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     });
 
     // The panel's pane follows the column, before anything draws: a closed column takes it away,
-    // Activity is opened from the list's head over the list, and any other panel goes over the
+    // Activity, and Search from the sidebar's, is opened over the list, and any other panel goes over the
     // conversation, taking the place of a panel under it. A thread or profile opened from the
     // list in front is a step inside its pane.
     watch(panelKind, kind => {
@@ -1293,7 +1338,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             return;
         }
 
-        if (kind === "activity") {
+        if (kind === "activity" || (kind === "search" && searchEntrance === "sidebar")) {
             movePanes(["list", "panel"]);
             return;
         }
@@ -1452,6 +1497,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         onSelect,
         onBack,
         onListPanel,
+        openSearch,
         onActivityTab,
         onPanelLeave,
         onSidebarOver,
@@ -1481,6 +1527,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         ...landings,
         ...membersPanelViews(shell, rooms, dependencies.campuses),
         ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
-        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel, dependencies.showNotice)
+        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel, dependencies.showNotice),
+        ...searchPanelWiring(shell, activeChannelId, () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"), landOnReply, landings.landInConversation, showResult)
     };
 }

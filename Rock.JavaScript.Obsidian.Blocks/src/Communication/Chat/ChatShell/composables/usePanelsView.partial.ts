@@ -17,17 +17,17 @@
 // The panel column's kinds and what each panel asks of the shell: what the column can hold, the
 // lists it opens and lets go of on the shell by their kind, and the panels' wiring (the members
 // panel and its two dialogs, the threads list and the drawer's follow and older replies, the
-// pinned list's rows). Which
+// pinned list's rows, and a search result's opening). Which
 // panel shows, and how the column and the panes move, is the frame's (useFrameView); a new kind of
 // panel is named and wired here, and the frame shows it.
 
-import { computed, Ref } from "vue";
+import { computed, Ref, watch } from "vue";
 import { ToastNotice } from "../components/errorToast.partial.obs";
 import { ChatShell } from "../shell.partial";
 import { searchStatus, shownMembers, successorChoices } from "./useMembers.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
-import type { LandingCheck } from "./useLandings.partial";
+import type { LandingCheck, ReplyLanding } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
 
 // #region Types
@@ -35,12 +35,12 @@ import { tooFarBackNotice } from "./useMentions.partial";
 /**
  * What the panel column can hold: the open conversation's threads, Activity (the mentions inbox
  * and every thread followed, across conversations), the members panel, the open conversation's
- * pinned messages, one thread in its drawer, or a person's full profile.
+ * pinned messages, message search, one thread in its drawer, or a person's full profile.
  */
-export type PanelKind = "threads" | "activity" | "members" | "pins" | "thread" | "person";
+export type PanelKind = "threads" | "activity" | "members" | "pins" | "search" | "thread" | "person";
 
 /** The panels that list something, which a thread can be opened from or which take a thread's place. */
-export type ListPanelKind = "threads" | "activity" | "members" | "pins";
+export type ListPanelKind = "threads" | "activity" | "members" | "pins" | "search";
 
 /** The lists of the open conversation, which follow it to the next; Activity spans every conversation. */
 export type ConversationListKind = "threads" | "members" | "pins";
@@ -53,7 +53,7 @@ export type ConversationListKind = "threads" | "members" | "pins";
  * @returns True for a list.
  */
 export function isListPanel(kind: PanelKind | null): kind is ListPanelKind {
-    return kind === "threads" || kind === "activity" || kind === "members" || kind === "pins";
+    return kind === "threads" || kind === "activity" || kind === "members" || kind === "pins" || kind === "search";
 }
 
 /**
@@ -71,10 +71,10 @@ export function isConversationList(kind: PanelKind | null): kind is Conversation
 export type ActivityTab = "mentions" | "threads";
 
 /** The list the column draws: Activity's shown tab, or the open panel itself. */
-export type ShownList = "threads" | "mentions" | "members" | "pins" | "thread" | "person";
+export type ShownList = "threads" | "mentions" | "members" | "pins" | "search" | "thread" | "person";
 
 /** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
-export type ThreadOrigin = "threads" | "activity" | null;
+export type ThreadOrigin = "threads" | "activity" | "search" | null;
 
 /** The list a person's profile was opened from, which its back chevron returns to, or null for none. */
 export type PersonOrigin = "members" | null;
@@ -87,6 +87,9 @@ export type ThreadsPanelWiring = ReturnType<typeof threadsPanelWiring>;
 
 /** What the pinned list's rows ask of the frame and the shell. */
 export type PinsPanelWiring = ReturnType<typeof pinsPanelWiring>;
+
+/** How a search result opens where it lives. */
+export type SearchPanelWiring = ReturnType<typeof searchPanelWiring>;
 
 /** The lists the column opens on the shell, each by its own kind. */
 export type PanelLists = {
@@ -120,6 +123,11 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
             return activityTab.value === "mentions" ? shell.value.mentions.openInbox() : shell.value.threads.openList(channelId ?? "", "all");
         }
 
+        // A search is begun by what opened it, with its scope and words, so the column asks nothing.
+        if (kind === "search") {
+            return Promise.resolve();
+        }
+
         if (channelId) {
             if (kind === "pins") {
                 return shell.value.pins.open(channelId);
@@ -144,6 +152,9 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         }
         else if (list === "pins") {
             shell.value.pins.close();
+        }
+        else if (list === "search") {
+            shell.value.search.close();
         }
     }
 
@@ -322,4 +333,57 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
     }
 
     return { onPinOpen, onPinUnpin };
+}
+
+/**
+ * A search result opens where it lives, as a Mentions row does: a message in its conversation,
+ * scrolled to, flashed and focused, with the results beside it, and a reply in its thread with a
+ * way back to Search. A room the reader has no sidebar row for, a public room not joined or one an
+ * administrator may read, gets its stand-in row from the answer first, so its Join bar or reading
+ * footer is drawn from the first frame rather than the composer. A search of the conversation
+ * follows the reader to the next one while the results are held.
+ *
+ * @param shell The block's shell, read on every use since a birthdate replaces it.
+ * @param activeChannelId The open conversation.
+ * @param isHeld Whether the column holds the results: Search itself, or a thread opened from it.
+ * @param landOnReply Opens a thread at a reply, keeping the list it was opened from.
+ * @param landInConversation Opens a conversation and lands on a message in it, saying when it is too far back.
+ * @param showResult Brings the conversation a result opens over the results, where only one pane shows.
+ *
+ * @returns The rows' handler.
+ */
+export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, isHeld: () => boolean, landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<void>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, showResult: () => void) {
+    function onSearchOpen(messageId: number): void {
+        const search = shell.value.search;
+        const row = search.state.rows.find(r => r.message.id === messageId);
+        if (!row) {
+            return;
+        }
+
+        search.opened(messageId);
+        const room = search.state.rooms[row.channel_id];
+        if (room) {
+            shell.value.rooms.searchRoomFound(room);
+        }
+
+        if (row.parent_id !== null) {
+            if (row.channel_id !== activeChannelId.value) {
+                void shell.value.selectChannel(row.channel_id);
+            }
+            void landOnReply({ channelId: row.channel_id, rootId: row.parent_id, messageId }, "search");
+            return;
+        }
+
+        showResult();
+        void landInConversation(row.channel_id, messageId);
+    }
+
+    // Results never move live; only a search of the conversation runs again in the next one.
+    watch(activeChannelId, channelId => {
+        if (isHeld()) {
+            void shell.value.search.channelShown(channelId);
+        }
+    });
+
+    return { onSearchOpen };
 }
