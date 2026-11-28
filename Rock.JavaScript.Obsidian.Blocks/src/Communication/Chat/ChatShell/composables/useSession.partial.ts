@@ -55,6 +55,15 @@ export type PlatformLimits = {
 
     /** How long, in seconds, a person may do nothing before online status reads her Away. */
     presence_idle_seconds: number;
+
+    /** The most highlight words a person keeps. */
+    highlight_words_max: number;
+
+    /** The shortest highlight word, in characters after trimming. */
+    highlight_word_min_length: number;
+
+    /** The longest highlight word, in characters after trimming. */
+    highlight_word_max_length: number;
 };
 
 /** The file types a message may carry, bare, as the platform lists them; empty takes no files. */
@@ -143,7 +152,10 @@ const platformLimitKeys: Array<keyof PlatformLimits> = [
     "people_search_size",
     "attachment_max_bytes",
     "attachment_max_files",
-    "presence_idle_seconds"
+    "presence_idle_seconds",
+    "highlight_words_max",
+    "highlight_word_min_length",
+    "highlight_word_max_length"
 ];
 
 /** An object's own value for a key, or undefined when the value is not an object. */

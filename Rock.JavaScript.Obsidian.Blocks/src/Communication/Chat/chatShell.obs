@@ -581,6 +581,7 @@
                           :notify="shell.prefs.state.notify"
                           :notifyNotes="shell.prefs.state.notifyNotes"
                           :push="shell.state.push"
+                          :limits="shell.state.limits"
                           :blocked="shell.blocks.state"
                           @close="closeSettings"
                           @unblock="onSettingsUnblock"

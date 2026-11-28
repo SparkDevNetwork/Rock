@@ -340,6 +340,7 @@
     import { ChatPerson } from "../types.partial";
     import { ownStatusWords, personFace, personName as nameOf } from "../ui/face.partial";
     import { PushState } from "../composables/usePush.partial";
+    import { PlatformLimits } from "../composables/useSession.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -426,10 +427,13 @@
             default: () => ({})
         },
 
-        /** The most highlight words she may keep, and the longest one, as the platform limits them. */
-        wordLimits: {
-            type: Object as PropType<{ count: number, maxLength: number, minLength: number }>,
-            default: () => ({ count: 20, maxLength: 40, minLength: 2 })
+        /**
+         * The most highlight words she may keep and the shortest and longest one, as the platform
+         * answers them; a platform that answered none holds the field rather than guess a count.
+         */
+        limits: {
+            type: Object as PropType<Pick<PlatformLimits, "highlight_words_max" | "highlight_word_min_length" | "highlight_word_max_length">>,
+            default: () => ({ highlight_words_max: 0, highlight_word_min_length: 0, highlight_word_max_length: 0 })
         },
 
         /** This browser's push. */
@@ -654,8 +658,8 @@
         ? "Only your name, @all and your highlight words."
         : "Every new message, unless a channel is set to less.");
 
-    const wordMaxCount = computed((): number => props.wordLimits.count);
-    const wordMaxLength = computed((): number => props.wordLimits.maxLength);
+    const wordMaxCount = computed((): number => props.limits.highlight_words_max);
+    const wordMaxLength = computed((): number => props.limits.highlight_word_max_length);
 
     /** At the limit the field is held, so no word is typed only to be refused. */
     const isWordsFull = computed((): boolean => props.notify.highlight_words.length >= wordMaxCount.value);
@@ -767,7 +771,7 @@
     function onAddWord(): void {
         const word = wordDraft.value.trim().toLowerCase();
 
-        if (word.length < props.wordLimits.minLength || isWordsFull.value) {
+        if (word.length < props.limits.highlight_word_min_length || isWordsFull.value) {
             return;
         }
 
