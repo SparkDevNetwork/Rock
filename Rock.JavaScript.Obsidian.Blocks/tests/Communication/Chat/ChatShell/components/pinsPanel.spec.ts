@@ -67,10 +67,10 @@ function pin(id: number, extra: Partial<PinRow> = {}): PinRow {
 
 let wrapper: VueWrapper | null = null;
 
-function draw(props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+function draw(props: Record<string, unknown> = {}, isPhone = false, reader = ""): VueWrapper {
     wrapper = mount(PinsPanel, {
         props: { rows: [pin(9)], unpinnedIds: [], isLoading: false, error: null, channelId: channel, kind: "channel", roomTitles: { [channel]: "young-adults" }, canPin: false, ...props },
-        global: { provide: providedSession({ isPhone }) },
+        global: { provide: providedSession({ isPhone, me: { personAliasGuid: reader, name: "", photoUrl: null } }) },
         attachTo: document.body
     });
     return wrapper;
@@ -109,6 +109,15 @@ describe("the Pinned panel", () => {
         const w = draw({ rows: [pin(9, { pinned_by: { person_alias_guid: anna, nick_name: null, last_name: null, avatar_url: null } })] });
 
         expect(w.get("[data-testid='pin-row-foot']").text()).toMatch(/^Pinned · \S/);
+    });
+
+    // The reader's own pin says you, as the reader's own message says You; the server names her by
+    // her primary alias, the guid the session holds, compared without regard to case.
+    test("the reader's own pin says Pinned by you, in the foot and the row's name", () => {
+        const w = draw({}, false, anna.toUpperCase());
+
+        expect(w.get("[data-testid='pin-row-foot']").text()).toMatch(/^Pinned by you · \S/);
+        expect(w.get("[data-testid='pin-row-open']").attributes("aria-label")).toMatch(/\. Pinned by you\. Go to message$/);
     });
 
     test("the row's button says the whole row and asks to go to the message", async () => {
