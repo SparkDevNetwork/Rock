@@ -165,10 +165,30 @@ export function heldRevisions(ledger: RevisionLedger, group: FieldGroup): Map<nu
     for (const [id, entry] of ledger) {
         const record = entry[group];
         if (record) {
-            revs.set(id, Math.max(record.copyRev, ...Object.values(record.changes).map(change => change?.rev ?? 0)));
+            revs.set(id, recordRev(record));
         }
     }
     return revs;
+}
+
+/**
+ * The revision one message's group is held at, or 0 when nothing of it is held: it only rises, so
+ * a holder that reads it before a call and again after learns whether a change came in between.
+ *
+ * @param ledger The holder's ledger.
+ * @param id The message.
+ * @param group The group.
+ *
+ * @returns The revision.
+ */
+export function heldRevision(ledger: RevisionLedger, id: number, group: FieldGroup): number {
+    const record = ledger.get(id)?.[group];
+    return record ? recordRev(record) : 0;
+}
+
+/** A group's revision as held: the copy's, or its newest live change's. */
+function recordRev(record: GroupRecord): number {
+    return Math.max(record.copyRev, ...Object.values(record.changes).map(change => change?.rev ?? 0));
 }
 
 /**

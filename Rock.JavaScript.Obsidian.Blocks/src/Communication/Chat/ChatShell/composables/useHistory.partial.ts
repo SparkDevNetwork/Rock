@@ -44,7 +44,7 @@ import { computeBackoff } from "../platformCall.partial";
 import { HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
 import { applyMessageChange, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
-import { changedFields, FieldGroup, fieldGroupOf, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { changedFields, FieldGroup, fieldGroupOf, heldRevision, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
@@ -205,6 +205,9 @@ export type Timelines = {
 
     /** Whether a change at this revision to a group of a message is newer than the conversation's copy. */
     isNewer: (messageId: number, group: FieldGroup, rev: number | null) => boolean;
+
+    /** The revision a group of a message is held at, 0 when none is; it only rises. */
+    heldRev: (messageId: number, group: FieldGroup) => number;
 
     /** Puts one message in place by id, a person's own confirmed send for one. */
     upsert: (channelId: string, message: TimelineMessage) => void;
@@ -1292,6 +1295,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         },
 
         isNewer: (messageId: number, group: FieldGroup, rev: number | null): boolean => isNewerChange(ledger, messageId, group, rev),
+
+        heldRev: (messageId: number, group: FieldGroup): number => heldRevision(ledger, messageId, group),
 
         applyEvent: (channelId: string, event: string, payload: unknown): void => {
             if (!state(channelId).isLoaded) {

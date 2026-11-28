@@ -72,8 +72,8 @@ export type MessageActionsDependencies = {
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
-    /** Where an answer is laid over the message it changed. */
-    timelines: Pick<Timelines, "state" | "applyEvent">;
+    /** Where an answer is laid over the message it changed, and whether a live change outran it. */
+    timelines: Pick<Timelines, "state" | "applyEvent" | "heldRev">;
 
     /** The session's alias, for the own check of a live copy, which carries no is_own. */
     personAliasGuid: string;
@@ -703,21 +703,28 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             dependencies.timelines.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
             dependencies.threads?.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
 
+            // The answer carries no revision, so a live pin change heard while the call is out,
+            // another person's unpin for one, is newer than it and already laid where it belongs.
+            const heldBefore = dependencies.timelines.heldRev(message.id, "pin");
             const result = await dependencies.call("chat_pin_message", { p_message_id: message.id, p_is_pinned: isPinned });
             if (isStopped) {
                 return false;
             }
 
+            const isOutrun = dependencies.timelines.heldRev(message.id, "pin") > heldBefore;
             if (!result.ok) {
-                dependencies.timelines.applyEvent(channelId, "message.pinned", pinOf(before));
-                dependencies.threads?.applyEvent(channelId, "message.pinned", pinOf(before));
+                if (!isOutrun) {
+                    applyAnswer(channelId, "message.pinned", pinOf(before));
+                }
                 notifyRefusal(channelId, result.error);
                 return false;
             }
 
-            const answer = (result.data ?? {}) as { pinned_at?: string | null };
-            applyAnswer(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
-            dependencies.pins?.applyEvent(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
+            if (!isOutrun) {
+                const answer = (result.data ?? {}) as { pinned_at?: string | null };
+                applyAnswer(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
+                dependencies.pins?.applyEvent(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
+            }
             dependencies.notify(isPinned
                 ? { code: "message-pinned", text: "Message pinned", icon: "pushpin" }
                 : { code: "message-unpinned", text: "Message unpinned", icon: "pushpin-off" });
