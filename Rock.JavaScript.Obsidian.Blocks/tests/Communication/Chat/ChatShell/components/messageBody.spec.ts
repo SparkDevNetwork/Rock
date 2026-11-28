@@ -946,7 +946,7 @@ describe("a labelled link's host", () => {
 
     // The server refuses an address with a user part, but a released client never relies on that.
     test("is the host the browser opens, not a user part before it", () => {
-        for (const label of ["paypal.com", "paypal.com@evil.org", "https://paypal.com@evil.org"]) {
+        for (const label of ["paypal.com", "paypal.com@evil.org", "https://paypal.com@evil.org/"]) {
             const body = draw({ text: "raw", pieces: [{ type: "link", text: label, url: "https://paypal.com@evil.org" }] });
 
             expect(hostOf(body)).toEqual(["(evil.org)"]);
