@@ -16,8 +16,7 @@
                         :busy="busyKeys.has(`${rowIndex}:${buttonIndex}`)"
                         @click="onButton(`${rowIndex}:${buttonIndex}`, button)">{{ button.label }}</Button>
             </div>
-            <CodeBlock v-else-if="row.kind === 'code'" :text="row.text" :lang="row.lang ?? null" :isClipped="isCompact" />
-            <component :is="row.tag ?? 'div'" v-else :class="row.cssClass" :data-testid="row.testId" :start="row.start">
+            <component :is="row.kind === 'code' ? CodeBlock : row.tag ?? 'div'" v-else v-bind="rowAttributes(row)">
                 <Wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
                     <template v-for="(piece, pieceIndex) in item.pieces" :key="pieceIndex">
                         <Wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><a v-if="piece.kind === 'link'"
@@ -208,6 +207,12 @@ button.chat-mn {
         /** A link whose words are not its address, which shows its address in the body's tip. */
         isLabelled?: boolean;
 
+        /**
+         * A code block's pieces where it holds a mention's chip: its code as text and the chip
+         * in place, so the block the person typed is drawn as one.
+         */
+        parts?: DrawnPiece[];
+
         /** A formatted line's kind, and a numbered line's typed number. */
         line?: LineKind;
         number?: number;
@@ -258,7 +263,7 @@ button.chat-mn {
         /** A numbered list's first typed number. */
         start?: number;
 
-        /** A code block's text and the language named for it. */
+        /** A code block's text and the language named for it; a block holding a chip has its items too. */
         text?: string;
         lang?: string;
         buttons?: DrawnButton[];
@@ -601,7 +606,8 @@ button.chat-mn {
     /** The pieces to draw, or the text as one piece when the server sent none. */
     function drawnPieces(pieces: unknown, text: string | null): DrawnPiece[] {
         if (Array.isArray(pieces) && pieces.length > 0) {
-            return withHighlights(withChipPunctuation(pieces.map(drawnPiece).filter((piece): piece is DrawnPiece => piece !== null)));
+            const drawn = pieces.map(drawnPiece).filter((piece): piece is DrawnPiece => piece !== null);
+            return withCodeRuns(withHighlights(withChipPunctuation(withCodeEdgesBesideChips(drawn))));
         }
 
         return text ? withHighlights([{ kind: "text", text }]) : [];
@@ -652,6 +658,71 @@ button.chat-mn {
 
             return out;
         });
+    }
+
+    /**
+     * Inline code split around a chip keeps the space beside the chip outside its fill, as the
+     * space between two words of text is: the person typed one run of code, not code ending in a
+     * space.
+     */
+    function withCodeEdgesBesideChips(pieces: DrawnPiece[]): DrawnPiece[] {
+        return pieces.flatMap((piece, index): DrawnPiece[] => {
+            if (piece.kind !== "text" || !piece.isCode) {
+                return [piece];
+            }
+
+            const lead = pieces[index - 1]?.kind === "mention" ? /^\s*/.exec(piece.text)?.[0] ?? "" : "";
+            const tail = pieces[index + 1]?.kind === "mention" ? /\s*$/.exec(piece.text.slice(lead.length))?.[0] ?? "" : "";
+            const words = piece.text.slice(lead.length, piece.text.length - tail.length);
+            const space = (text: string): DrawnPiece => ({ ...piece, text, isCode: false, isWrapped: (piece.wraps ?? []).length > 0 });
+
+            return [
+                ...(lead ? [space(lead)] : []),
+                ...(words ? [{ ...piece, text: words }] : []),
+                ...(tail ? [space(tail)] : [])
+            ];
+        });
+    }
+
+    /**
+     * Joins a fenced block the server split around a mention back into one block. The server puts
+     * a mention directly against a code block only when it split that block, so a run of code and
+     * mention pieces with nothing between, a code block among them, is one block, the chip in place.
+     */
+    function withCodeRuns(pieces: DrawnPiece[]): DrawnPiece[] {
+        const out: DrawnPiece[] = [];
+        let run: DrawnPiece[] = [];
+        const endRun = (): void => {
+            const first = run.find(piece => piece.kind === "code");
+            if (!first) {
+                out.push(...run);
+            }
+            else if (run.length === 1) {
+                out.push(first);
+            }
+            else {
+                out.push({
+                    kind: "code",
+                    text: run.map(piece => piece.text).join(""),
+                    lang: first.lang,
+                    parts: run.map((piece): DrawnPiece => piece.kind === "code" ? { kind: "text", text: piece.text } : piece)
+                });
+            }
+            run = [];
+        };
+
+        for (const piece of pieces) {
+            if (piece.kind === "code" || piece.kind === "mention") {
+                run.push(piece);
+            }
+            else {
+                endRun();
+                out.push(piece);
+            }
+        }
+        endRun();
+
+        return out;
     }
 
     /** Moves the punctuation that follows a chip onto the chip, so the two never break apart. */
@@ -729,7 +800,7 @@ button.chat-mn {
             const last = rows[rows.length - 1];
 
             if (line.code) {
-                rows.push({ kind: "code", text: line.code.text, lang: line.code.lang });
+                rows.push(codeRow(line.code));
             }
             else if (!line.marker?.line) {
                 if (last?.tag === "div") {
@@ -764,6 +835,43 @@ button.chat-mn {
     }
 
     /**
+     * A code block's row. In a list's row only its first line is drawn: the row clamps its text to
+     * a few lines and counts the block's as one of them.
+     */
+    function codeRow(code: DrawnPiece): DrawnRow {
+        if (!props.isCompact) {
+            return { kind: "code", text: code.text, lang: code.lang, items: code.parts ? [{ pieces: code.parts }] : undefined };
+        }
+
+        const firstLine = code.text.split("\n")[0];
+        if (!code.parts) {
+            return { kind: "code", text: firstLine, lang: code.lang };
+        }
+
+        // the parts up to the first line break, the part holding it cut there
+        const parts: DrawnPiece[] = [];
+        for (const part of code.parts) {
+            const breakAt = part.kind === "text" ? part.text.indexOf("\n") : -1;
+            if (breakAt >= 0) {
+                parts.push({ ...part, text: part.text.slice(0, breakAt) });
+                break;
+            }
+            parts.push(part);
+        }
+
+        return { kind: "code", text: firstLine, lang: code.lang, items: [{ pieces: parts }] };
+    }
+
+    /** What a row's element is given: a code block its text and how it is drawn; any other row its class, test id and a list's start. */
+    function rowAttributes(row: DrawnRow): Record<string, unknown> {
+        if (row.kind === "code") {
+            return { text: row.text ?? "", lang: row.items ? null : row.lang ?? null, isClipped: props.isCompact, isHeld: !!row.items };
+        }
+
+        return { class: row.cssClass, "data-testid": row.testId, start: row.start };
+    }
+
+    /**
      * The body's lines: each the pieces between two line breaks, opened by its line piece where it
      * is formatted; a code block a line of its own. The line breaks either side of a code block
      * only stand it on its own line, so neither draws an empty line beside it.
@@ -780,6 +888,10 @@ button.chat-mn {
 
         for (const piece of pieces) {
             if (piece.kind === "code") {
+                // a line holding only its list or quote mark before a block has nothing to draw
+                if (current.marker && current.pieces.length === 0) {
+                    current = { pieces: [] };
+                }
                 if (!isEmpty()) {
                     endLine();
                 }

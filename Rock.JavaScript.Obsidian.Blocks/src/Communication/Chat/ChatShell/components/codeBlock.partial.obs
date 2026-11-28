@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <pre ref="blockElement" class="chat-code-block" :class="{ 'is-clipped': isClipped }" data-testid="code-block" :data-lang="hint ?? undefined"><code class="chat-code-block-text"><template v-if="segments"><template v-for="(segment, index) in segments" :key="index"><span v-if="segment.role" :class="`chat-syn-${segment.role}`">{{ segment.text }}</span><template v-else>{{ segment.text }}</template></template></template><template v-else>{{ text }}</template></code></pre>
+    <pre ref="blockElement" class="chat-code-block" :class="{ 'is-clipped': isClipped }" data-testid="code-block" :data-lang="hint ?? undefined"><code class="chat-code-block-text"><slot v-if="isHeld"></slot><template v-else-if="segments"><template v-for="(segment, index) in segments" :key="index"><span v-if="segment.role" :class="`chat-syn-${segment.role}`">{{ segment.text }}</span><template v-else>{{ segment.text }}</template></template></template><template v-else>{{ text }}</template></code></pre>
 </template>
 
 <style scoped>
@@ -271,6 +271,15 @@
         },
 
         /**
+         * Whether the block's holder draws its content: a block holding a mention's chip. It is
+         * never coloured, since the highlighter reads one whole text and the chip cuts it.
+         */
+        isHeld: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
          * Whether the block sits in a list's row, which is itself a button: its holder hands it the
          * first line only, the row's edge cuts it with nothing to scroll, and it is never coloured.
          */
@@ -303,7 +312,7 @@
     /** The language to colour in: a hint shaped as a language name, on a text short enough. */
     const hint = computed((): string | null => typeof props.lang === "string" && hintPattern.test(props.lang) ? props.lang : null);
 
-    const isColourable = computed((): boolean => !props.isClipped && hint.value !== null && props.text.length <= maxColouredLength);
+    const isColourable = computed((): boolean => !props.isClipped && !props.isHeld && hint.value !== null && props.text.length <= maxColouredLength);
 
     // #endregion Computed Values
 
@@ -352,7 +361,7 @@
         }
     });
 
-    watch(() => [props.text, props.lang, props.isClipped], start);
+    watch(() => [props.text, props.lang, props.isClipped, props.isHeld], start);
 
     // #endregion Watchers
 
