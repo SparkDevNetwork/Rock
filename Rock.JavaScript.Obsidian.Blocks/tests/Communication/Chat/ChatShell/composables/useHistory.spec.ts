@@ -3170,3 +3170,65 @@ describe("a pin heard live", () => {
         expect(changed).not.toHaveBeenCalled();
     });
 });
+
+// Mark unread moves the visit's line and position back above a message. The timeline records the
+// mark as an event of the visit, which the feed takes to draw the line again. A page is never
+// frozen by it: a later page states the line as the platform holds it.
+describe("marking unread", () => {
+    function marked(answer: () => HistoryPage): ReturnType<typeof createTimelines> {
+        return createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => answer() });
+    }
+
+    test("sets the line and the position, and records the mark; the answer's count follows without a second mark", async () => {
+        const timelines = marked(() => page([1, 2, 3, 4], { read_cursor: 4, unread_count: 0, first_unread_id: null }));
+        await timelines.loadNewest(channel);
+
+        timelines.markUnread(channel, 2, 1);
+        const state = timelines.state(channel);
+        expect(state).toEqual(expect.objectContaining({ firstUnreadId: 2, readCursor: 1, unreadCount: 0 }));
+        expect(state.unreadMark).toEqual(expect.objectContaining({ cursor: 1, undoes: null }));
+        const mark = state.unreadMark;
+
+        timelines.markUnread(channel, 2, 1, 3);
+        expect(state.unreadCount).toBe(3);
+        expect(state.unreadMark).toBe(mark);
+    });
+
+    test("a page read after the mark still states the line, as a reconnect's newest page does", async () => {
+        let answer = page([1, 2, 3, 4], { read_cursor: 4, unread_count: 0, first_unread_id: null });
+        const timelines = marked(() => answer);
+        await timelines.loadNewest(channel);
+        timelines.markUnread(channel, 2, 1);
+
+        answer = page([1, 2, 3, 4, 5, 6], { read_cursor: 1, unread_count: 5, first_unread_id: 2 });
+        await timelines.loadNewest(channel);
+        expect(timelines.state(channel)).toEqual(expect.objectContaining({ firstUnreadId: 2, readCursor: 1, unreadCount: 5 }));
+
+        // a catch-up after an outage that the platform read past the mark names its own line
+        answer = page([1, 2, 3, 4, 5, 6, 7], { read_cursor: 6, unread_count: 1, first_unread_id: 7 });
+        await timelines.loadNewest(channel);
+        expect(timelines.state(channel)).toEqual(expect.objectContaining({ firstUnreadId: 7, readCursor: 6, unreadCount: 1 }));
+    });
+
+    test("undone, the line, position and count go back and the undo is recorded against the mark", async () => {
+        const timelines = marked(() => page([1, 2, 3, 4], { read_cursor: 3, unread_count: 1, first_unread_id: 4 }));
+        await timelines.loadNewest(channel);
+
+        const undo = timelines.markUnread(channel, 2, 1, 3);
+        const at = timelines.state(channel).unreadMark?.at;
+        undo();
+
+        expect(timelines.state(channel)).toEqual(expect.objectContaining({ firstUnreadId: 4, readCursor: 3, unreadCount: 1 }));
+        expect(timelines.state(channel).unreadMark).toEqual(expect.objectContaining({ undoes: at }));
+    });
+
+    // Only a room held is marked: one with no timeline reads its own page when it opens.
+    test("a room with no timeline loaded is left as it was", () => {
+        const timelines = marked(() => page([]));
+
+        timelines.markUnread(channel, 2, 1, 3);
+
+        expect(timelines.state(channel)).toEqual(expect.objectContaining({ isLoaded: false, firstUnreadId: null, readCursor: null, unreadCount: 0 }));
+        expect(timelines.state(channel).unreadMark ?? null).toBeNull();
+    });
+});

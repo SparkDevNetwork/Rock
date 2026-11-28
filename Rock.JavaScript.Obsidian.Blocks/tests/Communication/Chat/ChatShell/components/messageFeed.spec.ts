@@ -3288,3 +3288,87 @@ describe("the feed's one Tab stop", () => {
         expect(stops()).toBe(1);
     });
 });
+
+// Mark unread moves the person's place back above a message while they are in the conversation.
+// The timeline records the mark as an event of the visit, and the feed takes it as the send's
+// raise is taken: the fence drops to the new position and a line faded by Mark as read draws again.
+describe("Mark unread in the open conversation", () => {
+    /** The conversation opened on three of Anna's messages, read up to the position given. */
+    async function opened(readCursor: number, firstUnreadId: number | null): Promise<{ wrapper: VueWrapper, timelines: ReturnType<typeof createTimelines> }> {
+        const timelines = createTimelines({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits: () => ({ history_page_size: 50 }),
+            fetchPage: async () => ({
+                messages: [message(3, anna, at(11, 31)), message(2, anna, at(11, 30)), message(1, anna, at(11, 0))],
+                read_cursor: readCursor,
+                unread_count: firstUnreadId === null ? 0 : 3 - readCursor,
+                first_unread_id: firstUnreadId,
+                has_more: false
+            })
+        });
+        await timelines.loadNewest("c1");
+        const wrapper = draw({ timeline: timelines.state("c1"), readCursor });
+        await nextTick();
+        return { wrapper, timelines };
+    }
+
+    function divider(wrapper: VueWrapper): ReturnType<VueWrapper["get"]> {
+        return wrapper.get("[data-testid='unread-divider']");
+    }
+
+    test("after Mark as read, Mark unread on an older message draws the line unfaded, with its strip", async () => {
+        const { wrapper, timelines } = await opened(1, 2);
+        await wrapper.get("[data-testid='mark-read']").trigger("click");
+        expect(divider(wrapper).classes()).toContain("is-read");
+
+        timelines.markUnread("c1", 3, 2);
+        await nextTick();
+
+        expect(divider(wrapper).classes()).not.toContain("is-read");
+        expect(isBefore(wrapper.get("[data-message-id='2']").element, divider(wrapper).element)).toBe(true);
+        expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='3']").element)).toBe(true);
+        expect(wrapper.get(".chat-feed-frame").classes()).toContain("has-strip-room");
+
+        FakeIntersectionObserver.report(divider(wrapper).element, false);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+    });
+
+    test("a mark below where a send raised the fence draws its line, and the next send raises it again", async () => {
+        const { wrapper, timelines } = await opened(3, null);
+        await wrapper.setProps({ pending: [pendingRow("a")] });
+
+        timelines.markUnread("c1", 2, 1);
+        await nextTick();
+        expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='2']").element)).toBe(true);
+
+        await wrapper.setProps({ pending: [pendingRow("a"), pendingRow("b")] });
+        expect(wrapper.find("[data-testid='unread-divider']").exists()).toBe(false);
+    });
+
+    test("is said politely with the time of the message it was marked from", async () => {
+        document.body.replaceChildren();
+        const { timelines } = await opened(3, null);
+
+        timelines.markUnread("c1", 2, 1);
+        await nextTick();
+
+        expect(plain(document.querySelector("[data-testid='announcer-polite']")?.textContent ?? "")).toBe("Marked unread from 11:30 AM");
+    });
+
+    // A refused mark changed nothing at the platform, so the visit's line goes back as it stood,
+    // faded by Mark as read again where it had been.
+    test("undone, the line goes back as it stood", async () => {
+        const { wrapper, timelines } = await opened(1, 2);
+        await wrapper.get("[data-testid='mark-read']").trigger("click");
+
+        const undo = timelines.markUnread("c1", 3, 2);
+        await nextTick();
+        undo();
+        await nextTick();
+
+        expect(divider(wrapper).classes()).toContain("is-read");
+        expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='2']").element)).toBe(true);
+    });
+});

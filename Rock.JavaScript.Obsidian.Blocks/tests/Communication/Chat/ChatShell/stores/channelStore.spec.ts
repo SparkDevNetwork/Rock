@@ -611,6 +611,94 @@ describe("channel.read", () => {
     });
 });
 
+// Mark unread moves the person's place back above a message. Its answer, and channel.read on the
+// person's other devices, carry the flag, the first unread and the counts the platform worked out,
+// so the row never counts for itself.
+describe("a read position marked unread", () => {
+    const marked = { read_cursor: 8, last_message_id: 12, is_marked_unread: true, first_unread_id: 9, unread_count: 4, mention_count: 1, all_mention_count: 2 };
+
+    test("its answer moves the row's position back and bolds a room not open, with the answer's counts", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false })]);
+
+        s.applyMarkRead(one, marked);
+
+        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: true, mention_count: 1, all_mention_count: 2 }));
+    });
+
+    test("another device's mark arrives as channel.read and does the same", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false })]);
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...marked, id: "5e000020-0000-4000-8000-000000000000" });
+
+        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: true, mention_count: 1, all_mention_count: 2 }));
+    });
+
+    // Marking unread above the person's own reply is the commonest case, and a room whose last
+    // message they typed is otherwise never bold.
+    test("the flag beats the own-last rule until a read that moves the position clears it", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false, last_message_is_own: true })]);
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...marked, id: "5e000021-0000-4000-8000-000000000000" });
+        expect(s.rows[0]).toEqual(expect.objectContaining({ is_marked_unread: true, is_unread: true }));
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 10, last_message_id: 12, is_marked_unread: false, id: "5e000022-0000-4000-8000-000000000000" });
+        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 10, is_marked_unread: false, is_unread: false }));
+    });
+
+    test("a direct message marked unread stays bold when the person sends there again", () => {
+        const dmOne = "d0000001-0000-4000-8000-000000000000";
+        const { store: s } = store();
+        s.setSidebar([row(dmOne, { channel_type: "dm", room_kind: "person", last_message_id: 12, read_cursor: 8, is_marked_unread: true, is_unread: true })]);
+
+        s.applyPersonalEvent("dm.preview", {
+            channel_id: dmOne, message_id: 13, preview: "on my way", sent_at: "2026-11-28T10:00:00Z", sender: { nick_name: "Jordan", last_name: "Ellis" },
+            is_own: true, posted_by_rock: false, preview_line: "You: on my way", id: "5e000023-0000-4000-8000-000000000000"
+        });
+
+        expect(s.rows[0]).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
+    });
+
+    // The open room's bold is the visit's, drawn while it holds the position, never the stored flag's.
+    test("the open room's row takes the position and the counts but is not marked unread itself", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false })]);
+        s.setActive(one);
+
+        s.applyMarkRead(one, marked);
+
+        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: false, mention_count: 1, all_mention_count: 2 }));
+    });
+
+    // A room held but not open on this device opens later on the page it holds, so it takes the
+    // platform's line now, and the open does not step; a room open here keeps its own visit.
+    test("hands the first unread, the position and the count to a room not open; the open room keeps its visit", () => {
+        const marks: unknown[] = [];
+        const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined, markHeldTimeline: (...args: unknown[]) => marks.push(args) });
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12 }), row(two, { last_message_id: 12, read_cursor: 12 })]);
+        s.setActive(two);
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...marked, id: "5e000024-0000-4000-8000-000000000000" });
+        s.applyPersonalEvent("channel.read", { channel_id: two, ...marked, id: "5e000025-0000-4000-8000-000000000000" });
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 12, last_message_id: 12, is_marked_unread: false, id: "5e000026-0000-4000-8000-000000000000" });
+
+        expect(marks).toEqual([[one, 9, 8, 4]]);
+    });
+
+    test("a read that is not a mark never takes the position back, a marked one included", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12 })]);
+        s.applyMarkRead(one, marked);
+
+        // another tab of the person's names only how far it read
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 6 });
+
+        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true }));
+    });
+});
+
 // A sidebar reload in flight keeps every personal event that arrived meanwhile and replays them
 // over its answer. Each states a value except channel.mention, which adds one: replayed, it adds
 // only for a message above the answer's own pointer for that row, which the answer did not count.

@@ -732,11 +732,11 @@ describe("the message menu", () => {
         expect(entries[2]).toEqual(expect.objectContaining({ label: "Delete message", icon: "trash", isDanger: true }));
     });
 
-    test("a leader sees Pin message in the place group, between Copy and Block", () => {
+    test("a leader sees Pin message in the place group, after Mark unread and before Block", () => {
         const entries = messageMenu(message(42), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:pin", "end:block"]);
-        expect(entries[1]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
+        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "end:block"]);
+        expect(entries[2]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
     });
 
     test("a pinned message offers Unpin message instead", () => {
@@ -745,17 +745,37 @@ describe("the message menu", () => {
         expect(entries.find(entry => entry.group === "place")).toEqual(expect.objectContaining({ key: "unpin", label: "Unpin message", icon: "pushpin-off" }));
     });
 
-    test("a member who may not pin sees no place group", () => {
-        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "end:block"]);
+    test("a member who may not pin sees only Mark unread in the place group", () => {
+        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "place:markUnread", "end:block"]);
+    });
+
+    // Mark unread moves the reader's own place back above someone else's message in the
+    // conversation's feed; their own messages are already read, and a thread keeps its own place.
+    test("Mark unread is offered on another person's message in the feed, with the unread dot's glyph", () => {
+        const entries = messageMenu(message(42), member);
+
+        expect(entries[1]).toEqual(expect.objectContaining({ key: "markUnread", label: "Mark unread", icon: "message-dot", group: "place" }));
+    });
+
+    test("Mark unread is never offered on the reader's own message, in the thread's drawer, on a reply kept to its thread, a system line, a block post or a deleted message", () => {
+        const offersMark = (target: TimelineMessage, context = member): boolean => messageMenu(target, context).some(entry => entry.key === "markUnread");
+
+        expect(offersMark(own(42), { ...member, isOwn: true })).toBe(false);
+        expect(offersMark(message(42), { ...member, isInThread: true })).toBe(false);
+        expect(offersMark(message(42, { parent_id: 7, shown_in_channel: false }))).toBe(false);
+        expect(offersMark(message(42, { parent_id: 7, shown_in_channel: true }))).toBe(true);
+        expect(offersMark(message(42, { message_type: "system" }))).toBe(false);
+        expect(offersMark(message(42, { blocks: [{ type: "section", text: "Hi" }] }))).toBe(false);
+        expect(offersMark(message(42, { deleted_at: "2026-11-28T10:00:00Z" }))).toBe(false);
     });
 
     test("the server's actions are their own group, by place in the list, one with a call outside the prefix drawn disabled", () => {
         const entries = messageMenu(message(42, { actions: [{ id: "a", label: "Approve", call: "chat_action_approve" }, { id: "b", label: "Nope", call: "chat_delete_message" }] }), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:pin", "server:action 0", "server:action 1", "end:block"]);
-        expect(entries[2]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
-        expect(entries[2].isDisabled).toBeFalsy();
-        expect(entries[3].isDisabled).toBe(true);
+        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "server:action 0", "server:action 1", "end:block"]);
+        expect(entries[3]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
+        expect(entries[3].isDisabled).toBeFalsy();
+        expect(entries[4].isDisabled).toBe(true);
     });
 
     test("a thread's drawer never offers Pin, as pins belong to the conversation's feed", () => {
@@ -796,12 +816,14 @@ describe("the message menu", () => {
 
         actions.choose("pin", target);
         actions.choose("unpin", target);
+        actions.choose("markUnread", target);
         actions.choose("copy", target);
         actions.choose("action 0", target);
 
         expect(requests).toEqual([
             { kind: "pin", message: target },
             { kind: "unpin", message: target },
+            { kind: "markUnread", message: target },
             { kind: "copy", message: target },
             { kind: "server", message: target, action: { id: "a", label: "Approve", call: "chat_action_approve" } }
         ]);
@@ -884,6 +906,78 @@ describe("pinning a message", () => {
         actions.stop();
 
         expect(await actions.setPinned(channel, target, true)).toBe(false);
+        expect(calls).toEqual([]);
+    });
+});
+
+// Mark unread moves the person's place back above another's message. The line and the bold show at
+// once and the visit holds the position; the call waits for any save of the visit still in flight,
+// so that save cannot land over the mark. Success says nothing more; a refusal puts it all back.
+describe("marking a message unread", () => {
+    const answer = { channel_id: channel, read_cursor: 41, last_message_id: 50, is_marked_unread: true, first_unread_id: 42, unread_count: 9, mention_count: 1, all_mention_count: 0 };
+
+    /** The visit's read position as the shell hands it over, settling when the test says. */
+    function position(settles?: Deferred<void>): { log: string[], unread: { mark: jest.Mock, answered: jest.Mock } } {
+        const log: string[] = [];
+        return {
+            log,
+            unread: {
+                mark: jest.fn(async (_channelId: string, target: TimelineMessage) => {
+                    log.push(`mark ${target.id}`);
+                    if (settles) {
+                        await settles.promise;
+                    }
+                    return () => log.push("undo");
+                }),
+                answered: jest.fn((_channelId: string, given: { unread_count: number }) => log.push(`answered ${given.unread_count}`))
+            }
+        };
+    }
+
+    test("shows the mark at once, calls chat_mark_unread once the visit's save in flight has settled, lays the answer on and toasts nothing", async () => {
+        const settles = deferred<void>();
+        const { log, unread } = position(settles);
+        const target = message(42);
+        const { actions, calls, notices } = await setup([target], [ok(answer)], { unread } as never);
+
+        const marking = actions.markUnread(channel, target);
+        expect(log).toEqual(["mark 42"]);
+        await flush();
+        expect(calls).toEqual([]);
+
+        settles.resolve();
+        expect(await marking).toBe(true);
+
+        expect(calls).toEqual([{ name: "chat_mark_unread", args: { p_channel_id: channel, p_message_id: 42 } }]);
+        expect(unread.answered).toHaveBeenCalledWith(channel, answer);
+        expect(log).toEqual(["mark 42", "answered 9"]);
+        expect(notices).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ["offline", { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult, "Couldn't mark unread. You're offline."],
+        ["over the cap", { ok: false, status: 429, error: { code: "rpc.rate_limited", severity: "failed", text: "Too many requests." }, retryAfterSeconds: 30 } as CallResult, "Couldn't mark unread. Try again in a moment."],
+        ["refused for good", refused("rpc.not_markable", "This message can't be marked unread."), "This message can't be marked unread."]
+    ])("refused (%s), puts the line, the position and the bold back and toasts why", async (_case, refusal, words) => {
+        const { log, unread } = position();
+        const target = message(42);
+        const { actions, notices } = await setup([target], [refusal], { unread } as never);
+
+        expect(await actions.markUnread(channel, target)).toBe(false);
+
+        expect(log).toEqual(["mark 42", "undo"]);
+        expect(unread.answered).not.toHaveBeenCalled();
+        expect(noticeTexts(notices)).toEqual([words]);
+    });
+
+    test("after stop, shows and calls nothing", async () => {
+        const { log, unread } = position();
+        const target = message(42);
+        const { actions, calls } = await setup([target], [], { unread } as never);
+        actions.stop();
+
+        expect(await actions.markUnread(channel, target)).toBe(false);
+        expect(log).toEqual([]);
         expect(calls).toEqual([]);
     });
 });

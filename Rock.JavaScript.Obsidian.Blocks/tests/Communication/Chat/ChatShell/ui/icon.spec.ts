@@ -69,6 +69,21 @@ describe("the quote icon", () => {
     });
 });
 
+// Mark unread's glyph: the message bubble with the unread dot filled in its corner, since mail
+// already means email.
+describe("the mark unread icon", () => {
+    test("is a bubble with a filled dot, drawn apart from the message glyph", () => {
+        const w = mount(Icon, { props: { name: "message-dot" } });
+        const shapes = Array.from(w.element.querySelectorAll("path"));
+        const message = drawn("message");
+        w.unmount();
+
+        expect(shapes).toHaveLength(2);
+        expect(shapes.filter(shape => shape.classList.contains("is-filled"))).toHaveLength(1);
+        expect(shapes.some(shape => message.includes(shape.getAttribute("d") ?? ""))).toBe(false);
+    });
+});
+
 describe("the icon's size", () => {
     const source = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs"), "utf8");
     const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");

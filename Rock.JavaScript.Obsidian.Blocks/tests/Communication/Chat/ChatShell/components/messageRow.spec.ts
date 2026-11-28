@@ -1799,10 +1799,10 @@ describe("the phone's action sheet", () => {
             expect(sheetItem("Delete message").classList).toContain("is-danger");
         });
 
-        test("for another person's message: Reply in thread, Quote, Copy and Block", async () => {
+        test("for another person's message: Reply in thread, Quote, Copy, Mark unread and Block", async () => {
             await openSheet({ message: message() });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Pin message", "Block"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block"]);
         });
 
         test("Block asks for the sender as the bar's does, and is never offered on a system line or a post from the church", async () => {
@@ -1826,7 +1826,7 @@ describe("the phone's action sheet", () => {
         test("draw the menu's one list, its groups split by the same separators as the bar's More", async () => {
             await openSheet({ message: message({ actions: [approve] }), isChannel: true, isPersonLeader: true });
 
-            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Pin message", "---", "Approve request", "---", "Block"]);
+            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Mark unread", "Pin message", "---", "Approve request", "---", "Block"]);
         });
 
         test("offer Pin in a channel to its leader and a Chat Administrator, never to a member", async () => {

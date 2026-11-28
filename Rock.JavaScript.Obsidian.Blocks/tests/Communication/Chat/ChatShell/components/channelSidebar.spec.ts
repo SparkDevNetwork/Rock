@@ -1582,3 +1582,34 @@ describe("the sidebar's foot with online status", () => {
         expect(w.emitted("settings")).toHaveLength(1);
     });
 });
+
+// Mark unread on the open conversation bolds its row at once, though the room is open: the visit
+// holds the position the person moved back. The bold is the visit's, not the stored flag's, so a
+// room opened again later, flag still set, reads as the open room always does.
+describe("the open room marked unread", () => {
+    const marked = row({ ...team, is_unread: false, is_marked_unread: true, read_cursor: 8, mention_count: 1 });
+
+    test("is bold, with its mention badge, while the visit holds the position", async () => {
+        const w = mountSidebar({ rows: [marked], activeChannelId: team.channel_id, isActiveHeld: true });
+
+        expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("true");
+        expect(rowOf(w, team.channel_id).get("[data-testid='row-mention-badge']").text()).toContain("1");
+
+        await w.setProps({ isActiveHeld: false });
+
+        expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("false");
+        expect(rowOf(w, team.channel_id).find("[data-testid='row-mention-badge']").exists()).toBe(false);
+    });
+
+    test("opened again after the person left it, is not bold though the flag is set", () => {
+        const w = mountSidebar({ rows: [{ ...marked, is_unread: true }], activeChannelId: team.channel_id });
+
+        expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("false");
+    });
+
+    test("a held room is not bold once another is open", () => {
+        const w = mountSidebar({ rows: [marked, youth], activeChannelId: youth.channel_id, isActiveHeld: true });
+
+        expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("false");
+    });
+});

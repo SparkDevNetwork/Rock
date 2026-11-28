@@ -16,6 +16,7 @@
 //
 // The read position is saved on events only: leaving the channel, the page going to the
 // background or losing focus, and close. Never on open, never on a send, never on a timer.
+import { computed } from "vue";
 import {
     createKeepaliveSave,
     createReadTracker,
@@ -239,6 +240,133 @@ describe("createReadTracker", () => {
         await t.flush();
 
         expect(saves).toEqual([3, 3]);
+    });
+});
+
+// Mark unread moves the person's place back above a message, and the visit holds it there: what
+// they scroll past is not saved until they leave, send, or press Mark as read, so the line and
+// the bold are still there when they come back.
+describe("holding a position marked unread", () => {
+    test("waits for a save of the room still in flight, so the save cannot land over the mark; from the press, nothing seen is saved, nor is anything on leaving", async () => {
+        const saves: string[] = [];
+        const answers: Array<(answer: MarkReadResult | null) => void> = [];
+        const t = createReadTracker({
+            save: (channelId, messageId) => {
+                saves.push(`${channelId}:${messageId}`);
+                return new Promise<MarkReadResult | null>(resolve => answers.push(resolve));
+            },
+            onSaved: () => undefined
+        });
+        t.open(channel, 10);
+        t.seen(14);
+        void t.flush();
+
+        let isSettled = false;
+        const holding = t.hold(channel, 11).then(() => {
+            isSettled = true;
+        });
+        await settle();
+        expect(t.isHeld(channel)).toBe(true);
+        expect(isSettled).toBe(false);
+
+        answers[0]({ read_cursor: 14, last_message_id: 14 });
+        await holding;
+        expect(isSettled).toBe(true);
+
+        t.seen(15);
+        t.seen(16);
+        await t.flush();
+        await t.leave();
+
+        expect(saves).toEqual([`${channel}:14`]);
+    });
+
+    test("with nothing in flight it settles at once", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+
+        await t.hold(channel, 7);
+
+        expect(t.isHeld(channel)).toBe(true);
+        expect(saves).toEqual([]);
+    });
+
+    // The sidebar's bold on the open room is drawn from this one answer, so it must be watched.
+    test("is held for that room only, and the answer is reactive", async () => {
+        const { tracker: t } = tracker();
+        t.open(channel, 10);
+        const isHeld = computed(() => t.isHeld(channel));
+        const isOtherHeld = computed(() => t.isHeld(other));
+        expect(isHeld.value).toBe(false);
+
+        void t.hold(channel, 7);
+
+        expect(isHeld.value).toBe(true);
+        expect(isOtherHeld.value).toBe(false);
+    });
+
+    test("release ends it, as a send and Mark as read do: what is read after is saved as today", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        await t.hold(channel, 7);
+        t.seen(12);
+
+        t.release();
+        expect(t.isHeld(channel)).toBe(false);
+        t.seen(14);
+        await t.flush();
+
+        expect(saves).toEqual([`${channel}:14`]);
+    });
+
+    test("a new show, a new open or leaving ends it, and leaving writes nothing", async () => {
+        const { tracker: t, saves } = tracker();
+
+        t.open(channel, 10);
+        await t.hold(channel, 7);
+        t.show(other);
+        expect(t.isHeld(channel)).toBe(false);
+
+        t.open(channel, 10);
+        await t.hold(channel, 7);
+        t.open(channel, 7);
+        expect(t.isHeld(channel)).toBe(false);
+
+        t.open(channel, 10);
+        await t.hold(channel, 7);
+        await t.leave();
+        expect(t.isHeld(channel)).toBe(false);
+
+        expect(saves).toEqual([]);
+    });
+
+    // A refused mark changes nothing at the platform, so the visit goes back to what it had read,
+    // and a message seen before the press and not yet saved is still saved on leaving.
+    test("undone, as a refused mark is, the visit goes back to what it had seen and saved", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        t.seen(14);
+
+        const undo = await t.hold(channel, 7);
+        undo();
+        expect(t.isHeld(channel)).toBe(false);
+        await t.leave();
+
+        expect(saves).toEqual([`${channel}:14`]);
+    });
+
+    test("an undo that comes after the hold has ended takes nothing back", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        t.seen(14);
+
+        const undo = await t.hold(channel, 7);
+        t.release();
+        t.seen(15);
+        undo();
+        await t.leave();
+
+        expect(saves).toEqual([`${channel}:15`]);
     });
 });
 
@@ -494,6 +622,19 @@ describe("createKeepaliveSave", () => {
         expect(headers["apikey"]).toBe("sb_publishable_test");
         expect(headers["Content-Type"]).toBe("application/json");
         expect(JSON.parse(calls[0].init.body as string)).toEqual({ p_channel_id: channel, p_message_id: 7 });
+    });
+
+    // A save that moves the position clears a mark unread, and says so, so the row's own-last rule
+    // reads again.
+    test("hands back whether the room is still marked unread", async () => {
+        const save = createKeepaliveSave({
+            fetch: async () => fakeResponse(200, { read_cursor: 12, last_message_id: 12, is_marked_unread: false }),
+            projectUrl: "http://127.0.0.1:54321",
+            publishableKey: "k",
+            currentToken: () => "t"
+        });
+
+        expect(await save(channel, 12)).toEqual({ read_cursor: 12, last_message_id: 12, is_marked_unread: false });
     });
 
     test("a refused save resolves null rather than throwing", async () => {
