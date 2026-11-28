@@ -77,12 +77,6 @@
                             </template>
                         </Menu>
                     </div>
-
-                    <!-- Who sees the private list, said where an administrator chose it, in the campus note's look. -->
-                    <div v-if="isPrivateList" class="chat-fd-note" data-testid="directory-private-note">
-                        <Icon class="chat-fd-note-ic" name="info" size="sm" />
-                        <span>Only Chat Administrators see private channels here. Direct messages are never listed.</span>
-                    </div>
                 </div>
 
                 <div ref="scrollElement"
@@ -129,8 +123,9 @@
                                     data-kind="none" />
 
                         <template v-else>
-                            <div class="chat-fd-count">
-                                <span data-testid="directory-count">{{ countText }}</span>
+                            <!-- Three options take their own row above the count, so the count keeps one line and the control one place. -->
+                            <div class="chat-fd-count" :class="{ 'has-private': showOptions.length > 2 }">
+                                <span class="chat-fd-count-words" data-testid="directory-count">{{ countText }}</span>
                                 <Segmented class="chat-fd-show"
                                            :options="showOptions"
                                            :modelValue="directory.show"
@@ -138,6 +133,15 @@
                                            optionTestId="directory-show-option"
                                            data-testid="directory-show"
                                            @update:modelValue="emit('show', $event as DirectoryShow)" />
+                            </div>
+
+                            <!--
+                                Who sees the private list, in the campus note's look, heading the list it
+                                describes: under the count, so choosing Private never moves the control.
+                            -->
+                            <div v-if="isPrivateList" class="chat-fd-note chat-fd-private-note" data-testid="directory-private-note">
+                                <Icon class="chat-fd-note-ic" name="info" size="sm" />
+                                <span>Only Chat Administrators see private channels here. Direct messages are never listed.</span>
                             </div>
 
                             <EmptyState v-if="empty"
@@ -237,13 +241,14 @@
                 <p v-if="previewRow.description" class="chat-fd-pv-desc" data-testid="directory-preview-desc">{{ previewRow.description }}</p>
             </div>
 
-            <div class="chat-fd-pv-feed" data-testid="directory-preview-feed">
+            <!-- Focusable from script, so focus has a place when Read goes with the gate. -->
+            <div ref="feedElement" class="chat-fd-pv-feed" tabindex="-1" data-testid="directory-preview-feed">
                 <!--
                     A private channel a Chat Administrator is not in and has not read: the gate in the
                     feed's place, which the shell holds until their Read, so nothing of the room is
                     drawn or read before it.
                 -->
-                <div v-if="isGated" class="chat-fd-gate" data-testid="admin-read-gate">
+                <div v-if="isGated" ref="gateElement" class="chat-fd-gate" data-testid="admin-read-gate">
                     <EmptyState icon="lock"
                                 :title="`Read ${previewRow.name} as a Chat Administrator?`"
                                 text="You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told." />
@@ -258,7 +263,8 @@
                 <slot v-else name="feed" :channelId="previewRow.id"></slot>
             </div>
 
-            <JoinBar place="preview"
+            <JoinBar ref="previewBar"
+                     place="preview"
                      :name="previewRow.name"
                      :state="previewRow.join"
                      :isMember="previewRow.isMember"
@@ -399,6 +405,11 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+}
+
+/* Focus lands here only from Read, as the gate gives way to the feed; the footer's words are said. */
+.chat-fd-pv-feed:focus {
+    outline: none;
 }
 
 /* The gate: the list's empty state with the one Read under it, centred in the feed's place. */
@@ -606,6 +617,30 @@
 /* All and Not joined keep their own width at the count's end. */
 .chat-fd-show {
     flex: none;
+}
+
+/*
+    An administrator's three options leave the count too little room beside them, so the control
+    takes its own full row above the count, in the same place whichever list is shown, and the
+    count reads under it as the list's heading.
+*/
+.chat-fd-count.has-private {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+.chat-fd-count.has-private .chat-fd-show {
+    flex: 1 1 100%;
+    order: -1;
+}
+
+.chat-fd-count-words {
+    white-space: nowrap;
+}
+
+/* The private note heads the rows it describes, in line with the count's words. */
+.chat-fd-private-note {
+    margin: 0 12px 8px;
 }
 
 .chat-fd-list {
@@ -917,6 +952,9 @@
     const searchInput = ref<HTMLInputElement>();
     const scrollElement = ref<HTMLElement>();
     const previewBack = ref<InstanceType<typeof IconButton>>();
+    const feedElement = ref<HTMLElement>();
+    const gateElement = ref<HTMLElement>();
+    const previewBar = ref<InstanceType<typeof JoinBar>>();
 
     /** The row whose preview lies over the list, which takes focus back as the preview closes. */
     let coveringRowId: string | null = null;
@@ -1291,6 +1329,27 @@
             announcer.announce(words);
         }
     });
+
+    // Read lands as the room opens, and the gate goes with the button that held focus: focus moves
+    // to the feed drawn in its place, and the footer's words, which say the read is on record, are
+    // said. Read before the view redraws, while the gate is drawn; focus anywhere else stays.
+    watch(isGated, async (gated, wasGated) => {
+        const channelId = props.previewId;
+        if (gated || !wasGated || !gateElement.value?.contains(document.activeElement)) {
+            return;
+        }
+
+        await nextTick();
+        if (props.previewId !== channelId) {
+            return;
+        }
+
+        feedElement.value?.focus();
+        const words = previewBar.value?.footerWords;
+        if (words) {
+            announcer.announce(words);
+        }
+    }, { flush: "pre" });
 
     // Beside the list there is always a preview: the first row's while none is chosen, or once a
     // search or a filter leaves the chosen one out of the list.
