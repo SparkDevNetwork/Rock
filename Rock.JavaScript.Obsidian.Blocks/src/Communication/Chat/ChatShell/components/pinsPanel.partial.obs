@@ -1,0 +1,380 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <ListPanel title="Pinned"
+               :subtitle="here || null"
+               name="pins"
+               itemName="pin"
+               :isRefreshable="false"
+               :entranceKeys="entranceKeys"
+               :isLoading="isLoading"
+               :error="error ? messageOrOffline(error, offlineRead) : null"
+               :isEmpty="rows.length === 0"
+               emptyIcon="pushpin"
+               :emptyTitle="emptyTitle"
+               :emptyText="emptyText"
+               :loadedSentence="loadedSentence"
+               :bodyAttrs="{ 'data-testid': 'pins-panel' }"
+               @refresh="emit('refresh')"
+               @close="emit('close')">
+        <span :id="`${uid}-hint`" class="chat-sr-only">{{ keysHint }}</span>
+        <ul ref="listElement"
+            class="chat-ls-list"
+            :class="{ 'is-phone': isPhone }"
+            :aria-label="listLabel"
+            @keydown="onListKeydown">
+            <!--
+                Each pin is the Mentions row: a list row named by its button alone, so what it draws
+                is for the eye and its links and chips are never reached. For one who may pin, Unpin
+                takes the time's place where the row is pointed at or focused, and always on a phone;
+                a row unpinned since the open stays, dimmed, until the next.
+            -->
+            <ListRow v-for="drawn in drawnRows"
+                     :key="drawn.messageId"
+                     as="li"
+                     class="chat-ls-row chat-enter"
+                     :class="{ 'is-off': drawn.isOff }"
+                     data-testid="pin-row"
+                     interactive
+                     :label="drawn.label"
+                     :hitAttrs="{
+                         'data-testid': 'pin-row-open',
+                         'data-focus-stop': 'pins-row',
+                         'data-message-id': drawn.messageId,
+                         'aria-describedby': `${uid}-hint`,
+                         ...listKeys.itemAttrs(drawn.messageId)
+                     }"
+                     :hitRef="listKeys.itemRef(drawn.messageId)"
+                     :dimmed="drawn.isOff"
+                     @press="emit('jump', drawn.messageId)">
+                <template #lead>
+                    <span class="chat-ls-avw"><Avatar :people="[drawn.author]" :size="32" /></span>
+                </template>
+                <div class="chat-ls-head">
+                    <b v-if="drawn.who">{{ drawn.who }}</b>
+                </div>
+                <template #meta>
+                    <time class="chat-ls-t">{{ drawn.when }}</time>
+                </template>
+                <template #detail>
+                    <div class="chat-ls-text">
+                        <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="isConversation" />
+                    </div>
+                    <span class="chat-ls-pinned" data-testid="pin-row-foot"><Icon v-if="!drawn.isOff" name="pushpin" size="xs" />{{ drawn.foot }}</span>
+                </template>
+                <template v-if="canPin && !drawn.isOff" #actions>
+                    <IconButton icon="pushpin-off"
+                                :label="`Unpin message by ${drawn.spokenWho}`"
+                                tooltip="Unpin"
+                                data-testid="pin-row-unpin"
+                                :data-unpin-of="drawn.messageId"
+                                tabindex="-1"
+                                @click="emit('unpin', drawn.messageId)" />
+                </template>
+            </ListRow>
+        </ul>
+    </ListPanel>
+</template>
+
+<style scoped>
+/* The list's frame and states are the list panel's, and its row the list row; what is here is the pinned list's own. */
+
+/* Three lines, as the Mentions row reads a message. */
+.chat-ls-row .chat-ls-text {
+    -webkit-line-clamp: 3;
+}
+
+/* A chip takes the list's line here, as in the other lists, so it never makes its line taller. */
+.chat-ls-text :deep(.chat-mn) {
+    line-height: inherit;
+}
+
+/*
+    Who pinned it and when, in quiet words with the pin's mark, as the Mentions row says where a
+    reply is: the whole row is the button, so this is never drawn as one.
+*/
+.chat-ls-pinned {
+    --chat-ic-size: 12px;
+    display: flex;
+    width: fit-content;
+    gap: 4px;
+    align-items: center;
+    margin-top: 4px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import ListPanel from "../ui/listPanel.partial.obs";
+    import ListRow from "../ui/listRow.partial.obs";
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import MessageBody from "./messageBody.partial.obs";
+    import { messageOrOffline } from "../errors.partial";
+    import { dayLabel, timeLabel } from "../feedLayout.partial";
+    import { messageDisplay } from "../heldMessage.partial";
+    import { useListKeys } from "../composables/useListKeys.partial";
+    import { ChatError, DisplayPiece, MessageBlock, PinRow, RoomKind, TimelineMessage } from "../types.partial";
+    import { useChatSession } from "../chatSession.partial";
+
+    // #region Types
+
+    /** One row as it is drawn and read. */
+    type DrawnPin = {
+        messageId: number;
+
+        /** The author's name as drawn: none for someone the reader blocked, as the feed's line draws none. */
+        who: string;
+
+        /** The author as a sentence says it, where an unnamed one is someone. */
+        spokenWho: string;
+        author: AvatarPerson;
+        when: string;
+        text: string | null;
+        pieces: DisplayPiece[] | null;
+        blocks: MessageBlock[] | null;
+        foot: string;
+        isOff: boolean;
+        label: string;
+    };
+
+    // #endregion Types
+
+    const props = defineProps({
+        /** The room's pins as chat_list_pins answers them, newest pin first. */
+        rows: {
+            type: Array as PropType<PinRow[]>,
+            required: true
+        },
+
+        /** The rows unpinned since the panel opened, drawn dimmed until the next open. */
+        unpinnedIds: {
+            type: Array as PropType<number[]>,
+            default: () => []
+        },
+
+        /** The list's first read is out with nothing of it on screen yet. */
+        isLoading: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Why the list's last read failed, or null. */
+        error: {
+            type: Object as PropType<ChatError | null>,
+            default: null
+        },
+
+        /** The room the pins are of. */
+        channelId: {
+            type: String as PropType<string>,
+            required: true
+        },
+
+        /** The room's kind, which names its empty state as Threads names its own. */
+        kind: {
+            type: String as PropType<RoomKind>,
+            default: "channel"
+        },
+
+        /** Each conversation's title by channel id, as the header shows it. */
+        roomTitles: {
+            type: Object as PropType<Record<string, string>>,
+            default: () => ({})
+        },
+
+        /** The reader may pin here, which offers Unpin on each row and words the empty state for them. */
+        canPin: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "jump", messageId: number): void;
+        (e: "unpin", messageId: number): void;
+        (e: "refresh"): void;
+        (e: "close"): void;
+    }>();
+
+    // #region Values
+
+    /** Ties the rows to their hint, unique per panel drawn. */
+    const uid = `chat-ls-${newGuid()}`;
+
+    const offlineRead = "Couldn't load pinned messages. You're offline.";
+
+    // The reader, whose own message is named You; on a phone the list's own spacing, and Unpin always out.
+    const { isPhone, me } = useChatSession();
+
+    // The list is one tab stop; Up, Down, Home and End move between rows, Right and Left are the row's own.
+    const listKeys = useListKeys(() => props.rows.map(row => row.id));
+
+    const listElement = ref<HTMLElement>();
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const here = computed((): string => props.roomTitles[props.channelId] ?? "");
+
+    /** A direct message or group, whose @all chip says "conversation". */
+    const isConversation = computed((): boolean => props.kind === "person" || props.kind === "group");
+
+    const listLabel = computed((): string => `Pinned messages in ${here.value}`);
+
+    /** How the list's keys go; Right reaches a row's Unpin only where a row draws one. */
+    const keysHint = computed((): string => props.canPin
+        ? "Up and down arrows move between rows. Right arrow reaches the row's Unpin button."
+        : "Up and down arrows move between rows.");
+
+    const emptyTitle = computed((): string => props.kind === "channel" ? `Nothing pinned in ${here.value} yet` : "Nothing pinned in this conversation yet");
+
+    const emptyText = computed((): string => props.canPin
+        ? "Pin a message from its menu to keep it here for everyone."
+        : "Leaders pin messages worth finding again, like the week's plan or the rules.");
+
+    const drawnRows = computed((): DrawnPin[] => {
+        const now = new Date();
+        return props.rows.map(row => drawRow(row, now));
+    });
+
+    /** What a screen reader hears as the list lands. */
+    const loadedSentence = computed((): string => {
+        const count = props.rows.length;
+        return `${count} pinned ${count === 1 ? "message" : "messages"} in ${here.value}`;
+    });
+
+    /** The rows for the panel's entrance, none while the first read is out; a pin while open simply appears. */
+    const entranceKeys = computed((): string[] | null => props.isLoading ? null : props.rows.map(row => String(row.id)));
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /**
+     * The row's own keys, beside the list's: Right reaches a row's Unpin and Left returns. Up,
+     * Down, Home and End pressed on Unpin move between rows as from the row itself.
+     */
+    function onListKeydown(event: KeyboardEvent): void {
+        const target = event.target as HTMLElement | null;
+        const row = target?.closest<HTMLElement>(".chat-ls-row");
+        const hit = row?.querySelector<HTMLElement>("[data-focus-stop='pins-row']");
+        if (!row || !hit) {
+            return;
+        }
+
+        const isOnHit = target === hit;
+        if (event.key === "ArrowRight" && isOnHit) {
+            const unpin = row.querySelector<HTMLElement>("[data-unpin-of]");
+            if (unpin) {
+                event.preventDefault();
+                unpin.focus();
+            }
+        }
+        else if (event.key === "ArrowLeft" && !isOnHit) {
+            event.preventDefault();
+            hit.focus();
+        }
+        else if (!isOnHit) {
+            listKeys.itemAttrs(Number(hit.dataset.messageId)).onKeydown(event);
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    function fullName(nickName: string | null | undefined, lastName: string | null | undefined): string {
+        return `${nickName ?? ""} ${lastName ?? ""}`.trim();
+    }
+
+    function dateOf(at: string | null | undefined): Date | null {
+        const date = at ? new Date(at) : null;
+        return date && !isNaN(date.getTime()) ? date : null;
+    }
+
+    /**
+     * A day as a row's short line says it: Today, Yesterday, else "Nov 24", with its year when it is
+     * not this year's, so the foot and the time stay one line beside the row's words.
+     */
+    function shortDay(date: Date, now: Date): string {
+        const day = dayLabel(date, now);
+        if (day === "Today" || day === "Yesterday") {
+            return day;
+        }
+
+        return date.toLocaleDateString(undefined, date.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+    }
+
+    /** "9:41 AM" today, else the short day. */
+    function whenOf(at: string | null | undefined, now: Date): string {
+        const date = dateOf(at);
+        if (!date) {
+            return "";
+        }
+
+        return dayLabel(date, now) === "Today" ? timeLabel(date) : shortDay(date, now);
+    }
+
+    /** "Nov 24, 9:41 AM" as a sentence reads the message's time, or the time alone today. */
+    function spokenWhen(at: string | null | undefined, now: Date): string {
+        const date = dateOf(at);
+        if (!date) {
+            return "";
+        }
+
+        return dayLabel(date, now) === "Today" ? timeLabel(date) : `${shortDay(date, now)}, ${timeLabel(date)}`;
+    }
+
+    /** The message as a sentence: its text, or the sentence shown in its place, ending in a stop. */
+    function spokenText(message: TimelineMessage): string {
+        const display = messageDisplay(message);
+        let text = display.text ?? "";
+        if (display.kind === "message" && Array.isArray(message.pieces) && message.pieces.length > 0) {
+            text = message.pieces.map(p => p.text).join("");
+        }
+
+        text = text.replace(/\s+/g, " ").trim();
+        return /[.!?…]$/.test(text) ? text : `${text}.`;
+    }
+
+    function drawRow(row: PinRow, now: Date): DrawnPin {
+        const display = messageDisplay(row);
+        const isShown = display.kind === "message";
+        const reader = me.value.personAliasGuid;
+        const isMine = !!reader && row.person_alias_guid?.toLowerCase() === reader.toLowerCase();
+        const name = fullName(row.sender_nick_name, row.sender_last_name);
+        const spokenWho = isMine ? "You" : name || "Someone";
+        const who = display.kind === "blocked" ? "" : spokenWho;
+        const isOff = props.unpinnedIds.includes(row.id);
+
+        // a pinner the reader may not see named is not named, the pin's day still said
+        const pinner = fullName(row.pinned_by?.nick_name, row.pinned_by?.last_name);
+        const pinnedAt = dateOf(row.pinned_at);
+        const pinnedDay = pinnedAt ? shortDay(pinnedAt, now) : "";
+        const pinnedWords = pinner ? `Pinned by ${pinner}` : "Pinned";
+        const foot = isOff ? "Unpinned" : pinnedDay ? `${pinnedWords} · ${pinnedDay}` : pinnedWords;
+        const label = `${spokenWho}, ${spokenWhen(row.created_at, now)}: ${spokenText(row)} ${isOff ? "Unpinned" : pinnedWords}. Go to message`;
+
+        return {
+            messageId: row.id,
+            who,
+            spokenWho,
+            // a face with no name is the blank face, never initials drawn from a word standing in for one
+            author: { name, photoUrl: row.sender_avatar_url ?? null },
+            when: whenOf(row.created_at, now),
+            text: display.text,
+            pieces: isShown ? row.pieces ?? null : null,
+            blocks: isShown ? row.blocks ?? null : null,
+            foot,
+            isOff,
+            label
+        };
+    }
+
+    // #endregion Functions
+</script>

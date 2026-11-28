@@ -4,7 +4,7 @@
                :subtitle="subtitle"
                :entranceKeys="entranceKeys"
                @close="emit('close')">
-        <template #actions>
+        <template v-if="isRefreshable" #actions>
             <IconButton :label="`Refresh ${name}`"
                         :data-testid="`${name}-refresh`"
                         :aria-busy="isRefreshing ? 'true' : undefined"
@@ -90,8 +90,8 @@
     import Skeleton from "./skeleton.partial.obs";
     import { useAnnouncer } from "./announcer.partial";
 
-    // The one frame the panel's lists are drawn in, the Mentions inbox and the Threads list: the
-    // panel host and its Refresh, a failed refresh's strip over the rows it kept, skeleton rows
+    // The one frame the panel's lists are drawn in, the Mentions inbox, the Threads list and the
+    // Pinned list: the panel host and its Refresh where the list has one, a failed refresh's strip over the rows it kept, skeleton rows
     // while a first page loads, the empty state, what a screen reader hears as the list changes
     // under it, and the drawn rows' links kept out of the tab order. A list draws only its rows.
 
@@ -188,6 +188,12 @@
         upToDateSentence: {
             type: String as PropType<string>,
             default: ""
+        },
+
+        /** Whether the header offers Refresh; a list kept current live has nothing to refresh. */
+        isRefreshable: {
+            type: Boolean,
+            default: true
         },
 
         /** What the list names its body by: its test id, or a tab panel's role and ties. */
