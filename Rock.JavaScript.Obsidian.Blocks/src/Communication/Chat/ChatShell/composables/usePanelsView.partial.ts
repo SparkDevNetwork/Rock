@@ -1,0 +1,251 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The panel column's kinds and what each panel asks of the shell: what the column can hold, the
+// lists it opens and lets go of on the shell by their kind, and the panels' wiring (the members
+// panel and its two dialogs, the threads list and the drawer's follow and older replies). Which
+// panel shows, and how the column and the panes move, is the frame's (useFrameView); a new kind of
+// panel is named and wired here, and the frame shows it.
+
+import { computed, Ref } from "vue";
+import { ToastNotice } from "../components/errorToast.partial.obs";
+import { ChatShell } from "../shell.partial";
+import { searchStatus, shownMembers, successorChoices } from "./useMembers.partial";
+import { useRoomsView } from "./useRoomsView.partial";
+import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
+
+// #region Types
+
+/**
+ * What the panel column can hold: the open conversation's threads, Activity (the mentions inbox
+ * and every thread followed, across conversations), the members panel, one thread in its drawer,
+ * or a person's full profile.
+ */
+export type PanelKind = "threads" | "activity" | "members" | "thread" | "person";
+
+/** The panels that list something, which a thread can be opened from or which take a thread's place. */
+export type ListPanelKind = "threads" | "activity" | "members";
+
+/** Activity's two lists: the mentions inbox, and every thread the reader follows. */
+export type ActivityTab = "mentions" | "threads";
+
+/** The list the column draws: Activity's shown tab, or the open panel itself. */
+export type ShownList = "threads" | "mentions" | "members" | "thread" | "person";
+
+/** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
+export type ThreadOrigin = "threads" | "activity" | null;
+
+/** The list a person's profile was opened from, which its back chevron returns to, or null for none. */
+export type PersonOrigin = "members" | null;
+
+/** What the members panel, the remove confirm and Add people draw of the roster. */
+export type MembersPanelViews = ReturnType<typeof membersPanelViews>;
+
+/** What the threads list and the drawer read of the shell's threads, and what they ask of it. */
+export type ThreadsPanelWiring = ReturnType<typeof threadsPanelWiring>;
+
+/** The lists the column opens on the shell, each by its own kind. */
+export type PanelLists = {
+    /**
+     * Asks the shell for a list the column now shows: Activity's by its tab, else the open
+     * conversation's. Resolves once its first page is in, or with nothing to ask for at once; the
+     * shell says a failure itself.
+     */
+    openList: (kind: ListPanelKind) => Promise<void>;
+
+    /** Lets go of the list a panel held on the shell, Activity's by its tab; none lets go of nothing. */
+    closeList: (kind: ListPanelKind | null) => void;
+};
+
+// #endregion Types
+
+/**
+ * The lists the column opens and lets go of on the shell, each by its own kind, so a new list is
+ * one kind more here.
+ *
+ * @param shell The block's shell, read on every use since a birthdate replaces it.
+ * @param activeChannelId The open conversation, whose threads and roster the column lists.
+ * @param activityTab Activity's shown tab, which says which of its two lists it holds.
+ *
+ * @returns How the column opens and lets go of each list.
+ */
+export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, activityTab: Readonly<Ref<ActivityTab>>): PanelLists {
+    function openList(kind: ListPanelKind): Promise<void> {
+        const channelId = activeChannelId.value;
+        if (kind === "activity") {
+            return activityTab.value === "mentions" ? shell.value.mentions.openInbox() : shell.value.threads.openList(channelId ?? "", "all");
+        }
+
+        if (channelId) {
+            return kind === "threads" ? shell.value.threads.openList(channelId, "channel") : shell.value.members.open(channelId);
+        }
+
+        return Promise.resolve();
+    }
+
+    function closeList(kind: ListPanelKind | null): void {
+        const list = kind === "activity" ? activityTab.value : kind;
+        if (list === "threads") {
+            shell.value.threads.closeList();
+        }
+        else if (list === "mentions") {
+            shell.value.mentions.closeInbox();
+        }
+        else if (list === "members") {
+            shell.value.members.close();
+        }
+    }
+
+    return { openList, closeList };
+}
+
+/**
+ * Works out what the members panel, the remove confirm and Add people draw. The two dialogs that
+ * change who is in the room stand over the frame rather than in the panel, but all three read the
+ * same roster and the same room, by its title, its kind and its head count.
+ *
+ * @param shell The block's shell, read on every draw since a birthdate replaces it.
+ * @param rooms What the frame draws of rooms, for the room's title and kind.
+ * @param campuses The church's campuses, for a person's campus in Add people's search.
+ *
+ * @returns Each part's props.
+ */
+export function membersPanelViews(shell: Readonly<Ref<ChatShell>>, rooms: Pick<ReturnType<typeof useRoomsView>, "roomTitles" | "roomKinds">, campuses: Array<{ guid: string, name?: string | null }>) {
+    const { roomTitles, roomKinds } = rooms;
+
+    /** The church's campus names by guid in lower case, for a person's campus in Add people's search. */
+    const campusNames: Record<string, string> = Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""]));
+
+    /** The room the roster is of: its name, whether it is a channel, and its head count once its facts are read. */
+    const room = computed(() => {
+        const channelId = shell.value.members.state.channelId ?? "";
+        return {
+            channelName: roomTitles.value[channelId] ?? "",
+            isChannel: roomKinds.value[channelId] === "channel",
+            memberCount: shell.value.rooms.factsOf(channelId)?.member_count ?? null
+        };
+    });
+
+    const membersView = computed(() => {
+        const members = shell.value.members.state;
+        const isQuery = members.query.trim() !== "";
+        return {
+            ...room.value,
+            members: shownMembers(members),
+            hasMore: isQuery ? members.search.hasMore : members.hasMore,
+            // The list never waits on Rock: only Add people's place is held until it answers.
+            isLoading: members.isLoading,
+            isAddPending: members.isReadingRights,
+            isLoadingMore: members.isLoadingMore,
+            error: members.error,
+            moreError: members.moreError,
+            query: members.query,
+            searchStatus: searchStatus(members),
+            canManageMembers: members.canManageMembers,
+            isChatAdministrator: members.isChatAdministrator,
+            removals: members.removals
+        };
+    });
+
+    const removeView = computed(() => {
+        const members = shell.value.members.state;
+        const confirming = members.confirming;
+        return {
+            channelName: room.value.channelName,
+            isChannel: room.value.isChannel,
+            member: confirming,
+            isLastLeader: !!confirming && members.isSuccessorAsked,
+            choices: successorChoices(members),
+            query: members.successorQuery,
+            refusal: members.successorRefusal,
+            isRemoving: !!confirming && members.removals[confirming.person_alias_guid]?.kind === "removing"
+        };
+    });
+
+    const addView = computed(() => {
+        const adding = shell.value.members.state.adding;
+        return {
+            ...room.value,
+            campusNames,
+            isOpen: adding.isOpen,
+            query: adding.query,
+            people: adding.people,
+            isSearching: adding.isSearching,
+            error: adding.error,
+            isAdding: adding.isAdding,
+            refusal: adding.refusal
+        };
+    });
+
+    return { membersView, removeView, addView };
+}
+
+/**
+ * The threads list and the thread drawer's wiring to the shell: the list's tab, refresh and
+ * paging, a follow change from either and where its refusal is said, and the drawer's older
+ * replies. Which panel shows is the frame's; this is what the two panels ask of the shell.
+ *
+ * @param shell The block's shell, read on every use since a birthdate replaces it.
+ * @param activeChannelId The open conversation.
+ * @param drawnThread The thread the drawer draws, whose follow change and replies are the drawer's.
+ * @param showNotice Shows a toast that is not a failure, one per code.
+ *
+ * @returns The panels' values and handlers.
+ */
+export function threadsPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, drawnThread: Readonly<Ref<OpenThreadState | null>>, showNotice: (notice: ToastNotice) => void) {
+    /** The threads list the panel draws, as the shell's threads hold it. */
+    const threadList = computed((): ThreadListState => shell.value.threads.state.list);
+
+    /**
+     * A refused follow change is said once: by the drawer while it holds that thread, the drawer
+     * it went back from included, and otherwise by the list's row.
+     */
+    const drawerFollowError = computed((): FollowError | null => {
+        const error = shell.value.threads.state.followError;
+        return error && error.rootId === drawnThread.value?.rootId ? error : null;
+    });
+    const listFollowError = computed((): FollowError | null => drawerFollowError.value ? null : shell.value.threads.state.followError);
+
+    function onThreadsRefresh(): void {
+        void shell.value.threads.refresh();
+    }
+
+    /** The list's loader, whose promise the list's paging waits on. */
+    function loadMoreThreads(): Promise<void> {
+        return shell.value.threads.loadMore();
+    }
+
+    /**
+     * A follow change from a row or the drawer: the bell changes at once and a refusal comes back
+     * beside it. Following says nothing more; an unfollow that lands says what it means.
+     */
+    async function onFollowFromList(rootId: number, isFollowing: boolean): Promise<void> {
+        if (!await shell.value.threads.follow(rootId, isFollowing) || isFollowing) {
+            return;
+        }
+
+        showNotice(unfollowNotice);
+    }
+
+    /** The drawer's toggle, saved as the list's is. */
+    function onFollowThread(isFollowing: boolean): void {
+        if (drawnThread.value) {
+            void onFollowFromList(drawnThread.value.rootId, isFollowing);
+        }
+    }
+
+    return { threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread };
+}

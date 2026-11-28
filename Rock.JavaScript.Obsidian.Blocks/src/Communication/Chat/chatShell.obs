@@ -923,7 +923,8 @@
     import { problemReportKey } from "./ChatShell/problemReport.partial";
     import { messageMotionKey } from "./ChatShell/messageMotion.partial";
     import { pageRevealKey } from "./ChatShell/pageLoad.partial";
-    import { ActivityTab, useFrameView } from "./ChatShell/composables/useFrameView.partial";
+    import { useFrameView } from "./ChatShell/composables/useFrameView.partial";
+    import { ActivityTab } from "./ChatShell/composables/usePanelsView.partial";
     import { provideActionBars } from "./ChatShell/composables/useActionBar.partial";
     import { useComposers } from "./ChatShell/composables/useComposers.partial";
     import { useOverlaysView } from "./ChatShell/composables/useOverlaysView.partial";

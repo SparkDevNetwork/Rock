@@ -25,7 +25,7 @@
 
 import { nextTick, ref, Ref, watch } from "vue";
 import { ChatShell } from "../shell.partial";
-import type { ThreadOrigin } from "./useFrameView.partial";
+import type { ThreadOrigin } from "./usePanelsView.partial";
 import { ThreadPlace } from "./useThreads.partial";
 
 // #region Types
