@@ -172,8 +172,8 @@ export type Mentions = {
     stop: () => void;
 };
 
-/** The toast a jump gives for a mention further back than it fetches. */
-export const tooFarBackNotice: MentionNotice = { code: "mention-too-far-back", text: "That message is too far back to jump to.", icon: "alert" };
+// The notice a landing too far back gives is the landing's own; kept importable from here.
+export { tooFarBackNotice } from "./useLandings.partial";
 
 /**
  * An unread mention as the dot weighs it. One that arrived live carries no time, and counts as
@@ -682,11 +682,8 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
                 return;
             }
 
-            // Past the pages a landing fetches the conversation stays at the newest, and says so.
-            const check = await dependencies.landInConversation(row.channel_id, row.message.id);
-            if (check === "more" && !isStopped) {
-                dependencies.toast(tooFarBackNotice);
-            }
+            // Past the pages a landing fetches the conversation stays at the newest, and the landing says so.
+            await dependencies.landInConversation(row.channel_id, row.message.id);
         },
 
         setUnread: (entries): void => {

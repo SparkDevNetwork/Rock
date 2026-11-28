@@ -18,12 +18,14 @@
 // names, opened in its thread, the original a quote jumps to, and a mention the inbox opens in its
 // conversation. All of them fetch at most a few older pages through one loop, and each look checks
 // that the view it started in is still there and that no landing has been asked for since, so only
-// the newest lands.
+// the newest lands. A landing in a conversation that runs out of pages still looking says the
+// message is too far back, itself, so every list that lands there says it the same way and once.
 //
 // Kept apart from the frame, which opens and closes the drawer they land in, since a landing has a
 // lifetime of its own: it outlives the move that asked for it, across the pages it waits on.
 
 import { nextTick, ref, Ref, watch } from "vue";
+import type { ToastNotice } from "../components/errorToast.partial.obs";
 import { ChatShell } from "../shell.partial";
 import type { ThreadOrigin } from "./usePanelsView.partial";
 import { ThreadPlace } from "./useThreads.partial";
@@ -52,6 +54,9 @@ export type LandingDependencies = {
 
     /** Counts every thread opened or left, so a landing can tell the drawer it started in is gone. */
     threadOpenCount: () => number;
+
+    /** Shows a toast that is not a failure, one per code: a landing too far back says so. */
+    showNotice: (notice: ToastNotice) => void;
 };
 
 /** The landings, and the message each view scrolls to and flashes. */
@@ -75,8 +80,8 @@ export type Landings = {
 
     /**
      * Opens a conversation, as a sidebar row does, and lands on a message in it. Answers "more"
-     * when the pages a landing fetches ran out still looking, so the caller can say the message
-     * is too far back; "held" once it landed; "stop" when it did not and is not still looking.
+     * when the pages a landing fetches ran out still looking, having said the message is too far
+     * back; "held" once it landed; "stop" when it did not and is not still looking.
      */
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
 };
@@ -86,6 +91,9 @@ export type Landings = {
 /** A landing fetches at most this many older pages before it stays at the newest. */
 const maxLandingOlderPages = 2;
 
+/** What a landing in a conversation says when its message is further back than the pages it fetches. */
+export const tooFarBackNotice: ToastNotice = { code: "mention-too-far-back", text: "That message is too far back to jump to.", icon: "alert" };
+
 /**
  * Creates the frame's landings.
  *
@@ -94,7 +102,7 @@ const maxLandingOlderPages = 2;
  * @returns The landings and what each view lands on.
  */
 export function useLandings(dependencies: LandingDependencies): Landings {
-    const { shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount } = dependencies;
+    const { shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount, showNotice } = dependencies;
 
     const landingReplyId = ref<number | null>(null);
     const landingMessageId = ref<number | null>(null);
@@ -257,6 +265,11 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         const check = thisLanding === landingCount ? await findInFeed(channelId, messageId, thisLanding) : "stop";
         if (check !== "held" && thisLanding === landingCount) {
             landingMessageId.value = null;
+        }
+
+        // Past the pages a landing fetches the conversation stays at the newest, and says so.
+        if (check === "more" && thisLanding === landingCount) {
+            showNotice(tooFarBackNotice);
         }
 
         return check;

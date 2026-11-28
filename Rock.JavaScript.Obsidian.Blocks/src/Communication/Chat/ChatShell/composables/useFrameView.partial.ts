@@ -430,7 +430,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     let linkedMessage = dependencies.linkedMessage;
 
     // Made from the drawer's open and close below, which are hoisted, and read by them in turn.
-    const landings = useLandings({ shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount: () => threadOpenCount });
+    const landings = useLandings({ shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount: () => threadOpenCount, showNotice: dependencies.showNotice });
     const { landingReplyId, landOnReply, landInConversation } = landings;
 
     /** The sidebar laid over the conversation on the Escape stack, under anything opened over it since. */
@@ -818,8 +818,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * Says a link's message is too far back once its landing ran out of the pages it fetches
-     * still looking; the conversation, or the thread, stays at its newest.
+     * Says a link's reply is too far back once its landing ran out of the pages it fetches
+     * still looking; the thread stays at its newest. A conversation's landing says it itself.
      */
     async function sayIfTooFarBack(landing: Promise<LandingCheck>): Promise<void> {
         if (await landing === "more") {
@@ -1346,7 +1346,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             void sayIfTooFarBack(landOnReply(reply));
         }
         else if (message?.channelId === channelId) {
-            void sayIfTooFarBack(landInConversation(channelId, message.messageId));
+            // The landing says itself when the message is too far back.
+            void landInConversation(channelId, message.messageId);
         }
     });
 
