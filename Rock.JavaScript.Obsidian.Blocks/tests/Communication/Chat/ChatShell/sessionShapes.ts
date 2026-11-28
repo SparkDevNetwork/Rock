@@ -32,6 +32,9 @@ export type SessionShape = {
     emoji?: EmojiGlyph[];
     /** The reader's highlight words, as her settings hold them; none by default. */
     highlightWords?: string[];
+
+    /** Whether the reader is a Chat Administrator, who may pin in any channel they read; not by default. */
+    isChatAdministrator?: boolean;
 };
 
 /**
@@ -53,7 +56,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
                 : null,
             mentionSource: () => null,
             backStack: shape.backStack ?? noBackStack,
-            highlightWords: ref(shape.highlightWords ?? [])
+            highlightWords: ref(shape.highlightWords ?? []),
+            isChatAdministrator: ref(shape.isChatAdministrator ?? false)
         }
     };
 }

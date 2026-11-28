@@ -974,6 +974,41 @@ describe("the faces in the header", () => {
     });
 });
 
+// Pinned messages sits after Threads, a plain icon button with no count, expanded while its panel
+// is open; on a phone it is in More after Threads.
+describe("the Pinned button", () => {
+    test("sits after Threads, named Pinned messages, expanded while open, and asks for the panel", async () => {
+        const w = mountHeader({ kind: "channel", isThreadsOffered: true, isPinsOffered: true, isPinsOpen: true, isPrefsOffered: true, notifyMode: "all" });
+
+        const order = w.findAll(".chat-header-actions > [data-testid]").map(b => b.attributes("data-testid"));
+        expect(order).toEqual(["header-threads", "header-pins", "header-notify", "header-star"]);
+        const pins = w.get("[data-testid='header-pins']");
+        expect(pins.attributes("aria-label")).toBe("Pinned messages");
+        expect(pins.attributes("aria-expanded")).toBe("true");
+        expect(pins.attributes("data-focus-stop")).toBe("pins-button");
+        await pins.trigger("click");
+        expect(w.emitted("pins")).toHaveLength(1);
+    });
+
+    test("is in the phone's More after Threads", async () => {
+        const w = mountHeader({ isPhone: true, kind: "channel", isThreadsOffered: true, isPinsOffered: true });
+
+        await w.get("[data-testid='header-more'] button").trigger("click");
+        await settle();
+        const items = Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
+        expect(items.map(i => i.querySelector(".chat-menu-label")?.textContent?.trim()).slice(0, 2)).toEqual(["Threads in worship-team", "Pinned messages"]);
+        items[1].click();
+        await settle();
+        expect(w.emitted("pins")).toHaveLength(1);
+    });
+
+    test("is not offered where there is no room", () => {
+        const w = mountHeader({ kind: "channel", isPinsOffered: false });
+
+        expect(w.find("[data-testid='header-pins']").exists()).toBe(false);
+    });
+});
+
 // Every header control is about this conversation: its Threads is this room's, the title button
 // hugs the title, and every icon-only control has a tooltip, drawn below it.
 describe("the header is this conversation", () => {

@@ -119,6 +119,15 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             roomKindOf: (channelId: string) => kinds[channelId] ?? null,
             rowOf: (channelId: string) => shell.channels.rows.find(row => row.channel_id === channelId)
         },
+        pins: {
+            state: reactive({ channelId: null as string | null }),
+            open: jest.fn(async (channelId: string) => {
+                calls.push(`pins.open:${channelId}`);
+            }),
+            close: jest.fn(() => {
+                calls.push("pins.close");
+            })
+        },
         members: {
             open: jest.fn(async (channelId: string) => {
                 calls.push(`members.open:${channelId}`);
@@ -185,6 +194,7 @@ function mountFrame(): Mounted {
                 h("section", { ref: frame.mainElement, "data-testid": "frame-main" }, [
                     h("button", { "data-testid": "header-title", "data-focus-stop": "header" }, "Title"),
                     h("button", { "data-testid": "header-threads", "data-focus-stop": "threads-button" }, "Threads"),
+                    h("button", { "data-testid": "header-pins", "data-focus-stop": "pins-button" }, "Pinned messages"),
                     hasJoinBar.value
                         ? h("button", { "data-testid": "join-channel", "data-focus-stop": "join" }, "Join channel")
                         : h("textarea", { "data-testid": "composer-input", "data-focus-stop": "composer" }),
@@ -450,6 +460,72 @@ describe("the panel column", () => {
 
         expect(frame.panelKind.value).toBe("threads");
         expect(calls).toEqual(["threads.openList", "threads.openList"]);
+    });
+});
+
+// The Pinned panel is one more list of the open conversation's, opened from the header as Threads
+// is: it takes another list's place, follows the conversation, and gives focus back to its button.
+describe("the Pinned panel", () => {
+    test("opens the open conversation's pins, taking the threads list's place, and its button closes it", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+
+        await frame.onListPanel("threads");
+        await frame.onListPanel("pins");
+
+        expect(frame.panelKind.value).toBe("pins");
+        expect(frame.shownList.value).toBe("pins");
+        expect(calls).toEqual(["threads.openList", "threads.closeList", `pins.open:${team}`]);
+
+        await frame.onListPanel("pins");
+        expect(frame.panelKind.value).toBeNull();
+        expect(calls[calls.length - 1]).toBe("pins.close");
+    });
+
+    test("focus returns to the header's Pinned button as it closes", async () => {
+        mounted = mountFrame();
+        const { frame, state, wrapper } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.onListPanel("pins");
+
+        frame.closePanel();
+        await wrapper.vm.$nextTick();
+
+        expect(focused()).toBe("header-pins");
+    });
+
+    test("follows the open conversation, and closes with no conversation open", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.onListPanel("pins");
+
+        state.activeChannelId = pairWithAnna;
+        await settle();
+        expect(frame.panelKind.value).toBe("pins");
+        expect(calls).toEqual([`pins.open:${team}`, `pins.open:${pairWithAnna}`]);
+
+        state.activeChannelId = null;
+        await settle();
+        expect(frame.panelKind.value).toBeNull();
+        expect(calls[calls.length - 1]).toBe("pins.close");
+    });
+
+    test("a thread opened from the conversation takes its place and lets the list go", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.onListPanel("pins");
+
+        await frame.openThreadDrawer(team, 7, null);
+
+        expect(frame.panelKind.value).toBe("thread");
+        expect(calls).toContain("pins.close");
     });
 });
 

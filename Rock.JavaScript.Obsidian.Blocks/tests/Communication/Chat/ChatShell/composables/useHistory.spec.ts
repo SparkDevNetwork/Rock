@@ -3094,3 +3094,70 @@ describe("one shape for every copy of a message", () => {
         expect(unstatedOf(threads.state.list.rows[0].root)).toEqual([]);
     });
 });
+
+// A pin is laid over the message held, ordered by the room's revision in its own group, and plays
+// no motion: the row's crossfade and the meta's slide are an edit's.
+describe("a pin heard live", () => {
+    test("lays the pin time over the message held, and an unpin clears it", async () => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => page([1, 2], { rev: 4 }) });
+        await timelines.loadNewest(channel);
+
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", rev: 5 });
+        expect(timelines.state(channel).messages.find(m => m.id === 2)?.pinned_at).toBe("2026-11-28T10:00:00Z");
+
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: null, rev: 6 });
+        expect(timelines.state(channel).messages.find(m => m.id === 2)?.pinned_at).toBeNull();
+    });
+
+    test("an older pin event than the newest taken is not laid over it", async () => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => page([1, 2], { rev: 4 }) });
+        await timelines.loadNewest(channel);
+
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: null, rev: 7 });
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", rev: 6 });
+
+        expect(timelines.state(channel).messages.find(m => m.id === 2)?.pinned_at).toBeNull();
+    });
+
+    test("an edit newer than the pin still lets the pin through, and a pin keeps the edit's words", async () => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => page([1, 2], { rev: 4 }) });
+        await timelines.loadNewest(channel);
+
+        timelines.applyEvent(channel, "message.edited", { id: 2, channel_id: channel, body: "fixed", edited_at: "2026-11-28T10:01:00Z", rev: 9 });
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", rev: 8 });
+
+        const held = timelines.state(channel).messages.find(m => m.id === 2);
+        expect(held?.pinned_at).toBe("2026-11-28T10:00:00Z");
+        expect(held?.body).toBe("fixed");
+    });
+
+    test("plays no edit motion on the row", async () => {
+        const motion = createMessageMotion();
+        const changed = jest.spyOn(motion, "changed");
+        const timelines = createTimelines({ motion, mask: platformMask, limits, fetchPage: async () => page([1, 2], { rev: 4 }) });
+        await timelines.loadNewest(channel);
+
+        timelines.applyEvent(channel, "message.pinned", { id: 2, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", rev: 5 });
+
+        expect(changed).not.toHaveBeenCalled();
+    });
+
+    test("the open thread lays a pin over its root, with no motion", async () => {
+        const motion = createMessageMotion();
+        const changed = jest.spyOn(motion, "changed");
+        const threads = createThreads({
+            call: async () => ({ ok: true, data: { root: message(10), replies: [], has_more: false, rev: 3 } }),
+            timelines: createTimelines({ motion, mask: platformMask, limits, fetchPage: async () => page([10]) }),
+            personAliasGuid: "a0000001-0000-4000-8000-000000000000",
+            limits: () => ({ history_page_size: 50, thread_page_size: 50 }),
+            mask: platformMask,
+            motion
+        } as unknown as Parameters<typeof createThreads>[0]);
+        await threads.openThread(channel, 10);
+
+        threads.applyEvent(channel, "message.pinned", { id: 10, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", rev: 5 });
+
+        expect(threads.state.thread?.root?.pinned_at).toBe("2026-11-28T10:00:00Z");
+        expect(changed).not.toHaveBeenCalled();
+    });
+});

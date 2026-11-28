@@ -59,7 +59,7 @@
 // An edit answers { id, edited_at, pieces }, a delete { id, deleted_at }, as chat_edit_message and
 // chat_delete_message do; a server action answers { notice }, the sentence the person is shown.
 // A refusal is the call path's own: { ok: false, status, error: { code, severity, text }, retryAfterSeconds }.
-import { canEditMessage, createMessageActions } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import { canEditMessage, canPinIn, createMessageActions, MenuEntry, messageMenu, messageRowRequests } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createTimelines } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
@@ -711,5 +711,159 @@ describe("a refusal worded for the room's kind", () => {
         await actions.confirmDelete();
 
         expect(noticeTexts(notices)).toEqual(["You're not a member of this channel."]);
+    });
+});
+
+// The message's menu is one list for the hover bar's More and the phone's sheet, in four groups the
+// separator splits: the message itself, its place in the room, the server's actions, and the end.
+describe("the message menu", () => {
+    const leader = { isOwn: false, isInThread: false, isJoined: true, canPin: true };
+    const member = { isOwn: false, isInThread: false, isJoined: true, canPin: false };
+
+    function keys(entries: MenuEntry[]): string[] {
+        return entries.map(entry => `${entry.group}:${entry.key}`);
+    }
+
+    test("the reader's own message: Edit and Copy, then Delete at the end", () => {
+        const entries = messageMenu(own(42), { ...member, isOwn: true });
+
+        expect(keys(entries)).toEqual(["message:edit", "message:copy", "end:delete"]);
+        expect(entries[0]).toEqual(expect.objectContaining({ label: "Edit message", icon: "pencil", hint: "Up" }));
+        expect(entries[2]).toEqual(expect.objectContaining({ label: "Delete message", icon: "trash", isDanger: true }));
+    });
+
+    test("a leader sees Pin message in the place group, between Copy and Block", () => {
+        const entries = messageMenu(message(42), leader);
+
+        expect(keys(entries)).toEqual(["message:copy", "place:pin", "end:block"]);
+        expect(entries[1]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
+    });
+
+    test("a pinned message offers Unpin message instead", () => {
+        const entries = messageMenu(message(42, { pinned_at: "2026-11-24T09:41:00Z" }), leader);
+
+        expect(entries.find(entry => entry.group === "place")).toEqual(expect.objectContaining({ key: "unpin", label: "Unpin message", icon: "pushpin-off" }));
+    });
+
+    test("a member who may not pin sees no place group", () => {
+        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "end:block"]);
+    });
+
+    test("the server's actions are their own group, by place in the list, one with a call outside the prefix drawn disabled", () => {
+        const entries = messageMenu(message(42, { actions: [{ id: "a", label: "Approve", call: "chat_action_approve" }, { id: "b", label: "Nope", call: "chat_delete_message" }] }), leader);
+
+        expect(keys(entries)).toEqual(["message:copy", "place:pin", "server:action 0", "server:action 1", "end:block"]);
+        expect(entries[2]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
+        expect(entries[2].isDisabled).toBeFalsy();
+        expect(entries[3].isDisabled).toBe(true);
+    });
+
+    test("a thread's drawer never offers Pin, as pins belong to the conversation's feed", () => {
+        expect(keys(messageMenu(message(42), { ...leader, isInThread: true }))).toEqual(["message:copy", "end:block"]);
+    });
+
+    test("a reply kept to its thread, a system line and a block post are not pinnable", () => {
+        const offersPin = (target: TimelineMessage): boolean => messageMenu(target, leader).some(entry => entry.key === "pin");
+
+        expect(offersPin(message(42, { parent_id: 7, shown_in_channel: false }))).toBe(false);
+        expect(offersPin(message(42, { parent_id: 7, shown_in_channel: true }))).toBe(true);
+        expect(offersPin(message(42, { message_type: "system" }))).toBe(false);
+        expect(offersPin(message(42, { blocks: [{ type: "section", text: "Hi" }] }))).toBe(false);
+    });
+
+    test("a room the reader has not joined offers nothing", () => {
+        expect(messageMenu(message(42), { ...leader, isJoined: false })).toEqual([]);
+    });
+
+    test("who may pin: any member of a direct message or group; in a channel its leader or a Chat Administrator", () => {
+        expect(canPinIn("person", false, false)).toBe(true);
+        expect(canPinIn("group", false, false)).toBe(true);
+        expect(canPinIn("channel", false, false)).toBe(false);
+        expect(canPinIn("channel", true, false)).toBe(true);
+        expect(canPinIn("channel", false, true)).toBe(true);
+        expect(canPinIn(null, true, true)).toBe(false);
+    });
+
+    test("a row's choice by its key becomes one request about the message", () => {
+        const requests: unknown[] = [];
+        const target = message(42, { actions: [{ id: "a", label: "Approve", call: "chat_action_approve" }] });
+        const { actions } = messageRowRequests({ message: () => target, request: request => requests.push(request), openThread: () => undefined, pickerAnchor: anchor => anchor });
+
+        actions.choose("pin", target);
+        actions.choose("unpin", target);
+        actions.choose("copy", target);
+        actions.choose("action 0", target);
+
+        expect(requests).toEqual([
+            { kind: "pin", message: target },
+            { kind: "unpin", message: target },
+            { kind: "copy", message: target },
+            { kind: "server", message: target, action: { id: "a", label: "Approve", call: "chat_action_approve" } }
+        ]);
+    });
+});
+
+// A pin shows at once on every copy held, as the save rule asks, and a refusal puts it back.
+describe("pinning a message", () => {
+    test("calls chat_pin_message, lays the pin over the message at once and the answer's time once it lands, and toasts", async () => {
+        const answer = deferred<CallResult>();
+        const target = message(42);
+        const { actions, timelines, calls, notices } = await setup([target], [answer]);
+
+        const saving = actions.setPinned(channel, target, true);
+        expect(held(timelines, 42).pinned_at).toEqual(expect.any(String));
+
+        answer.resolve(ok({ id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", pinned_by: me }));
+        expect(await saving).toBe(true);
+
+        expect(calls).toEqual([{ name: "chat_pin_message", args: { p_message_id: 42, p_is_pinned: true } }]);
+        expect(held(timelines, 42).pinned_at).toBe("2026-11-28T10:00:00Z");
+        expect(notices).toHaveBeenCalledWith({ code: "message-pinned", text: "Message pinned", icon: "pushpin" });
+    });
+
+    test("an unpin clears the pin and toasts Message unpinned", async () => {
+        const target = message(42, { pinned_at: "2026-11-24T09:41:00Z" });
+        const { actions, timelines, calls, notices } = await setup([target], [ok({ id: 42, channel_id: channel, pinned_at: null, pinned_by: null })]);
+
+        expect(await actions.setPinned(channel, target, false)).toBe(true);
+
+        expect(calls[0].args).toEqual({ p_message_id: 42, p_is_pinned: false });
+        expect(held(timelines, 42).pinned_at).toBeNull();
+        expect(noticeTexts(notices)).toEqual(["Message unpinned"]);
+    });
+
+    test("a refusal lays the old state back and toasts the server's sentence", async () => {
+        const answer = deferred<CallResult>();
+        const target = message(42);
+        const { actions, timelines, notices } = await setup([target], [answer]);
+
+        const saving = actions.setPinned(channel, target, true);
+        expect(held(timelines, 42).pinned_at).toEqual(expect.any(String));
+        answer.resolve(refused("rpc.pin_limit", "This room already has 50 pinned messages. Unpin one first."));
+
+        expect(await saving).toBe(false);
+        expect(held(timelines, 42).pinned_at ?? null).toBeNull();
+        expect(noticeTexts(notices)).toEqual(["This room already has 50 pinned messages. Unpin one first."]);
+    });
+
+    test("the answer reaches the open thread's copy and the pinned list, which never hears the pin laid on before the server has it", async () => {
+        const threads = { state: { thread: null }, applyEvent: jest.fn() };
+        const pins = { applyEvent: jest.fn() };
+        const target = message(42);
+        const { actions } = await setup([target], [ok({ id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z", pinned_by: me })], { threads, pins } as never);
+
+        await actions.setPinned(channel, target, true);
+
+        expect(threads.applyEvent).toHaveBeenCalledWith(channel, "message.pinned", { id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z" });
+        expect(pins.applyEvent.mock.calls).toEqual([[channel, "message.pinned", { id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z" }]]);
+    });
+
+    test("after stop, calls nothing", async () => {
+        const target = message(42);
+        const { actions, calls } = await setup([target]);
+        actions.stop();
+
+        expect(await actions.setPinned(channel, target, true)).toBe(false);
+        expect(calls).toEqual([]);
     });
 });

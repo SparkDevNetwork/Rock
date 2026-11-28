@@ -113,6 +113,7 @@ type BarProps = {
     isOwn?: boolean;
     isInThread?: boolean;
     isShown?: boolean;
+    canPin?: boolean;
     favorites?: unknown[];
     pickerAnchor?: HTMLElement | null;
 };
@@ -239,6 +240,21 @@ describe("the menu", () => {
         expect(items).not.toContain("Mark unread from here");
     });
 
+    test("for one who may pin: Pin message in its own group after Copy, which asks to pin", async () => {
+        const w = await shown({ message: message({ actions: [approve] }), canPin: true });
+
+        expect(await menuOf(w)).toEqual(["Copy text", "---", "Pin message", "---", "Approve", "---", "Block"]);
+        menuItem("Pin message").click();
+        await settle();
+        expect(w.emitted("choose")).toEqual([["pin", expect.objectContaining({ id: 42 })]]);
+    });
+
+    test("Unpin message on a pinned message, for one who may pin", async () => {
+        const w = await shown({ message: message({ pinned_at: "2026-11-24T09:41:00Z" }), canPin: true });
+
+        expect(await menuOf(w)).toEqual(["Copy text", "---", "Unpin message", "---", "Block"]);
+    });
+
     test("with no server actions, no empty group is drawn", async () => {
         const w = await shown({ message: own(), isOwn: true });
 
@@ -288,7 +304,7 @@ describe("the menu", () => {
         menuItem(label).click();
         await settle();
 
-        expect(w.emitted(event)).toEqual([[target]]);
+        expect(w.emitted("choose")).toEqual([[event, target]]);
     });
 
     test("a server action asks for itself", async () => {
@@ -298,7 +314,7 @@ describe("the menu", () => {
         menuItem("Approve").click();
         await settle();
 
-        expect(w.emitted("serverAction")).toEqual([[approve]]);
+        expect(w.emitted("choose")).toEqual([["action 0", expect.objectContaining({ id: 42, actions: [approve] })]]);
     });
 });
 
@@ -452,7 +468,7 @@ describe("a server action whose call is not a chat action", () => {
         menuItem("Wipe the room").click();
         await settle();
 
-        expect(w.emitted("serverAction")).toBeUndefined();
+        expect(w.emitted("choose")).toBeUndefined();
     });
 
     test("Enter on it asks for nothing and leaves the menu open, as a click on it does", async () => {
@@ -464,7 +480,7 @@ describe("a server action whose call is not a chat action", () => {
         item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         await settle();
 
-        expect(w.emitted("serverAction")).toBeUndefined();
+        expect(w.emitted("choose")).toBeUndefined();
         expect(document.querySelector("[role='menu']")).not.toBeNull();
         expect(document.activeElement).toBe(item);
     });

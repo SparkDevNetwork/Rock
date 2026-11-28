@@ -43,9 +43,10 @@ import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../.
  * them: a spec names them with the rest of a mount's props, and they move into the session here.
  */
 function inSession(options: { props?: Record<string, unknown>, global?: { provide?: Record<string | symbol, unknown> } } & Record<string, unknown>): never {
-    const { isPhone, personAliasGuid, personName, personPhotoUrl, organizationName, ...props } = options.props ?? {};
+    const { isPhone, isChatAdministrator, personAliasGuid, personName, personPhotoUrl, organizationName, ...props } = options.props ?? {};
     const session = providedSession({
         isPhone: !!isPhone,
+        isChatAdministrator: !!isChatAdministrator,
         me: { personAliasGuid: (personAliasGuid as string | undefined) ?? "", name: (personName as string | undefined) ?? "", photoUrl: (personPhotoUrl as string | null | undefined) ?? null },
         churchName: (organizationName as string | undefined) ?? ""
     });
@@ -109,6 +110,7 @@ type RowProps = {
     isPhone?: boolean;
     isPreviewing?: boolean;
     isInThread?: boolean;
+    isChatAdministrator?: boolean;
     reactionHost?: unknown;
     blockedRun?: TimelineMessage[] | null;
 };
@@ -1793,14 +1795,14 @@ describe("the phone's action sheet", () => {
         test("for the person's own message: Reply in thread, Quote, Edit, Copy, the server's actions, then Delete", async () => {
             await openSheet({ message: own({ actions: [approve] }), isOwn: true });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Edit message", "Copy text", "Approve request", "Delete message"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Edit message", "Copy text", "Pin message", "Approve request", "Delete message"]);
             expect(sheetItem("Delete message").classList).toContain("is-danger");
         });
 
         test("for another person's message: Reply in thread, Quote, Copy and Block", async () => {
             await openSheet({ message: message() });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Block"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Pin message", "Block"]);
         });
 
         test("Block asks for the sender as the bar's does, and is never offered on a system line or a post from the church", async () => {
@@ -1814,6 +1816,37 @@ describe("the phone's action sheet", () => {
             expect(isSenderBlockable(message({ message_type: "system" }), false)).toBe(false);
             expect(isSenderBlockable(message({ person_alias_guid: null }), false)).toBe(false);
             expect(isSenderBlockable(message(), true)).toBe(false);
+        });
+
+        /** The sheet's items and its separators in order, "---" for a separator. */
+        function itemsAndSeparators(): string[] {
+            return Array.from(sheet()?.querySelectorAll<HTMLElement>(".chat-sheet-item, [role='separator']") ?? []).map(item => item.getAttribute("role") === "separator" ? "---" : item.textContent?.trim() ?? "");
+        }
+
+        test("draw the menu's one list, its groups split by the same separators as the bar's More", async () => {
+            await openSheet({ message: message({ actions: [approve] }), isChannel: true, isPersonLeader: true });
+
+            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Pin message", "---", "Approve request", "---", "Block"]);
+        });
+
+        test("offer Pin in a channel to its leader and a Chat Administrator, never to a member", async () => {
+            await openSheet({ message: message(), isChannel: true });
+            expect(itemLabels()).not.toContain("Pin message");
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: true, isChatAdministrator: true });
+            expect(itemLabels()).toContain("Pin message");
+        });
+
+        test("offer Unpin on a pinned message, which asks to unpin it", async () => {
+            const target = message({ pinned_at: nineOhTwo });
+            const w = await openSheet({ message: target });
+
+            sheetItem("Unpin message").click();
+            await nextTick();
+
+            expect(w.emitted("messageAction")).toEqual([[{ kind: "unpin", message: target }]]);
         });
 
         test("leave out Reply in thread inside a thread", async () => {
@@ -2864,6 +2897,47 @@ describe("a row's motion follows what the stores recorded", () => {
 });
 
 // Each request a look can make is wired once in the row, so each is driven through both looks.
+// A pinned message is marked where it stands, in a neutral ink: after the time on a Community
+// head, at the text's end on a row with no head, and in a bubble's meta line before the time.
+describe("the pinned marker", () => {
+    test("a Community head draws Pinned after the time, and the row's name says pinned", () => {
+        const w = draw({ message: message({ pinned_at: nineOhTwo }), isChannel: true, position: "first" });
+
+        const head = w.get("[data-testid='message-head']");
+        const parts = head.findAll("[data-testid]").map(part => part.attributes("data-testid"));
+        expect(head.get("[data-testid='pinned-tag']").text()).toBe("Pinned");
+        expect(parts.indexOf("pinned-tag")).toBe(parts.indexOf("message-time") + 1);
+        expect(head.get("[data-testid='pinned-tag']").attributes("aria-hidden")).toBe("true");
+        expect(root(w).getAttribute("aria-label")).toMatch(/, pinned$/);
+    });
+
+    test("a Community row with no head draws it at the text's end", () => {
+        const w = draw({ message: message({ pinned_at: nineOhTwo }), isChannel: true, position: "middle" });
+
+        expect(w.get(".chat-cm-text").find("[data-testid='pinned-tag']").exists()).toBe(true);
+    });
+
+    test("a bubble draws it in the meta line before the time, even mid-group", () => {
+        const w = draw({ message: message({ pinned_at: nineOhTwo }), position: "middle" });
+
+        const meta = w.get("[data-testid='message-meta']");
+        expect(meta.attributes("hidden")).toBeUndefined();
+        expect(meta.get("[data-testid='pinned-tag']").text()).toBe("Pinned");
+    });
+
+    test("an unpinned message and a deleted one draw none", () => {
+        expect(draw({ message: message(), isChannel: true, position: "first" }).find("[data-testid='pinned-tag']").exists()).toBe(false);
+        expect(draw({ message: message({ pinned_at: nineOhTwo, deleted_at: nineOhTwo, body: null }), isChannel: true, position: "first" }).find("[data-testid='pinned-tag']").exists()).toBe(false);
+    });
+
+    test("is a 12px pushpin and Pinned in the muted ink, the mention tag's anatomy", () => {
+        const style = rowStyles().replace(/\/\*[\s\S]*?\*\//g, "");
+        const tag = /\.chat-cm-mention\.is-pinned\s*\{([^}]*)\}/.exec(style);
+        expect(tag?.[1]).toMatch(/color:\s*var\(--chat-muted\)/);
+        expect(tag?.[1]).toMatch(/--chat-ic-size:\s*12px/);
+    });
+});
+
 describe("a row's requests, in both looks", () => {
     const quotedMessage = { id: 40, person_alias_guid: lee, sender_nick_name: "Lee", sender_last_name: "Leader", sender_avatar_url: null, body: "Doors open at 6", pieces: null, visibility: "visible", visibility_notice: null, created_at: nineOhTwo, deleted_at: null };
     const failedRow = (): PendingMessage => pendingRow({ localId: "b", status: "failed", errorCode: "rpc.transport", reason: { alone: "x", besideRetry: "x", canRetry: true } } as Partial<PendingMessage>);
