@@ -61,6 +61,8 @@
             </template>
         </MessageReactions>
         <div class="chat-meta" :hidden="!isMetaDrawn" :class="{ 'is-failed': view.state === 'failed' }" data-tail="meta" data-testid="message-meta">
+            <!-- Pinned leads the meta line, before the time; a bubble mid-group draws its line for it alone. -->
+            <span v-if="isPinShown" class="chat-meta-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" />Pinned</span>
             <template v-if="view.state === 'failed'">
                 <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" @retry="on.retry" @discard="on.discard" />
             </template>
@@ -389,10 +391,17 @@
 }
 
 .chat-meta-sent,
-.chat-meta-edited {
+.chat-meta-edited,
+.chat-meta-pin {
     display: inline-flex;
     align-items: center;
     gap: 3px;
+}
+
+/* The pin's mark in the quiet ink at 12px, as a channel's tag draws it, its words a little heavier. */
+.chat-meta-pin {
+    --chat-ic-size: 12px;
+    font-weight: 600;
 }
 
 /*
@@ -568,11 +577,14 @@
     /** The time sits under a group's last message, and under any send that says Sending… or failed. */
     const isMetaShown = computed((): boolean => isLastOfGroup.value || props.isTypingNext || props.view.state === "failed" || props.view.isSendingShown);
 
+    /** A live message pinned to its room is marked in its time line, mid-group too; a tombstone keeps no marker. */
+    const isPinShown = computed((): boolean => !!props.view.message?.pinned_at && !props.view.isTomb);
+
     /** A message edited mid-group says so in its time line, with no time, so Edited has one home. */
     const isEditedShown = computed((): boolean => props.view.isEdited && !props.view.isEditorShown);
 
     /** The time line is drawn while it has something to say: the time, or Edited alone. */
-    const isMetaDrawn = computed((): boolean => isMetaShown.value || isEditedShown.value);
+    const isMetaDrawn = computed((): boolean => isMetaShown.value || isEditedShown.value || isPinShown.value);
 
     /** A message of files alone draws no empty bubble; every other message draws its bubble. */
     const isBubbleShown = computed((): boolean => props.view.files.length === 0 || !!props.view.text?.trim());

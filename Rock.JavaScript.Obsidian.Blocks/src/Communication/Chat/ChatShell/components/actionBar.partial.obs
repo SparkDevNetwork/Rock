@@ -220,7 +220,7 @@ img.chat-tool-glyph {
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
-    import { isActionCall, isEditableMessage, isSenderBlockable, MessageAction } from "../composables/useMessageActions.partial";
+    import { isGroupStart, messageMenu } from "../composables/useMessageActions.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { BoxLayer, ReactionFavorite, TimelineMessage } from "../types.partial";
 
@@ -271,6 +271,12 @@ img.chat-tool-glyph {
             default: false
         },
 
+        /** The reader may pin in the message's room, which offers Pin or Unpin in the menu. */
+        canPin: {
+            type: Boolean,
+            default: false
+        },
+
         /** The column shows its one box on this message: the pointer rested here, or a keyboard reached it. */
         isShown: {
             type: Boolean,
@@ -305,11 +311,8 @@ img.chat-tool-glyph {
     const emit = defineEmits<{
         (e: "replyInThread", message: TimelineMessage): void;
         (e: "quote", message: TimelineMessage): void;
-        (e: "edit", message: TimelineMessage): void;
-        (e: "copy", message: TimelineMessage): void;
-        (e: "delete", message: TimelineMessage): void;
-        (e: "block", message: TimelineMessage): void;
-        (e: "serverAction", action: MessageAction): void;
+        /** A menu entry chosen, by its key, about the message it was drawn for. */
+        (e: "choose", key: string, message: TimelineMessage): void;
         (e: "react", message: TimelineMessage, code: string): void;
         (e: "openPicker", message: TimelineMessage, anchor: HTMLElement, opening: { offered: string[] }): void;
         (e: "holdChange", isHeld: boolean): void;
@@ -446,35 +449,26 @@ img.chat-tool-glyph {
         return `Actions for ${whose} message, ${timeLabel(new Date(message.created_at))}`;
     });
 
-    /** Edit for the person's own message, Copy, the server's actions as a group, then Delete for their own. */
+    /**
+     * The message's one menu, as the phone's sheet draws it too, each group set apart by a
+     * separator. The bar is only offered on a room the reader has joined.
+     */
     const menuItems = computed((): MenuItem[] => {
         const message = props.message;
-        const items: MenuItem[] = [];
         if (!message) {
-            return items;
+            return [];
         }
 
-        if (props.isOwn && isEditableMessage(message)) {
-            items.push({ key: "edit", label: "Edit message", icon: "pencil", hint: "Up" });
-        }
-
-        items.push({ key: "copy", label: "Copy text", icon: "copy" });
-
-        // Each by its place in the list, since an action's id is the server's and may be anything.
-        // One whose call is not a chat action is still drawn, as the server listed it, but cannot run.
-        (message.actions ?? []).forEach((action, index) => {
-            items.push({ key: `action ${index}`, label: action.label, icon: "bolt", isSeparatorBefore: index === 0, isDisabled: !isActionCall(action.call) });
-        });
-
-        if (props.isOwn) {
-            items.push({ key: "delete", label: "Delete message", icon: "trash", isDanger: true, isSeparatorBefore: true });
-        }
-
-        if (isSenderBlockable(message, props.isOwn)) {
-            items.push({ key: "block", label: "Block", icon: "ban", isSeparatorBefore: true });
-        }
-
-        return items;
+        const entries = messageMenu(message, { isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: props.canPin });
+        return entries.map((entry, index): MenuItem => ({
+            key: entry.key,
+            label: entry.label,
+            icon: entry.icon,
+            isDanger: entry.isDanger,
+            isDisabled: entry.isDisabled,
+            hint: entry.hint,
+            isSeparatorBefore: isGroupStart(entries, index)
+        }));
     });
 
     // #endregion Computed Values
@@ -494,35 +488,8 @@ img.chat-tool-glyph {
     }
 
     function onMenuSelect(key: string): void {
-        const message = props.message;
-        if (!message) {
-            return;
-        }
-
-        // Each named on its own, since one emit cannot take a key that may be any of the three.
-        if (key === "edit") {
-            emit("edit", message);
-            return;
-        }
-
-        if (key === "copy") {
-            emit("copy", message);
-            return;
-        }
-
-        if (key === "delete") {
-            emit("delete", message);
-            return;
-        }
-
-        if (key === "block") {
-            emit("block", message);
-            return;
-        }
-
-        const action = (message.actions ?? [])[Number(key.replace("action ", ""))];
-        if (action) {
-            emit("serverAction", action);
+        if (props.message) {
+            emit("choose", key, props.message);
         }
     }
 

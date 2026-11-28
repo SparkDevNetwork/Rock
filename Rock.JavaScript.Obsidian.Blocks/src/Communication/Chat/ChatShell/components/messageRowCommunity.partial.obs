@@ -49,6 +49,7 @@
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
+                <span v-if="isPinShown" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
                 <span v-if="view.readerMention" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
             </div>
             <MessageEditor v-if="view.isEditorShown && view.message"
@@ -67,6 +68,7 @@
                     <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" @retry="on.retry" @discard="on.discard" />
                 </span>
                 <!-- A row with no head has no name line, so the words ride at the text's end, as (edited) does. -->
+                <span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
                 <span v-if="view.readerMention && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="view.readerMention && !view.isHead" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
             </div>
             <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :items="view.files" :isPending="view.isPending" />
@@ -298,6 +300,16 @@
 }
 
 /*
+    A pinned message's tag: the mention tag's anatomy in the quiet ink, with the 12px pushpin, so it
+    reads as a fact about the message rather than a call to the reader. A screen reader hears
+    ", pinned" in the row's label instead.
+*/
+.chat-cm-mention.is-pinned {
+    --chat-ic-size: 12px;
+    color: var(--chat-muted);
+}
+
+/*
     The words alone set the tag's baseline, so it sits on the baseline of the text or the time
     beside it, and the icon is centred on them by the box. Both are as tall as the icon so their
     centres are one; a flex box left to its first item would take the icon's bottom edge for a
@@ -439,6 +451,9 @@
      * A message of files alone, which has no text line: its sending state takes the time's place,
      * in its head or its gutter, so no line is added above its files and then taken away.
      */
+    /** A live message pinned to its room is marked; a tombstone keeps no marker. */
+    const isPinShown = computed((): boolean => !!props.view.message?.pinned_at && !props.view.isTomb);
+
     const isStateAtTime = computed((): boolean => props.view.files.length > 0 && !props.view.text?.trim() && !props.view.isTomb);
 
     /** The head time's tooltip, such as "Today at 9:02 AM". */

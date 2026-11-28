@@ -371,6 +371,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 actions.askDelete(channelId, request.message);
                 break;
 
+            case "pin":
+            case "unpin":
+                void actions.setPinned(channelId, request.message, request.kind === "pin");
+                break;
+
             // the confirmation names the sender as the message does
             case "block":
                 askBlock({

@@ -73,15 +73,17 @@
                     <Icon name="plus" />
                 </button>
             </div>
-            <button v-for="item in sheetItems"
-                    :key="item.key"
-                    type="button"
-                    class="chat-sheet-item"
-                    :class="{ 'is-danger': item.isDanger }"
-                    @click="chooseSheetItem(item.key)">
-                <Icon :name="item.icon" />
-                <span class="chat-sheet-label">{{ item.label }}</span>
-            </button>
+            <template v-for="item in sheetItems" :key="item.key">
+                <div v-if="item.isSeparatorBefore" class="chat-sheet-sep" role="separator"></div>
+                <button type="button"
+                        class="chat-sheet-item"
+                        :class="{ 'is-danger': item.isDanger }"
+                        :disabled="item.isDisabled"
+                        @click="chooseSheetItem(item.key)">
+                    <Icon :name="item.icon" />
+                    <span class="chat-sheet-label">{{ item.label }}</span>
+                </button>
+            </template>
         </Sheet>
     </div>
 </template>
@@ -423,6 +425,13 @@ img.chat-sheet-glyph {
     object-fit: contain;
 }
 
+/* The sheet's groups are set apart as the bar's More sets them, by the line its reactions sit over. */
+.chat-sheet-sep {
+    height: 1px;
+    margin: 6px 0;
+    background: var(--chat-line);
+}
+
 /* Kept whole, so a wrap never leaves "AM" alone on a line. */
 .chat-sys-time {
     margin-left: 8px;
@@ -446,7 +455,7 @@ img.chat-sheet-glyph {
     import { attachmentViewsKey } from "../composables/useAttachments.partial";
     import { ListItemAttrs, useRowKeys } from "../composables/useListKeys.partial";
     import { useLongPress } from "../composables/useLongPress.partial";
-    import { isEditableMessage, isSenderBlockable, MessageActionRequest, messageRowRequests } from "../composables/useMessageActions.partial";
+    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, messageRowRequests } from "../composables/useMessageActions.partial";
     import { ThreadPlace, threadPlaceOf } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { blockedRunText, FeedLayout, RowPosition } from "../feedLayout.partial";
@@ -458,7 +467,7 @@ img.chat-sheet-glyph {
     // #region Types
 
     /** One of the phone sheet's items: a known action by its name, a server's by its place in the list. */
-    type SheetItem = { key: string, label: string, icon: string, isDanger?: boolean };
+    type SheetItem = { key: string, label: string, icon: string, isDanger?: boolean, isDisabled?: boolean, isSeparatorBefore?: boolean };
 
     // #endregion Types
 
@@ -708,8 +717,21 @@ img.chat-sheet-glyph {
         }
         const who = props.isOwn ? "You" : displayName.value;
         const mentions = readerMention.value ? `, mentions ${readerMention.value}` : "";
-        return `${who}, ${time.value}${mentions}`;
+        // the marker is for the eye alone, as the mention's tag is
+        const pinned = isPinMarked.value ? ", pinned" : "";
+        return `${who}, ${time.value}${mentions}${pinned}`;
     });
+
+    /** A live message pinned to its room, which both looks mark; a tombstone keeps no marker. */
+    const isPinMarked = computed((): boolean => !!props.message?.pinned_at && isActionable.value);
+
+    /**
+     * Whether the reader may pin here: in the conversation's feed, any member of a direct message
+     * or a group, a channel's leader or a Chat Administrator. The look of the row says which kind
+     * of room it is in.
+     */
+    const canPin = computed((): boolean => !props.isInThread
+        && canPinIn(props.isChannel ? "channel" : "group", props.isPersonLeader, session.isChatAdministrator?.value ?? false));
 
     /** Chips to draw under the message. */
     const hasReactions = computed((): boolean => isReactable.value && (props.message?.reactions?.length ?? 0) > 0);
@@ -767,7 +789,10 @@ img.chat-sheet-glyph {
     /** The first six favorites, the quick reactions a phone's sheet has room for. */
     const quickReactions = computed((): ReactionFavorite[] => (props.reactionHost?.favorites ?? []).slice(0, 6));
 
-    /** The bar's and the menu's choices in one list, under the sheet's row of reactions. */
+    /**
+     * The bar's tools and the message's menu in one list, under the sheet's row of reactions: the
+     * menu's groups set apart as the bar's More sets them.
+     */
     const sheetItems = computed((): SheetItem[] => {
         const message = props.message;
         const list: SheetItem[] = [];
@@ -790,24 +815,11 @@ img.chat-sheet-glyph {
 
         list.push({ key: "quote", label: "Quote", icon: "quote" });
 
-        if (props.isOwn && isEditableMessage(message)) {
-            list.push({ key: "edit", label: "Edit message", icon: "pencil" });
-        }
-
-        list.push({ key: "copy", label: "Copy text", icon: "copy" });
-
-        // Each by its place in the list, since an action's id is the server's and may be anything.
-        (message.actions ?? []).forEach((action, index) => {
-            list.push({ key: `action ${index}`, label: action.label, icon: "bolt" });
+        // the sheet opens only where the bar would, so on a room the reader has joined
+        const entries = messageMenu(message, { isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value });
+        entries.forEach((entry, index) => {
+            list.push({ key: entry.key, label: entry.label, icon: entry.icon, isDanger: entry.isDanger, isDisabled: entry.isDisabled, isSeparatorBefore: isGroupStart(entries, index) });
         });
-
-        if (props.isOwn) {
-            list.push({ key: "delete", label: "Delete message", icon: "trash", isDanger: true });
-        }
-
-        if (isSenderBlockable(message, props.isOwn)) {
-            list.push({ key: "block", label: "Block", icon: "ban" });
-        }
 
         return list;
     });
@@ -817,6 +829,7 @@ img.chat-sheet-glyph {
         message: props.message,
         isOwn: props.isOwn,
         isInThread: props.isInThread,
+        canPin: canPin.value,
         isCommunity: layout.value === "community",
         senderName: displayName.value,
         favorites: props.reactionHost?.favorites ?? []
@@ -1076,14 +1089,11 @@ img.chat-sheet-glyph {
         else if (key === "reply") {
             actionHandlers.replyInThread(message);
         }
-        else if (key === "quote" || key === "edit" || key === "copy" || key === "delete" || key === "block") {
-            actionHandlers[key](message);
+        else if (key === "quote") {
+            actionHandlers.quote(message);
         }
         else {
-            const action = (message.actions ?? [])[Number(key.replace("action ", ""))];
-            if (action) {
-                actionHandlers.serverAction(action);
-            }
+            actionHandlers.choose(key, message);
         }
     }
 

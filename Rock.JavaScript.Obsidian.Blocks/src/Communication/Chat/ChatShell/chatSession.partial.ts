@@ -51,6 +51,12 @@ export type SessionContext = {
      * choices name; absent, as for a part drawn alone, she has none.
      */
     highlightWords?: Readonly<Ref<readonly string[]>>;
+
+    /**
+     * Whether the reader is a Chat Administrator, who may pin in any channel they have joined;
+     * absent, as for a part drawn alone, she is not.
+     */
+    isChatAdministrator?: Readonly<Ref<boolean>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

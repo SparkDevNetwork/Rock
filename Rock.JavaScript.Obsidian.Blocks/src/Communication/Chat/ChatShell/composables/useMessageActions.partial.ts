@@ -15,7 +15,9 @@
 // </copyright>
 //
 // Acting on a message: editing the person's own message, deleting it behind a confirm, copying
-// its text, quoting it into the next message, and running an action the server listed on it.
+// its text, quoting it into the next message, pinning it to its room, and running an action the
+// server listed on it. The message's menu is one list here, drawn alike by the hover bar's More and
+// the phone's sheet, so a new action is one key more in one place.
 //
 // Each call answers in its own time. An edit's answer that a newer edit or a conversation switch
 // overtook is dropped, so a late answer never undoes what the person sees now or closes an editor
@@ -34,7 +36,7 @@ import { PickerOpening } from "../components/emojiPicker.partial.obs";
 import { inRoomKind, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MessageAction, RoomKind, TimelineMessage } from "../types.partial";
+import { CardPlace, ChatError, DisplayPiece, MessageAction, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
@@ -57,7 +59,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -96,6 +98,12 @@ export type MessageActionsDependencies = {
 
     /** What the reader may see of a message, applied to a quote as it is started. Required, so a holder wired without the people blocked does not compile. */
     mask: MessageMask;
+
+    /**
+     * The Pinned panel's list, which hears a pin's answer as it hears the pin's live event. It
+     * never hears the pin laid on before the answer, which it would read again too early to hold.
+     */
+    pins?: { applyEvent: (channelId: string, event: string, payload: unknown) => void };
 };
 
 /** What the actions hold. */
@@ -146,6 +154,13 @@ export type MessageActions = {
 
     /** Runs an action the server listed on a message and toasts its sentence. */
     runAction: (channelId: string, messageId: number, action: MessageAction) => Promise<void>;
+
+    /**
+     * Pins a message to its room or unpins it: shown on every copy held at once, as the save rule
+     * asks, then the answer's time; a refusal lays the old state back and says why. True once the
+     * platform took it.
+     */
+    setPinned: (channelId: string, message: TimelineMessage, isPinned: boolean) => Promise<boolean>;
 
     /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
@@ -250,6 +265,133 @@ export function quoteKey(channelId: string, rootId?: number | null): string {
     return typeof rootId === "number" ? `${channelId}/${rootId}` : channelId;
 }
 
+/**
+ * Whether a message is one its room may pin: live, shown, a person's words rather than a system
+ * line or a post laid out in blocks, and in the conversation's feed, so not a reply kept to its
+ * thread. The database refuses the rest; this only keeps Pin from being offered on them.
+ *
+ * @param message The message.
+ *
+ * @returns True when Pin may be offered on it.
+ */
+export function isPinnable(message: TimelineMessage): boolean {
+    return isEditableMessage(message) && (message.parent_id === null || message.parent_id === undefined || message.shown_in_channel === true);
+}
+
+/**
+ * Whether the reader may pin in a room, as the platform decides it: any member of a direct
+ * message or a group, since nobody leads one; in a channel its leaders and Chat Administrators.
+ * A room of no known kind offers nothing.
+ *
+ * @param kind The room's kind.
+ * @param isLeader Whether the reader leads the room.
+ * @param isChatAdministrator Whether the reader is a Chat Administrator.
+ *
+ * @returns True when Pin may be offered there.
+ */
+export function canPinIn(kind: RoomKind | null | undefined, isLeader: boolean, isChatAdministrator: boolean): boolean {
+    if (kind === "person" || kind === "group") {
+        return true;
+    }
+
+    return kind === "channel" && (isLeader || isChatAdministrator);
+}
+
+/**
+ * The menu's keys, one per action: a server action by its place in the message's list, since its
+ * id is the server's and may be anything.
+ */
+export type MessageMenuKey = "edit" | "copy" | "pin" | "unpin" | "delete" | "block" | `action ${number}`;
+
+/**
+ * The menu's groups, in order, split by a separator: the message itself, its place in the room,
+ * the actions the server listed, and the end.
+ */
+export type MessageMenuGroup = "message" | "place" | "server" | "end";
+
+/** One item of a message's menu, as the bar's More and the phone's sheet both draw it. */
+export type MenuEntry = {
+    key: MessageMenuKey;
+    label: string;
+    icon: string;
+    group: MessageMenuGroup;
+    isDanger?: boolean;
+    isDisabled?: boolean;
+
+    /** A key that does the same from elsewhere, such as Up for Edit; the bar draws it. */
+    hint?: string;
+};
+
+/** What a menu needs to know beyond the message, so a later action adds no prop to either surface. */
+export type MessageMenuContext = {
+    isOwn: boolean;
+
+    /** Drawn in the thread's drawer, where pins have no place. */
+    isInThread: boolean;
+
+    /** The reader is in the room; a room only previewed offers nothing. */
+    isJoined: boolean;
+
+    /** The reader may pin in the room, by canPinIn. */
+    canPin: boolean;
+};
+
+/**
+ * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
+ * the reader's own and Copy; Pin or Unpin for one who may pin, in the feed; the server's actions,
+ * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own
+ * and Block for another person's. Each group is split from the next by a separator where drawn.
+ *
+ * @param message The message.
+ * @param context Who is asking and where.
+ *
+ * @returns The entries, in order.
+ */
+export function messageMenu(message: TimelineMessage, context: MessageMenuContext): MenuEntry[] {
+    const entries: MenuEntry[] = [];
+    if (!context.isJoined) {
+        return entries;
+    }
+
+    if (context.isOwn && isEditableMessage(message)) {
+        entries.push({ key: "edit", label: "Edit message", icon: "pencil", group: "message", hint: "Up" });
+    }
+
+    entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
+
+    if (context.canPin && !context.isInThread && isPinnable(message)) {
+        entries.push(message.pinned_at
+            ? { key: "unpin", label: "Unpin message", icon: "pushpin-off", group: "place" }
+            : { key: "pin", label: "Pin message", icon: "pushpin", group: "place" });
+    }
+
+    (message.actions ?? []).forEach((action, index) => {
+        entries.push({ key: `action ${index}`, label: action.label, icon: "bolt", group: "server", isDisabled: !isActionCall(action.call) });
+    });
+
+    if (context.isOwn) {
+        entries.push({ key: "delete", label: "Delete message", icon: "trash", group: "end", isDanger: true });
+    }
+
+    if (isSenderBlockable(message, context.isOwn)) {
+        entries.push({ key: "block", label: "Block", icon: "ban", group: "end" });
+    }
+
+    return entries;
+}
+
+/**
+ * Whether an entry starts a new group, so a separator is drawn above it; the first entry never.
+ *
+ * @param entries The menu's entries.
+ * @param index The entry's place.
+ *
+ * @returns True where its group differs from the one before.
+ */
+export function isGroupStart(entries: readonly MenuEntry[], index: number): boolean {
+    return index > 0 && entries[index].group !== entries[index - 1].group;
+}
+
 /** Where a message row's requests go, and the places on the row a picker is set beside. */
 export type MessageRowPlace = {
     /** The row's message, read at each choice; null while a send is not stored yet. */
@@ -270,11 +412,9 @@ export type MessageRowRequests = {
     actions: {
         replyInThread: (message: TimelineMessage) => void;
         quote: (message: TimelineMessage) => void;
-        edit: (message: TimelineMessage) => void;
-        copy: (message: TimelineMessage) => void;
-        delete: (message: TimelineMessage) => void;
-        block: (message: TimelineMessage) => void;
-        serverAction: (action: MessageAction) => void;
+
+        /** A menu entry chosen, by its key, about the message it was drawn for. */
+        choose: (key: string, message: TimelineMessage) => void;
         react: (message: TimelineMessage, code: string) => void;
         openPicker: (message: TimelineMessage, anchor: HTMLElement, opening?: PickerOpening) => void;
     };
@@ -312,11 +452,17 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
         actions: {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
-            edit: (message: TimelineMessage): void => place.request({ kind: "edit", message }),
-            copy: (message: TimelineMessage): void => place.request({ kind: "copy", message }),
-            delete: (message: TimelineMessage): void => place.request({ kind: "delete", message }),
-            block: (message: TimelineMessage): void => place.request({ kind: "block", message }),
-            serverAction: (action: MessageAction): void => about(message => ({ kind: "server", message, action })),
+            choose: (key: string, message: TimelineMessage): void => {
+                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "pin" || key === "unpin") {
+                    place.request({ kind: key, message });
+                    return;
+                }
+
+                const action = key.startsWith("action ") ? (message.actions ?? [])[Number(key.slice("action ".length))] : undefined;
+                if (action) {
+                    place.request({ kind: "server", message, action });
+                }
+            },
             react: (message: TimelineMessage, code: string): void => place.request({ kind: "react", message, code }),
             openPicker: (message: TimelineMessage, anchor: HTMLElement, opening?: PickerOpening): void => place.request({ kind: "openPicker", message, anchor: place.pickerAnchor(anchor), ...(opening ? { opening } : {}) })
         },
@@ -543,6 +689,39 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             if (typeof notice === "string" && notice !== "") {
                 dependencies.notify({ code: `action ${action.id}`, text: notice, icon: "bolt" });
             }
+        },
+
+        setPinned: async (channelId: string, message: TimelineMessage, isPinned: boolean): Promise<boolean> => {
+            if (isStopped) {
+                return false;
+            }
+
+            // The marker shows at once on every copy held; the list waits for the answer, since a
+            // read of it now would not hold the pin yet.
+            const before = message.pinned_at ?? null;
+            const pinOf = (pinnedAt: string | null): MessagePinnedEvent => ({ id: message.id, channel_id: channelId, pinned_at: pinnedAt });
+            dependencies.timelines.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
+            dependencies.threads?.applyEvent(channelId, "message.pinned", pinOf(isPinned ? new Date().toISOString() : null));
+
+            const result = await dependencies.call("chat_pin_message", { p_message_id: message.id, p_is_pinned: isPinned });
+            if (isStopped) {
+                return false;
+            }
+
+            if (!result.ok) {
+                dependencies.timelines.applyEvent(channelId, "message.pinned", pinOf(before));
+                dependencies.threads?.applyEvent(channelId, "message.pinned", pinOf(before));
+                notifyRefusal(channelId, result.error);
+                return false;
+            }
+
+            const answer = (result.data ?? {}) as { pinned_at?: string | null };
+            applyAnswer(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
+            dependencies.pins?.applyEvent(channelId, "message.pinned", pinOf(answer.pinned_at ?? null));
+            dependencies.notify(isPinned
+                ? { code: "message-pinned", text: "Message pinned", icon: "pushpin" }
+                : { code: "message-unpinned", text: "Message unpinned", icon: "pushpin-off" });
+            return true;
         },
 
         copy: async (message: TimelineMessage, text: string = copyText(message)): Promise<void> => {
