@@ -55,6 +55,7 @@ import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
 import { createProblemReport, ProblemReporter } from "./problemReport.partial";
+import { createShellPreview } from "./shellPreview.partial";
 import { createShellTitle } from "./shellTitle.partial";
 
 /**
@@ -1214,18 +1215,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isStopped: () => isStopped
     });
 
-    /** The room Browse previews beside the conversation on screen, which the next preview lets go. */
-    let previewedChannelId: string | null = null;
-
-    /** Each read of the preview moves this on, so only the newest read's answer is held in its state. */
-    let previewAsk = 0;
-
-    /**
-     * The rooms whose page the preview read this visit, which no live topic keeps current: moving
-     * back to one reads nothing, and the visit's end drops them all. A room held before the
-     * preview read it is not among them, and is kept.
-     */
-    const previewRead = new Set<string>();
+    // Browse's preview read, which keeps its own record of the visit.
+    const preview = createShellPreview({ state, timelines, report, isStopped: () => isStopped });
 
     const opener = createRoomOpener({
         state,
@@ -1364,56 +1355,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
         selectChannel: (channelId: string): Promise<void> => opener.select(channelId),
 
-        readPreview: async (channelId: string | null): Promise<void> => {
-            const before = previewedChannelId;
-            previewedChannelId = channelId;
-            const ask = ++previewAsk;
-            // The room on screen keeps its own catch-up; any other is let go, so its answer lands nothing.
-            if (before && before !== channelId && before !== state.activeChannelId) {
-                timelines.leave(before);
-            }
-
-            if (!channelId) {
-                for (const read of previewRead) {
-                    if (read !== state.activeChannelId) {
-                        timelines.forget(read);
-                    }
-                }
-                previewRead.clear();
-                state.preview = { channelId: null, isLoading: false, error: null };
-                return;
-            }
-
-            // The room on screen is held and live already, and a room this visit read is held as
-            // it was read; Try again, or a join that landed, asks for the same room and reads it.
-            const timeline = timelines.state(channelId);
-            const isHeld = channelId === state.activeChannelId || (channelId !== before && previewRead.has(channelId) && timeline.isLoaded);
-            if (isStopped || isHeld) {
-                state.preview = { channelId, isLoading: false, error: null };
-                return;
-            }
-
-            if (!timeline.isLoaded) {
-                previewRead.add(channelId);
-            }
-            state.preview = { channelId, isLoading: true, error: null };
-            try {
-                await timelines.loadNewest(channelId);
-                if (ask === previewAsk) {
-                    state.preview = { channelId, isLoading: false, error: null };
-                }
-            }
-            catch (thrown) {
-                // A preview let go has nothing left to say.
-                if (ask !== previewAsk) {
-                    return;
-                }
-
-                const error = classifyPlatformError(thrown);
-                state.preview = { channelId, isLoading: false, error };
-                report(error);
-            }
-        },
+        readPreview: preview.readPreview,
 
         seen:(messageId: number): void => tracker.seen(messageId),
 
