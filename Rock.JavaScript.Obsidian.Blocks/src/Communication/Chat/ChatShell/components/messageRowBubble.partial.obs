@@ -60,7 +60,7 @@
                 <ThreadSummary :message="view.message" :isRowOnScreen="view.isThreadStartedHere" :isOwn="view.isOwn" @open="on.openThread" />
             </template>
         </MessageReactions>
-        <div class="chat-meta" :hidden="!isMetaDrawn" :class="{ 'is-failed': view.state === 'failed' }" data-tail="meta" data-testid="message-meta">
+        <div class="chat-meta" :hidden="!isMetaDrawn" :class="{ 'is-failed': view.state === 'failed', 'is-mid-group': !isMetaShown }" data-tail="meta" data-testid="message-meta">
             <!-- Pinned leads the meta line, before the time; a bubble mid-group draws its line for it alone. -->
             <span v-if="isPinShown" class="chat-meta-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" />Pinned</span>
             <template v-if="view.state === 'failed'">
@@ -370,6 +370,15 @@
 
 .is-conversational:not(.is-own) .chat-meta {
     padding-left: 54px;
+}
+
+/*
+    A line mid-group (Pinned or Edited, with no time) labels the bubble above it, so it keeps more
+    room below than above: about 3px under its bubble and 8px over the next, never read as the
+    next bubble's label, as "Replied to you" over a bubble is.
+*/
+.chat-meta.is-mid-group {
+    margin-bottom: 6px;
 }
 
 /*
