@@ -102,6 +102,22 @@ export type TimelineState = {
      * to it is in what is held. Null until a page that carries one arrives.
      */
     rev: number | null;
+
+    /**
+     * The visit's last Mark unread, as an event record the feed takes as it takes a send's raise;
+     * null until the first. Never cleared, so a view mounted later never takes an old one.
+     */
+    unreadMark: UnreadMark | null;
+};
+
+/**
+ * A Mark unread on a timeline, or the undo of one: each takes the next turn. A mark names the
+ * position it moved back to; an undo names the mark it put back and the position restored.
+ */
+export type UnreadMark = {
+    at: number;
+    cursor: number | null;
+    undoes: number | null;
 };
 
 /** What the timeline reaches outside itself. */
@@ -220,6 +236,15 @@ export type Timelines = {
 
     /** The root whose thread is open on screen, which every page shows read while it stays open; null once none is. */
     keepThreadRead: (rootId: number | null) => void;
+
+    /**
+     * Mark unread moved the person's place back: a loaded timeline's line stands above the first
+     * unread, its position is the one given, and the mark is recorded. Given the count, it is the
+     * platform's answer to a mark, which records again only where it moved the line. A room with
+     * no loaded timeline is left to its own page. Answers what puts the line back as it stood, for
+     * a refused mark.
+     */
+    markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number) => () => void;
 
     /**
      * The people blocked gained these aliases: every row of every room held is masked again, in
@@ -366,6 +391,10 @@ type Fetched = { page: HistoryPage, readAt: number, askedAt: number, heldRev: nu
  */
 export function createTimelines(dependencies: TimelineDependencies): Timelines {
     const states = new Map<string, TimelineState>();
+
+    // Each mark unread and each undo of one takes the next turn, across every room.
+    let markTurn = 0;
+
     const syncs = new Map<string, ChannelSync>();
     const held = new Map<string, Array<{ event: string, payload: unknown, heldAt: number }>>();
     const sleep = dependencies.sleep ?? ((ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)));
@@ -413,7 +442,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         let timeline = states.get(channelId);
 
         if (!timeline) {
-            timeline = reactive<TimelineState>({ messages: [], isLoaded: false, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: null, rev: null }) as TimelineState;
+            timeline = reactive<TimelineState>({ messages: [], isLoaded: false, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: null, rev: null, unreadMark: null }) as TimelineState;
             states.set(channelId, timeline);
         }
 
@@ -1313,6 +1342,42 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         recordReactions: (messageId: number, reactions: Reaction[]): void => {
             recordLive(messageId, { reactions: reactions.map(reaction => ({ ...reaction })) });
+        },
+
+        markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number): (() => void) => {
+            const timeline = states.get(channelId);
+            if (!timeline?.isLoaded) {
+                return () => undefined;
+            }
+
+            const before = { firstUnreadId: timeline.firstUnreadId, readCursor: timeline.readCursor, unreadCount: timeline.unreadCount };
+            const isMoved = before.firstUnreadId !== firstUnreadId || before.readCursor !== cursor;
+            timeline.firstUnreadId = firstUnreadId;
+            timeline.readCursor = cursor;
+            if (unreadCount !== undefined) {
+                timeline.unreadCount = unreadCount;
+            }
+
+            // The answer restating the press's line says only how many: a second record would
+            // draw the line again over a Mark as read pressed meanwhile.
+            if (unreadCount !== undefined && !isMoved) {
+                return () => undefined;
+            }
+
+            const mark: UnreadMark = { at: ++markTurn, cursor, undoes: null };
+            timeline.unreadMark = mark;
+
+            return (): void => {
+                // a later mark is the visit's now, and this one is not to be put back over it
+                if (timeline.unreadMark?.at !== mark.at) {
+                    return;
+                }
+
+                timeline.firstUnreadId = before.firstUnreadId;
+                timeline.readCursor = before.readCursor;
+                timeline.unreadCount = before.unreadCount;
+                timeline.unreadMark = { at: ++markTurn, cursor: before.readCursor, undoes: mark.at };
+            };
         },
 
         keepThreadRead: (rootId: number | null): void => {
