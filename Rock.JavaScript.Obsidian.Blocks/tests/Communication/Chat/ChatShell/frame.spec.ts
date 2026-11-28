@@ -4197,6 +4197,23 @@ describe("a push about a thread reply", () => {
         expect(fromWorker({ type: "chat.push.play", sound: "message" })).toHaveBeenCalledWith({ played: false });
     });
 
+    // A browser lets a page play once a press activates it: a mouse's press or a key does, but a
+    // touch activates only as the finger lifts, so the lift is heard too.
+    test("a press anywhere is told to the shell, a touch's lift included, and none once the block is gone", async () => {
+        const w = await mountBlock(1200);
+        const notePress = mockShell!.notePress as jest.Mock;
+        notePress.mockClear();
+
+        window.dispatchEvent(new Event("pointerdown"));
+        window.dispatchEvent(new Event("pointerup"));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+        expect(notePress).toHaveBeenCalledTimes(3);
+
+        w.unmount();
+        window.dispatchEvent(new Event("pointerup"));
+        expect(notePress).toHaveBeenCalledTimes(3);
+    });
+
     test("the ask with no root still answers by the conversation on screen", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
