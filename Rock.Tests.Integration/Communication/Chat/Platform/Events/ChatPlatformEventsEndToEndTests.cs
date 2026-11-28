@@ -162,7 +162,8 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
             var leaders = Guid.NewGuid();
             var worship = Guid.NewGuid();
-            var channelNames = new Dictionary<Guid, string> { [leaders] = "Small Group Leaders", [worship] = "Worship Team" };
+            var named = Guid.NewGuid();
+            var channelNames = new Dictionary<Guid, string> { [leaders] = "Small Group Leaders", [worship] = "Worship Team", [named] = "Sunday Setup" };
             var at = new DateTimeOffset( 2026, 11, 28, 15, 42, 0, TimeSpan.Zero );
 
             JObject Row( string kind, Guid channel, long first, long? root, int messages, int mentions, string[] senders, string[] title, int others, int minutesAgo ) => new JObject
@@ -185,6 +186,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
             {
                 ["dm"] = Payload( 0, Row( "pair", ted, 48211, null, 3, 0, new[] { "Ted" }, new[] { "Ted" }, 0, 0 ) ),
                 ["group"] = Payload( 0, Row( "group", group, 48190, null, 5, 0, new[] { "Ted", "Ann" }, new[] { "Ted", "Ann", "Pete", "Ben" }, 2, 2 ) ),
+                ["group-named"] = Payload( 0, Row( "group", named, 48190, null, 5, 0, new[] { "Ted", "Ann" }, new[] { "Ted", "Ann", "Pete", "Ben" }, 2, 2 ) ),
                 ["mention"] = Payload( 0, Row( "channel", leaders, 48211, null, 1, 1, new[] { "Ted" }, new string[0], 0, 0 ) ),
                 ["thread"] = Payload( 0, Row( "channel", leaders, 48211, 48100, 1, 1, new[] { "Ted" }, new string[0], 0, 0 ) ),
                 ["many"] = Payload( 2,
