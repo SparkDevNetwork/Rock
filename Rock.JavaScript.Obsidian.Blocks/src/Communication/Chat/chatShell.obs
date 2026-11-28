@@ -922,6 +922,7 @@
     import { ActivityTab } from "./ChatShell/composables/usePanelsView.partial";
     import { provideActionBars } from "./ChatShell/composables/useActionBar.partial";
     import { useComposers } from "./ChatShell/composables/useComposers.partial";
+    import { usePushPage } from "./ChatShell/composables/usePushPage.partial";
     import { useOverlaysView } from "./ChatShell/composables/useOverlaysView.partial";
     import { lockedReason } from "./ChatShell/composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./ChatShell/shellSession.partial";
@@ -938,14 +939,6 @@
     import Scrim from "./ChatShell/ui/scrim.partial.obs";
     import Segmented, { SegmentedOption } from "./ChatShell/ui/segmented.partial.obs";
     import Skeleton from "./ChatShell/ui/skeleton.partial.obs";
-
-    // #region Types
-
-    /** What the push worker posts to a window of the site, in the worker's own names. */
-    /* eslint-disable-next-line @typescript-eslint/naming-convention */
-    type WorkerMessage = { type?: string, channel_id?: string, root_id?: string, message_id?: string, sound?: string };
-
-    // #endregion Types
 
     const config = useConfigurationValues<ChatShellInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -1110,9 +1103,6 @@
     /** Whether her status choice keeps failing to save, which the menus she chooses it from and the Status line say. */
     const isStatusRetrying = computed((): boolean => shell.value.prefs.isStatusRetrying());
 
-    /** The count on the app icon, from the sidebar, so reading what it counts clears it. */
-    const appBadge = computed((): number => shell.value.appBadge());
-
     const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
 
     const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
@@ -1272,11 +1262,6 @@
         void shell.value.prefs.setNotify(key, value);
     }
 
-    /** A press anywhere in the page, which a browser requires before the page may play a sound. */
-    function onPress(): void {
-        shell.value.notePress();
-    }
-
     /** A choice in her status menu, from the sidebar's foot or the Chat settings group. */
     function onStatusChoice(choice: StatusChoice): void {
         void shell.value.prefs.setStatus(choice);
@@ -1285,32 +1270,6 @@
     /** A send over the room's limit was held back: the toast names the limit. */
     function onOverLimit(maxLength: number): void {
         showNotice({ code: "over-limit", text: `This message is over the ${maxLength.toLocaleString()} character limit.`, icon: "alert" });
-    }
-
-    /**
-     * The push worker asks whether a push's channel is on screen, so it can leave the banner out,
-     * and after a tap tells this window which channel to open. A reply's push names its root: the
-     * ask is then about the thread alone, since a reply kept to its thread is seen only in the
-     * drawer, and the tap opens the thread at the reply over its conversation.
-     */
-    function onWorkerMessage(event: MessageEvent): void {
-        const message = (event.data ?? {}) as WorkerMessage;
-        const rootId = messageIdOf(message.root_id);
-
-        if (message.type === "chat.push.is-open") {
-            const isOpen = rootId !== null
-                ? shell.value.isThreadOnScreen(rootId)
-                : !!message.channel_id && shell.value.isChannelOnScreen(message.channel_id);
-            event.ports[0]?.postMessage({ open: isOpen });
-        }
-        // The worker hands one chat window the sound of a push not on screen; the answer says
-        // whether it played, so the banner then shows silently or keeps the system sound.
-        else if (message.type === "chat.push.play") {
-            event.ports[0]?.postMessage({ played: shell.value.playPushSound(message.sound) });
-        }
-        else if (message.type === "chat.push.open" && message.channel_id) {
-            openFromTap(message.channel_id.toLowerCase(), rootId, messageIdOf(message.message_id));
-        }
     }
 
     async function onSaveBirthdate(birthDate: DatePartsPickerValueBag): Promise<void> {
@@ -1352,12 +1311,6 @@
         return !!mainViewElement.value?.contains(element) || !!element.closest("[role='dialog']")?.querySelector("[data-focus-stop='details-identity']");
     }
 
-    /** A message id the worker posted as a string, or null when it is not one. */
-    function messageIdOf(value: string | undefined): number | null {
-        const id = Number(value);
-        return value && Number.isSafeInteger(id) && id > 0 ? id : null;
-    }
-
     /** The person's name as the chat shows it, from the session Rock opened. */
     function fullName(session: ChatShellSessionBag | null | undefined): string {
         return [session?.personNickName, session?.personLastName].filter(part => !!part).join(" ");
@@ -1395,18 +1348,9 @@
         void askFocus(["composer", "header"], { within: "main" });
     });
 
-    // From the first sidebar the page loads, a count of none included, so a badge a mention push
-    // left behind is cleared once the person has read it.
-    watch([appBadge, (): string => shell.value.state.phase], ([count, phase]) => {
-        if (phase !== "ready") {
-            return;
-        }
-
-        // Only where the site is installed as an app does the browser draw it; elsewhere a no-op.
-        const badging = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>, clearAppBadge?: () => Promise<void> };
-        const done = count > 0 ? badging.setAppBadge?.(count) : badging.clearAppBadge?.();
-        void done?.catch(() => undefined);
-    });
+    // The push worker's asks and taps, a press that lets a chime play, and the app icon's count,
+    // made here so the count's watch keeps its place among the block's.
+    const pushPage = usePushPage({ shell, openFromTap });
 
     // A conversation that opens in place of what had focus, New message after its first message
     // or the details of a room just left, would leave focus on the page as those go: it moves to
@@ -1466,21 +1410,13 @@
             }
         }
 
-        navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
-        // On the window and captured, so a press anywhere counts, even one a part stops. A touch
-        // lets a page play only as the finger lifts, so the lift is heard as well as the press.
-        window.addEventListener("pointerdown", onPress, true);
-        window.addEventListener("pointerup", onPress, true);
-        window.addEventListener("keydown", onPress, true);
+        pushPage.attach();
         void shell.value.start();
     });
 
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
-        navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
-        window.removeEventListener("pointerdown", onPress, true);
-        window.removeEventListener("pointerup", onPress, true);
-        window.removeEventListener("keydown", onPress, true);
+        pushPage.detach();
         void shell.value.stop();
     });
 
