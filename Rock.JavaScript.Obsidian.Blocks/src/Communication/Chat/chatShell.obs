@@ -1522,8 +1522,10 @@
         }
 
         navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
-        // On the window and captured, so a press anywhere counts, even one a part stops.
+        // On the window and captured, so a press anywhere counts, even one a part stops. A touch
+        // lets a page play only as the finger lifts, so the lift is heard as well as the press.
         window.addEventListener("pointerdown", onPress, true);
+        window.addEventListener("pointerup", onPress, true);
         window.addEventListener("keydown", onPress, true);
         void shell.value.start();
     });
@@ -1532,6 +1534,7 @@
         resizeObserver?.disconnect();
         navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
         window.removeEventListener("pointerdown", onPress, true);
+        window.removeEventListener("pointerup", onPress, true);
         window.removeEventListener("keydown", onPress, true);
         void shell.value.stop();
     });
