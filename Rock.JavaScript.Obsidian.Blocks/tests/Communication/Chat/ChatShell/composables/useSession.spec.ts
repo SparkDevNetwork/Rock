@@ -520,6 +520,10 @@ describe("settings from the token exchange", () => {
             attachment_max_files: 0,
             // no idle line, which turns asking early off rather than guessing one
             presence_idle_seconds: 0,
+            // no word limits hold the highlight word field rather than guess a count
+            highlight_words_max: 0,
+            highlight_word_min_length: 0,
+            highlight_word_max_length: 0,
             // no list takes no files
             attachment_types: []
         },
@@ -1480,6 +1484,15 @@ describe("a refresh's reason, and what the page reads of the session", () => {
 
         expect(told).toEqual(["start false start", "start false start", "start true null", "early true null"]);
         expect(exchanges).toHaveLength(4);
+    });
+});
+
+describe("highlight words' limits", () => {
+    test("the count and the two lengths are read as sent, each a positive whole number, else 0", () => {
+        const limits = { highlight_words_max: 20, highlight_word_min_length: 2, highlight_word_max_length: 40 };
+        expect(readSettings({ limits }).limits).toMatchObject(limits);
+        expect(readSettings({ limits: { highlight_words_max: "20", highlight_word_min_length: 2.5 } }).limits).toMatchObject({ highlight_words_max: 0, highlight_word_min_length: 0 });
+        expect(readSettings({ limits: {} }).limits).toMatchObject({ highlight_words_max: 0, highlight_word_min_length: 0, highlight_word_max_length: 0 });
     });
 });
 

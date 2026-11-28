@@ -57,6 +57,8 @@ function mountSettings(props: Record<string, unknown> = {}, isPhone = false): Vu
             me,
             notes: {},
             push: "offered",
+            // the platform's word limits, as its token exchange answers them
+            limits: { highlight_words_max: 20, highlight_word_min_length: 2, highlight_word_max_length: 40 },
             ...props
         },
         attachTo: document.body
@@ -1140,6 +1142,26 @@ describe("the Highlight words page", () => {
         expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
         expect(full.get("[data-testid='word-add']").attributes("disabled")).toBeDefined();
         expect(plain(full.get("[data-testid='word-field']").text())).toContain("20 of 20 words");
+    });
+
+    test("the limits are the platform's, not the client's: the count, the shortest and the longest word", async () => {
+        const limits = { highlight_words_max: 3, highlight_word_min_length: 4, highlight_word_max_length: 12 };
+        const full = mountSettings({ limits, notify: { ...notify, highlight_words: ["one1", "two2", "six6"] } });
+        await openNotifyPage(full, "words-row");
+        expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
+        expect(plain(full.get("[data-testid='word-field']").text())).toContain("3 of 3 words");
+        full.unmount();
+
+        const w = mountSettings({ limits, notify: { ...notify, highlight_words: [] } });
+        await openNotifyPage(w, "words-row");
+        const input = w.get("[data-testid='word-field'] input");
+        expect(input.attributes("maxlength")).toBe("12");
+        await input.setValue("abc");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("notify")).toBeUndefined();
+        await input.setValue("abcd");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("notify")).toEqual([["highlight_words", ["abcd"]]]);
     });
 });
 
