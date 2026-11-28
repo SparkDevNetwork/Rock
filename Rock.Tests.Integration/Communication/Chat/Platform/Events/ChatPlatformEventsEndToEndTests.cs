@@ -39,6 +39,7 @@ using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Integration.TestFramework.Lava;
+using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Events
 {
@@ -227,24 +228,89 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
                         Assert.IsTrue( email.Message.Contains( row.Link.Replace( "&", "&amp;" ) ), "the row's button: " + row.Link );
                     }
 
-                    Assert.AreEqual( composed.Conversations.Count, CountOf( email.Message, ">Open</a>" ), "one button a row: " + entry.Key );
+                    Assert.AreEqual( composed.Conversations.Count, CountOf( email.Message, ">Open</span></a>" ), "one button a row: " + entry.Key );
                     Assert.AreEqual( composed.MoreCount > 0, composed.More.IsNotNullOrWhiteSpace() && email.Message.Contains( System.Net.WebUtility.HtmlEncode( composed.More ) ), "the count of the rest: " + entry.Key );
-                    Assert.AreEqual( composed.MoreCount > 0, Regex.IsMatch( email.Message, "<a href=\"" + Regex.Escape( ChatPageUrl ) + "\"[^>]*>Open chat to see them\\.</a>" ), "the rest open chat: " + entry.Key );
+                    Assert.AreEqual( composed.MoreCount > 0, Regex.IsMatch( email.Message, "<a href=\"" + Regex.Escape( ChatPageUrl ) + "\"[^>]*><span[^>]*>Open chat to see them\\.</span></a>" ), "the rest open chat: " + entry.Key );
                     Assert.IsTrue( email.Message.Contains( ChatPageUrl + "?ChatSettings=notifications" ), "the settings link: " + entry.Key );
                 }
             }
         }
 
         /// <summary>
+        /// Where the church does not send from its organization's domain, the email names no
+        /// no-reply sender, and Rock's transport sends it from the organization's own address with
+        /// no Reply-To, so no mailbox anyone else holds is named.
+        /// </summary>
+        [TestMethod]
+        public void AnEmailAtADomainTheChurchDoesNotSendFromGoesOutFromTheOrganizationsAddress()
+        {
+            var organizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" );
+            Assert.IsFalse( organizationEmail.IsNullOrWhiteSpace(), "the database names the organization's address" );
+            Assert.IsFalse( organizationEmail.EndsWith( "@church.example.org", StringComparison.OrdinalIgnoreCase ), "the organization's address is at a domain the list below leaves out" );
+
+            var ted = Guid.NewGuid();
+            var names = new Dictionary<Guid, ChatPlatformEventHelper.ChatName> { [ted] = new ChatPlatformEventHelper.ChatName { NickName = "Ted", LastName = "Decker" } };
+            var at = new DateTimeOffset( 2026, 11, 28, 15, 42, 0, TimeSpan.Zero );
+            var payload = ChatPlatformEventHelper.ReadMissedPayload( Payload( 0, new JObject
+            {
+                ["channel"] = Guid.NewGuid().ToString(),
+                ["kind"] = "pair",
+                ["first"] = 48211,
+                ["root"] = JValue.CreateNull(),
+                ["messages"] = 1,
+                ["mentions"] = 0,
+                ["senders"] = new JArray( ted.ToString() ),
+                ["title_people"] = new JArray( ted.ToString() ),
+                ["others"] = 0,
+                ["last_at"] = at.ToString( "o" )
+            } ) );
+            var composed = ChatPlatformEventHelper.ComposeMissedEmail( payload, names, new Dictionary<Guid, string>(), ChatPageUrl, TimeZoneInfo.Utc, at );
+
+            using ( var rockContext = new RockContext() )
+            {
+                var template = new SystemCommunicationService( rockContext ).Get( Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid() );
+                Assert.IsTrue( template.From.IsNullOrWhiteSpace(), "the template names no sender" );
+                var recipient = new Person { NickName = "Cindy", FirstName = "Cindy", LastName = "Decker", Email = "cindy.decker@example.org", IsEmailActive = true };
+
+                var created = CommunicationHelper.CreateEmailMessage( recipient, new Dictionary<string, object> { ["MissedChat"] = composed.ToMergeFields() }, template, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance );
+                var message = ( RockEmailMessage ) created.Message;
+                ChatPlatformEventHelper.PrepareMissedMessage( message, template, organizationEmail, new[] { "church.example.org" } );
+
+                var sent = new List<RockEmailMessage>();
+                Assert.IsTrue( Transport( sent ).Send( message, 0, new Dictionary<string, string>(), out var errors ), string.Join( "; ", errors ) );
+                var email = sent.Single();
+
+                Assert.AreEqual( organizationEmail, email.FromEmail, "from the organization's own address" );
+                Assert.IsTrue( email.ReplyToEmail.IsNullOrWhiteSpace(), "no Reply-To: " + email.ReplyToEmail );
+            }
+        }
+
+        /// <summary>
         /// The church's email header styles every cell, heading and link the body draws: under 600
         /// px it stretches every cell under its columns to the whole width, it greys headings, and
-        /// it recolours links on hover and once visited, the last two with !important. Only an
-        /// inline !important beats a sheet's, so the body pins each of its own.
+        /// it recolours links on hover and once visited with !important. Classic Outlook for
+        /// Windows drops an inline !important, so there the sheet's would win any colour fight on
+        /// a link. The body therefore leaves link colour to a span the header never names, keeps
+        /// its heading's colour plain, which beats the header's plain grey, and pins with
+        /// !important only the cell widths, which only the phone rule contests and only clients
+        /// that honour an inline !important run.
         /// </summary>
         [TestMethod]
         public void TheTemplatePinsWhatTheChurchsEmailHeaderStyles()
         {
             var body = Rock.Migrations.AddChatPlatformEventsJob.MissedMessagesBody;
+
+            foreach ( System.Text.RegularExpressions.Match declaration in Regex.Matches( body, @"[A-Za-z-]+\s*:[^;""]*!important" ) )
+            {
+                StringAssert.StartsWith( declaration.Value, "width:", "an !important outside a cell's width, which classic Outlook drops: " + declaration.Value );
+            }
+
+            // A class the header names would bring its rules in, such as its button's blue hover.
+            foreach ( System.Text.RegularExpressions.Match attribute in Regex.Matches( body, @"\sclass=""([^""]*)""" ) )
+            {
+                var named = attribute.Groups[1].Value.Split( ' ' ).Intersect( new[] { "button", "columns", "column", "btn", "lead", "wrapper", "container", "row", "body" } );
+                Assert.IsFalse( named.Any(), "a class the header styles: " + attribute.Value );
+            }
 
             var cells = Regex.Matches( body, @"<td\b[^>]*>" ).Cast<System.Text.RegularExpressions.Match>().Select( m => m.Value ).ToList();
             Assert.IsTrue( cells.Count >= 4, "the rows' cells were found" );
@@ -265,20 +331,29 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
             foreach ( System.Text.RegularExpressions.Match heading in Regex.Matches( body, @"<h1\b[^>]*>" ) )
             {
-                StringAssert.Contains( heading.Value, "color:#0D1117 !important", "a heading the header greys" );
+                StringAssert.Contains( heading.Value, "color:#0D1117;", "a heading the header greys" );
             }
 
-            var links = Regex.Matches( body, @"<a\b[^>]*>" ).Cast<System.Text.RegularExpressions.Match>().Select( m => m.Value ).ToList();
+            // Each link's text and underline belong to a span, so the header's hover, active and
+            // visited colours change only the link, which nothing visible reads.
+            var links = Regex.Matches( body, @"<a\b([^>]*)>(.*?)</a>", RegexOptions.Singleline ).Cast<System.Text.RegularExpressions.Match>().ToList();
             Assert.IsTrue( links.Count >= 3, "the button, the rest and the settings links were found" );
             foreach ( var link in links )
             {
-                StringAssert.Matches( link, new Regex( @"color:\s*#[0-9A-Fa-f]{6} !important" ), "a link the header recolours on hover" );
-                StringAssert.Matches( link, new Regex( @"text-decoration:\s*(none|underline) !important" ), "a link the header strips or underlines" );
+                StringAssert.Contains( link.Groups[1].Value, "text-decoration:none;", "a link that would draw the header's underline in its own colour: " + link.Value );
+
+                var text = Regex.Match( link.Groups[2].Value, @"^<span style=""([^""]*)"">([^<]+)</span>$" );
+                Assert.IsTrue( text.Success, "a link whose text is not one span: " + link.Value );
+                StringAssert.Matches( text.Groups[1].Value, new Regex( @"(^|;)color:#[0-9A-Fa-f]{6};" ), "a link text without its own colour: " + link.Value );
             }
 
-            // The settings link is the only way to turn these emails off, set in grey text where
-            // colour alone would not show it is a link.
-            StringAssert.Matches( body, new Regex( @"<a [^>]*text-decoration:underline !important;[^>]*>Turn these emails off" ) );
+            // The settings link is the only way to turn these emails off, and the rest's link sits
+            // in the same grey text, where colour alone would not show either is a link.
+            foreach ( var label in new[] { "Turn these emails off", "Open chat to see them." } )
+            {
+                var link = links.Single( l => l.Groups[2].Value.Contains( label ) );
+                StringAssert.Matches( link.Groups[2].Value, new Regex( @"^<span style=""[^""]*text-decoration:underline;" ), "an underline on the link's text: " + label );
+            }
         }
 
         #endregion The template

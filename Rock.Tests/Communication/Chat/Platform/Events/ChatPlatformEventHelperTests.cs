@@ -399,10 +399,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         /// A no-reply address is made only at a domain the church sends from, its Safe Sender
         /// Domains. Anywhere else it would name a mailbox at someone else's domain, such as a free
         /// mail provider's, where a reply would land, so the sender is left to Rock's own fallback.
+        /// The match is Rock's own, exact but for case, so a listing Rock would not call safe never
+        /// makes a sender Rock then swaps for the organization's address behind a Reply-To.
         /// </summary>
         [TestMethod]
         [DataRow( "office@outlook.com", "church.example.org" )]
         [DataRow( "office@church.example.org", "" )]
+        [DataRow( "office@mail.church.example.org", "church.example.org" )]
+        [DataRow( "office@church.example.org", "mail.church.example.org" )]
+        [DataRow( "office@church.example.org", ".church.example.org" )]
+        [DataRow( "office@church.example.org", "@church.example.org" )]
+        [DataRow( "office@church.example.org", " church.example.org" )]
+        [DataRow( "office@church.example.org", "church.example.org " )]
         public void Run_ATemplateWithNoSender_AndADomainTheChurchDoesNotSendFrom_LeavesTheSenderToRock( string organizationEmail, string safeSenderDomains )
         {
             var world = new World { OrganizationEmail = organizationEmail };
