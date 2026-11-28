@@ -125,7 +125,49 @@ describe("the panel's frame", () => {
         expect(w.get("[data-testid='search-from']").find("button").exists()).toBe(false);
         expect(w.get("[data-testid='search-from-clear']").attributes("aria-label")).toBe("Clear From");
     });
+
+    test("From opens a popover over the list with You first, and a choice closes it with focus back on the chip", async () => {
+        const w = draw(state());
+        const chip = w.get("[data-testid='search-from']");
+
+        await chip.trigger("click");
+        await flush();
+
+        const popover = document.querySelector<HTMLElement>("[data-testid='popover']");
+        expect(popover).not.toBeNull();
+        expect(popover?.querySelector("[data-testid='search-from-input']")).not.toBeNull();
+        expect(w.find("[data-testid='search-panel'] [data-testid='search-from-input']").exists()).toBe(false);
+        expect(chip.attributes("aria-expanded")).toBe("true");
+        const first = popover?.querySelector<HTMLElement>("[role='option']");
+        expect(first?.textContent).toContain("You");
+
+        first?.click();
+        await flush();
+
+        expect(w.emitted("from")?.[0]?.[0]).toMatchObject({ person_alias_guid: me });
+        expect(document.querySelector("[data-testid='popover']")).toBeNull();
+        expect(document.activeElement).toBe(chip.element);
+    });
+
+    test("Escape closes From's popover and leaves the panel open", async () => {
+        const w = draw(state());
+        await w.get("[data-testid='search-from']").trigger("click");
+        await flush();
+
+        document.querySelector<HTMLElement>("[data-testid='search-from-input']")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await flush();
+
+        expect(document.querySelector("[data-testid='popover']")).toBeNull();
+        expect(w.emitted("close")).toBeUndefined();
+    });
 });
+
+/** Lets a popover open or close and the frames after it run. */
+async function flush(): Promise<void> {
+    for (let i = 0; i < 4; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+}
 
 describe("the panel's states", () => {
     test("before a search: how searching works", () => {
