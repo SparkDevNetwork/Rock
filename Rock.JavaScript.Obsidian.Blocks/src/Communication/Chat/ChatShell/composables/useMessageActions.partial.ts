@@ -414,7 +414,7 @@ export type MessageRowRequests = {
         quote: (message: TimelineMessage) => void;
 
         /** A menu entry chosen, by its key, about the message it was drawn for. */
-        choose: (key: string, message: TimelineMessage) => void;
+        choose: (key: MessageMenuKey, message: TimelineMessage) => void;
         react: (message: TimelineMessage, code: string) => void;
         openPicker: (message: TimelineMessage, anchor: HTMLElement, opening?: PickerOpening) => void;
     };
@@ -452,7 +452,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
         actions: {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
-            choose: (key: string, message: TimelineMessage): void => {
+            choose: (key: MessageMenuKey, message: TimelineMessage): void => {
                 if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "pin" || key === "unpin") {
                     place.request({ kind: key, message });
                     return;

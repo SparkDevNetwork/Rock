@@ -220,7 +220,7 @@ img.chat-tool-glyph {
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { useActionBars, useColumnActionBar } from "../composables/useActionBar.partial";
-    import { isGroupStart, messageMenu, MessageMenuContext } from "../composables/useMessageActions.partial";
+    import { isGroupStart, MenuEntry, messageMenu, MessageMenuContext, MessageMenuKey } from "../composables/useMessageActions.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { BoxLayer, ReactionFavorite, TimelineMessage } from "../types.partial";
 
@@ -312,7 +312,7 @@ img.chat-tool-glyph {
         (e: "replyInThread", message: TimelineMessage): void;
         (e: "quote", message: TimelineMessage): void;
         /** A menu entry chosen, by its key, about the message it was drawn for. */
-        (e: "choose", key: string, message: TimelineMessage): void;
+        (e: "choose", key: MessageMenuKey, message: TimelineMessage): void;
         (e: "react", message: TimelineMessage, code: string): void;
         (e: "openPicker", message: TimelineMessage, anchor: HTMLElement, opening: { offered: string[] }): void;
         (e: "holdChange", isHeld: boolean): void;
@@ -453,13 +453,10 @@ img.chat-tool-glyph {
      * The message's one menu, as the phone's sheet draws it too, each group set apart by a
      * separator. The bar is only offered on a room the reader has joined.
      */
-    const menuItems = computed((): MenuItem[] => {
-        const message = props.message;
-        if (!message) {
-            return [];
-        }
+    const menuEntries = computed((): MenuEntry[] => props.message ? messageMenu(props.message, props.menu) : []);
 
-        const entries = messageMenu(message, props.menu);
+    const menuItems = computed((): MenuItem[] => {
+        const entries = menuEntries.value;
         return entries.map((entry, index): MenuItem => ({
             key: entry.key,
             label: entry.label,
@@ -487,9 +484,11 @@ img.chat-tool-glyph {
         }
     }
 
+    /** The menu answers with the key drawn; the entry it names carries the key's closed type on. */
     function onMenuSelect(key: string): void {
-        if (props.message) {
-            emit("choose", key, props.message);
+        const entry = menuEntries.value.find(e => e.key === key);
+        if (props.message && entry) {
+            emit("choose", entry.key, props.message);
         }
     }
 

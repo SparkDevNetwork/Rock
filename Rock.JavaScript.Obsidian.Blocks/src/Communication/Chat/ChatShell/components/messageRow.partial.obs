@@ -455,7 +455,7 @@ img.chat-sheet-glyph {
     import { attachmentViewsKey } from "../composables/useAttachments.partial";
     import { ListItemAttrs, useRowKeys } from "../composables/useListKeys.partial";
     import { useLongPress } from "../composables/useLongPress.partial";
-    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, messageRowRequests } from "../composables/useMessageActions.partial";
+    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, MessageMenuKey, messageRowRequests } from "../composables/useMessageActions.partial";
     import { ThreadPlace, threadPlaceOf } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { blockedRunText, FeedLayout, RowPosition } from "../feedLayout.partial";
@@ -467,7 +467,7 @@ img.chat-sheet-glyph {
     // #region Types
 
     /** One of the phone sheet's items: a known action by its name, a server's by its place in the list. */
-    type SheetItem = { key: string, label: string, icon: string, isDanger?: boolean, isDisabled?: boolean, isSeparatorBefore?: boolean };
+    type SheetItem = { key: MessageMenuKey | "openLink" | "copyLink" | "savePhoto" | "reply" | "quote", label: string, icon: string, isDanger?: boolean, isDisabled?: boolean, isSeparatorBefore?: boolean };
 
     // #endregion Types
 
@@ -1064,7 +1064,7 @@ img.chat-sheet-glyph {
     }
 
     /** Runs an item as the bar would and closes the sheet; its handler moves focus where it leads. */
-    function chooseSheetItem(key: string): void {
+    function chooseSheetItem(key: SheetItem["key"]): void {
         const message = props.message;
         if (!message) {
             return;
