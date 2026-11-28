@@ -310,7 +310,8 @@ namespace Rock.Communication.Chat.Platform.Events
             public int MoreCount { get; set; }
 
             /// <summary>
-            /// The sentence that counts them, or empty where there are none.
+            /// The sentence that counts them, or empty where there are none. The template follows it
+            /// with a link to chat.
             /// </summary>
             public string More { get; set; }
 
@@ -911,7 +912,7 @@ namespace Rock.Communication.Chat.Platform.Events
                 Heading = "You have unread messages in chat",
                 MoreCount = payload.More,
                 More = payload.More > 0
-                    ? $"And {payload.More} more {Plural( payload.More, "conversation", "conversations" )}. Open chat to see them."
+                    ? $"And {payload.More} more {Plural( payload.More, "conversation", "conversations" )}."
                     : string.Empty,
                 SettingsLink = AddQuery( chatPageUrl, "ChatSettings=notifications" ),
                 ChatLink = chatPageUrl

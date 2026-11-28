@@ -26,22 +26,26 @@ namespace Rock.Migrations
         /// The email's body. The church may edit it; the merge fields are named in the job's own
         /// code. It carries no message text, only who wrote and where, and its faces are initials,
         /// never a photo. Rock orange stands in for the church's colour on the buttons and the
-        /// channel mark, since an email cannot read the theme.
+        /// channel mark, since an email cannot read the theme. The church's email header styles
+        /// every cell, heading and link: on a phone it stretches each cell to the whole width, and it
+        /// recolours links on hover and once visited. So the body pins those of its own inline with
+        /// !important, which beats a style sheet's !important, and Rock's shared header is left as
+        /// every other email of the church's uses it.
         /// </summary>
         internal const string MissedMessagesBody = @"{{ 'Global' | Attribute:'EmailHeader' }}
-<h1 style=""font-size:20px;line-height:1.3;margin:0 0 6px;"">{{ MissedChat.Heading | Escape }}</h1>
+<h1 style=""color:#0D1117 !important;font-size:20px;line-height:1.3;margin:0 0 6px;"">{{ MissedChat.Heading | Escape }}</h1>
 <p style=""color:#3D444D;margin:0 0 18px;"">{{ MissedChat.Lead | Escape }}</p>
 <table role=""presentation"" width=""100%"" cellpadding=""0"" cellspacing=""0"" border=""0"" style=""border-collapse:collapse;"">
 {% for row in MissedChat.Conversations %}
 {% if forloop.first %}{% assign line = '' %}{% else %}{% assign line = 'border-top:1px solid #E4E4EC;' %}{% endif %}
 <tr>
-<td width=""52"" valign=""middle"" style=""padding:14px 12px 14px 0;{{ line }}"">
+<td width=""40"" valign=""middle"" style=""width:40px !important;padding:14px 12px 14px 0;{{ line }}"">
 {% if row.FaceKind == 'channel' %}
 <div style=""width:40px;height:40px;line-height:40px;border-radius:11px;background:#FDECE0;color:#7A3608;font-weight:700;font-size:18px;text-align:center;"">#</div>
 {% elsif row.FaceKind == 'pair' %}
 <table role=""presentation"" width=""40"" cellpadding=""0"" cellspacing=""0"" border=""0"">
 {% for face in row.Faces %}
-<tr><td align=""{% if forloop.first %}left{% else %}right{% endif %}""><div style=""width:24px;height:24px;line-height:24px;border-radius:50%;background:{{ face.Background }};color:{{ face.Color }};font-weight:700;font-size:12px;text-align:center;"">{{ face.Initials | Escape }}</div></td></tr>
+<tr><td align=""{% if forloop.first %}left{% else %}right{% endif %}"" style=""width:auto !important;""><div style=""width:24px;height:24px;line-height:24px;border-radius:50%;background:{{ face.Background }};color:{{ face.Color }};font-weight:700;font-size:12px;text-align:center;"">{{ face.Initials | Escape }}</div></td></tr>
 {% endfor %}
 </table>
 {% else %}
@@ -50,20 +54,20 @@ namespace Rock.Migrations
 {% endfor %}
 {% endif %}
 </td>
-<td valign=""middle"" style=""padding:14px 0;{{ line }}"">
+<td valign=""middle"" style=""width:auto !important;padding:14px 0;{{ line }}"">
 <div style=""font-weight:600;font-size:15px;color:#0D1117;"">{{ row.Title | Escape }}</div>
 <div style=""font-size:13px;color:#66667E;"">{% if row.Label != '' %}<span style=""color:#7A3608;font-weight:600;"">{{ row.Label | Escape }}</span>{% if row.Detail != '' %} &middot; {% endif %}{% endif %}{{ row.Detail | Escape }}</div>
 </td>
-<td align=""right"" valign=""middle"" style=""padding:14px 0 14px 12px;{{ line }}"">
-<a href=""{{ row.Link | Escape }}"" style=""display:inline-block;background:#CD4B00;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:9px 16px;border-radius:8px;"">Open</a>
+<td align=""right"" valign=""middle"" style=""width:1% !important;white-space:nowrap;padding:14px 0 14px 12px;{{ line }}"">
+<a href=""{{ row.Link | Escape }}"" style=""display:inline-block;background:#CD4B00;color:#ffffff !important;text-decoration:none !important;font-weight:600;font-size:14px;padding:9px 16px;border-radius:8px;"">Open</a>
 </td>
 </tr>
 {% endfor %}
 </table>
 {% if MissedChat.MoreCount > 0 %}
-<p style=""color:#66667E;font-size:13px;margin:0;padding-top:12px;border-top:1px solid #E4E4EC;"">{{ MissedChat.More | Escape }}</p>
+<p style=""color:#66667E;font-size:13px;margin:0;padding-top:12px;border-top:1px solid #E4E4EC;"">{{ MissedChat.More | Escape }} <a href=""{{ MissedChat.ChatLink | Escape }}"" style=""color:#7A3608 !important;text-decoration:underline !important;"">Open chat to see them.</a></p>
 {% endif %}
-<p style=""color:#66667E;font-size:12.5px;margin:18px 0 0;padding-top:18px;border-top:1px solid #E4E4EC;"">You got this because you were away from chat. Replies to this email do not reach chat. <a href=""{{ MissedChat.SettingsLink | Escape }}"" style=""color:#7A3608;"">Turn these emails off in Chat settings</a>.</p>
+<p style=""color:#66667E;font-size:12.5px;margin:18px 0 0;padding-top:18px;border-top:1px solid #E4E4EC;"">You got this because you were away from chat. Replies to this email do not reach chat. <a href=""{{ MissedChat.SettingsLink | Escape }}"" style=""color:#7A3608 !important;text-decoration:underline !important;"">Turn these emails off in Chat settings</a>.</p>
 {{ 'Global' | Attribute:'EmailFooter' }}";
 
         /// <summary>
