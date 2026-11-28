@@ -771,6 +771,11 @@ describe("the message menu", () => {
         expect(offersPin(message(42, { blocks: [{ type: "section", text: "Hi" }] }))).toBe(false);
     });
 
+    // The platform refuses a pin on any message that carries blocks, an empty list too.
+    test("a message with an empty list of blocks is not pinnable either", () => {
+        expect(messageMenu(message(42, { blocks: [] }), leader).some(entry => entry.key === "pin")).toBe(false);
+    });
+
     test("a room the reader has not joined offers nothing", () => {
         expect(messageMenu(message(42), { ...leader, isJoined: false })).toEqual([]);
     });
