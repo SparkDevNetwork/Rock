@@ -134,6 +134,18 @@ describe("the text field", () => {
         expect(wrapper.get("[data-testid='chips']").text()).toBe("Ann");
     });
 
+    test("holds a screen's own control at its end, inside the box after the input and the close, such as an Add", () => {
+        wrapper = mount(Field, {
+            props: { modelValue: "easter", clearable: true },
+            slots: { end: "<button type='button' data-testid='add'>Add</button>" }
+        });
+
+        const box = wrapper.get(".chat-fld-box");
+        const parts = Array.from(box.element.children);
+        expect(parts.map(part => part.tagName)).toEqual(["INPUT", "BUTTON", "BUTTON"]);
+        expect(parts[2]).toBe(wrapper.get("[data-testid='add']").element);
+    });
+
     test("focuses its input when asked", () => {
         draw();
         (wrapper!.vm as unknown as { focus: () => void }).focus();

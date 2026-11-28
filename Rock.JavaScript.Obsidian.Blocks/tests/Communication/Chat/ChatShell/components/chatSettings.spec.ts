@@ -1170,6 +1170,16 @@ describe("the Highlight words page", () => {
         expect(w.emitted("notify")).toHaveLength(1);
     });
 
+    test("Add sits inside the field's box at its end, the small brand button, as the details' rename row holds its Save", async () => {
+        const w = mountSettings({ notify });
+        await openNotifyPage(w, "words-row");
+
+        const add = w.findAllComponents(Button).find(button => button.attributes("data-testid") === "word-add")!;
+        expect(add.element.closest(".chat-fld-box")).toBe(w.get("[data-testid='word-field'] .chat-fld-box").element);
+        expect(add.props("kind")).toBe("brand");
+        expect(add.props("size")).toBe("sm");
+    });
+
     test("with none, says so; at the limit the field is held and says how many", async () => {
         const empty = mountSettings({ notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(empty, "words-row");
