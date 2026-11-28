@@ -484,10 +484,13 @@
     "typing_interval_ms": 5000,
     "typing_min_show_ms": 1000,
     "directory_page_size": 50,
+    "highlight_words_max": 20,
     "attachment_max_bytes": 26214400,
     "attachment_max_files": 10,
     "presence_idle_seconds": 600,
-    "typing_first_after_ms": 700
+    "typing_first_after_ms": 700,
+    "highlight_word_max_length": 40,
+    "highlight_word_min_length": 2
   },
   "attachment_previews": {
     "gif": "GIF",
