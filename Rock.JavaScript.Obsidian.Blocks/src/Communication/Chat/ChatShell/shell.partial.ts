@@ -43,6 +43,7 @@ import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./compos
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createMentions, Mentions, MentionsDependencies } from "./composables/useMentions.partial";
+import { createSearch, Search } from "./composables/useSearch.partial";
 import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, Rooms } from "./composables/useRooms.partial";
 import { createProfile, PersonProfileResult, Profile, ProfileDependencies } from "./composables/useProfile.partial";
 import { createMembers, MemberDoors, Members } from "./composables/useMembers.partial";
@@ -278,6 +279,9 @@ export type ChatShell = {
 
     /** The @ picker's search, the mentions inbox and the header's dot. */
     mentions: Mentions;
+
+    /** Message search: its query, filters and pages, which outlive a room switch. */
+    search: Search;
 
     /** Browse channels, each open room's facts, Join, and a previewed room's sidebar row. */
     rooms: Rooms;
@@ -580,6 +584,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pins.stop();
         reactions.stop();
         mentions.stop();
+        search.stop();
         rooms.stop();
         profile.stop();
         members.stop();
@@ -818,6 +823,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         landInConversation: async (channelId, messageId) => options.mentionViews?.landInConversation(channelId, messageId) ?? "stop",
         openThread: async (channelId, rootId, messageId) => options.mentionViews?.openThread(channelId, rootId, messageId),
         toast: notice => options.notify?.(notice),
+        mask: message => blocks.mask(message)
+    });
+
+    const search = createSearch({
+        call,
         mask: message => blocks.mask(message)
     });
 
@@ -1224,7 +1234,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const live = createShellLive({
         state,
-        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence },
+        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence },
         call,
         report,
         thrown,
@@ -1269,6 +1279,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         messageActions,
         reactions,
         mentions,
+        search,
         rooms,
         profile,
         roomKindOf,
@@ -1486,6 +1497,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             pins.stop();
             reactions.stop();
             mentions.stop();
+            search.stop();
             rooms.stop();
             profile.stop();
             members.stop();

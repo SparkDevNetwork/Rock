@@ -275,6 +275,7 @@
                                 :maxOthers="shell.state.limits.dm_max_others"
                                 :chosen="shell.directMessages.chosen"
                                 :search="shell.directMessages.search"
+                                :suggestedPeople="recentPeopleShown"
                                 :lookup="shell.directMessages.lookup"
                                 :foundTitle="foundTitle"
                                 :recent="shell.directMessages.recent"
@@ -929,7 +930,7 @@
     import ChatSettings from "./ChatShell/components/chatSettings.partial.obs";
     import Composer from "./ChatShell/components/composer.partial.obs";
     import ConversationDetails from "./ChatShell/components/conversationDetails.partial.obs";
-    import { DirectMessageDraft } from "./ChatShell/composables/useDirectMessage.partial";
+    import { DirectMessageDraft, recentPeople } from "./ChatShell/composables/useDirectMessage.partial";
     import MentionsPanel from "./ChatShell/components/mentionsPanel.partial.obs";
     import PinsPanel from "./ChatShell/components/pinsPanel.partial.obs";
     import { canPinIn } from "./ChatShell/composables/useMessageActions.partial";
@@ -1196,6 +1197,15 @@
     // What the whole session shares, read by any part however deep: whether the chat is at a
     // phone's width, who is signed in (replaced when a birthdate answer lets a new session in), the
     // church, and the emoji and mention sources.
+    /**
+     * New message's Recent, read from the sidebar's rows as they change, so a block or a person
+     * chosen takes them out at once.
+     */
+    const recentPeopleShown = computed(() => recentPeople(
+        shell.value.channels.rows,
+        guid => shell.value.blocks.isBlocked(guid),
+        shell.value.directMessages.chosen.map(person => person.person_alias_guid)));
+
     provideChatSession({
         isPhone,
         me: computed(() => ({ personAliasGuid: personAliasGuid.value, name: personName.value, photoUrl: personPhotoUrl.value })),
@@ -1206,7 +1216,9 @@
         // her highlight words, which the feed marks and the notify choices name
         highlightWords: computed(() => shell.value.prefs.state.notify.highlight_words),
         // who may pin in any channel they have joined, which a message's menu offers
-        isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator)
+        isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator),
+        // the church's campuses by name, which name a person's campus wherever people are listed
+        campusNames: computed(() => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])))
     });
 
     /**

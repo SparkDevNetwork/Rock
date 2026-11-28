@@ -55,7 +55,7 @@ export type ShellLiveDependencies = {
     state: ShellState;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -124,7 +124,7 @@ export type ShellLive = {
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, closeActive, mark, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
+    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -403,6 +403,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         timelines.remask(added);
         threads.remask();
         mentions.remask();
+        search.remask();
         directMessages.remask();
         messageActions.remask();
         pins.remask();

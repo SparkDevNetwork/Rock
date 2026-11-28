@@ -46,6 +46,7 @@
                           :count="count"
                           :retry="retrySearch"
                           :campusNames="campusNames"
+                          :suggestions="suggestedPeople.length > 0 ? { heading: 'Recent', people: suggestedPeople } : null"
                           prefix="nd"
                           labelTestId="nd-to-label"
                           inputTestId="nd-to-input"
@@ -495,6 +496,15 @@
         chosen: {
             type: Array as PropType<PersonRow[]>,
             required: true
+        },
+
+        /**
+         * Recent: the people of the newest two-person conversations, offered while To: is empty;
+         * none by default.
+         */
+        suggestedPeople: {
+            type: Array as PropType<PersonRow[]>,
+            default: () => []
         },
 
         /** The people search: the platform lists only people the person may message. */

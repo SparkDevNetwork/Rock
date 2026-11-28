@@ -1135,3 +1135,25 @@ describe("online status", () => {
         expect(badgesIn(w.element)).toHaveLength(to === statusCarl ? 0 : 1);
     });
 });
+
+describe("Recent", () => {
+    test("shows the people handed in under Recent while To: is focused and empty, and gives way to a name typed", async () => {
+        const w = mountView({ suggestedPeople: [person(1, "Anna", "Reyes"), person(2, "Sam", "Ortiz")] });
+        field(w).focus();
+        await settle();
+
+        expect(w.get("[data-testid='nd-suggestions-heading']").text()).toBe("Recent");
+        expect(w.findAll("[data-testid='nd-option'] b").map(b => b.text())).toEqual(["Anna Reyes", "Sam Ortiz"]);
+
+        await typeName(w, "zz");
+        expect(w.find("[data-testid='nd-suggestions-heading']").exists()).toBe(false);
+    });
+
+    test("with no one to suggest, an empty To: opens no list, as before", async () => {
+        const w = mountView();
+        field(w).focus();
+        await settle();
+
+        expect(w.find("[data-testid='nd-suggestions']").exists()).toBe(false);
+    });
+});
