@@ -116,17 +116,15 @@
 
         <template #pages>
             <SurfacePage :isOpen="isSoundsOpen" title="Sounds" @back="isSoundsOpen = false">
-                <!-- The page plays a sound only when this browser's push hands it one. -->
-                <SettingGroup v-if="push !== 'on'" ariaLabel="Sounds need notifications" class="chat-ms-info" data-testid="sounds-info">
-                    <SettingRow icon="info" title="Sounds play when this browser's notifications are on.">
-                        <Button v-if="push === 'offered' || isPushTurningOn"
-                                kind="brand"
+                <InlineNotice v-if="push !== 'on'" class="chat-ms-info" :note="soundsNeedPush" data-testid="sounds-info">
+                    <template v-if="push === 'offered' || isPushTurningOn" #end>
+                        <Button kind="brand"
                                 size="sm"
                                 :busy="isPushTurningOn"
                                 aria-label="Turn on notifications for this browser"
                                 @click="emit('pushOn')">Turn on</Button>
-                    </SettingRow>
-                </SettingGroup>
+                    </template>
+                </InlineNotice>
                 <SettingGroup ariaLabel="Sounds">
                     <template v-for="sound in sounds" :key="sound.key">
                         <SettingSwitch :name="sound.key"
@@ -136,7 +134,6 @@
                                        :isOn="notify[sound.key]"
                                        :note="notifyNotes[sound.key] ?? null"
                                        @toggle="emit('notify', sound.key, $event)" />
-                        <!-- Its volume rides under it only while it plays. -->
                         <SettingRow v-if="notify[sound.key]" :note="notifyNotes[sound.volume] ?? null" :data-testid="`volume-${sound.kind}`">
                             <template #text>
                                 <Volume :value="notify[sound.volume]" :label="`${sound.title} volume`" @change="emit('notify', sound.volume, $event)" />
@@ -298,14 +295,10 @@
     color: var(--chat-muted);
 }
 
-/* The Sounds page's lead row says what is missing, in the info tint a note uses. */
+/* The Sounds page's lead note, set apart from the group under it. */
 .chat-ms-info {
-    margin-bottom: 16px;
-    --chat-sg-fill: var(--chat-info-soft);
-}
-
-.chat-ms-info :deep(.chat-sg-ic) {
-    color: var(--chat-info-ink);
+    display: flex;
+    margin: 0 2px 16px;
 }
 
 .chat-ms-lead,
@@ -500,7 +493,13 @@
     /** The word being typed into Add a word or phrase. */
     const wordDraft = ref("");
 
-    /** The two sounds, each with its switch, its volume and the chime it plays. */
+    /**
+     * Leads the Sounds page while this browser's push is not on, since the page plays a sound
+     * only when push hands it one, with Turn on where the browser can still be asked.
+     */
+    const soundsNeedPush: Note = { kind: "info", text: "Sounds play when this browser's notifications are on." };
+
+    /** The two sounds, each with its switch, and while it is on, its volume and Play on a row under it. */
     const sounds = [
         { key: "message_sound", volume: "message_volume", kind: "message", icon: "bell", title: "Messages", description: null },
         { key: "mention_sound", volume: "mention_volume", kind: "mention", icon: "at", title: "Mentions and direct messages", description: "Also your highlight words" }
