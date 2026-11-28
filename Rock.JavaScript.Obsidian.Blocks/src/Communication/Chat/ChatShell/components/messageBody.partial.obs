@@ -102,9 +102,10 @@ button.chat-mn {
 
 /*
     The host a link opens where its words do not show it, after them and outside the link, so the
-    words cannot hide where it goes, on a phone too, where no address shows before a tap. It is its own style because
-    nothing a sender types draws it: the quote's second text colour, which holds on every bubble,
-    at the code's size, with no underline. A host longer than the line breaks anywhere.
+    words cannot hide where it goes, on a phone too, where no address shows before a tap. It is its
+    own style because nothing a sender types draws it: the quote's second text colour, which holds
+    on every bubble, at the code's size, with no underline. A host longer than the line breaks
+    anywhere.
 */
 .chat-lnk-host {
     margin-inline-start: 0.25em;
@@ -396,6 +397,13 @@ button.chat-mn {
     const lineKinds: readonly LineKind[] = ["quote", "bullet", "ordered"];
 
     /**
+     * The embeddings, overrides and isolates a link's words may never hold: a link and its host
+     * are isolated as one pair, and a closer typed in the words would end that isolate early and
+     * lay the host out before the words.
+     */
+    const directionControls = /[‪-‮⁦-⁩]/;
+
+    /**
      * Wraps what it holds in the given elements, outermost first, the value on a list's item; with
      * none it draws what it holds as it is. Its elements carry no look of their own.
      */
@@ -555,14 +563,16 @@ button.chat-mn {
         // bare link's words are its address; a labelled one's are the person's, whose whole
         // address is shown on a rest too.
         if (piece.type === "link" && isWebAddress(piece.url)) {
-            // an address the browser cannot read has no host to show, so it is not opened at all
+            // An address the browser cannot read has no host to show, and words holding a direction
+            // control would draw the host before them, so neither is opened at all. The server
+            // makes no such link; stored history and a hostile piece meet the same rule here.
             const address = readAddress(piece.url);
-            if (!address) {
+            if (!address || directionControls.test(text)) {
                 return { ...marked(piece, true), kind: "text", text };
             }
 
             if (text === piece.url) {
-                return { ...marked(piece, false), kind: "link", text: linkText(text), url: piece.url, host: bareHost(text, address), isWrapped: true };
+                return { ...marked(piece, false), kind: "link", text: labelText(linkText(text)), url: piece.url, host: bareHost(text, address), isWrapped: true };
             }
 
             return { ...marked(piece, false), kind: "link", text: labelText(text), url: piece.url, isLabelled: true, host: labelHost(text, address), isWrapped: true };
@@ -659,11 +669,13 @@ button.chat-mn {
     }
 
     /**
-     * A label as drawn: a run of blanks in it is one space, so blanks typed to pad the label over
-     * many lines can never push its host far below its words.
+     * A link's words as drawn, a label's or a bare address's: a run of blanks in them is one space,
+     * so blanks typed to pad the words over many lines can never push the host far below them. A
+     * joiner, a grapheme joiner or a variation selector between blanks draws nothing, so it does
+     * not break the run.
      */
     function labelText(label: string): string {
-        return label.replace(/[\s⠀ㅤﾠᅟᅠ]{2,}/g, " ");
+        return label.replace(/[\s⠀ㅤﾠᅟᅠ][\s⠀ㅤﾠᅟᅠ‍͏︀-️]*[\s⠀ㅤﾠᅟᅠ]/g, " ");
     }
 
     /**
