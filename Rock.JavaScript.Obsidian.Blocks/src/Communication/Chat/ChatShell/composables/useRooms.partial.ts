@@ -1033,10 +1033,11 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         },
 
         isPreviewGated: (channelId: string): boolean => {
-            // The private list answers not_member for a room the person may not post in for want
-            // of a leader's add; read before, on the row or by a Read this session, it is open.
+            // The private list answers not_member only for a room the person is not in, so the code
+            // alone says it waits for a leader's add; read before, on the row or by a Read this
+            // session, it is open.
             const row = state.directory.rows.find(r => r.channel_id === channelId);
-            return !!row && !row.is_member && row.can_post_code === "authz.not_member"
+            return !!row && row.can_post_code === "authz.not_member"
                 && !row.admin_read_at && !(channelId in state.adminReads);
         },
 
