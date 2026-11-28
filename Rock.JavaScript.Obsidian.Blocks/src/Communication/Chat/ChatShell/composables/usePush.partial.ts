@@ -37,6 +37,10 @@
 // Turn on whatever that timing, since the person came to the setting themselves. Turn off takes
 // the device out and is remembered as their choice; an unregister that fails keeps the cookie, so
 // the next load asks again.
+//
+// Push owns this browser's alerts, so it owns their sound too: the page's player for two
+// synthesized chimes, which the push worker hands each push that is not on screen. A browser lets
+// a page play only after a press in it, so a push before then keeps the system's own sound.
 import { ChatSettings } from "./useSession.partial";
 import { CallResult } from "../platformCall.partial";
 import { failedWords } from "../errors.partial";
