@@ -131,6 +131,14 @@ export type Search = {
     stop: () => void;
 };
 
+/** One search as the platform is asked it, before the cursor and page size each page adds. */
+type SearchAsk = {
+    p_query: string;
+    p_channel_id: string | null;
+    p_from: string | null;
+    p_since: string | null;
+};
+
 // #endregion Types
 
 /** The page size the platform's contract gives search (search_page_size). */
@@ -220,6 +228,13 @@ export function createSearch(dependencies: SearchDependencies): Search {
     let generation = 0;
     let isStopped = false;
 
+    /**
+     * The ask whose answer is on screen. Load more continues it rather than the live words and
+     * filters, which may have changed without a new answer landing (the field emptied, a new
+     * search that failed), and its date window was fixed when its first page was asked.
+     */
+    let shownAsk: SearchAsk | null = null;
+
     /** Writes a page's rows through the mask, a blocked sender's rows dropped. */
     function shown(values: unknown[]): SearchResult[] {
         return values
@@ -229,13 +244,20 @@ export function createSearch(dependencies: SearchDependencies): Search {
             .filter(row => !row.message.blocked);
     }
 
-    /** One page: the first for the words, or the one the cursor names. */
-    function ask(query: string, cursor: string | null): Promise<CallResult> {
-        return call("chat_search_messages", {
+    /** A new search for the words under the filters as they stand now. */
+    function askFor(query: string): SearchAsk {
+        return {
             p_query: query,
             p_channel_id: state.scope === "conversation" ? state.channelId : null,
             p_from: state.from?.person_alias_guid ?? null,
-            p_since: searchDateSince(state.date, now()),
+            p_since: searchDateSince(state.date, now())
+        };
+    }
+
+    /** One page of an ask: its first, or the one the cursor names. */
+    function send(searchAsk: SearchAsk, cursor: string | null): Promise<CallResult> {
+        return call("chat_search_messages", {
+            ...searchAsk,
             p_until: null,
             p_cursor: cursor,
             p_limit: searchPageSize
@@ -269,7 +291,8 @@ export function createSearch(dependencies: SearchDependencies): Search {
         state.isLoadingMore = false;
         state.currentId = null;
 
-        const result = await ask(query, null);
+        const searchAsk = askFor(query);
+        const result = await send(searchAsk, null);
         if (isStopped || thisAsk !== generation) {
             return;
         }
@@ -277,12 +300,14 @@ export function createSearch(dependencies: SearchDependencies): Search {
         state.isLoading = false;
         if (!result.ok) {
             // Excluded words alone are the only refusal a person can cause, and it is about the
-            // words, so the field says it; anything else is the list's.
+            // words, so the field says it; anything else is the list's, and the rows on screen
+            // stay with the ask that made them.
             if (result.error.code === "rpc.bad_request") {
                 state.fieldNote = "Add a word to look for.";
                 state.rows = [];
                 state.hasMore = false;
                 state.cursor = null;
+                shownAsk = null;
             }
             else {
                 state.error = result.error;
@@ -292,15 +317,21 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         const values = Array.isArray(page.results) ? page.results : [];
+        shownAsk = searchAsk;
         state.rooms = {};
         state.rows = shown(values);
         takePage(page, values.length);
     }
 
-    /** Runs the search on screen again under changed filters; before any has run, nothing is asked. */
+    /**
+     * Runs the search again under changed filters: the words in the field, or the last words run
+     * when the field holds too few to search, so a filter never changes its chip but not the rows.
+     * Before any search has run, nothing is asked.
+     */
     function rerun(): Promise<void> {
-        const query = state.query.trim();
-        return state.ranQuery !== null && query.length >= searchQueryMin ? runQuery(query) : Promise.resolve();
+        const typed = state.query.trim();
+        const query = typed.length >= searchQueryMin ? typed : state.ranQuery;
+        return state.ranQuery !== null && query !== null ? runQuery(query) : Promise.resolve();
     }
 
     return {
@@ -308,6 +339,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         begin: (options): Promise<void> => {
             generation++;
+            shownAsk = null;
             Object.assign(state, {
                 query: options.query ?? "",
                 ranQuery: null,
@@ -378,16 +410,16 @@ export function createSearch(dependencies: SearchDependencies): Search {
         },
 
         loadMore: async (): Promise<void> => {
-            const query = state.ranQuery;
+            const searchAsk = shownAsk;
             const cursor = state.cursor;
-            if (isStopped || query === null || !cursor || state.isLoading || state.isLoadingMore) {
+            if (isStopped || searchAsk === null || !cursor || state.isLoading || state.isLoadingMore) {
                 return;
             }
 
             const thisAsk = generation;
             state.isLoadingMore = true;
             state.moreError = null;
-            const result = await ask(query, cursor);
+            const result = await send(searchAsk, cursor);
             if (isStopped || thisAsk !== generation) {
                 return;
             }
