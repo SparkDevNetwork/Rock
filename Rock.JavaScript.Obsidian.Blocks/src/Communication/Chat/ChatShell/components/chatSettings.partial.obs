@@ -146,16 +146,19 @@
 
             <SurfacePage :isOpen="isWordsOpen" title="Highlight words" @back="isWordsOpen = false">
                 <p class="chat-ms-lead" data-testid="words-lead">A message with one of these words notifies you like a mention, except in a conversation set to Off. Case is ignored; whole words only.</p>
-                <div class="chat-ms-add" data-testid="word-field">
+                <!-- Add sits inside the field at its end, as the details' rename row holds its Save. -->
+                <div data-testid="word-field">
                     <Field v-model="wordDraft"
-                           class="chat-ms-add-field"
                            placeholder="Add a word or phrase"
                            aria-label="Add a highlight word"
                            :maxlength="String(wordMaxLength)"
                            :disabled="isWordsFull || undefined"
                            :helper="isWordsFull ? `${wordMaxCount} of ${wordMaxCount} words` : ''"
-                           @keydown.enter.prevent="onAddWord" />
-                    <Button kind="brand" :disabled="isWordsFull" data-testid="word-add" @click="onAddWord">Add</Button>
+                           @keydown.enter.prevent="onAddWord">
+                        <template #end>
+                            <Button kind="brand" size="sm" :disabled="isWordsFull" data-testid="word-add" @click="onAddWord">Add</Button>
+                        </template>
+                    </Field>
                 </div>
                 <InlineNotice v-if="notifyNotes.highlight_words" class="chat-ms-cap" :note="notifyNotes.highlight_words" data-testid="words-error" />
                 <p v-if="notify.highlight_words.length === 0" class="chat-ms-empty" data-testid="words-empty">No highlight words yet.</p>
@@ -314,18 +317,6 @@
 /* The empty line stands off the field by a group's 16px, as the list it stands in for would. */
 .chat-ms-empty {
     margin-top: 16px;
-}
-
-/* The field and its Add, side by side, the field taking the room; the list's group sets the gap under it. */
-.chat-ms-add {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-}
-
-.chat-ms-add-field {
-    flex: 1;
-    min-width: 0;
 }
 </style>
 

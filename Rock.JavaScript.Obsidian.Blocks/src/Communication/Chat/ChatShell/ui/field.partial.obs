@@ -20,6 +20,8 @@
                         size="sm"
                         :label="clearLabel"
                         @click="onClear" />
+            <!-- A screen's own control at the end, such as an Add, in the box's 6px end the close also keeps. -->
+            <slot name="end"></slot>
         </component>
         <p v-if="helper" :id="helperId" class="chat-fld-helper">{{ helper }}</p>
     </div>
