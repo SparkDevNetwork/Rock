@@ -92,6 +92,19 @@
 
     // #region Types
 
+    /**
+     * A format a shortcut or a toolbar asks for: four marks typed around the selection, three
+     * typed at the start of each line, and fences around whole lines.
+     */
+    export type FormatKind = "bold" | "italic" | "strike" | "code" | "codeBlock" | "quote" | "bullet" | "numbered";
+
+    /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
+    type FormatEdit = {
+        text: string;
+        start: number;
+        end: number;
+    };
+
     /** An @ query at the caret: the word typed after the @, and where the @ and the word sit. */
     type MentionQuery = {
         query: string;
@@ -189,6 +202,29 @@
      */
     let lastRange: Range | null = null;
 
+    /**
+     * The markers each mark is typed with, the server's own: the first is what a format types, and
+     * any is read as wrapped, the longest first. A line format's marker is typed with its space.
+     */
+    const markMarkers: Readonly<Record<string, readonly string[]>> = {
+        bold: ["*", "**"],
+        italic: ["_"],
+        strike: ["~", "~~"],
+        code: ["`"]
+    };
+
+    /** A line already formatted, by its kind's marker, and any line format's marker. */
+    const linePatterns: Readonly<Record<string, RegExp>> = {
+        quote: /^> /,
+        bullet: /^[-*] /,
+        numbered: /^\d{1,9}\. /
+    };
+    const anyLinePattern = /^(?:> |[-*] |\d{1,9}\. )/;
+
+    /** A fence line: three backticks and a language, or three alone to close. */
+    const openingFence = /^```[a-z0-9+#-]*\s*$/i;
+    const closingFence = /^```\s*$/;
+
     /** Every chip's name this editor has drawn, by its guid in lower case or "all", so a pasted token can be drawn again. */
     const drawnNames = new Map<string, string>();
 
@@ -221,8 +257,12 @@
             event.preventDefault();
             emit("upWhenEmpty");
         }
+        else if ((event.ctrlKey || event.metaKey) && !event.altKey && formatForKey(event)) {
+            event.preventDefault();
+            applyFormat(formatForKey(event) as FormatKind);
+        }
         else if ((event.ctrlKey || event.metaKey) && /^[biu]$/i.test(event.key)) {
-            // The wire is plain text, so bold, italic and underline would show what never sends.
+            // The wire is plain text, so the browser's own bold, italic and underline would show what never sends.
             event.preventDefault();
         }
         else if (event.key === "Backspace" || event.key === "Delete") {
@@ -353,6 +393,248 @@
             placeCaretAfter(element, last);
         }
         changed();
+    }
+
+    /**
+     * Makes a format's edit to the box's text, at the selection, or where the caret last was when
+     * focus has gone to a toolbar. The edit is the box's own plain text, never a browser command:
+     * the markers are typed as the server reads them, the box is drawn again from the new text,
+     * its chips kept, and the selection placed on what was formatted.
+     */
+    function applyFormat(kind: FormatKind): void {
+        const element = editorElement.value;
+        if (!element || props.isDisabled || !(kind in markMarkers || kind in linePatterns || kind === "codeBlock")) {
+            return;
+        }
+
+        const text = getText();
+        const range = caretRange(element);
+        const start = Math.min(offsetOf(element, range.startContainer, range.startOffset, false), text.length);
+        const end = range.collapsed ? start : Math.min(offsetOf(element, range.endContainer, range.endOffset, true), text.length);
+
+        let edit: FormatEdit | null;
+        if (kind in markMarkers) {
+            edit = wrapped(text, start, end, markMarkers[kind]);
+        }
+        else if (kind === "codeBlock") {
+            edit = fenced(text, start, end);
+        }
+        else {
+            edit = prefixed(text, start, end, kind);
+        }
+
+        if (!edit) {
+            return;
+        }
+
+        element.replaceChildren(...nodesFor(edit.text, pasteNames()));
+        const selected = document.createRange();
+        selected.setStart(...pointAt(element, edit.start));
+        selected.setEnd(...pointAt(element, edit.end));
+        placeCaret(element, selected);
+        changed();
+    }
+
+    /** The format a shortcut asks for: a letter as typed, a line format by the key's place, so every layout works. */
+    function formatForKey(event: KeyboardEvent): FormatKind | null {
+        const letter = event.key.toLowerCase();
+        if (!event.shiftKey) {
+            return letter === "b" ? "bold" : letter === "i" ? "italic" : letter === "e" ? "code" : null;
+        }
+
+        if (letter === "x") {
+            return "strike";
+        }
+
+        if (letter === "e") {
+            return "codeBlock";
+        }
+
+        return event.code === "Digit7" ? "numbered" : event.code === "Digit8" ? "bullet" : event.code === "Digit9" ? "quote" : null;
+    }
+
+    /**
+     * A mark around the selection, each line's words wrapped on their own, since the server reads a
+     * mark within a line; edge white space stays outside, where a marker would not be read. A
+     * selection already wrapped, inside or just outside it, is unwrapped. With nothing selected,
+     * the pair goes in with the caret between.
+     */
+    function wrapped(text: string, from: number, to: number, markers: readonly string[]): FormatEdit | null {
+        const marker = markers[0];
+        if (from === to) {
+            return { text: text.slice(0, from) + marker + marker + text.slice(to), start: from + marker.length, end: from + marker.length };
+        }
+
+        let start = from;
+        let end = to;
+        while (start < end && /\s/.test(text[start])) {
+            start++;
+        }
+        while (end > start && /\s/.test(text[end - 1])) {
+            end--;
+        }
+        if (start === end) {
+            return null;
+        }
+
+        const lines = text.slice(start, end).split("\n");
+        const longestFirst = [...markers].sort((a, b) => b.length - a.length);
+        const wrapperOf = (words: string): string | undefined => longestFirst.find(each => words.length > each.length * 2 && words.startsWith(each) && words.endsWith(each));
+
+        // wrapped just outside the selection, on one line
+        const outside = lines.length === 1 ? longestFirst.find(each => text.slice(start - each.length, start) === each && text.slice(end, end + each.length) === each) : undefined;
+        if (outside && !wrapperOf(lines[0])) {
+            return { text: text.slice(0, start - outside.length) + lines[0] + text.slice(end + outside.length), start: start - outside.length, end: end - outside.length };
+        }
+
+        const isUnwrapping = lines.every(line => !line.trim() || !!wrapperOf(line.trim()));
+        let isFirstWrapped = false;
+        let isLastWrapped = false;
+        const out = lines.map((line, index) => {
+            const words = line.trim();
+            if (!words) {
+                return line;
+            }
+
+            const lead = line.slice(0, line.length - line.trimStart().length);
+            const tail = line.slice(lead.length + words.length);
+            const wrapper = wrapperOf(words);
+            let made = words;
+            if (isUnwrapping && wrapper) {
+                made = words.slice(wrapper.length, -wrapper.length);
+            }
+            else if (!wrapper) {
+                made = marker + words + marker;
+                isFirstWrapped = isFirstWrapped || index === 0;
+                isLastWrapped = index === lines.length - 1;
+            }
+
+            return lead + made + tail;
+        }).join("\n");
+
+        return {
+            text: text.slice(0, start) + out + text.slice(end),
+            start: start + (isFirstWrapped ? marker.length : 0),
+            end: start + out.length - (isLastWrapped ? marker.length : 0)
+        };
+    }
+
+    /** Where the lines a selection touches start and end; a selection ending at a line's start leaves that line out. */
+    function lineBounds(text: string, start: number, end: number): [number, number] {
+        const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+        const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
+        const lineEnd = text.indexOf("\n", last);
+        return [lineStart, lineEnd < 0 ? text.length : lineEnd];
+    }
+
+    /**
+     * A line format at the start of each line the selection touches, or of the caret's line; blank
+     * lines among them are left. When every line already has it, again takes it off. A line of
+     * another line format changes to this one; a numbered list counts up from 1.
+     */
+    function prefixed(text: string, start: number, end: number, kind: FormatKind): FormatEdit {
+        const [lineStart, lineEnd] = lineBounds(text, start, end);
+        const lines = text.slice(lineStart, lineEnd).split("\n");
+        const pattern = linePatterns[kind];
+        const hasWords = lines.some(line => line.trim() !== "");
+        const isRemoving = lines.every(line => (hasWords && !line.trim()) || pattern.test(line));
+
+        let number = 0;
+        const out = lines.map(line => {
+            if (isRemoving) {
+                return line.replace(pattern, "");
+            }
+
+            if ((hasWords && !line.trim()) || pattern.test(line)) {
+                return line;
+            }
+
+            number++;
+            const marker = kind === "quote" ? "> " : kind === "bullet" ? "- " : `${number}. `;
+            return marker + line.replace(anyLinePattern, "");
+        });
+
+        const made = out.join("\n");
+        if (start === end) {
+            const caret = Math.max(lineStart, start + out[0].length - lines[0].length);
+            return { text: text.slice(0, lineStart) + made + text.slice(lineEnd), start: caret, end: caret };
+        }
+
+        return { text: text.slice(0, lineStart) + made + text.slice(lineEnd), start: lineStart, end: lineStart + made.length };
+    }
+
+    /**
+     * Fences on their own lines around the lines the selection touches, or the caret's line; the
+     * selection is then their text. Lines already fenced, by the lines around them or as their own
+     * first and last, lose their fences.
+     */
+    function fenced(text: string, start: number, end: number): FormatEdit {
+        const [lineStart, lineEnd] = lineBounds(text, start, end);
+        const region = text.slice(lineStart, lineEnd);
+        const lines = region.split("\n");
+
+        const previousStart = lineStart > 0 ? text.lastIndexOf("\n", lineStart - 2) + 1 : -1;
+        const previous = lineStart > 0 ? text.slice(previousStart, lineStart - 1) : null;
+        const nextEnd = lineEnd < text.length ? (text.indexOf("\n", lineEnd + 1) < 0 ? text.length : text.indexOf("\n", lineEnd + 1)) : -1;
+        const next = lineEnd < text.length ? text.slice(lineEnd + 1, nextEnd) : null;
+
+        if (previous !== null && next !== null && openingFence.test(previous) && closingFence.test(next)) {
+            return { text: text.slice(0, previousStart) + region + text.slice(nextEnd), start: previousStart, end: previousStart + region.length };
+        }
+
+        if (lines.length >= 2 && openingFence.test(lines[0]) && closingFence.test(lines[lines.length - 1])) {
+            const inner = lines.slice(1, -1).join("\n");
+            return { text: text.slice(0, lineStart) + inner + text.slice(lineEnd), start: lineStart, end: lineStart + inner.length };
+        }
+
+        return { text: `${text.slice(0, lineStart)}\`\`\`\n${region}\n\`\`\`${text.slice(lineEnd)}`, start: lineStart + 4, end: lineStart + 4 + region.length };
+    }
+
+    /**
+     * A point in the box as an offset in its wire text, a chip counted as its token. A point inside
+     * a chip counts as before it, or after it for a selection's end, since a chip is one unit.
+     */
+    function offsetOf(element: HTMLElement, node: Node, offset: number, isEnd: boolean): number {
+        const range = document.createRange();
+        range.setStart(element, 0);
+        const chip = (node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>("[data-token]");
+        if (chip && element.contains(chip)) {
+            if (isEnd) {
+                range.setEndAfter(chip);
+            }
+            else {
+                range.setEndBefore(chip);
+            }
+        }
+        else {
+            range.setEnd(node, offset);
+        }
+
+        return serialize(range.cloneContents(), false).length;
+    }
+
+    /** The point in the box, as drawn from a wire text, at an offset in that text. */
+    function pointAt(element: HTMLElement, offset: number): [Node, number] {
+        let left = offset;
+        const nodes = Array.from(element.childNodes);
+        for (let index = 0; index < nodes.length; index++) {
+            const node = nodes[index];
+            if (node.nodeType === Node.TEXT_NODE) {
+                const length = (node as Text).data.length;
+                if (left <= length) {
+                    return [node, left];
+                }
+                left -= length;
+            }
+            else {
+                if (left === 0) {
+                    return [element, index];
+                }
+                left -= node.nodeName === "BR" ? 1 : ((node as HTMLElement).dataset.token ?? "").length;
+            }
+        }
+
+        return [element, nodes.length];
     }
 
     /**
@@ -613,8 +895,7 @@
     }
 
     /** A wire text as the box's nodes: text, line breaks, and a chip for each named token. */
-    function nodesFor(text: string): Node[] {
-        const names = mentionNames();
+    function nodesFor(text: string, names: Map<string, string> = mentionNames()): Node[] {
         const nodes: Node[] = [];
         const pushText = (part: string): void => {
             part.split("\n").forEach((line, index) => {
@@ -831,5 +1112,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention });
+    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat });
 </script>

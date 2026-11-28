@@ -685,7 +685,8 @@ describe("applyFormat", () => {
     test("is how a toolbar asks for a format, and lands where the caret last was", async () => {
         const w = draw("a word b", null);
         selectRange(w, 2, 6);
-        // focus went to a toolbar button, which took the selection with it
+        // the browser tells the page of the selection, then focus goes to a toolbar button, which takes the selection with it
+        document.dispatchEvent(new Event("selectionchange"));
         window.getSelection()!.removeAllRanges();
 
         (w.vm as unknown as { applyFormat: (kind: string) => void }).applyFormat("strike");
