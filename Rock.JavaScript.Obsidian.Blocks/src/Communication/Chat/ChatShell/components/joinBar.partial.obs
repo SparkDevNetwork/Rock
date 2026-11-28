@@ -14,7 +14,10 @@
         <!--
             In Browse channels the bar is the preview's footer: one line of what the person can do,
             and the buttons at its end, Join channel where Open channel will stand once they are in.
+            A private channel a Chat Administrator is not in has nothing to join, so it draws its
+            lock before its words, and no button.
         -->
+        <span v-if="isAdminFooter" class="chat-joinfoot-mark" aria-hidden="true"><Icon name="lock" size="sm" /></span>
         <span class="chat-joinfoot-main">
             <template v-if="footer === 'confirmLeave'">
                 <b v-if="leaveError" :id="questionId" class="chat-joinfoot-err" data-testid="leave-error">{{ leaveError }}</b>
@@ -55,7 +58,7 @@
                     @click="emit('open')">Open channel</Button>
         </template>
         <!-- One button through Join and Joining, so focus stays on it while the door is out. -->
-        <Button v-else-if="footer !== 'pending' && footer !== 'refused'"
+        <Button v-else-if="footer !== 'pending' && footer !== 'refused' && !isAdminFooter"
                 ref="footerJoinButton"
                 kind="brand"
                 :busy="footer === 'joining'"
@@ -96,15 +99,16 @@
                  :class="{ 'is-pending': drawn === 'pending' }"
                  data-testid="join-bar"
                  :data-state="drawn">
-                <span class="chat-joinbar-mark"><Icon name="door" /></span>
+                <span class="chat-joinbar-mark"><Icon :name="drawn === 'adminReading' ? 'lock' : 'door'" /></span>
                 <span class="chat-joinbar-main">
                     <b data-testid="join-bar-title">{{ title }}</b>
                     <span v-if="drawn === 'pending'" data-testid="join-bar-text"><span class="chat-spinner"></span>Setting up, a few seconds</span>
+                    <span v-else-if="drawn === 'adminReading'" data-testid="join-bar-text">{{ adminReadingText }}</span>
                     <span v-else data-testid="join-bar-text">Join this channel to post and get notifications.</span>
                 </span>
 
                 <!-- One button through Join and Joining, so focus stays on it while the door is out. -->
-                <Button v-if="drawn !== 'pending'"
+                <Button v-if="drawn !== 'pending' && drawn !== 'adminReading'"
                         kind="brand"
                         :busy="drawn === 'joining'"
                         data-testid="join-channel"
@@ -236,6 +240,19 @@
 .chat-joinfoot.is-phone {
     padding: 10px 12px 12px;
 }
+
+/* A private channel's lock, in the tinted tile the preview's summary and Browse's head draw, at the footer's size. */
+.chat-joinfoot-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin-right: 2px;
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-row);
+}
 </style>
 
 <script setup lang="ts">
@@ -247,6 +264,7 @@
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import { leaveSentence, useLeaveQuestion } from "../composables/useLeaveQuestion.partial";
     import { JoinState, LeaveState } from "../composables/useRooms.partial";
+    import { dayLabel, timeLabel } from "../feedLayout.partial";
 
     const props = defineProps({
         /** The channel's name, written with no "#". */
@@ -280,6 +298,27 @@
         leave: {
             type: Object as PropType<LeaveState>,
             default: () => ({ kind: "idle" })
+        },
+
+        /**
+         * A private channel the person is not in, which only a Chat Administrator previews or
+         * opens: there is nothing to join, and the bar says how the room is read instead.
+         */
+        isPrivate: {
+            type: Boolean,
+            default: false
+        },
+
+        /** In the preview, whether the administrator's Read has opened the room; the conversation's place is only ever reached once it has. */
+        isRead: {
+            type: Boolean,
+            default: false
+        },
+
+        /** When the administrator first read the room, as the platform recorded it; null where it is not known. */
+        readAt: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -303,6 +342,9 @@
     const footerJoinButton = ref<InstanceType<typeof Button>>();
 
     const questionId = `chat-joinfoot-q-${newGuid()}`;
+
+    /** What the bar says of a private channel a Chat Administrator reads, in either place. */
+    const adminReadingTitle = "Reading as a Chat Administrator";
 
     // The details' question, asked in the footer's place; once the leave lands, the footer offers
     // Join channel again and focus that was in the question goes to it.
@@ -333,7 +375,12 @@
      * The bar's state. A Join the door could not reach says why and is offered again; a room
      * joined is the composer's place again, so the bar is gone before it would say so.
      */
-    const drawn = computed((): "preview" | "joining" | "pending" | "refused" | "failed" => {
+    const drawn = computed((): "preview" | "joining" | "pending" | "refused" | "failed" | "adminReading" => {
+        // A private room in the conversation's place is one an administrator reads: no Join applies.
+        if (props.isPrivate) {
+            return "adminReading";
+        }
+
         switch (props.state.kind) {
             case "joining":
             case "pending":
@@ -354,9 +401,31 @@
             case "refused":
                 return `You can't join ${props.name}`;
 
+            case "adminReading":
+                return adminReadingTitle;
+
             default:
                 return `You're previewing ${props.name}`;
         }
+    });
+
+    /** The preview's footer for a private channel the person is not in, before their Read or after it. */
+    const isAdminFooter = computed((): boolean => props.isPrivate && !props.isMember);
+
+    /**
+     * What reading as an administrator means, and since when where the time is known: a read room
+     * opened by its id has facts that carry none, so it says no date rather than guess one.
+     */
+    const adminReadingText = computed((): string => {
+        const words = "You're not in this channel, so you can't post.";
+        const at = props.readAt ? new Date(props.readAt) : null;
+        if (!at || Number.isNaN(at.getTime())) {
+            return words;
+        }
+
+        const day = dayLabel(at, new Date());
+        const when = day === "Today" || day === "Yesterday" ? day.toLowerCase() : `on ${day}`;
+        return `${words} First read ${when} at ${timeLabel(at)}.`;
     });
 
     /**
@@ -364,9 +433,13 @@
      * Leave, or the question Leave asks first. Pending is the bar's still, as the platform has not
      * taken the membership yet.
      */
-    const footer = computed((): "preview" | "joining" | "pending" | "refused" | "failed" | "member" | "confirmLeave" => {
+    const footer = computed((): "preview" | "joining" | "pending" | "refused" | "failed" | "member" | "confirmLeave" | "private" | "adminReading" => {
         if (isConfirmingLeave.value) {
             return "confirmLeave";
+        }
+
+        if (isAdminFooter.value) {
+            return props.isRead ? "adminReading" : "private";
         }
 
         return props.isMember && drawn.value !== "pending" ? "member" : drawn.value;
@@ -380,6 +453,12 @@
 
             case "refused":
                 return `You can't join ${props.name}`;
+
+            case "private":
+                return "Private channel";
+
+            case "adminReading":
+                return adminReadingTitle;
 
             default:
                 return "";
@@ -399,6 +478,12 @@
 
             case "member":
                 return props.state.kind === "joined" ? `You joined ${props.name}` : "You're a member";
+
+            case "private":
+                return "A leader adds people to this channel.";
+
+            case "adminReading":
+                return adminReadingText.value;
 
             default:
                 return "Join to post and get notifications";

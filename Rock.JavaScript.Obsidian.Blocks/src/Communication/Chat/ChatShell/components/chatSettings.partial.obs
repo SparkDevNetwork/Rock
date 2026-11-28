@@ -51,6 +51,46 @@
                         @click="isBlockedOpen = true" />
         </SettingGroup>
 
+        <!--
+            For a Chat Administrator alone: each administrator's first read of a private channel they
+            were not in, newest first, drawn as the Blocked people list draws a person, a page at a time.
+        -->
+        <template v-if="isChatAdministrator">
+            <SettingGroup label="Administrator reads" data-testid="settings-admin-reads">
+                <EmptyState v-if="adminReads.listState === 'failed'"
+                            tone="error"
+                            title="Couldn't load the administrators' reads."
+                            actionLabel="Try again"
+                            data-testid="admin-reads-failed"
+                            @action="emit('retryAdminReads')" />
+                <template v-else-if="adminReads.listState !== 'loaded'">
+                    <Skeleton v-for="n in 2" :key="n" shape="person" />
+                </template>
+                <SettingRow v-else-if="adminReads.reads.length === 0"
+                            sub="No administrator has read a private channel yet."
+                            data-testid="admin-reads-empty" />
+                <template v-else>
+                    <SettingRow v-for="read in adminReads.reads"
+                                :key="`${read.reader}/${read.channel_id}`"
+                                :title="readerName(read)"
+                                :sub="readWhere(read)"
+                                data-testid="admin-read-row">
+                        <template #lead>
+                            <Avatar :people="[{ name: read.name ?? '', photoUrl: read.photo_url }]" :size="32" />
+                        </template>
+                    </SettingRow>
+                    <SettingRow v-if="adminReads.hasMore"
+                                isButton
+                                title="Show more"
+                                :note="adminReadsMoreNote"
+                                :aria-busy="adminReads.isLoadingMore ? 'true' : undefined"
+                                data-testid="admin-reads-more"
+                                @click="onMoreAdminReads" />
+                </template>
+            </SettingGroup>
+            <p class="chat-ms-cap" data-testid="admin-reads-note">Each Chat Administrator's first read of a private channel they aren't in. Only Chat Administrators see this.</p>
+        </template>
+
         <SettingGroup ref="notificationsGroup" label="Notifications" data-testid="settings-notifications">
             <SettingRow icon="monitor"
                         title="This browser"
@@ -331,6 +371,10 @@
     import Volume from "../ui/volume.partial.obs";
     import { longestTimerMs, nextMidnight } from "../feedLayout.partial";
     import { BlocksState, unnamedBlocked } from "../composables/useBlocks.partial";
+    import { AdminReadsState } from "../composables/useAdminReads.partial";
+    import { dayLabel, timeLabel } from "../feedLayout.partial";
+    import { messageOrOffline } from "../errors.partial";
+    import { AdminRead } from "../types.partial";
     import { useFaceStatus, useStatusClock } from "../composables/usePresenceStatus.partial";
     import { ChatPerson } from "../types.partial";
     import { ownStatusWords, personFace, personName as nameOf } from "../ui/face.partial";
@@ -466,6 +510,18 @@
         blocked: {
             type: Object as PropType<Pick<BlocksState, "people" | "listState" | "busy" | "notes">>,
             default: () => ({ people: [], listState: "idle", busy: {}, notes: {} })
+        },
+
+        /** Whether the person is a Chat Administrator, the only one shown the administrators' reads. */
+        isChatAdministrator: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The administrators' reads, read as the dialog opens for a Chat Administrator. */
+        adminReads: {
+            type: Object as PropType<AdminReadsState>,
+            default: () => ({ reads: [], listState: "idle", hasMore: false, isLoadingMore: false, error: null, moreError: null })
         }
     });
 
@@ -483,6 +539,10 @@
         /** Unblock on a blocked person's row, once the row has asked and had its yes; and Try again on a list that failed to load. */
         (e: "unblock", person: ChatPerson): void;
         (e: "retryBlocked"): void;
+
+        /** Show more under the administrators' reads, and Try again on a list of them that failed to load. */
+        (e: "moreAdminReads"): void;
+        (e: "retryAdminReads"): void;
 
         /** A choice in the Status group's menu, for the block to save. */
         (e: "status", choice: StatusChoice): void;
@@ -716,9 +776,33 @@
         return props.blocked.people.length > 0 ? props.blocked.people.length.toLocaleString() : "None";
     });
 
+    /** Why the next page of reads did not come, under Show more, which asks again. */
+    const adminReadsMoreNote = computed((): Note | null => props.adminReads.moreError
+        ? { kind: "error", text: messageOrOffline(props.adminReads.moreError, "Couldn't load more. Check your connection and try again.") }
+        : null);
+
     // #endregion Computed Values
 
     // #region Event Handlers
+
+    /** A reader by name, their own row marked, and words for one the church no longer lists. */
+    function readerName(read: AdminRead): string {
+        const name = read.name || unnamedBlocked;
+        return read.reader.toLowerCase() === props.personAliasGuid.toLowerCase() ? `${name} (you)` : name;
+    }
+
+    /** The room by the name it had when read, and when, as a day and a time. */
+    function readWhere(read: AdminRead): string {
+        const at = new Date(read.read_at);
+        return `${read.channel_name ?? ""} · ${dayLabel(at, new Date())}, ${timeLabel(at)}`;
+    }
+
+    /** Show more, unless a page is already out: held by aria-busy, so the press arrives and is dropped here. */
+    function onMoreAdminReads(): void {
+        if (!props.adminReads.isLoadingMore) {
+            emit("moreAdminReads");
+        }
+    }
 
     /** A blocked person's name, or words for one the church no longer lists, who has none. */
     function blockedName(person: ChatPerson): string {
