@@ -143,7 +143,18 @@
         "download": [{ d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12" }],
         "history": [{ d: "M3 12a9 9 0 1 0 2.64-6.36L3 8.3" }, { d: "M3 3v5.3h5.3M12 7v5l3.5 2" }],
         "user-plus": [{ cx: 9, cy: 7, r: 4 }, { d: "M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M19 8v6M16 11h6" }],
-        "message": [{ d: "M8 9h8M8 13h6M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" }]
+        "message": [{ d: "M8 9h8M8 13h6M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" }],
+        // The composer's formatting: the button that shows the strip, then the strip's eight formats.
+        "type": [{ d: "M4 7V4h16v3M9 20h6M12 4v16" }],
+        "bold": [{ d: "M7 5h6a3.5 3.5 0 0 1 0 7H7zM13 12h1a3.5 3.5 0 0 1 0 7H7v-7" }],
+        "italic": [{ d: "M11 5h6M7 19h6M14 5l-4 14" }],
+        "strikethrough": [{ d: "M5 12h14M16 6.5A4 2 0 0 0 12 5h-1a3.5 3.5 0 0 0 0 7h2a3.5 3.5 0 0 1 0 7h-1.5a4 2 0 0 1-4-1.5" }],
+        "code": [{ d: "m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16" }],
+        "code-block": [{ x: 3, y: 3, width: 18, height: 18, rx: 2 }, { d: "m10 9-3 3 3 3M14 15l3-3-3-3" }],
+        // Lines beside a bar, so it never reads as the quote reply's marks.
+        "blockquote": [{ d: "M17 6H3M21 12H8M21 18H8M3 12v6" }],
+        "list": [{ d: "M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01" }],
+        "list-numbers": [{ d: "M11 6h9M11 12h9M12 18h8M4 16a2 2 0 1 1 4 0c0 .59-.5 1-1 1.5L4 20h4M6 10V4L4 6" }]
     };
 
     // #endregion Values

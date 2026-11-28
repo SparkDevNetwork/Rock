@@ -343,6 +343,12 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         }
 
         const drawn = pieces.value;
+
+        // Code and a quoted or listed line are drawn as what they are, an emoji in them included.
+        if (drawn?.some(piece => piece.type === "code_block" || piece.type === "line" || (Array.isArray(piece.marks) && piece.marks.includes("code")))) {
+            return false;
+        }
+
         const text = (drawn && drawn.length > 0
             ? drawn.map(piece => piece.type === "emoji" && typeof piece.emoji === "string" ? piece.emoji : piece.text).join("")
             : display.value.text ?? "").trim();

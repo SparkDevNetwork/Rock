@@ -16,28 +16,38 @@
                         :busy="busyKeys.has(`${rowIndex}:${buttonIndex}`)"
                         @click="onButton(`${rowIndex}:${buttonIndex}`, button)">{{ button.label }}</Button>
             </div>
-            <div v-else :class="row.cssClass" :data-testid="row.testId">
-                <template v-for="(piece, pieceIndex) in row.pieces" :key="pieceIndex">
-                    <a v-if="piece.kind === 'link'" class="chat-lnk" :href="piece.url" target="_blank" rel="noopener noreferrer nofollow">{{ piece.text }}</a>
-                    <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
-                          :is="isOpenable(piece) ? 'button' : 'span'"
-                          :type="isOpenable(piece) ? 'button' : undefined"
-                          class="chat-mn"
-                          :class="[`is-${piece.mention}`, { 'is-punctuated': !!piece.trail }]"
-                          :data-testid="piece.isPending ? 'piece-mention-pending' : 'piece-mention'"
-                          :data-mention="piece.isPending ? undefined : piece.mention"
-                          :aria-label="piece.label"
-                          @click="isOpenable(piece) && onPerson(piece, $event)"><span v-if="piece.mention === 'all'" class="chat-mn-glyph chat-all-mark" aria-hidden="true"><Icon name="users" size="xs" /></span><span v-else
-                          class="chat-av chat-mn-av"
-                          :data-initial="piece.photoUrl ? undefined : piece.initial"
-                          :style="{ '--chat-av-hue': piece.hue }"
-                          aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span></component>{{ piece.trail }}</span>
-                    <span v-else-if="piece.kind === 'emoji'" class="chat-emoji" data-testid="piece-emoji" role="img" :aria-label="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave">{{ piece.text }}</span>
-                    <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
-                    <mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark>
-                    <template v-else>{{ piece.text }}</template>
-                </template>
-            </div>
+            <CodeBlock v-else-if="row.kind === 'code'" :text="row.text" :lang="row.lang ?? null" :isClipped="isCompact" />
+            <component :is="row.tag ?? 'div'" v-else :class="row.cssClass" :data-testid="row.testId" :start="row.start">
+                <Wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
+                    <template v-for="(piece, pieceIndex) in item.pieces" :key="pieceIndex">
+                        <Wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><a v-if="piece.kind === 'link'"
+                              class="chat-lnk"
+                              :href="piece.url"
+                              target="_blank"
+                              rel="noopener noreferrer nofollow"
+                              @mouseenter="onLinkEnter($event, piece)"
+                              @mouseleave="bodyTip.onPointerLeave"
+                              @focus="onLinkFocus($event, piece)"
+                              @blur="bodyTip.onBlur">{{ piece.text }}</a><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></Wrap>
+                        <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
+                              :is="isOpenable(piece) ? 'button' : 'span'"
+                              :type="isOpenable(piece) ? 'button' : undefined"
+                              class="chat-mn"
+                              :class="[`is-${piece.mention}`, { 'is-punctuated': !!piece.trail }]"
+                              :data-testid="piece.isPending ? 'piece-mention-pending' : 'piece-mention'"
+                              :data-mention="piece.isPending ? undefined : piece.mention"
+                              :aria-label="piece.label"
+                              @click="isOpenable(piece) && onPerson(piece, $event)"><span v-if="piece.mention === 'all'" class="chat-mn-glyph chat-all-mark" aria-hidden="true"><Icon name="users" size="xs" /></span><span v-else
+                              class="chat-av chat-mn-av"
+                              :data-initial="piece.photoUrl ? undefined : piece.initial"
+                              :style="{ '--chat-av-hue': piece.hue }"
+                              aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span></component>{{ piece.trail }}</span>
+                        <span v-else-if="piece.kind === 'emoji'" class="chat-emoji" data-testid="piece-emoji" role="img" :aria-label="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave">{{ piece.text }}</span>
+                        <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
+                        <template v-else>{{ piece.text }}</template>
+                    </template>
+                </Wrap>
+            </component>
         </template>
         <Tip :tip="bodyTip">{{ tipText }}</Tip>
     </div>
@@ -80,6 +90,42 @@ button.chat-mn {
     text-underline-offset: 2px;
 }
 
+/* Inline code: mono on the code fill, its corners the inline radius; Rock's theme colours code its own way. */
+.chat-code {
+    padding: 1px 4px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    color: inherit;
+    white-space: pre-wrap;
+    background: var(--chat-code-fill);
+    border-radius: var(--chat-r-inline);
+}
+
+/* A run of quoted lines: one bar in the strong line colour, its words in the second text colour. */
+.chat-body-quote {
+    padding: 0 0 0 10px;
+    margin: 2px 0;
+    font-size: inherit;
+    color: var(--chat-text-2);
+    border-left: 3px solid var(--chat-line-strong);
+}
+
+/* A list keeps the browser's own markers and numbers, indented clear of the bubble's edge. */
+.chat-body-list {
+    padding-left: 22px;
+    margin: 2px 0;
+}
+
+.chat-body-quote:first-child,
+.chat-body-list:first-child {
+    margin-top: 0;
+}
+
+.chat-body-quote:last-child,
+.chat-body-list:last-child {
+    margin-bottom: 0;
+}
+
 .chat-emoji-image {
     height: 1.25em;
     vertical-align: text-bottom;
@@ -113,7 +159,8 @@ button.chat-mn {
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, PropType, ref, watch } from "vue";
+    import { computed, FunctionalComponent, h, inject, PropType, ref, VNode, VNodeArrayChildren, watch } from "vue";
+    import CodeBlock from "./codeBlock.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import { avatarHue } from "../ui/brand.partial";
@@ -129,13 +176,44 @@ button.chat-mn {
 
     // #region Types
 
+    /** The elements a piece or a list's item is wrapped in, each one this client chose. */
+    type WrapTag = "strong" | "em" | "s" | "li";
+
+    /** How a formatted line is drawn: in a quote, a bulleted list or a numbered one. */
+    type LineKind = "quote" | "bullet" | "ordered";
+
+    /** The element a row of the body is drawn as. */
+    type RowTag = "div" | "blockquote" | "ul" | "ol";
+
     /** A piece as this client draws it, reduced to the kinds it knows. */
     type DrawnPiece = {
-        /** A highlight is one of the reader's highlight words, cut out of a text piece of someone else's message. */
-        kind: "text" | "mention" | "link" | "emoji" | "image" | "highlight";
+        /**
+         * A highlight is one of the reader's highlight words, cut out of a text piece of someone
+         * else's message. A line opens a quoted or listed line; code is a fenced block.
+         */
+        kind: "text" | "mention" | "link" | "emoji" | "image" | "highlight" | "line" | "code";
         text: string;
         url?: string;
         label?: string;
+
+        /** The elements the piece's bold, italic and strikethrough marks wrap it in, outermost first. */
+        wraps?: WrapTag[];
+
+        /** Whether the piece is marked as code, drawn in the code element. */
+        isCode?: boolean;
+
+        /** Whether the piece is drawn through its wraps: a link, a highlight, code or anything marked. */
+        isWrapped?: boolean;
+
+        /** A link whose words are not its address, which shows its address in the body's tip. */
+        isLabelled?: boolean;
+
+        /** A formatted line's kind, and a numbered line's typed number. */
+        line?: LineKind;
+        number?: number;
+
+        /** A code block's language, as the server sent it; the code block reads it as a name or not at all. */
+        lang?: string;
 
         /** A mention's chip: someone else, the reader, or the whole room. */
         mention?: "person" | "you" | "all";
@@ -162,10 +240,27 @@ button.chat-mn {
     /** A block's button, and whether the client may call the action it names. */
     type DrawnButton = MessageAction & { isRunnable: boolean };
 
-    /** One line of the body: the body's own pieces, or one block. */
+    /** One list item, or the whole of a run of text or of a quote. */
+    type DrawnItem = {
+        pieces: DrawnPiece[];
+
+        /** A numbered item's typed number. */
+        value?: number;
+    };
+
+    /** One line of the body: a run of the body's own pieces, a quote, a list, a code block, or one block. */
     type DrawnRow = {
-        kind: "pieces" | "divider" | "image" | "buttons";
-        pieces?: DrawnPiece[];
+        kind: "pieces" | "divider" | "image" | "buttons" | "code";
+        tag?: RowTag;
+        items?: DrawnItem[];
+        itemTags?: WrapTag[];
+
+        /** A numbered list's first typed number. */
+        start?: number;
+
+        /** A code block's text and the language named for it. */
+        text?: string;
+        lang?: string;
         buttons?: DrawnButton[];
         cssClass?: string;
         testId?: string;
@@ -232,6 +327,15 @@ button.chat-mn {
         isMarkable: {
             type: Boolean,
             default: false
+        },
+
+        /**
+         * Whether the body sits in a list's row, which is itself a button and shows only its first
+         * lines: a code block is cut at its edge, with nothing to scroll or focus.
+         */
+        isCompact: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -240,6 +344,32 @@ button.chat-mn {
     }>();
 
     // #region Values
+
+    /*
+        What the server sends names no element. A mark, a line's kind and a row each choose from
+        these fixed tables, by a value checked against them, so a piece can never draw an element
+        this client did not pick, and what a person typed is only ever text.
+    */
+
+    /** The marks drawn as an element around their piece, outermost first; code is drawn as the code element itself. */
+    const markTags: ReadonlyArray<readonly [string, WrapTag]> = [["bold", "strong"], ["italic", "em"], ["strike", "s"]];
+
+    const lineKinds: readonly LineKind[] = ["quote", "bullet", "ordered"];
+
+    /**
+     * Wraps what it holds in the given elements, outermost first, the value on a list's item; with
+     * none it draws what it holds as it is. Its elements carry no look of their own.
+     */
+    const Wrap: FunctionalComponent<{ tags: readonly WrapTag[], value?: number }> = (wrapProps, { slots }) => {
+        let content: VNode | VNodeArrayChildren = slots.default?.() ?? [];
+        for (let index = wrapProps.tags.length - 1; index >= 0; index--) {
+            const tag = wrapProps.tags[index];
+            content = h(tag, tag === "li" && wrapProps.value !== undefined ? { value: wrapProps.value } : null, Array.isArray(content) ? content : [content]);
+        }
+
+        return content as VNode;
+    };
+    Wrap.props = ["tags", "value"];
 
     const session = useChatSession();
 
@@ -273,10 +403,10 @@ button.chat-mn {
      */
     const rows = computed((): DrawnRow[] => {
         if (Array.isArray(props.blocks) && props.blocks.length > 0) {
-            return props.blocks.map(blockRow);
+            return props.blocks.flatMap(blockRows);
         }
 
-        return [{ kind: "pieces", cssClass: "chat-body-text", pieces: drawnPieces(props.pieces, props.text) }];
+        return pieceRows(drawnPieces(props.pieces, props.text), "chat-body-text");
     });
 
     // #endregion Computed Values
@@ -303,6 +433,28 @@ button.chat-mn {
     /** Asks for the person a chip names, with the chip, so the card opens beside it. */
     function onPerson(piece: DrawnPiece, event: MouseEvent): void {
         emit("person", piece.guid ?? "", event.currentTarget as HTMLElement);
+    }
+
+    /** A labelled link's address shows in the body's one tip, as the browser's own status line would show it. */
+    function onLinkEnter(event: MouseEvent, piece: DrawnPiece): void {
+        if (!piece.isLabelled || !piece.url) {
+            return;
+        }
+
+        tipAnchor.value = event.currentTarget as HTMLElement;
+        tipText.value = piece.url;
+        bodyTip.onPointerEnter();
+    }
+
+    /** A keyboard's focus on a labelled link shows its address too, so it is known before it opens. */
+    function onLinkFocus(event: FocusEvent, piece: DrawnPiece): void {
+        if (!piece.isLabelled || !piece.url) {
+            return;
+        }
+
+        tipAnchor.value = event.currentTarget as HTMLElement;
+        tipText.value = piece.url;
+        bodyTip.onFocus();
     }
 
     /** The body's one tip moves to the emoji under the pointer and names it; an emoji with no name has no tip. */
@@ -360,8 +512,29 @@ button.chat-mn {
             return { ...mentionPiece(piece, text), isPending: true, guid: undefined };
         }
 
+        // A bare link's words are its address; a labelled one's are the person's, so its address is shown on a rest.
         if (piece.type === "link" && isWebAddress(piece.url)) {
-            return { kind: "link", text: linkText(text), url: piece.url };
+            const isLabelled = text !== piece.url;
+            return { ...marked(piece, false), kind: "link", text: isLabelled ? text : linkText(text), url: piece.url, isLabelled, isWrapped: true };
+        }
+
+        if (piece.type === "line") {
+            const line = lineKinds.find(kind => kind === piece.line);
+            if (!line) {
+                return { kind: "text", text };
+            }
+
+            const number = line === "ordered" && typeof piece.number === "number" && Number.isSafeInteger(piece.number) && piece.number >= 0 ? piece.number : undefined;
+            return { kind: "line", text, line, number };
+        }
+
+        if (piece.type === "code_block") {
+            return { kind: "code", text, lang: typeof piece.lang === "string" ? piece.lang : undefined };
+        }
+
+        // a link this client does not trust keeps its words and marks, as text
+        if (piece.type === "text" || piece.type === "link") {
+            return { ...marked(piece, true), kind: "text", text };
         }
 
         if (piece.type === "emoji") {
@@ -376,6 +549,17 @@ button.chat-mn {
         }
 
         return { kind: "text", text };
+    }
+
+    /**
+     * A piece's marks, read through the fixed table: the elements its bold, italic and strikethrough
+     * wrap it in, and whether it is code. Anything else in the marks is ignored.
+     */
+    function marked(piece: Record<string, unknown>, isCodeAllowed: boolean): Pick<DrawnPiece, "wraps" | "isCode" | "isWrapped"> {
+        const marks: unknown[] = Array.isArray(piece.marks) ? piece.marks : [];
+        const wraps = markTags.filter(([mark]) => marks.includes(mark)).map(([, tag]) => tag);
+        const isCode = isCodeAllowed && marks.includes("code");
+        return { wraps, isCode, isWrapped: wraps.length > 0 || isCode };
     }
 
     /**
@@ -436,7 +620,8 @@ button.chat-mn {
         }
 
         return pieces.flatMap((piece): DrawnPiece[] => {
-            if (piece.kind !== "text") {
+            // code is literal, so a word in it is never marked
+            if (piece.kind !== "text" || piece.isCode) {
                 return [piece];
             }
 
@@ -450,10 +635,10 @@ button.chat-mn {
                 const end = start + match[2].length;
 
                 if (start > from) {
-                    out.push({ kind: "text", text: piece.text.slice(from, start) });
+                    out.push({ ...piece, text: piece.text.slice(from, start) });
                 }
 
-                out.push({ kind: "highlight", text: piece.text.slice(start, end) });
+                out.push({ ...piece, kind: "highlight", text: piece.text.slice(start, end), isWrapped: true });
                 from = end;
             }
 
@@ -462,7 +647,7 @@ button.chat-mn {
             }
 
             if (from < piece.text.length) {
-                out.push({ kind: "text", text: piece.text.slice(from) });
+                out.push({ ...piece, text: piece.text.slice(from) });
             }
 
             return out;
@@ -490,46 +675,151 @@ button.chat-mn {
         return out;
     }
 
-    /** One block as drawn: a kind this client knows, else its fallback text. */
-    function blockRow(value: unknown): DrawnRow {
+    /** One block as drawn: a kind this client knows, else its fallback text. A text block's formatting draws its own rows. */
+    function blockRows(value: unknown): DrawnRow[] {
         const block = asRecord(value) ?? {};
 
         if (block.type === "text" || block.type === "context") {
-            return {
-                kind: "pieces",
-                cssClass: `chat-block-${block.type}`,
-                testId: `block-${block.type}`,
-                pieces: drawnPieces(block.pieces, textOf(block.text))
-            };
+            return pieceRows(drawnPieces(block.pieces, textOf(block.text)), `chat-block-${block.type}`, `block-${block.type}`);
         }
 
         if (block.type === "divider") {
-            return { kind: "divider" };
+            return [{ kind: "divider" }];
         }
 
         if (block.type === "image" && isSecureAddress(block.url)) {
-            return { kind: "image", url: block.url, alt: textOf(block.alt) };
+            return [{ kind: "image", url: block.url, alt: textOf(block.alt) }];
         }
 
         // A button names the action it runs; one naming a function the client may not call is
         // drawn, so the block reads as sent, but never pressable.
         if (block.type === "buttons" && Array.isArray(block.buttons) && block.buttons.length > 0) {
-            return {
+            return [{
                 kind: "buttons",
                 buttons: block.buttons.map(value => {
                     const button = asRecord(value) ?? {};
                     return { id: textOf(button.id), label: textOf(button.label), call: textOf(button.call), isRunnable: isActionCall(button.call) };
                 })
-            };
+            }];
         }
 
-        return {
-            kind: "pieces",
-            cssClass: "chat-block-fallback",
-            testId: "block-fallback",
-            pieces: drawnPieces(null, textOf(asRecord(block.fallback)?.text)),
+        return [{
+            ...textRow(drawnPieces(null, textOf(asRecord(block.fallback)?.text)), "chat-block-fallback", "block-fallback"),
             fallbackType: textOf(block.type)
+        }];
+    }
+
+    /** A run of text: one item of pieces, its line breaks kept by the body's white space. */
+    function textRow(pieces: DrawnPiece[], cssClass: string, testId?: string): DrawnRow {
+        return { kind: "pieces", tag: "div", cssClass, testId, items: [{ pieces }] };
+    }
+
+    /**
+     * The rows a body's pieces draw. Unformatted lines are one run of text, as a plain body has
+     * always been drawn; formatting splits the body at its line breaks into runs of text, one quote
+     * per run of quoted lines, one list per run of listed lines, and a row per code block.
+     */
+    function pieceRows(pieces: DrawnPiece[], cssClass: string, testId?: string): DrawnRow[] {
+        if (!pieces.some(piece => piece.kind === "line" || piece.kind === "code")) {
+            return [textRow(pieces, cssClass, testId)];
+        }
+
+        const rows: DrawnRow[] = [];
+        for (const line of linesOf(pieces)) {
+            const last = rows[rows.length - 1];
+
+            if (line.code) {
+                rows.push({ kind: "code", text: line.code.text, lang: line.code.lang });
+            }
+            else if (!line.marker?.line) {
+                if (last?.tag === "div") {
+                    last.items?.[0].pieces.push({ kind: "text", text: "\n" }, ...line.pieces);
+                }
+                else {
+                    rows.push(textRow([...line.pieces], cssClass, testId));
+                }
+            }
+            else if (line.marker.line === "quote") {
+                if (last?.tag === "blockquote") {
+                    last.items?.[0].pieces.push({ kind: "text", text: "\n" }, ...line.pieces);
+                }
+                else {
+                    rows.push({ kind: "pieces", tag: "blockquote", cssClass: "chat-body-quote", items: [{ pieces: [...line.pieces] }] });
+                }
+            }
+            else {
+                // A numbered list starts at its first typed number, and each item keeps its own.
+                const tag: RowTag = line.marker.line === "ordered" ? "ol" : "ul";
+                const item: DrawnItem = { pieces: line.pieces, value: line.marker.number };
+                if (last?.tag === tag) {
+                    last.items?.push(item);
+                }
+                else {
+                    rows.push({ kind: "pieces", tag, cssClass: "chat-body-list", itemTags: ["li"], items: [item], start: line.marker.number });
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    /**
+     * The body's lines: each the pieces between two line breaks, opened by its line piece where it
+     * is formatted; a code block a line of its own. The line breaks either side of a code block
+     * only stand it on its own line, so neither draws an empty line beside it.
+     */
+    function linesOf(pieces: DrawnPiece[]): Array<{ marker?: DrawnPiece, pieces: DrawnPiece[], code?: DrawnPiece }> {
+        const lines: Array<{ marker?: DrawnPiece, pieces: DrawnPiece[], code?: DrawnPiece }> = [];
+        let current: { marker?: DrawnPiece, pieces: DrawnPiece[] } = { pieces: [] };
+        let isAfterBlock = false;
+        const isEmpty = (): boolean => !current.marker && current.pieces.length === 0;
+        const endLine = (): void => {
+            lines.push(current);
+            current = { pieces: [] };
         };
+
+        for (const piece of pieces) {
+            if (piece.kind === "code") {
+                if (!isEmpty()) {
+                    endLine();
+                }
+                lines.push({ pieces: [], code: piece });
+                isAfterBlock = true;
+                continue;
+            }
+
+            if (piece.kind === "line") {
+                if (!isEmpty()) {
+                    endLine();
+                }
+                current.marker = piece;
+                isAfterBlock = false;
+                continue;
+            }
+
+            const parts = piece.kind === "text" || piece.kind === "highlight" ? piece.text.split("\n") : [piece.text];
+            parts.forEach((part, index) => {
+                if (index > 0) {
+                    if (isAfterBlock && isEmpty()) {
+                        isAfterBlock = false;
+                    }
+                    else {
+                        endLine();
+                    }
+                }
+
+                if (part) {
+                    current.pieces.push({ ...piece, text: part });
+                    isAfterBlock = false;
+                }
+            });
+        }
+
+        if (!isEmpty()) {
+            lines.push(current);
+        }
+
+        return lines;
     }
 
     // #endregion Functions

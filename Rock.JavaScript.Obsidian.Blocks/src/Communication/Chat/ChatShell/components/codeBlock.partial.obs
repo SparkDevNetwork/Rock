@@ -1,0 +1,359 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <pre ref="blockElement" class="chat-code-block" :class="{ 'is-clipped': isClipped }" data-testid="code-block" :data-lang="hint ?? undefined"><code class="chat-code-block-text"><template v-if="segments"><template v-for="(segment, index) in segments" :key="index"><span v-if="segment.classes.length > 0" :class="segment.classes">{{ segment.text }}</span><template v-else>{{ segment.text }}</template></template></template><template v-else>{{ text }}</template></code></pre>
+</template>
+
+<style scoped>
+/*
+    A fenced block: mono at the interface size, on the code fill, its long lines scrolling inside
+    the bubble's width rather than wrapping, as a code view does. Rock's theme draws a pre with its
+    own fill, border, colour and breaking, all of which are taken back here.
+*/
+.chat-code-block {
+    display: block;
+    max-width: 100%;
+    padding: 8px 10px;
+    margin: 2px 0;
+    overflow-x: auto;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    line-height: 1.45;
+    color: inherit;
+    word-break: normal;
+    overflow-wrap: normal;
+    white-space: pre;
+    background: var(--chat-code-fill);
+    border: 0;
+    border-radius: var(--chat-r-control);
+}
+
+/* In a list's row, which is itself a button, the block is cut at its edge with nothing to scroll. */
+.chat-code-block.is-clipped {
+    overflow: hidden;
+}
+
+.chat-code-block-text {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    white-space: inherit;
+    background: none;
+    border-radius: 0;
+}
+
+/* The highlighter's classes, gathered into the six roles the token sheet colours. */
+.hljs-keyword,
+.hljs-doctag,
+.hljs-selector-tag,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-deletion {
+    color: var(--chat-syn-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+    color: var(--chat-syn-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+    color: var(--chat-syn-number);
+}
+
+.hljs-comment,
+.hljs-quote {
+    color: var(--chat-syn-comment);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+    color: var(--chat-syn-title);
+}
+
+.hljs-meta,
+.hljs-attr,
+.hljs-attribute,
+.hljs-built_in,
+.hljs-type,
+.hljs-property {
+    color: var(--chat-syn-meta);
+}
+
+.hljs-emphasis {
+    font-style: italic;
+}
+
+.hljs-strong {
+    font-weight: 700;
+}
+</style>
+
+<script lang="ts">
+    /** A run of the block's text and the highlighter's class names for it; none for plain text. */
+    type Segment = {
+        text: string;
+        classes: string[];
+    };
+
+    /** As much of Rock's highlighter as the block uses. */
+    type Highlighter = {
+        getLanguage: (name: string) => unknown;
+        highlight: (text: string, options: { language: string, ignoreIllegals: boolean }) => { value: string };
+    };
+
+    /*
+        Colouring is shared by every block on the page: the highlighter is loaded once, on the first
+        block that names a language, and the blocks waiting take turns, one per idle moment, so a
+        page of code never holds up scrolling or typing. A text coloured once is kept, so a block
+        drawn again (a feed redrawn, a room revisited) is coloured at once.
+    */
+
+    /**
+     * A block longer than this stays plain: a highlighter's cost grows with the text. At 2,000
+     * characters the worst texts measured took about 25 ms to highlight and as long again to read
+     * back in a test DOM, over a long task; at 1,500 a page of 50 such blocks stays under 50 ms a
+     * block. Measured on a developer machine; a browser reads the markup back faster.
+     */
+    const maxColouredLength = 1500;
+
+    /** How many coloured texts are kept; the oldest goes first. */
+    const maxKept = 200;
+
+    /** A language name as the server passes it: lower case, as a fence's hint is written. */
+    const hintPattern = /^[a-z0-9+#-]{1,20}$/;
+
+    /** The highlighter's own class names: hljs-keyword, and a sub-scope such as function_. */
+    const classPattern = /^hljs-[a-z-]+$|^[a-z]+_$/;
+
+    const kept = new Map<string, Segment[] | null>();
+    const waiting: Array<(highlighter: Highlighter) => void> = [];
+    let loading: Promise<Highlighter | null> | null = null;
+    let isTurnTaken = false;
+
+    /** Rock's highlighter, loaded on first use; null where it could not be loaded, which leaves every block plain. */
+    function loadHighlighter(): Promise<Highlighter | null> {
+        loading ??= import("@Obsidian/Libs/highlightJs").then(module => module.default as unknown as Highlighter, () => null);
+        return loading;
+    }
+
+    /** Runs a callback when the browser is idle, or soon where it cannot say. */
+    function whenIdle(run: () => void): void {
+        if (typeof window.requestIdleCallback === "function") {
+            window.requestIdleCallback(() => run(), { timeout: 2000 });
+        }
+        else {
+            window.setTimeout(run, 50);
+        }
+    }
+
+    /** Gives the next waiting block its turn once the highlighter is loaded and the browser idle. */
+    function takeTurns(): void {
+        if (isTurnTaken || waiting.length === 0) {
+            return;
+        }
+
+        isTurnTaken = true;
+        void loadHighlighter().then(highlighter => {
+            whenIdle(() => {
+                isTurnTaken = false;
+                const turn = waiting.shift();
+                if (!highlighter) {
+                    waiting.length = 0;
+                    return;
+                }
+
+                turn?.(highlighter);
+                takeTurns();
+            });
+        });
+    }
+
+    /**
+     * The highlighter's markup read back as segments. The markup is untrusted: it is parsed in an
+     * inert template, so nothing in it loads or runs, and only its text and the class names it puts
+     * on spans are kept. Markup whose text is not exactly the text sent is refused, so colouring can
+     * never change what a person reads.
+     */
+    function segmentsOf(markup: string, text: string): Segment[] | null {
+        const holder = document.createElement("template");
+        holder.innerHTML = markup;
+
+        const segments: Segment[] = [];
+        const walk = (parent: Node, classes: string[]): void => {
+            for (const node of Array.from(parent.childNodes)) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    const last = segments[segments.length - 1];
+                    if (last && last.classes === classes) {
+                        last.text += (node as Text).data;
+                    }
+                    else {
+                        segments.push({ text: (node as Text).data, classes });
+                    }
+                }
+                else if (node.nodeType === Node.ELEMENT_NODE) {
+                    const element = node as Element;
+                    const own = element.tagName === "SPAN" ? Array.from(element.classList).filter(name => classPattern.test(name)) : [];
+                    walk(element, own.length > 0 ? own : classes);
+                }
+            }
+        };
+        walk(holder.content, []);
+
+        return segments.map(segment => segment.text).join("") === text ? segments : null;
+    }
+
+    /** A text coloured in a language, from what is kept or by the highlighter; null for plain. */
+    function colour(highlighter: Highlighter, text: string, language: string): Segment[] | null {
+        const key = `${language}\n${text}`;
+        if (kept.has(key)) {
+            return kept.get(key) ?? null;
+        }
+
+        let segments: Segment[] | null = null;
+        try {
+            if (highlighter.getLanguage(language)) {
+                segments = segmentsOf(highlighter.highlight(text, { language, ignoreIllegals: true }).value, text);
+            }
+        }
+        catch {
+            segments = null;
+        }
+
+        kept.set(key, segments);
+        if (kept.size > maxKept) {
+            kept.delete(kept.keys().next().value as string);
+        }
+
+        return segments;
+    }
+</script>
+
+<script setup lang="ts">
+    import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+    import { usePlaceInView } from "../composables/useSeenObserver.partial";
+
+    const props = defineProps({
+        /** The block's text, exactly as sent. */
+        text: {
+            type: String,
+            default: ""
+        },
+
+        /** The language the person named after the fence, or null for none. */
+        lang: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /**
+         * Whether the block sits in a list's row, which is itself a button: cut at its edge with
+         * nothing to scroll, and never coloured, since the row shows only its first lines.
+         */
+        isClipped: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    // #region Values
+
+    const blockElement = ref<HTMLElement>();
+
+    /** The coloured segments once coloured; null while the text is drawn plain. */
+    const segments = ref<Segment[] | null>(null);
+
+    /** Whether the block is off screen, as the browser last reported; a browser that cannot say counts it on screen. */
+    const place = usePlaceInView(() => null);
+
+    /** Whether the block went, so a turn that comes after it does nothing. */
+    let isStopped = false;
+
+    /** Whether the block is waiting for its turn. */
+    let isWaiting = false;
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    /** The language to colour in: a hint shaped as a language name, on a text short enough. */
+    const hint = computed((): string | null => typeof props.lang === "string" && hintPattern.test(props.lang) ? props.lang : null);
+
+    const isColourable = computed((): boolean => !props.isClipped && hint.value !== null && props.text.length <= maxColouredLength);
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    /** Draws the text from what is kept at once, or waits for a turn to colour it while on screen. */
+    function start(): void {
+        segments.value = null;
+        const language = hint.value;
+        if (!isColourable.value || language === null) {
+            return;
+        }
+
+        const key = `${language}\n${props.text}`;
+        if (kept.has(key)) {
+            segments.value = kept.get(key) ?? null;
+            return;
+        }
+
+        if (!isWaiting && !place.isOffScreen.value) {
+            isWaiting = true;
+            waiting.push(onTurn);
+            takeTurns();
+        }
+    }
+
+    /** The block's turn: coloured now if it is still here and on screen, else when it comes back on. */
+    function onTurn(highlighter: Highlighter): void {
+        isWaiting = false;
+        const language = hint.value;
+        if (isStopped || place.isOffScreen.value || !isColourable.value || language === null) {
+            return;
+        }
+
+        segments.value = colour(highlighter, props.text, language);
+    }
+
+    // #endregion Functions
+
+    // #region Watchers
+
+    // A block that comes on screen takes its turn then; an edit's new text is coloured afresh.
+    watch(place.isOffScreen, isOffScreen => {
+        if (!isOffScreen && segments.value === null) {
+            start();
+        }
+    });
+
+    watch(() => [props.text, props.lang, props.isClipped], start);
+
+    // #endregion Watchers
+
+    // #region Lifecycle Hooks
+
+    onMounted(() => {
+        place.watch(blockElement.value ?? null);
+    });
+
+    onBeforeUnmount(() => {
+        isStopped = true;
+        place.watch(null);
+    });
+
+    // #endregion Lifecycle Hooks
+
+    // The first draw comes from what is kept, so a block drawn again is coloured in its first frame.
+    start();
+</script>

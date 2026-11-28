@@ -153,13 +153,15 @@ describe("a code block", () => {
         expect(mockHighlighter.calls).toEqual([]);
     });
 
-    test("over 2,000 characters stays plain", async () => {
+    test("over 1,500 characters stays plain, and at 1,500 is coloured", async () => {
         mockHighlighter.current = answering(text => `<span class="hljs-string">${escape(text)}</span>`);
-        const wrapper = draw({ text: "x".repeat(2001), lang: "js" });
+        const over = draw({ text: "x".repeat(1501), lang: "js" });
+        const at = draw({ text: "y".repeat(1500), lang: "js" });
         await runIdle();
 
-        expect(mockHighlighter.calls).toEqual([]);
-        expect(tags(wrapper)).toEqual([]);
+        expect(mockHighlighter.calls).toEqual(["y".repeat(1500)]);
+        expect(tags(over)).toEqual([]);
+        expect(tags(at)).toEqual(["span"]);
     });
 
     test("clipped, in a list's row, stays plain and draws nothing to scroll or focus", async () => {
@@ -185,7 +187,8 @@ describe("the highlighter's markup", () => {
         const liveWrites: string[] = [];
         const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML")!;
         const innerHtml = jest.spyOn(Element.prototype, "innerHTML", "set").mockImplementation(function (this: Element, value: string) {
-            if (this.isConnected) {
+            // the markup reaching a live element; the test page clearing its own holder is not that
+            if (this.isConnected && value.includes("hljs")) {
                 liveWrites.push(value);
             }
             descriptor.set!.call(this, value);
@@ -222,11 +225,11 @@ describe("the highlighter's markup", () => {
 
     test("markup that would change the text drawn is dropped, and the text is drawn plain", async () => {
         mockHighlighter.current = answering(() => "<span class=\"hljs-keyword\">let</span> b = 2; // not what was sent");
-        const wrapper = draw({ text: "let a = 1;", lang: "js" });
+        const wrapper = draw({ text: "let c = 3;", lang: "js" });
         await runIdle();
 
         expect(tags(wrapper)).toEqual([]);
-        expect(wrapper.get("code").element.textContent).toBe("let a = 1;");
+        expect(wrapper.get("code").element.textContent).toBe("let c = 3;");
     });
 
     test("a highlighter that throws leaves the block plain", async () => {
@@ -324,7 +327,8 @@ describe("when the colouring runs", () => {
     });
 
     // A long body of markers a highlighter backtracks on is the worst a page meets: 50 such blocks
-    // at the length that is still coloured. The work is spread one block per idle callback, so the
+    // at the longest length that is still coloured, timed in this test DOM, whose parser is slower
+    // than a browser's. The work is spread one block per idle callback, so the
     // page stays responsive if each callback stays under a long task (50 ms), and drawing the page
     // itself does no colouring at all.
     test("a page of 50 adversarial blocks stays within budget", async () => {
@@ -335,7 +339,7 @@ describe("when the colouring runs", () => {
         const drawStart = performance.now();
         for (let index = 0; index < 50; index++) {
             const shape = shapes[index % shapes.length];
-            draw({ text: shape.repeat(Math.floor(2000 / shape.length)) + String(index), lang: languages[index % languages.length] });
+            draw({ text: shape.repeat(Math.floor((1500 - 2) / shape.length)) + String(index), lang: languages[index % languages.length] });
         }
         const drawMs = performance.now() - drawStart;
 
@@ -353,5 +357,5 @@ describe("when the colouring runs", () => {
         expect(mockHighlighter.calls).toHaveLength(50);
         expect(slices[Math.floor(slices.length * 0.95)]).toBeLessThan(50);
         expect(drawMs).toBeLessThan(1000);
-    });
+    }, 60000);
 });

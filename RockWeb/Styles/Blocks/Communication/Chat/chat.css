@@ -63,6 +63,19 @@
     /* A quote's ghost is edged by the line in light; in dark its fill alone sets it apart. */
     --chat-quote-hairline: var(--chat-line);
 
+    /*
+        Code a person typed: a translucent fill, so it reads on the neutral bubble, the brand-tint
+        bubble and Community's surface alike, and six syntax roles, since Rock's highlighter style
+        is light only. Each role reads at least 4.5 to 1 on the fill over all three, in both themes.
+    */
+    --chat-code-fill: rgba(13, 17, 23, .06);
+    --chat-syn-keyword: #B42318;
+    --chat-syn-string: #0A3069;
+    --chat-syn-number: #0550AE;
+    --chat-syn-comment: #57606A;
+    --chat-syn-title: #6639BA;
+    --chat-syn-meta: #953800;
+
     /* Status colors. The soft fills are written out, since the browsers Rock supports cannot mix them. */
     --chat-danger: var(--base-danger, #D70015);
     --chat-danger-ink: #B8000F;
@@ -180,6 +193,8 @@
 
     /* Type. */
     --chat-font: var(--font-family-body, "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji");
+    /* Code a person typed, in Rock's monospace where the theme names one. */
+    --chat-font-mono: var(--font-family-monospace, ui-monospace, Consolas, monospace);
 
     /*
         The type scale, by job: a badge's count, a timestamp or secondary line, the interface's own
@@ -390,6 +405,13 @@
     --chat-pill-bg: #1D2127;
     --chat-tab-track: #1B1F25;
     --chat-quote-hairline: transparent;
+    --chat-code-fill: rgba(248, 248, 252, .08);
+    --chat-syn-keyword: #FFADA6;
+    --chat-syn-string: #C2E2FF;
+    --chat-syn-number: #A6D2FF;
+    --chat-syn-comment: #C0C6CE;
+    --chat-syn-title: #E0C4FF;
+    --chat-syn-meta: #FFC796;
     --chat-danger-ink: #FF7A85;
     --chat-danger-soft: #310E17;
     --chat-warning-ink: #FFB547;
@@ -465,6 +487,13 @@
         --chat-pill-bg: #1D2127;
         --chat-tab-track: #1B1F25;
         --chat-quote-hairline: transparent;
+        --chat-code-fill: rgba(248, 248, 252, .08);
+        --chat-syn-keyword: #FFADA6;
+        --chat-syn-string: #C2E2FF;
+        --chat-syn-number: #A6D2FF;
+        --chat-syn-comment: #C0C6CE;
+        --chat-syn-title: #E0C4FF;
+        --chat-syn-meta: #FFC796;
         --chat-danger-ink: #FF7A85;
         --chat-danger-soft: #310E17;
         --chat-warning-ink: #FFB547;

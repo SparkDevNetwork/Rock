@@ -70,7 +70,7 @@
                         </template>
                         <template #detail>
                             <div class="chat-ls-text">
-                                <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" />
+                                <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" isCompact />
                             </div>
                             <span v-if="drawn.rootId !== null" class="chat-ls-inthread" data-testid="mention-row-thread"><Icon name="thread" size="xs" />Reply in a thread</span>
                         </template>

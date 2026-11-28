@@ -70,7 +70,7 @@
                     </template>
                     <template #detail>
                         <div class="chat-ls-text">
-                            <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" />
+                            <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" isCompact />
                         </div>
                         <div class="chat-ls-foot">
                             <span class="chat-ls-faces">
