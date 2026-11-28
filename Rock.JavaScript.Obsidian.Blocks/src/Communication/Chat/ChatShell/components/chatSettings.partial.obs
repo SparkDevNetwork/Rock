@@ -106,7 +106,7 @@
                            :aria-labelledby="labelId"
                            @update:modelValue="emit('notify', 'notify_default', $event as NotifyDefault)" />
                 <p class="chat-ms-cap" data-testid="channels-caption">{{ channelsCaption }}</p>
-                <p class="chat-ms-cap" data-testid="channels-caption">Direct messages keep their own setting. A channel you set yourself keeps its own.</p>
+                <p class="chat-ms-cap" data-testid="channels-scope">Direct messages keep their own setting. A channel you set yourself keeps its own.</p>
                 <InlineNotice v-if="notifyNotes.notify_default"
                               class="chat-ms-cap"
                               :note="notifyNotes.notify_default"
