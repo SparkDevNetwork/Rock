@@ -843,7 +843,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     /**
      * A page of Browse channels. The church's own campus limit goes with every page, as it goes
-     * with the people search and the sidebar, so a room hidden there is hidden here too.
+     * with the people search and the sidebar, so a room hidden there is hidden here too. A Chat
+     * Administrator's private list is asked by p_private, sent only then, so the public list's
+     * call stays as every platform before the private list reads it.
      */
     async function listDirectory(asked: DirectoryRequest): Promise<DirectoryPageResult> {
         const result = await call("chat_list_directory", {
@@ -853,7 +855,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             p_whole_church: asked.wholeChurch,
             p_not_joined: asked.notJoined,
             p_after: asked.after,
-            p_limit: asked.limit
+            p_limit: asked.limit,
+            ...(asked.isPrivate ? { p_private: true } : {})
         });
         if (!result.ok) {
             return { ok: false, error: result.error };

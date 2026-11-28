@@ -73,13 +73,87 @@ export const adminReadsPageSize = 20;
  * @returns The reads.
  */
 export function createAdminReads(dependencies: AdminReadsDependencies): AdminReads {
-    void dependencies;
     const state = reactive<AdminReadsState>({ reads: [], listState: "idle", hasMore: false, isLoadingMore: false, error: null, moreError: null }) as AdminReadsState;
+
+    let isStopped = false;
+
+    // Each first page asked moves this on, so an older answer landing last never replaces a newer
+    // one, and a next page asked for an older list never lands in the one on screen.
+    let asked = 0;
+
+    /** The reads an answer carries, or none for an answer of any other shape. */
+    function readsOf(data: unknown): AdminRead[] {
+        const reads = (data as { reads?: unknown } | null)?.reads;
+        return Array.isArray(reads) ? reads as AdminRead[] : [];
+    }
+
+    async function load(): Promise<void> {
+        // The platform refuses anyone else, and the list is never drawn for them, so it is never asked.
+        if (isStopped || !dependencies.isChatAdministrator) {
+            return;
+        }
+
+        const number = ++asked;
+        // a list read before stays drawn while it is read again
+        if (state.listState !== "loaded") {
+            state.listState = "loading";
+        }
+        state.isLoadingMore = false;
+        const result = await dependencies.call("chat_list_admin_reads", { p_limit: adminReadsPageSize });
+        if (isStopped || number !== asked) {
+            return;
+        }
+
+        if (!result.ok) {
+            state.listState = "failed";
+            state.error = result.error;
+            state.reads = [];
+            state.hasMore = false;
+            return;
+        }
+
+        const reads = readsOf(result.data);
+        Object.assign(state, { reads, listState: "loaded", hasMore: reads.length >= adminReadsPageSize, error: null, moreError: null });
+    }
+
+    async function loadMore(): Promise<void> {
+        const last = state.reads[state.reads.length - 1];
+        if (isStopped || state.listState !== "loaded" || !state.hasMore || state.isLoadingMore || !last) {
+            return;
+        }
+
+        const number = asked;
+        state.isLoadingMore = true;
+        state.moreError = null;
+        // The whole cursor, the newest-first order's own key, so two reads in the same instant are
+        // neither skipped nor listed twice.
+        const result = await dependencies.call("chat_list_admin_reads", {
+            p_limit: adminReadsPageSize,
+            p_before_at: last.read_at,
+            p_before_reader: last.reader,
+            p_before_channel: last.channel_id
+        });
+        if (isStopped || number !== asked) {
+            return;
+        }
+
+        state.isLoadingMore = false;
+        if (!result.ok) {
+            state.moreError = result.error;
+            return;
+        }
+
+        const reads = readsOf(result.data);
+        state.reads.push(...reads);
+        state.hasMore = reads.length >= adminReadsPageSize;
+    }
 
     return {
         state,
-        load: async (): Promise<void> => undefined,
-        loadMore: async (): Promise<void> => undefined,
-        stop: (): void => undefined
+        load,
+        loadMore,
+        stop: (): void => {
+            isStopped = true;
+        }
     };
 }

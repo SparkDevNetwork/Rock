@@ -18,6 +18,11 @@
 // screen, held in the shell's state for the preview's feed. It keeps its own record of the visit
 // (the room it reads, which read is newest, the pages it read that no live topic keeps current),
 // so it is the one owner of every read a preview makes, whatever asks for it.
+//
+// That makes it the one gate on a Chat Administrator's reading of a private channel they are not
+// in: every ask for the preview (a row chosen, keyboard focus, a join that landed, Try again) comes
+// here, and a gated room reads nothing, no history, no facts, until the administrator's Read has
+// recorded their first read, which the platform's own check then keys on.
 import { classifyPlatformError } from "./errors.partial";
 import type { Timelines } from "./composables/useHistory.partial";
 import type { Rooms } from "./composables/useRooms.partial";
@@ -62,7 +67,7 @@ export type ShellPreview = {
  * @returns The read.
  */
 export function createShellPreview(dependencies: ShellPreviewDependencies): ShellPreview {
-    const { state, timelines, report, isStopped } = dependencies;
+    const { state, timelines, rooms, call, report, isStopped } = dependencies;
 
     /** The room Browse previews beside the conversation on screen, which the next preview lets go. */
     let previewedChannelId: string | null = null;
@@ -97,6 +102,13 @@ export function createShellPreview(dependencies: ShellPreviewDependencies): Shel
             return;
         }
 
+        // A private channel the administrator is not in and has not read waits for their Read: its
+        // summary is drawn from the list, and nothing of the room itself is asked.
+        if (rooms.isPreviewGated(channelId)) {
+            state.preview = { channelId, isLoading: false, error: null, isGated: true };
+            return;
+        }
+
         // The room on screen is held and live already, and a room this visit read is held as
         // it was read; Try again, or a join that landed, asks for the same room and reads it.
         const timeline = timelines.state(channelId);
@@ -128,8 +140,34 @@ export function createShellPreview(dependencies: ShellPreviewDependencies): Shel
         }
     }
 
-    async function readAsAdministrator(_channelId: string): Promise<void> {
-        return;
+    async function readAsAdministrator(channelId: string): Promise<void> {
+        const preview = state.preview;
+        // Only the gated room on show is read, and only once at a time.
+        if (isStopped() || preview.channelId !== channelId || !preview.isGated || preview.isLoading) {
+            return;
+        }
+
+        state.preview = { channelId, isLoading: true, error: null, isGated: true };
+        const result = await call("chat_read_as_administrator", { p_channel_id: channelId });
+        if (isStopped()) {
+            return;
+        }
+
+        if (!result.ok) {
+            // The refusal stays in the gate's place, where it was asked; a preview let go says nothing.
+            if (state.preview.channelId === channelId) {
+                state.preview = { channelId, isLoading: false, error: result.error, isGated: true };
+            }
+            return;
+        }
+
+        // The first read is recorded whatever the preview does now, so the room is open from here;
+        // the platform records no time for a room already open to the person, which reads as well.
+        const readAt = (result.data as { read_at?: unknown } | null)?.read_at;
+        rooms.adminRead(channelId, typeof readAt === "string" ? readAt : null);
+        if (state.preview.channelId === channelId) {
+            await readPreview(channelId);
+        }
     }
 
     return { readPreview, readAsAdministrator };

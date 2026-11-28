@@ -475,7 +475,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             campusId: campus.kind === "campus" ? campus.campusId : null,
             wholeChurch: campus.kind === "wholeChurch",
             notJoined: directory.show === "notJoined",
-            isPrivate: false,
+            isPrivate: directory.show === "private",
             after,
             limit: dependencies.limits().directory_page_size
         };
@@ -1023,17 +1023,28 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
         previewRoom: (channelId: string): void => {
             const row = state.directory.rows.find(r => r.channel_id === channelId);
-            // a room the person is in has its own row coming, and one with a row needs none
-            if (isStopped || !row || row.is_member || channels.rowOf(channelId)) {
+            // A room the person is in has its own row coming, and one with a row needs none. A
+            // private room an administrator reads is never the person's, so it never gets one.
+            if (isStopped || !row || row.is_member || row.can_post_code === "authz.not_member" || channels.rowOf(channelId)) {
                 return;
             }
 
             channels.setPreview(previewRow(row));
         },
 
-        isPreviewGated: (_channelId: string): boolean => false,
+        isPreviewGated: (channelId: string): boolean => {
+            // The private list answers not_member for a room the person may not post in for want
+            // of a leader's add; read before, on the row or by a Read this session, it is open.
+            const row = state.directory.rows.find(r => r.channel_id === channelId);
+            return !!row && !row.is_member && row.can_post_code === "authz.not_member"
+                && !row.admin_read_at && !(channelId in state.adminReads);
+        },
 
-        adminRead: (_channelId: string, _readAt: string | null): void => undefined,
+        adminRead: (channelId: string, readAt: string | null): void => {
+            if (!isStopped) {
+                state.adminReads[channelId] = readAt;
+            }
+        },
 
         channelOpened: (channelId: string): Promise<void> => readFacts(channelId),
 

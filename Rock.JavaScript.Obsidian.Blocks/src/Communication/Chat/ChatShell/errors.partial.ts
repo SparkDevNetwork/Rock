@@ -162,6 +162,7 @@ export const finalRefusals = {
         "authz.no_announcement_right",
         "authz.no_mention_all_right",
         "authz.no_roster_right",
+        "authz.not_administrator",
         "authz.not_author",
         "authz.not_eligible",
         "authz.not_live_person",
