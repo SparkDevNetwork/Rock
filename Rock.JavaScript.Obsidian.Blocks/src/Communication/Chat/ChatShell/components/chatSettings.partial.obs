@@ -765,7 +765,9 @@
     function onAddWord(): void {
         const word = wordDraft.value.trim().toLowerCase();
 
-        if (word.length < props.limits.highlight_word_min_length || isWordsFull.value) {
+        // Counted in characters as the platform counts them, not in UTF-16 units, in which one
+        // emoji is two.
+        if (Array.from(word).length < props.limits.highlight_word_min_length || isWordsFull.value) {
             return;
         }
 
