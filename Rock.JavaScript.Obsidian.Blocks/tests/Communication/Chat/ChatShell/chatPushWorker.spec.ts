@@ -398,7 +398,8 @@ describe("the push worker", () => {
         });
 
         test("a chat window that never answers costs the wait, then the banner shows with its sound", async () => {
-            const behind = player("https://church.example/chat", false, null);
+            // behind, so it is never asked whether the push is on screen, only to play it, which it never answers
+            const behind = chatWindow("https://church.example/chat", false, null);
             const worker = loadWorker({ windows: [behind] });
 
             const work = worker.push(payload({ sound: "mention" }));

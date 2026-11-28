@@ -86,11 +86,58 @@
     }
 
     /**
+     * Asks one chat window to play a push's sound at the person's volume. Resolves true only when
+     * it says it played, so a page not yet allowed to play, or one too busy to answer within the
+     * wait, leaves the banner its own system sound.
+     */
+    function askToPlay(windowClient, sound) {
+        return new Promise(function (resolve) {
+            var channel = new MessageChannel();
+
+            // Closed once settled either way, as an on-screen ask's is.
+            var timer = setTimeout(function () {
+                channel.port1.close();
+                resolve(false);
+            }, onScreenWaitMs);
+
+            channel.port1.onmessage = function (event) {
+                clearTimeout(timer);
+                channel.port1.close();
+                resolve(!!(event.data && event.data.played === true));
+            };
+
+            windowClient.postMessage({ type: "chat.push.play", sound: sound }, [channel.port2]);
+        });
+    }
+
+    /**
+     * Hands the sound to one chat window, the focused ones first, asking each in turn until one
+     * plays it, so the person hears it once however many chat tabs are open. Only chat windows
+     * are asked, as a tap opens only one; another page of the site has no player.
+     */
+    async function playInChatWindow(windows, sound) {
+        var chats = windows.filter(function (w) {
+            return new URL(w.url, self.location.href).pathname === chatPage;
+        });
+
+        chats.sort(function (a, b) {
+            return (b.focused ? 1 : 0) - (a.focused ? 1 : 0);
+        });
+
+        for (var i = 0; i < chats.length; i++) {
+            if (await askToPlay(chats[i], sound)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether the message is already on screen in a window the person is looking at: a root or a
      * reply shown in the channel when its channel is, and any reply when its thread's drawer is.
      */
-    async function isOnScreen(data) {
-        var windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    async function isOnScreen(windows, data) {
         var focused = windows.filter(function (w) {
             return w.focused;
         });
@@ -146,7 +193,10 @@
             }
         }
 
-        if (await isOnScreen(data)) {
+        var windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+
+        // On screen, the person is already reading it: no banner and no sound.
+        if (await isOnScreen(windows, data)) {
             return;
         }
 
@@ -157,6 +207,15 @@
             tag: data.tag || data.message_id,
             data: data
         };
+
+        // The platform names the sound this person wants for this push, none where they turned it
+        // off. A chat page plays the chosen chime at their volume, so the banner then shows without
+        // the system's own; with no page able to play, the system sound stands in. A push with no
+        // sound comes from a platform that predates the choice, so it is left exactly as before.
+        if (data.sound) {
+            var played = data.sound !== "none" && await playInChatWindow(windows, data.sound);
+            options.silent = data.sound === "none" || played;
+        }
 
         // A replaced banner is silent unless asked otherwise; a push that is news each time asks.
         if (data.renotify === "true") {
