@@ -287,6 +287,12 @@
         return `${nickName ?? ""} ${lastName ?? ""}`.trim();
     }
 
+    /** Whether an alias guid is the reader's own; the server answers a person by her primary alias, the one the session holds. */
+    function isReader(guid: string | null | undefined): boolean {
+        const reader = me.value.personAliasGuid;
+        return !!reader && guid?.toLowerCase() === reader.toLowerCase();
+    }
+
     function dateOf(at: string | null | undefined): Date | null {
         const date = at ? new Date(at) : null;
         return date && !isNaN(date.getTime()) ? date : null;
@@ -340,15 +346,14 @@
     function drawRow(row: PinRow, now: Date): DrawnPin {
         const display = messageDisplay(row);
         const isShown = display.kind === "message";
-        const reader = me.value.personAliasGuid;
-        const isMine = !!reader && row.person_alias_guid?.toLowerCase() === reader.toLowerCase();
         const name = fullName(row.sender_nick_name, row.sender_last_name);
-        const spokenWho = isMine ? "You" : name || "Someone";
+        const spokenWho = isReader(row.person_alias_guid) ? "You" : name || "Someone";
         const who = display.kind === "blocked" ? "" : spokenWho;
         const isOff = props.unpinnedIds.includes(row.id);
 
-        // a pinner the reader may not see named is not named, the pin's day still said
-        const pinner = fullName(row.pinned_by?.nick_name, row.pinned_by?.last_name);
+        // the reader's own pin says you, as her own message says You; a pinner the reader may not
+        // see named is not named, the pin's day still said
+        const pinner = isReader(row.pinned_by?.person_alias_guid) ? "you" : fullName(row.pinned_by?.nick_name, row.pinned_by?.last_name);
         const pinnedAt = dateOf(row.pinned_at);
         const pinnedDay = pinnedAt ? shortDay(pinnedAt, now) : "";
         const pinnedWords = pinner ? `Pinned by ${pinner}` : "Pinned";
