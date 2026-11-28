@@ -1,0 +1,455 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <ListPanel title="Search"
+               :subtitle="search.scope === 'conversation' && isConversationOpen ? conversationTitle : 'All conversations'"
+               name="search"
+               itemName="search"
+               :entranceKeys="entranceKeys"
+               :isLoading="search.isLoading"
+               :error="search.error ? messageOrOffline(search.error, offlineSearch) : null"
+               :skeletonCount="3"
+               :isEmpty="search.rows.length === 0"
+               emptyIcon="search"
+               :emptyTitle="empty.title"
+               :emptyText="empty.text"
+               :emptyActionLabel="empty.action"
+               :loadedSentence="loadedSentence"
+               upToDateSentence="Search results are up to date"
+               :bodyAttrs="{ 'data-testid': 'search-panel' }"
+               @emptyAction="onEmptyAction"
+               @refresh="emit('refresh')"
+               @close="emit('close')">
+        <template #top>
+            <div class="chat-sp-top">
+                <!-- Enter runs the search: the platform matches whole words, so typing alone asks nothing. -->
+                <div data-testid="search-field">
+                    <Field :modelValue="search.query"
+                           leadingIcon="search"
+                           placeholder="Search messages"
+                           clearable
+                           clearLabel="Clear search"
+                           :invalid="!!search.fieldNote"
+                           :helper="search.fieldNote ?? ''"
+                           aria-label="Search messages"
+                           data-autofocus=""
+                           @keydown="onKeydown"
+                           @update:modelValue="text => emit('query', text)"
+                           @clear="emit('query', '')" />
+                </div>
+                <span v-if="search.fieldNote" class="chat-sr-only" data-testid="search-field-note">{{ search.fieldNote }}</span>
+
+                <Segmented v-if="isConversationOpen"
+                           aria-label="Where to search"
+                           optionTestId="search-scope"
+                           :options="scopeOptions"
+                           :modelValue="search.scope"
+                           @update:modelValue="value => emit('scope', value as SearchScope)" />
+
+                <!-- A set chip's clear is a button of its own beside it, since the chip is one button. -->
+                <div class="chat-sp-chips">
+                    <span class="chat-sp-chipset">
+                        <Pill :selected="!!search.from"
+                              data-testid="search-from"
+                              :aria-expanded="isFromOpen ? 'true' : 'false'"
+                              @click="isFromOpen = !isFromOpen">{{ search.from ? `From: ${personName(search.from)}` : "From" }}</Pill>
+                        <IconButton v-if="search.from" icon="x" size="sm" label="Clear From" data-testid="search-from-clear" @click="emit('from', null)" />
+                    </span>
+                    <span class="chat-sp-chipset">
+                        <Menu label="Date" placement="bottom-start" :items="dateItems" @select="key => emit('date', key as SearchDate)">
+                            <template #trigger="{ attrs }">
+                                <Pill v-bind="attrs" :selected="search.date !== 'any'" data-testid="search-date">{{ dateWords }}<Icon name="down" size="xs" /></Pill>
+                            </template>
+                        </Menu>
+                        <IconButton v-if="search.date !== 'any'" icon="x" size="sm" label="Clear Date" data-testid="search-date-clear" @click="emit('date', 'any')" />
+                    </span>
+                </div>
+
+                <!-- From: one person, of the people the reader may see listed, You first. -->
+                <PeoplePicker v-if="isFromOpen"
+                              :chosen="[]"
+                              :query="fromQuery"
+                              :results="fromSearch.results"
+                              :isSearching="fromSearch.busy"
+                              :max="1"
+                              isInline
+                              isAutofocus
+                              isMatchMarked
+                              label="From"
+                              placeholder="Type a name"
+                              noneText="No one found"
+                              :suggestions="fromSuggestions"
+                              prefix="search-from"
+                              inputTestId="search-from-input"
+                              listTestId="search-from-list"
+                              @input="onFromInput"
+                              @choose="onFromChoose"
+                              @escape="isFromOpen = false" />
+            </div>
+        </template>
+
+        <span :id="`${uid}-hint`" class="chat-sr-only">Up and down arrows move between results.</span>
+        <ul class="chat-ls-list" :class="{ 'is-phone': isPhone }">
+            <ListRow v-for="drawn in drawnRows"
+                     :key="drawn.messageId"
+                     as="li"
+                     class="chat-ls-row chat-enter"
+                     :class="{ 'is-current': drawn.isCurrent }"
+                     data-testid="search-row"
+                     interactive
+                     :selected="drawn.isCurrent"
+                     :label="drawn.label"
+                     :hitAttrs="{
+                         'data-testid': 'search-row-open',
+                         'data-focus-stop': 'search-row',
+                         'data-message-id': drawn.messageId,
+                         'aria-describedby': `${uid}-hint`,
+                         'data-autofocus': drawn.isCurrent ? '' : undefined,
+                         ...listKeys.itemAttrs(drawn.messageId)
+                     }"
+                     :hitRef="listKeys.itemRef(drawn.messageId)"
+                     @press="emit('open', drawn.messageId)">
+                <template #lead>
+                    <Avatar :people="[drawn.author]" :size="32" />
+                </template>
+                <div class="chat-ls-head">
+                    <b>{{ drawn.who }}</b>
+                    <span v-if="drawn.room" class="chat-ls-sub" data-testid="search-row-room">
+                        <Icon v-if="drawn.roomIcon" :name="drawn.roomIcon" size="xs" />
+                        <span>{{ drawn.room }}</span>
+                    </span>
+                </div>
+                <template #meta>
+                    <time class="chat-ls-t">{{ drawn.time }}</time>
+                </template>
+                <template #detail>
+                    <div class="chat-ls-text">
+                        <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" :marks="drawn.marks" markWindow />
+                    </div>
+                    <span v-if="drawn.rootId !== null" class="chat-ls-inthread" data-testid="search-row-thread"><Icon name="thread" size="xs" />Reply in a thread</span>
+                </template>
+            </ListRow>
+        </ul>
+
+        <LoadMoreRow v-if="search.hasMore"
+                     name="search"
+                     :label="search.isShortPage ? 'Search older messages' : 'Load more results'"
+                     :load="() => emit('loadMore')"
+                     :isLoading="search.isLoadingMore"
+                     :isFailed="!!search.moreError"
+                     :failure="search.moreError ? messageOrOffline(search.moreError, offlineSearch) : ''" />
+        <p v-else class="chat-sp-end" data-testid="search-end">That's every result</p>
+    </ListPanel>
+</template>
+
+<style scoped>
+/* The field, the scope and the chips over the list; the list, its rows and states are the list panel's. */
+.chat-sp-top {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* The one new layout: the chips in a row, 8px apart, under the scope. */
+.chat-sp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.chat-sp-chipset {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+}
+
+/* Three lines, as the inbox's rows: a result is read for the words it matched. */
+.chat-ls-row .chat-ls-text {
+    -webkit-line-clamp: 3;
+}
+
+.chat-ls-inthread {
+    display: flex;
+    width: fit-content;
+    gap: 4px;
+    align-items: center;
+    margin-top: 4px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+.chat-sp-end {
+    padding: 12px 18px 16px;
+    margin: 0;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+    text-align: center;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
+    import Field from "../ui/field.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import ListPanel from "../ui/listPanel.partial.obs";
+    import ListRow from "../ui/listRow.partial.obs";
+    import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
+    import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import PeoplePicker from "../ui/peoplePicker.partial.obs";
+    import Pill from "../ui/pill.partial.obs";
+    import Segmented from "../ui/segmented.partial.obs";
+    import MessageBody from "./messageBody.partial.obs";
+    import { messageOrOffline } from "../errors.partial";
+    import { timeLabel } from "../feedLayout.partial";
+    import { messageDisplay } from "../heldMessage.partial";
+    import { DisplayPiece, MessageBlock, PersonRow, RoomKind } from "../types.partial";
+    import { SearchDate, SearchScope, SearchState } from "../composables/useSearch.partial";
+    import { useLatestSearch } from "../composables/useLatestSearch.partial";
+    import { useListKeys } from "../composables/useListKeys.partial";
+    import { useChatSession } from "../chatSession.partial";
+
+    // #region Types
+
+    /** One result as it is drawn and read. */
+    type DrawnResult = {
+        messageId: number;
+        rootId: number | null;
+        who: string;
+        author: AvatarPerson;
+
+        /** The room, named on All only, where results come from many. */
+        room: string;
+        roomIcon: string | null;
+        time: string;
+        text: string | null;
+        pieces: DisplayPiece[] | null;
+        blocks: MessageBlock[] | null;
+        marks: string[];
+        isConversation: boolean;
+        isCurrent: boolean;
+        label: string;
+    };
+
+    // #endregion Types
+
+    const props = defineProps({
+        /** The search as the shell holds it. */
+        search: {
+            type: Object as PropType<SearchState>,
+            required: true
+        },
+
+        /** Whether a conversation is open, which offers searching it alone. */
+        isConversationOpen: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The open conversation's title, the panel's subtitle while searching it. */
+        conversationTitle: {
+            type: String,
+            default: ""
+        },
+
+        /** Whether the open conversation is a channel, which names the scope This channel. */
+        isChannel: {
+            type: Boolean,
+            default: true
+        },
+
+        /** Each sidebar room's title and kind by channel id, for a room the answer did not name. */
+        roomTitles: {
+            type: Object as PropType<Record<string, string>>,
+            default: () => ({})
+        },
+
+        roomKinds: {
+            type: Object as PropType<Record<string, RoomKind>>,
+            default: () => ({})
+        },
+
+        /** The people search From reads: listed people only, and none the reader blocked. */
+        searchPeople: {
+            type: Function as PropType<(query: string) => Promise<PersonRow[]>>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "query", text: string): void;
+        (e: "run"): void;
+        (e: "scope", scope: SearchScope): void;
+        (e: "from", person: PersonRow | null): void;
+        (e: "date", date: SearchDate): void;
+        (e: "open", messageId: number): void;
+        (e: "loadMore"): void;
+        (e: "widen"): void;
+        (e: "refresh"): void;
+        (e: "close"): void;
+    }>();
+
+    // #region Values
+
+    const uid = `chat-sp-${newGuid()}`;
+    const offlineSearch = "Couldn't search. You're offline.";
+    const { isPhone, me } = useChatSession();
+    const listKeys = useListKeys(() => props.search.rows.map(row => row.message.id));
+
+    const isFromOpen = ref(false);
+    const fromQuery = ref("");
+
+    /** From's people search, the shared one every search box uses. */
+    const fromSearch = useLatestSearch<PersonRow[]>(text => props.searchPeople(text), { isSearchable: text => text !== "" });
+
+    const dateChoices: Array<{ key: SearchDate, label: string }> = [
+        { key: "any", label: "Any time" },
+        { key: "today", label: "Today" },
+        { key: "week", label: "Past 7 days" },
+        { key: "month", label: "Past 30 days" },
+        { key: "year", label: "Past year" }
+    ];
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const scopeOptions = computed(() => [
+        { value: "conversation", label: props.isChannel ? "This channel" : "This conversation" },
+        { value: "all", label: "All" }
+    ]);
+
+    const dateItems = computed((): MenuItem[] => dateChoices.map(choice => ({ key: choice.key, label: choice.label, isChecked: choice.key === props.search.date })));
+
+    const dateWords = computed((): string => props.search.date === "any" ? "Date" : dateChoices.find(choice => choice.key === props.search.date)?.label ?? "Date");
+
+    /** "You" leads From's empty field. */
+    const fromSuggestions = computed(() => ({
+        heading: "",
+        people: [{ person_alias_guid: me.value.personAliasGuid, nick_name: "You", last_name: "", avatar_url: me.value.photoUrl }]
+    }));
+
+    /** Each state's words: before a search, a short page with nothing yet, or no results. */
+    const empty = computed((): { title: string, text: string, action: string } => {
+        const search = props.search;
+        if (search.ranQuery === null) {
+            return { title: "Search messages", text: "Every word must appear, unless you write or between words. Put a phrase in quotes, or a - before a word to leave it out.", action: "" };
+        }
+
+        if (search.hasMore && search.isShortPage) {
+            return { title: "Nothing in recent messages yet", text: "", action: "Search older messages" };
+        }
+
+        return {
+            title: `No results for “${search.ranQuery}”`,
+            text: "Check the spelling, or try fewer or whole words.",
+            action: search.scope === "conversation" && props.isConversationOpen ? "Search all conversations" : ""
+        };
+    });
+
+    const drawnRows = computed((): DrawnResult[] => {
+        const now = new Date();
+        const isAll = props.search.scope === "all";
+        return props.search.rows.map(row => {
+            const message = row.message;
+            const display = messageDisplay(message);
+            const isShown = display.kind === "message" || display.kind === "system";
+            const name = `${message.sender_nick_name ?? ""} ${message.sender_last_name ?? ""}`.trim();
+            const who = name || "Someone";
+            const answered = props.search.rooms[row.channel_id];
+            const kind = answered?.room_kind ?? props.roomKinds[row.channel_id];
+            const room = answered?.title ?? props.roomTitles[row.channel_id] ?? "";
+            const date = new Date(message.created_at);
+            const time = isNaN(date.getTime()) ? "" : whenLabel(date, now);
+            return {
+                messageId: message.id,
+                rootId: row.parent_id,
+                who,
+                author: { name, photoUrl: message.sender_avatar_url ?? null },
+                room: isAll ? room : "",
+                roomIcon: kind === "channel" ? (answered?.is_public === false ? "lock" : "hash") : kind === "group" ? "users" : kind === "person" ? "message" : null,
+                time,
+                text: display.text,
+                pieces: isShown ? message.pieces ?? null : null,
+                blocks: isShown ? message.blocks ?? null : null,
+                marks: row.highlights,
+                isConversation: kind === "person" || kind === "group",
+                isCurrent: props.search.currentId === message.id,
+                label: `${who}${isAll && room ? ` in ${room}` : ""}${row.parent_id !== null ? ", in a thread" : ""}, ${time}: ${display.text ?? ""} ${row.parent_id !== null ? "Open thread" : "Go to message"}`
+            };
+        });
+    });
+
+    /** What a screen reader hears as a search lands. */
+    const loadedSentence = computed((): string => {
+        const count = props.search.rows.length;
+        if (count === 0) {
+            return "No results";
+        }
+
+        return `${count} ${count === 1 ? "result" : "results"}${props.search.hasMore ? ", more below" : ""}`;
+    });
+
+    const entranceKeys = computed((): string[] | null => props.search.isLoading ? null : props.search.rows.map(row => String(row.message.id)));
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /** Enter runs the search; Down moves into the list. */
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            emit("run");
+        }
+        else if (event.key === "ArrowDown" && props.search.rows.length > 0) {
+            event.preventDefault();
+            const first = props.search.rows[0].message.id;
+            listKeys.current.value = first;
+            document.querySelector<HTMLElement>(`[data-focus-stop='search-row'][data-message-id='${first}']`)?.focus();
+        }
+    }
+
+    function onEmptyAction(): void {
+        if (props.search.hasMore && props.search.isShortPage) {
+            emit("loadMore");
+        }
+        else {
+            emit("widen");
+        }
+    }
+
+    function onFromInput(text: string): void {
+        fromQuery.value = text;
+        fromSearch.set(text.trim());
+    }
+
+    function onFromChoose(person: PersonRow): void {
+        isFromOpen.value = false;
+        fromQuery.value = "";
+        emit("from", person);
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    function personName(person: PersonRow): string {
+        return `${person.nick_name ?? ""} ${person.last_name ?? ""}`.trim();
+    }
+
+    /** "9:41 AM" today, "Oct 3" this year, "Oct 3, 2025" before: the time slot carries the date, as rows have no day headings. */
+    function whenLabel(date: Date, now: Date): string {
+        if (date.toDateString() === now.toDateString()) {
+            return timeLabel(date);
+        }
+
+        const options: Intl.DateTimeFormatOptions = date.getFullYear() === now.getFullYear()
+            ? { month: "short", day: "numeric" }
+            : { month: "short", day: "numeric", year: "numeric" };
+        return date.toLocaleDateString("en-US", options);
+    }
+
+    // #endregion Functions
+</script>
