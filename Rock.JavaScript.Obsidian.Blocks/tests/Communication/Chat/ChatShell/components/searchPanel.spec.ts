@@ -1,0 +1,211 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The search panel: the list panel's frame with the field, the scope and the From and Date chips
+// over it, and the results as the inbox's rows in the answer's order with no day headings, the
+// date carried in each row's time. Each state says its own words.
+import { mount, VueWrapper } from "@vue/test-utils";
+import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
+import { SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
+import { SearchResult, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession } from "../sessionShapes";
+
+// #region Fixtures
+
+const channel = "c0000001-0000-4000-8000-000000000000";
+const hikers = "c0000002-0000-4000-8000-000000000000";
+const me = "a0000001-0000-4000-8000-000000000000";
+const anna = "a0000002-0000-4000-8000-000000000000";
+
+function result(id: number, at: Date, extra: Partial<SearchResult> = {}, message: Partial<TimelineMessage> = {}): SearchResult {
+    const text = message.body ?? `Who's in for the hike ${id}?`;
+    return {
+        channel_id: channel,
+        parent_id: null,
+        highlights: ["hike"],
+        message: {
+            id, parent_id: null, quoted_message_id: null, quoted: null, shown_in_channel: false, person_alias_guid: anna,
+            sender_nick_name: "Anna", sender_last_name: "Reyes", sender_avatar_url: null, sender_listed: true, message_type: "text",
+            body: text, pieces: [{ type: "text", text }], blocks: null, metadata: null, visibility: "visible", visibility_notice: null,
+            reactions: [], reply_count: 0, last_reply_at: null, participant_count: 0, created_at: at.toISOString(), edited_at: null,
+            ...message
+        } as TimelineMessage,
+        ...extra
+    };
+}
+
+function state(extra: Partial<SearchState> = {}): SearchState {
+    return {
+        query: "hike", ranQuery: "hike", scope: "conversation", channelId: channel, entrance: "header", from: null, date: "any",
+        rows: [], rooms: {}, hasMore: false, isShortPage: false, cursor: null, isLoading: false, isLoadingMore: false,
+        error: null, moreError: null, fieldNote: null, currentId: null,
+        ...extra
+    };
+}
+
+let wrapper: VueWrapper | null = null;
+
+function draw(search: SearchState, props: Record<string, unknown> = {}): VueWrapper {
+    wrapper = mount(SearchPanel, {
+        props: { search, isConversationOpen: true, conversationTitle: "young-adults", isChannel: true, searchPeople: async () => [], ...props },
+        attachTo: document.body,
+        global: { provide: providedSession({ me: { personAliasGuid: me } }) }
+    });
+    return wrapper;
+}
+
+beforeAll(() => {
+    window.ResizeObserver ??= class {
+        observe(): void { /* jsdom lays nothing out. */ }
+        unobserve(): void { /* As above. */ }
+        disconnect(): void { /* As above. */ }
+    } as unknown as typeof ResizeObserver;
+});
+
+afterEach(() => {
+    wrapper?.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+});
+
+const today = new Date();
+const oct3 = new Date(today.getFullYear(), 9, 3, 9, 41);
+const lastYear = new Date(today.getFullYear() - 1, 9, 3, 9, 41);
+
+// #endregion Fixtures
+
+describe("the panel's frame", () => {
+    test("is titled Search, under the conversation's name or All conversations", () => {
+        expect(draw(state()).text()).toContain("young-adults");
+        wrapper?.unmount();
+        expect(draw(state({ scope: "all" })).text()).toContain("All conversations");
+    });
+
+    test("offers This channel or All only while a conversation is open", () => {
+        expect(draw(state()).findAll("[data-testid='search-scope']").map(o => o.text())).toEqual(["This channel", "All"]);
+        wrapper?.unmount();
+        expect(draw(state(), { isChannel: false }).findAll("[data-testid='search-scope']").map(o => o.text())).toEqual(["This conversation", "All"]);
+        wrapper?.unmount();
+        expect(draw(state({ scope: "all" }), { isConversationOpen: false }).find("[data-testid='search-scope']").exists()).toBe(false);
+    });
+
+    test("Enter in the field runs the search, and typing only tells the words", async () => {
+        const w = draw(state({ query: "", ranQuery: null }));
+        const field = w.get("[data-testid='search-field'] input");
+
+        await field.setValue("hike");
+        expect(w.emitted("query")?.[0]).toEqual(["hike"]);
+        expect(w.emitted("run")).toBeUndefined();
+
+        await field.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("run")).toHaveLength(1);
+    });
+
+    test("says what the field holds under it", () => {
+        expect(draw(state({ fieldNote: "Type at least 2 letters." })).get("[data-testid='search-field-note']").text()).toBe("Type at least 2 letters.");
+    });
+
+    test("a set From chip shows its person, with its clear as a button of its own beside it", () => {
+        const w = draw(state({ from: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null } }));
+
+        expect(w.get("[data-testid='search-from']").text()).toBe("From: Anna Reyes");
+        expect(w.get("[data-testid='search-from']").find("button").exists()).toBe(false);
+        expect(w.get("[data-testid='search-from-clear']").attributes("aria-label")).toBe("Clear From");
+    });
+});
+
+describe("the panel's states", () => {
+    test("before a search: how searching works", () => {
+        const w = draw(state({ query: "", ranQuery: null }));
+
+        expect(w.get("[data-testid='search-empty']").text()).toContain("Search messages");
+        expect(w.get("[data-testid='search-empty']").text()).toContain("Every word must appear, unless you write or between words. Put a phrase in quotes, or a - before a word to leave it out.");
+    });
+
+    test("no results: the words searched, and in a conversation a way to search them all", async () => {
+        const w = draw(state());
+
+        expect(w.get("[data-testid='search-empty']").text()).toContain("No results for “hike”");
+        expect(w.get("[data-testid='search-empty']").text()).toContain("Check the spelling, or try fewer or whole words.");
+        await w.get("[data-testid='search-empty'] button").trigger("click");
+        expect(w.emitted("widen")).toHaveLength(1);
+
+        wrapper?.unmount();
+        expect(draw(state({ scope: "all" })).find("[data-testid='search-empty'] button").exists()).toBe(false);
+    });
+
+    test("a short page with nothing found yet says so, and offers older messages", () => {
+        const w = draw(state({ hasMore: true, isShortPage: true, cursor: "k1.9" }));
+
+        expect(w.get("[data-testid='search-empty']").text()).toContain("Nothing in recent messages yet");
+        expect(w.get("[data-testid='search-empty'] button").text()).toBe("Search older messages");
+    });
+
+    test("a failure says it over the list", () => {
+        const w = draw(state({ error: { code: "rpc.transport", severity: "failed" } }));
+
+        expect(w.get("[data-testid='search-error']").text()).toContain("Couldn't search. You're offline.");
+    });
+});
+
+describe("the results", () => {
+    test("are drawn in the answer's order with no day headings, the date in each row's time", () => {
+        const w = draw(state({ rows: [result(3, today), result(9, lastYear), result(5, oct3)] }));
+
+        expect(w.findAll("[data-testid='search-row-open']").map(r => r.attributes("data-message-id"))).toEqual(["3", "9", "5"]);
+        expect(w.find("h3").exists()).toBe(false);
+        const times = w.findAll("[data-testid='search-row'] time").map(t => t.text());
+        expect(times[1]).toBe(`Oct 3, ${today.getFullYear() - 1}`);
+        expect(times[2]).toBe(today.getMonth() === 9 && today.getDate() === 3 ? times[2] : "Oct 3");
+        expect(times[0]).toMatch(/^\d{1,2}:\d{2}\s?[AP]M$/);
+    });
+
+    test("name the room on All only, from the answer's rooms", () => {
+        const rows = [result(3, today, { channel_id: hikers })];
+        const rooms = { [hikers]: { channel_id: hikers, room_kind: "channel" as const, channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null } };
+
+        expect(draw(state({ rows, rooms })).find("[data-testid='search-row-room']").exists()).toBe(false);
+        wrapper?.unmount();
+        expect(draw(state({ scope: "all", rows, rooms })).get("[data-testid='search-row-room']").text()).toBe("Hikers");
+    });
+
+    test("mark the matched words, in the reader's own message too", () => {
+        const w = draw(state({ rows: [result(3, today, {}, { person_alias_guid: me })] }));
+
+        expect(w.findAll("mark.chat-hl").map(m => m.text())).toEqual(["hike"]);
+    });
+
+    test("say a reply is in a thread, and mark the row opened", () => {
+        const w = draw(state({ rows: [result(3, today, { parent_id: 1 })], currentId: 3 }));
+
+        expect(w.get("[data-testid='search-row-thread']").text()).toBe("Reply in a thread");
+        expect(w.get("[data-testid='search-row']").classes()).toContain("is-current");
+    });
+
+    test("open by a press", async () => {
+        const w = draw(state({ rows: [result(3, today)] }));
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+
+        expect(w.emitted("open")?.[0]).toEqual([3]);
+    });
+
+    test("page with Load more results, a short page with Search older messages", () => {
+        expect(draw(state({ rows: [result(3, today)], hasMore: true, cursor: "k1.3" })).get("[data-testid='search-more']").text()).toContain("Load more results");
+        wrapper?.unmount();
+        expect(draw(state({ rows: [result(3, today)], hasMore: true, isShortPage: true, cursor: "k1.3" })).get("[data-testid='search-more']").text()).toContain("Search older messages");
+    });
+});
