@@ -25,8 +25,9 @@
             <!--
                 Each pin is the Mentions row: a list row named by its button alone, so what it draws
                 is for the eye and its links and chips are never reached. For one who may pin, Unpin
-                takes the time's place where the row is pointed at or focused, and always on a phone;
-                a row unpinned since the open stays, dimmed, until the next.
+                takes the time's place where the row is pointed at or focused. A phone draws no Unpin,
+                so every row keeps its time, as a Threads row does; a message is unpinned there from
+                its own sheet. A row unpinned since the open stays, dimmed, until the next.
             -->
             <ListRow v-for="drawn in drawnRows"
                      :key="drawn.messageId"
@@ -61,7 +62,7 @@
                     </div>
                     <span class="chat-ls-pinned" data-testid="pin-row-foot"><Icon v-if="!drawn.isOff" name="pushpin" size="xs" />{{ drawn.foot }}</span>
                 </template>
-                <template v-if="canPin && !drawn.isOff" #actions>
+                <template v-if="isRowUnpinShown && !drawn.isOff" #actions>
                     <IconButton icon="pushpin-off"
                                 :label="`Unpin message by ${drawn.spokenWho}`"
                                 tooltip="Unpin"
@@ -202,7 +203,7 @@
 
     const offlineRead = "Couldn't load pinned messages. You're offline.";
 
-    // The reader, whose own message is named You; on a phone the list's own spacing, and Unpin always out.
+    // The reader, whose own message is named You; on a phone the list's own spacing, and no Unpin.
     const { isPhone, me } = useChatSession();
 
     // The list is one tab stop; Up, Down, Home and End move between rows, Right and Left are the row's own.
@@ -221,8 +222,11 @@
 
     const listLabel = computed((): string => `Pinned messages in ${here.value}`);
 
+    /** A row offers Unpin to one who may pin, on a wide screen; a phone unpins from the message's sheet. */
+    const isRowUnpinShown = computed((): boolean => props.canPin && !isPhone.value);
+
     /** How the list's keys go; Right reaches a row's Unpin only where a row draws one. */
-    const keysHint = computed((): string => props.canPin
+    const keysHint = computed((): string => isRowUnpinShown.value
         ? "Up and down arrows move between rows. Right arrow reaches the row's Unpin button."
         : "Up and down arrows move between rows.");
 
