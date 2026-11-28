@@ -440,10 +440,21 @@ describe("suggestions for an empty field", () => {
         expect(v.emitted("submit")).toBeUndefined();
     });
 
-    test("Enter with no suggestion moved to is still the owner's next step", async () => {
+    test("Enter picks the suggestion marked, the first at once, as the list marks it", async () => {
         const w = draw({ suggestions: recent });
         await focused(w);
 
+        await press(w, "Enter");
+
+        expect(w.emitted("choose")?.[0]).toEqual([aaron]);
+        expect(w.emitted("submit")).toBeUndefined();
+    });
+
+    test("once Escape closes them, Enter on the empty field is the owner's next step", async () => {
+        const w = draw({ suggestions: recent });
+        await focused(w);
+
+        await press(w, "Escape");
         await press(w, "Enter");
 
         expect(w.emitted("submit")).toHaveLength(1);

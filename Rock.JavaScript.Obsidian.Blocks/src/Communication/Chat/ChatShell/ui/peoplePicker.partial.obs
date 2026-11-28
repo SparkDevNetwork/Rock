@@ -69,15 +69,17 @@
              @mousedown.prevent>
             <template v-if="!isDisabled">
                 <div v-if="isFull" class="chat-pk-msg" :data-testid="`${prefix}-cap`"><Icon class="chat-pk-msg-ic" name="info" size="xs" />{{ capText }}</div>
-                <template v-else-if="query.trim()">
-                    <EmptyState v-if="searchError"
+                <template v-else-if="query.trim() || isSuggesting">
+                    <!-- Before a name is typed, the owner's suggestions under their heading, as New message's Recent. -->
+                    <div v-if="isSuggesting" class="chat-pk-head chat-section-label" :data-testid="`${prefix}-suggestions-heading`">{{ suggestions?.heading }}</div>
+                    <EmptyState v-if="!isSuggesting && searchError"
                                 tone="error"
                                 :title="searchError"
                                 :actionLabel="!!retry ? 'Try again' : ''"
                                 :actionAttrs="{ 'data-testid': `${prefix}-search-retry` }"
                                 :data-testid="`${prefix}-search-error`"
                                 @action="onRetry" />
-                    <div v-else-if="results === null" class="chat-pk-msg" :data-testid="`${prefix}-searching`">Searching…</div>
+                    <div v-else-if="!isSuggesting && results === null" class="chat-pk-msg" :data-testid="`${prefix}-searching`">Searching…</div>
                     <div v-else-if="options.length === 0" class="chat-pk-msg" :data-testid="`${prefix}-none`">{{ noneText }}</div>
                     <div v-else :id="listId" role="listbox" aria-label="People">
                         <div v-for="(option, index) in options"
@@ -313,6 +315,11 @@
     color: var(--chat-muted);
 }
 
+/* The suggestions' heading, as a popover's section label sits over its rows. */
+.chat-shell .chat-pk-head {
+    padding: 6px 10px 4px;
+}
+
 .chat-shell .chat-pk-note {
     padding: 6px 4px 0;
     font-size: var(--chat-fs-small);
@@ -515,6 +522,15 @@
             default: () => ({})
         },
 
+        /**
+         * People to offer under a heading while nothing is typed, as New message's Recent; null
+         * for none, so an empty field opens no list.
+         */
+        suggestions: {
+            type: Object as PropType<{ heading: string, people: PersonRow[] } | null>,
+            default: null
+        },
+
         /** What every mark the picker draws starts with, so each owner's marks stay its own. */
         prefix: {
             type: String,
@@ -593,10 +609,16 @@
 
     const isFull = computed((): boolean => props.chosen.length >= props.max);
 
-    /** The answer, less the people already chosen, those who cannot be picked last. */
+    /** Whether the owner's suggestions stand in the list's place: nothing is typed and someone is left to suggest. */
+    const isSuggesting = computed((): boolean => {
+        const picked = new Set(props.chosen.map(person => person.person_alias_guid));
+        return props.query.trim() === "" && !!props.suggestions?.people.some(person => !picked.has(person.person_alias_guid));
+    });
+
+    /** The answer, or the suggestions before a name is typed, less the people already chosen, those who cannot be picked last. */
     const options = computed((): Option[] => {
         const picked = new Set(props.chosen.map(person => person.person_alias_guid));
-        return (props.results ?? [])
+        return ((isSuggesting.value ? props.suggestions?.people : props.results) ?? [])
             .filter(person => !picked.has(person.person_alias_guid))
             .map(person => ({
                 person,
@@ -607,19 +629,18 @@
             .sort((a, b) => Number(!!a.why) - Number(!!b.why));
     });
 
-    /** Inline, always; else on text typed in the focused field, and not once the cap is reached. */
+    /** Inline, always; else on text typed, or suggestions offered, in the focused field, and not once the cap is reached. */
     const isListOpen = computed((): boolean => props.isInline || (isFocused.value
         && !isListClosed.value
         && !props.isDisabled
-        && props.query.trim() !== ""
+        && (props.query.trim() !== "" || isSuggesting.value)
         && !isFull.value));
 
     /** The list has people in it to pick, which the field is expanded over. */
     const isListboxShown = computed((): boolean => isListOpen.value
         && !props.isDisabled
         && !isFull.value
-        && props.query.trim() !== ""
-        && !props.searchError
+        && (isSuggesting.value || (props.query.trim() !== "" && !props.searchError))
         && options.value.length > 0);
 
     /** The list says the search failed and offers Try again, a stop of its own for Tab. */
@@ -698,7 +719,13 @@
         else if (event.key === "Enter") {
             event.preventDefault();
             if (props.query.trim() === "") {
-                emit("submit");
+                // The suggestions shown, one is marked as typed results are, and Enter takes it.
+                if (isListboxShown.value) {
+                    pickWithText();
+                }
+                else {
+                    emit("submit");
+                }
             }
             else if (props.isSearching) {
                 isEnterWaiting.value = true;
