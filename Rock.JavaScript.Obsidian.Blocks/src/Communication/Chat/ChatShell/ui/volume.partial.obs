@@ -1,0 +1,63 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <input class="chat-vol"
+           type="range"
+           min="0"
+           max="100"
+           step="1"
+           :value="value"
+           :aria-label="label"
+           :aria-valuetext="`${value} percent`"
+           @change="onChange" />
+</template>
+
+<style scoped>
+/*
+    The chat's one range control, a volume from 0 to 100. The browser draws the track and thumb,
+    which keeps it a native control for a keyboard and a screen reader, tinted in the church's fill
+    as a switch that is on is. A browser too old for accent-color draws its own look instead.
+*/
+.chat-vol {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--chat-brand-fill);
+}
+</style>
+
+<script setup lang="ts">
+    const props = defineProps({
+        /** The volume as it stands, 0 to 100. */
+        value: {
+            type: Number,
+            default: 70
+        },
+
+        /** Names the control for a screen reader, as it has no visible label of its own. */
+        label: {
+            type: String,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        /** The thumb was let go, or moved by a key: the volume to save. */
+        (e: "change", value: number): void;
+    }>();
+
+    // #region Event Handlers
+
+    /**
+     * Only a let go is told, never each step of a drag, so one drag is one save; a key press
+     * moves it a step and is its own change.
+     */
+    function onChange(event: Event): void {
+        const chosen = Number((event.target as HTMLInputElement).value);
+
+        if (chosen !== props.value) {
+            emit("change", chosen);
+        }
+    }
+
+    // #endregion Event Handlers
+</script>

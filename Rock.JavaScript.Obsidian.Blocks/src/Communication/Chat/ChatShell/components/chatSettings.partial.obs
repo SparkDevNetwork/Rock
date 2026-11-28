@@ -70,15 +70,108 @@
                         aria-label="Turn off notifications for this browser"
                         @click="emit('pushOff')">Turn off</Button>
             </SettingRow>
+            <SettingRow icon="speaker"
+                        title="Sounds"
+                        :value="soundsValue"
+                        isLink
+                        data-testid="sounds-row"
+                        @click="isSoundsOpen = true" />
+            <SettingRow icon="at"
+                        title="Highlight words"
+                        :value="wordsValue"
+                        isLink
+                        data-testid="words-row"
+                        @click="isWordsOpen = true" />
             <SettingSwitch name="reaction_push"
                            icon="smile"
                            :title="meTitles.reaction_push"
                            :isOn="me.reaction_push"
                            :note="notes.reaction_push ?? null"
                            @toggle="onToggle('reaction_push', $event)" />
+            <SettingSwitch name="missed_email"
+                           icon="mail"
+                           title="Email when I'm away"
+                           description="Mentions and direct messages you missed"
+                           :isOn="notify.missed_email"
+                           :note="notifyNotes.missed_email ?? null"
+                           @toggle="emit('notify', 'missed_email', $event)" />
+        </SettingGroup>
+
+        <!-- Her default for every channel with no level of its own, on the details' one control. -->
+        <SettingGroup label="Channels" isBare data-testid="settings-channels">
+            <template #default="{ labelId }">
+                <Segmented :options="channelSegments"
+                           :modelValue="notify.notify_default"
+                           optionTestId="channels-option"
+                           :aria-labelledby="labelId"
+                           @update:modelValue="emit('notify', 'notify_default', $event as NotifyDefault)" />
+                <p class="chat-ms-cap" data-testid="channels-caption">{{ channelsCaption }}</p>
+                <p class="chat-ms-cap" data-testid="channels-caption">Direct messages keep their own setting. A channel you set yourself keeps its own.</p>
+                <InlineNotice v-if="notifyNotes.notify_default"
+                              class="chat-ms-cap"
+                              :note="notifyNotes.notify_default"
+                              data-testid="channels-error" />
+            </template>
         </SettingGroup>
 
         <template #pages>
+            <SurfacePage :isOpen="isSoundsOpen" title="Sounds" @back="isSoundsOpen = false">
+                <!-- The page plays a sound only when this browser's push hands it one. -->
+                <SettingGroup v-if="push !== 'on'" ariaLabel="Sounds need notifications" class="chat-ms-info" data-testid="sounds-info">
+                    <SettingRow icon="info" title="Sounds play when this browser's notifications are on.">
+                        <Button v-if="push === 'offered' || isPushTurningOn"
+                                kind="brand"
+                                size="sm"
+                                :busy="isPushTurningOn"
+                                aria-label="Turn on notifications for this browser"
+                                @click="emit('pushOn')">Turn on</Button>
+                    </SettingRow>
+                </SettingGroup>
+                <SettingGroup ariaLabel="Sounds">
+                    <template v-for="sound in sounds" :key="sound.key">
+                        <SettingSwitch :name="sound.key"
+                                       :icon="sound.icon"
+                                       :title="sound.title"
+                                       :description="sound.description"
+                                       :isOn="notify[sound.key]"
+                                       :note="notifyNotes[sound.key] ?? null"
+                                       @toggle="emit('notify', sound.key, $event)" />
+                        <!-- Its volume rides under it only while it plays. -->
+                        <SettingRow v-if="notify[sound.key]" :note="notifyNotes[sound.volume] ?? null" :data-testid="`volume-${sound.kind}`">
+                            <template #text>
+                                <Volume :value="notify[sound.volume]" :label="`${sound.title} volume`" @change="emit('notify', sound.volume, $event)" />
+                            </template>
+                            <Button size="sm" icon="play" :aria-label="`Play the ${sound.title.toLowerCase()} sound`" data-testid="volume-play" @click="emit('play', sound.kind, notify[sound.volume])">Play</Button>
+                        </SettingRow>
+                    </template>
+                </SettingGroup>
+            </SurfacePage>
+
+            <SurfacePage :isOpen="isWordsOpen" title="Highlight words" @back="isWordsOpen = false">
+                <p class="chat-ms-lead" data-testid="words-lead">A message with one of these words notifies you like a mention, except in a conversation set to Off. Case is ignored; whole words only.</p>
+                <div class="chat-ms-add" data-testid="word-field">
+                    <Field v-model="wordDraft"
+                           class="chat-ms-add-field"
+                           placeholder="Add a word or phrase"
+                           aria-label="Add a highlight word"
+                           :maxlength="String(wordMaxLength)"
+                           :disabled="isWordsFull || undefined"
+                           :helper="isWordsFull ? `${wordMaxCount} of ${wordMaxCount} words` : ''"
+                           @keydown.enter.prevent="onAddWord" />
+                    <Button kind="brand" :disabled="isWordsFull" data-testid="word-add" @click="onAddWord">Add</Button>
+                </div>
+                <InlineNotice v-if="notifyNotes.highlight_words" class="chat-ms-cap" :note="notifyNotes.highlight_words" data-testid="words-error" />
+                <p v-if="notify.highlight_words.length === 0" class="chat-ms-empty" data-testid="words-empty">No highlight words yet.</p>
+                <SettingGroup v-else ariaLabel="Highlight words" isList>
+                    <SettingRow v-for="word in notify.highlight_words"
+                                :key="word"
+                                :title="word"
+                                data-testid="word-row">
+                        <Button size="sm" :aria-label="`Remove ${word}`" @click="onRemoveWord(word)">Remove</Button>
+                    </SettingRow>
+                </SettingGroup>
+            </SurfacePage>
+
             <SurfacePage :isOpen="isStatusOpen" title="Status" @back="isStatusOpen = false">
                 <StatusMenu trigger="page"
                             :choice="statusChoice"
@@ -197,11 +290,57 @@
 .chat-push-status[data-state="blocked"]::before {
     background: var(--chat-warning);
 }
+
+/* A caption under a control, as the details' notify caption is drawn. */
+.chat-ms-cap {
+    margin: 6px 0 0 2px;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+}
+
+/* The Sounds page's lead row says what is missing, in the info tint a note uses. */
+.chat-ms-info {
+    margin-bottom: 16px;
+    --chat-sg-fill: var(--chat-info-soft);
+}
+
+.chat-ms-info :deep(.chat-sg-ic) {
+    color: var(--chat-info-ink);
+}
+
+.chat-ms-lead,
+.chat-ms-empty {
+    margin: 0 2px 12px;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+}
+
+.chat-ms-empty {
+    margin-top: 12px;
+}
+
+/* The field and its Add, side by side, the field taking the room. */
+.chat-ms-add {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin-bottom: 12px;
+}
+
+.chat-ms-add-field {
+    flex: 1;
+    min-width: 0;
+}
 </style>
 
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
-    import { busyEndOf, MeKey, MeSettings, meTitles, StatusChoice } from "../composables/usePrefs.partial";
+    import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, notifyIconFor, NotifySettings, StatusChoice } from "../composables/usePrefs.partial";
+    import { PushSound } from "../composables/usePush.partial";
+    import Field from "../ui/field.partial.obs";
+    import InlineNotice from "../ui/inlineNotice.partial.obs";
+    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import Volume from "../ui/volume.partial.obs";
     import { longestTimerMs, nextMidnight } from "../feedLayout.partial";
     import { BlocksState, unnamedBlocked } from "../composables/useBlocks.partial";
     import { useFaceStatus, useStatusClock } from "../composables/usePresenceStatus.partial";
@@ -282,6 +421,24 @@
             default: () => ({})
         },
 
+        /** Her notification settings as they stand. */
+        notify: {
+            type: Object as PropType<NotifySettings>,
+            default: () => ({ ...notifyDefaults, highlight_words: [] })
+        },
+
+        /** The note under each notification setting: only a refused save's. */
+        notifyNotes: {
+            type: Object as PropType<Partial<Record<NotifyKey, Note>>>,
+            default: () => ({})
+        },
+
+        /** The most highlight words she may keep, and the longest one, as the platform limits them. */
+        wordLimits: {
+            type: Object as PropType<{ count: number, maxLength: number, minLength: number }>,
+            default: () => ({ count: 20, maxLength: 40, minLength: 2 })
+        },
+
         /** This browser's push. */
         push: {
             type: String as PropType<PushState>,
@@ -312,6 +469,10 @@
 
         /** A choice in the Status group's menu, for the block to save. */
         (e: "status", choice: StatusChoice): void;
+        /** One of her notification settings changed, for the block to save. */
+        (e: "notify", key: NotifyKey, value: NotifySettings[NotifyKey]): void;
+        /** Play on a sound's volume row, to hear it at that volume. */
+        (e: "play", sound: PushSound, volume: number): void;
     }>();
 
     // Centred in the frame as every dialog is; a page turn grows or shrinks it about its middle.
@@ -331,6 +492,25 @@
 
     /** Whether the sheet is turned to the Status page, as Change turns it on a phone. */
     const isStatusOpen = ref(false);
+
+    /** Whether the dialog is turned to the Sounds page, or the Highlight words page. */
+    const isSoundsOpen = ref(false);
+    const isWordsOpen = ref(false);
+
+    /** The word being typed into Add a word or phrase. */
+    const wordDraft = ref("");
+
+    /** The two sounds, each with its switch, its volume and the chime it plays. */
+    const sounds = [
+        { key: "message_sound", volume: "message_volume", kind: "message", icon: "bell", title: "Messages", description: null },
+        { key: "mention_sound", volume: "mention_volume", kind: "mention", icon: "at", title: "Mentions and direct messages", description: "Also your highlight words" }
+    ] as const;
+
+    /** Her default's two choices: an Off default would mute the look of every channel row, so it is not offered. */
+    const channelSegments: SegmentedOption[] = [
+        { value: "all", label: "All messages", icon: notifyIconFor("all") },
+        { value: "mentions", label: "Mentions only", icon: notifyIconFor("mentions") }
+    ];
 
     /** The one row asking whether to unblock its person, by alias guid in lower case; null for none. */
     const askingGuid = ref<string | null>(null);
@@ -445,6 +625,42 @@
         return Math.min(end - clockOffset(), nextMidnight(new Date(statusNow.value)));
     });
 
+    /**
+     * The Sounds row's value: which sounds play, or that they need this browser's push, which is
+     * what hands the page each sound to play.
+     */
+    const soundsValue = computed((): string => {
+        const isMessage = props.notify.message_sound;
+        const isMention = props.notify.mention_sound;
+
+        if (!isMessage && !isMention) {
+            return "Off";
+        }
+
+        if (props.push !== "on") {
+            return "Needs notifications";
+        }
+
+        return isMessage && isMention ? "On" : isMention ? "Mentions only" : "Messages only";
+    });
+
+    /** The Highlight words row's value: how many she keeps, or None. */
+    const wordsValue = computed((): string => {
+        const count = props.notify.highlight_words.length;
+        return count === 0 ? "None" : `${count.toLocaleString()} ${count === 1 ? "word" : "words"}`;
+    });
+
+    /** What her default means, under the control. */
+    const channelsCaption = computed((): string => props.notify.notify_default === "mentions"
+        ? "Only your name, @all and your highlight words."
+        : "Every new message, unless a channel is set to less.");
+
+    const wordMaxCount = computed((): number => props.wordLimits.count);
+    const wordMaxLength = computed((): number => props.wordLimits.maxLength);
+
+    /** At the limit the field is held, so no word is typed only to be refused. */
+    const isWordsFull = computed((): boolean => props.notify.highlight_words.length >= wordMaxCount.value);
+
     /** The rows of blocked people, once the list is read and holds anyone. */
     const shownBlocked = computed((): ChatPerson[] => props.blocked.listState === "loaded" ? props.blocked.people : []);
 
@@ -545,6 +761,28 @@
         emit("toggle", key, value);
     }
 
+    /**
+     * Adds the typed word, trimmed and in lower case as the platform keeps it. One too short, or
+     * one she already keeps, adds nothing; the field empties either way, as the word is had.
+     */
+    function onAddWord(): void {
+        const word = wordDraft.value.trim().toLowerCase();
+
+        if (word.length < props.wordLimits.minLength || isWordsFull.value) {
+            return;
+        }
+
+        wordDraft.value = "";
+
+        if (!props.notify.highlight_words.includes(word)) {
+            emit("notify", "highlight_words", [...props.notify.highlight_words, word]);
+        }
+    }
+
+    function onRemoveWord(word: string): void {
+        emit("notify", "highlight_words", props.notify.highlight_words.filter(kept => kept !== word));
+    }
+
     // #endregion Event Handlers
 
     // #region Watchers
@@ -554,6 +792,9 @@
         unblocking.value = [];
         isBlockedOpen.value = false;
         isStatusOpen.value = false;
+        isSoundsOpen.value = false;
+        isWordsOpen.value = false;
+        wordDraft.value = "";
     });
 
     // Leaving the page drops its question.

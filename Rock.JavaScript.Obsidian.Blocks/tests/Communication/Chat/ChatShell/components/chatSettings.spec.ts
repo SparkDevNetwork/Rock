@@ -169,7 +169,9 @@ describe("the dialog", () => {
         expect(help).toEqual([
             "Shows your email, mobile phone and badges on your card",
             "When off, only people in a private channel with you",
-            "Allow it in browser settings, then reload"
+            "Allow it in browser settings, then reload",
+            // the email switch says what is emailed, since "away" alone does not
+            "Mentions and direct messages you missed"
         ]);
         expect(w.find("[data-testid='settings-foot']").exists()).toBe(false);
     });
@@ -185,8 +187,8 @@ describe("the dialog", () => {
         const on = mountSettings({ push: "on" });
         expect(pushButton(on)?.props("kind")).toBe("line");
         expect(pushButton(on)?.props("size")).toBe("sm");
-        // every button is a part's: the button, the icon button, a switch, or a whole settings row
-        expect(on.findAll("button").every(button => ["chat-btn", "chat-icon-btn", "chat-switch", "chat-sg-row"].some(part => button.classes(part)))).toBe(true);
+        // every button is a part's: the button, the icon button, a switch, a whole settings row, or the segmented control's option
+        expect(on.findAll("button").every(button => ["chat-btn", "chat-icon-btn", "chat-switch", "chat-sg-row", "chat-seg-opt"].some(part => button.classes(part)))).toBe(true);
     });
 });
 
@@ -1073,8 +1075,8 @@ describe("the Sounds page", () => {
         await openNotifyPage(w, "sounds-row");
 
         const slider = w.get("[data-testid='volume-message'] input[type='range']");
+        // setValue lets go of the thumb at 40, firing the range's change as a browser does
         await slider.setValue("40");
-        await slider.trigger("change");
         expect(w.emitted("notify")).toEqual([["message_volume", 40]]);
 
         await w.get("[data-testid='volume-mention'] [data-testid='volume-play']").trigger("click");
