@@ -268,14 +268,17 @@ export function quoteKey(channelId: string, rootId?: number | null): string {
 /**
  * Whether a message is one its room may pin: live, shown, a person's words rather than a system
  * line or a post laid out in blocks, and in the conversation's feed, so not a reply kept to its
- * thread. The database refuses the rest; this only keeps Pin from being offered on them.
+ * thread. The database refuses the rest; this only keeps Pin from being offered on them. It
+ * refuses any message that carries blocks, an empty list too.
  *
  * @param message The message.
  *
  * @returns True when Pin may be offered on it.
  */
 export function isPinnable(message: TimelineMessage): boolean {
-    return isEditableMessage(message) && (message.parent_id === null || message.parent_id === undefined || message.shown_in_channel === true);
+    return isEditableMessage(message)
+        && (message.blocks ?? null) === null
+        && (message.parent_id === null || message.parent_id === undefined || message.shown_in_channel === true);
 }
 
 /**
