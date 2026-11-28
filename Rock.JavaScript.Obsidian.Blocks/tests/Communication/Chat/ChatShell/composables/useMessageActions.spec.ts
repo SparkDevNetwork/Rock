@@ -858,6 +858,21 @@ describe("pinning a message", () => {
         expect(pins.applyEvent.mock.calls).toEqual([[channel, "message.pinned", { id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z" }]]);
     });
 
+    // The answer carries no revision, so a live pin change heard while the call was out is newer
+    // than it: another person's unpin that lands first is kept, not covered by the answer.
+    test.each([["answered", true], ["refused", false]] as const)("a live pin change heard while the call is out outranks the call's %s", async (_how, isOk) => {
+        const answer = deferred<CallResult>();
+        const target = message(42);
+        const { actions, timelines } = await setup([target], [answer]);
+
+        const saving = actions.setPinned(channel, target, true);
+        timelines.applyEvent(channel, "message.pinned", { id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:05Z", rev: 7 });
+        answer.resolve(isOk ? ok({ id: 42, channel_id: channel, pinned_at: "2026-11-28T10:00:00Z" }) : refused("rpc.pin_limit", "This room already has 50 pinned messages. Unpin one first."));
+        await saving;
+
+        expect(held(timelines, 42).pinned_at).toBe("2026-11-28T10:00:05Z");
+    });
+
     test("after stop, calls nothing", async () => {
         const target = message(42);
         const { actions, calls } = await setup([target]);
