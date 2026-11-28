@@ -854,7 +854,11 @@ function fakeAudio(state: AudioContextState = "running"): SoundAudio & { notes: 
             const note = { frequency: 0, peak: 0, at: 0 };
             return {
                 type: "sine",
-                frequency: { set value(value: number) { note.frequency = value; } },
+                frequency: {
+                    set value(value: number) {
+                        note.frequency = value;
+                    }
+                },
                 connect: () => undefined,
                 start: (at: number) => {
                     note.at = at;

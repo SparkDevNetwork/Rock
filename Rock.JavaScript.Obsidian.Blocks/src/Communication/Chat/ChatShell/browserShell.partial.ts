@@ -222,8 +222,8 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         push: browserPush(),
         // Safari before 14.1 names it webkitAudioContext; a browser with neither plays no chime.
         createAudio: () => {
-            const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-            return Context ? new Context() : null;
+            const audioContext = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            return audioContext ? new audioContext() : null;
         },
         mark: name => {
             try {
