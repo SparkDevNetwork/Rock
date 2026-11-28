@@ -400,8 +400,7 @@
 }
 
 .chat-meta-sent,
-.chat-meta-edited,
-.chat-meta-pin {
+.chat-meta-edited {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -410,6 +409,9 @@
 /* The pin's mark in the quiet ink at 12px, as a channel's tag draws it, its words a little heavier. */
 .chat-meta-pin {
     --chat-ic-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     font-weight: 600;
 }
 
