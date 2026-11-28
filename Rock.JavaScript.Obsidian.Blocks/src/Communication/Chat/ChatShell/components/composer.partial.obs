@@ -88,6 +88,32 @@
                 <IconButton icon="x" icon-size="sm" label="Cancel quote" @click="emit('cancelQuote')" />
             </div>
 
+            <!--
+                The formats, shown by the Formatting button: one tab stop, the arrows moving along it.
+                A press never takes focus, so the format lands on the selection still in the box.
+            -->
+            <Transition name="chat-strip">
+                <div v-if="isFormatOpen" class="chat-composer-format-wrap">
+                    <div class="chat-composer-format"
+                         role="toolbar"
+                         aria-label="Formatting"
+                         aria-orientation="horizontal"
+                         data-testid="composer-format-strip"
+                         @keydown="onFormatKeydown">
+                        <IconButton v-for="tool in formatTools"
+                                    :key="tool.kind"
+                                    size="sm"
+                                    :icon="tool.icon"
+                                    :label="tool.label"
+                                    :tooltip="`${tool.label} (${shortcutKey}${tool.keys})`"
+                                    :tabindex="tool.kind === formatStop ? 0 : -1"
+                                    :disabled="isDisabled"
+                                    @pointerdown.prevent
+                                    @click="onFormat(tool.kind)" />
+                    </div>
+                </div>
+            </Transition>
+
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <IconButton ref="emojiButton"
                             icon="smile"
@@ -142,6 +168,12 @@
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
                             @mentionQuery="onMentionQuery" />
+                <IconButton icon="type"
+                            label="Formatting"
+                            :aria-pressed="isFormatOpen ? 'true' : 'false'"
+                            data-testid="composer-format"
+                            @pointerdown.prevent
+                            @click="isFormatOpen = !isFormatOpen" />
                 <!--
                     Send keeps its own control, the form's submit in the church's fill, and says
                     what it does in the shared tip, drawn in the chat's overlay layer.
@@ -252,6 +284,42 @@
 /* What happened, and the reason on its own line under it, inside the notice's words. */
 .chat-composer-failed-reason {
     display: block;
+}
+
+/*
+ * The formats' strip, the quote strip's family over the box: its fill, line and corners, holding a
+ * row of small icon buttons. It enters as the failure strip leaves, its row opening from nothing,
+ * so the feed above gives way smoothly; reduced motion takes the row's timing to nothing and fades.
+ */
+.chat-composer-format-wrap {
+    display: grid;
+    grid-template-rows: 1fr;
+}
+
+.chat-composer-format-wrap > .chat-composer-format {
+    min-height: 0;
+}
+
+.chat-composer-format-wrap.chat-strip-enter-active {
+    overflow: hidden;
+    transition: grid-template-rows var(--chat-d-row-collapse) var(--chat-ease-in), margin-bottom var(--chat-d-row-collapse) var(--chat-ease-in), opacity var(--chat-t-fast) var(--chat-ease-in);
+}
+
+.chat-composer-format-wrap.chat-strip-enter-from {
+    grid-template-rows: 0fr;
+    margin-bottom: -6px;
+    opacity: 0;
+}
+
+.chat-composer-format {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    padding: 3px 6px;
+    overflow: hidden;
+    background: var(--chat-sidebar);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-field);
 }
 
 /* The message being quoted, above the box, rising into place as it appears. */
@@ -575,7 +643,7 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { busyNoteWords } from "../ui/face.partial";
-    import ChipEditor from "../ui/chipEditor.partial.obs";
+    import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
@@ -809,6 +877,27 @@
 
     /** Send's tip, shown on a rest or a keyboard focus as every icon button's is. */
     const sendTip = useTooltip(sendElement);
+
+    /** Whether the formats' strip is shown; this box's own, kept as the person moves between places, for the page. */
+    const isFormatOpen = ref(false);
+
+    /** The format holding the strip's one tab stop: where the arrows left it. */
+    const formatStop = ref<FormatKind>("bold");
+
+    /** The strip's formats, in order, each tip naming its shortcut after the modifier key. */
+    const formatTools: ReadonlyArray<{ kind: FormatKind, label: string, icon: string, keys: string }> = [
+        { kind: "bold", label: "Bold", icon: "bold", keys: "+B" },
+        { kind: "italic", label: "Italic", icon: "italic", keys: "+I" },
+        { kind: "strike", label: "Strikethrough", icon: "strikethrough", keys: "+Shift+X" },
+        { kind: "code", label: "Code", icon: "code", keys: "+E" },
+        { kind: "codeBlock", label: "Code block", icon: "code-block", keys: "+Shift+E" },
+        { kind: "quote", label: "Block quote", icon: "blockquote", keys: "+Shift+9" },
+        { kind: "bullet", label: "Bulleted list", icon: "list", keys: "+Shift+8" },
+        { kind: "numbered", label: "Numbered list", icon: "list-numbers", keys: "+Shift+7" }
+    ];
+
+    /** The modifier the shortcuts are named with: Cmd on Apple's systems, Ctrl elsewhere. */
+    const shortcutKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? "Cmd" : "Ctrl";
 
     // #endregion Values
 
@@ -1160,6 +1249,42 @@
             mentionQuery.value = query;
             emit("mentionQuery", query);
         }
+    }
+
+    /** A format's button: the box makes the edit and takes focus back, the selection on what was formatted. */
+    function onFormat(kind: FormatKind): void {
+        formatStop.value = kind;
+        editor.value?.applyFormat(kind);
+    }
+
+    /** The strip's arrows: Left and Right step between the formats and wrap, Home and End go to either end. */
+    function onFormatKeydown(event: KeyboardEvent): void {
+        const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button"));
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (index < 0) {
+            return;
+        }
+
+        let next: number;
+        if (event.key === "ArrowRight") {
+            next = (index + 1) % buttons.length;
+        }
+        else if (event.key === "ArrowLeft") {
+            next = (index - 1 + buttons.length) % buttons.length;
+        }
+        else if (event.key === "Home") {
+            next = 0;
+        }
+        else if (event.key === "End") {
+            next = buttons.length - 1;
+        }
+        else {
+            return;
+        }
+
+        event.preventDefault();
+        formatStop.value = formatTools[next].kind;
+        buttons[next].focus();
     }
 
     /** A row was chosen: its chip and a space replace the @ query, which closes the picker. */
