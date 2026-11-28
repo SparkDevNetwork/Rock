@@ -1216,8 +1216,8 @@ body:has(#cms-admin-footer) .chat-shell {
 /*
     One of the reader's highlight words in someone else's message takes her own chip's look, since
     it does the same job: it says this message reached her. Its corners are the inline radius
-    rather than the chip's pill, because a phrase can wrap across lines where a chip never does,
-    and each line's piece is boxed alone.
+    rather than the chip's pill, because the pill marks a control (a press on the chip opens the
+    person) and a highlight is plain text that does nothing when pressed.
 */
 .chat-hl {
     padding: 0 3px;
