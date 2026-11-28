@@ -716,6 +716,6 @@ describe("the picker's campus line", () => {
 
         expect(options()[0].querySelector("[data-testid='mention-option-campus']")?.textContent).toBe("North campus");
         expect(options()[1].querySelector("[data-testid='mention-option-campus']")).toBeNull();
-        expect(nameOf(options()[0])).toBe("Anna Reyes");
+        expect(options()[0].querySelector("b")?.textContent).toBe("Anna Reyes");
     });
 });

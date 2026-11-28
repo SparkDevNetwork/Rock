@@ -37,6 +37,7 @@
                             <span class="chat-mention-main">
                                 <b>{{ row.isAll ? "@all" : row.name }}</b>
                                 <span v-if="row.isAll">Notify everyone in this {{ place }}</span>
+                                <span v-else-if="row.campus" data-testid="mention-option-campus">{{ row.campus }}</span>
                             </span>
                         </button>
                     </div>
@@ -128,6 +129,7 @@
     import Avatar from "../ui/avatar.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import { usePopover } from "../ui/popover.partial";
+    import { useChatSession } from "../chatSession.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
 
     // #region Types
@@ -151,6 +153,9 @@
         name: string;
         photoUrl: string | null;
         isAll: boolean;
+
+        /** The person's campus by name, as New message's people rows name it; empty for none. */
+        campus: string;
     };
 
     // #endregion Types
@@ -217,6 +222,9 @@
 
     // #region Values
 
+    // The session names each person's campus, from the church's campus names.
+    const session = useChatSession();
+
     /** The rows drawn at most, as the design draws them. */
     const drawnRowLimit = 6;
 
@@ -272,15 +280,19 @@
     const place = computed((): string => props.isConversation ? "conversation" : "channel");
 
     /** @all first where it is offered, then the people found. */
+    /** The church's campus names, which name each person's campus under their name. */
+    const campusNames = computed((): Readonly<Record<string, string>> => session.campusNames?.value ?? {});
+
     const rows = computed((): PickerRow[] => {
         const people = drawnPeople.value.map(person => ({
             token: `<@${person.person_alias_guid}>`,
             name: personName(person),
             photoUrl: person.avatar_url ?? null,
-            isAll: false
+            isAll: false,
+            campus: person.campus_id ? campusNames.value[person.campus_id.toLowerCase()] ?? "" : ""
         }));
 
-        return props.isAllOffered ? [{ token: "<@all>", name: "@all", photoUrl: null, isAll: true }, ...people] : people;
+        return props.isAllOffered ? [{ token: "<@all>", name: "@all", photoUrl: null, isAll: true, campus: "" }, ...people] : people;
     });
 
     /**
