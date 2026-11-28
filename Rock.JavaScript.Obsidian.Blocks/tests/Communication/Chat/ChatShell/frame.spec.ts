@@ -299,6 +299,7 @@ function fakeShell(): Record<string, unknown> {
         // the room the page load opens first, known before sign-in: here the link's
         openingRoom: () => (mockConfig.channelGuid as string | null)?.toLowerCase() ?? null,
         readPreview: jest.fn(async () => undefined),
+        readAsAdministrator: jest.fn(async () => undefined),
         seen: jest.fn(),
         markRead: jest.fn(),
         // no visit here holds a position marked unread
@@ -326,6 +327,13 @@ function fakeShell(): Record<string, unknown> {
         members: fakeMembers(),
         prefs: fakePrefs(),
         blocks: fakeBlocks(),
+        // the administrators' reads as useAdminReads holds them, none read yet
+        adminReads: {
+            state: reactive({ reads: [] as unknown[], listState: "idle", hasMore: false, isLoadingMore: false, error: null, moreError: null }),
+            load: jest.fn(async () => undefined),
+            loadMore: jest.fn(async () => undefined),
+            stop: jest.fn()
+        },
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
@@ -437,6 +445,7 @@ function fakeRooms(): Record<string, unknown> {
         leaves: {} as Record<string, unknown>,
         renames: {} as Record<string, unknown>,
         canRename: {} as Record<string, boolean>,
+        adminReads: {} as Record<string, string | null>,
         announcement: null
     });
 
@@ -7396,5 +7405,75 @@ describe("her own status", () => {
         Object.assign((mockShell!.prefs as { state: { me: Record<string, unknown> } }).state.me, { busy_until: "infinity" });
         await settle();
         expect(sidebarUpdates).toBeGreaterThan(0);
+    });
+});
+
+// A Chat Administrator's reading of a private channel, wired: Browse hands the preview's gate the
+// shell's preview read and its Read to the shell; Chat settings reads and draws the administrators'
+// reads; and a read room opened in the conversation says how it is read in the composer's place.
+describe("a Chat Administrator reading a private channel", () => {
+    const elders = "c0000e01-0000-4000-8000-000000000000";
+
+    function shellState(): { preview: Record<string, unknown> } {
+        return mockShell!.state as unknown as { preview: Record<string, unknown> };
+    }
+
+    function asAdministrator(): void {
+        ((mockShell!.members as { state: Record<string, unknown> }).state).isChatAdministrator = true;
+    }
+
+    async function previewElders(): Promise<VueWrapper> {
+        const w = await mountBlock(1200);
+        asAdministrator();
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        const directory = roomsOf().state.directory;
+        directory.show = "private";
+        directory.rows = [{ channel_id: elders, name: "elders", icon_url: null, campus_id: null, is_member: false, can_post_code: "authz.not_member", description: null, group_type_name: null, admin_read_at: null }];
+        directory.total = 1;
+        directory.emptyKind = null;
+        await settle();
+        await w.get("[data-testid='directory-row-open']").trigger("click");
+        shellState().preview = { channelId: elders, isLoading: false, error: null, isGated: true };
+        await settle();
+        return w;
+    }
+
+    test("Browse offers Private, draws the gate from the shell's preview, and hands Read to the shell", async () => {
+        const w = await previewElders();
+
+        expect(w.find("[data-testid='directory-show-option'][data-value='private']").exists()).toBe(true);
+        const preview = w.get("[data-testid='directory-preview']");
+        expect(preview.find("[data-testid='admin-read-gate']").exists()).toBe(true);
+        expect(w.findAllComponents(MessageFeedComponent).some(feed => preview.element.contains(feed.element))).toBe(false);
+
+        await preview.get("[data-testid='admin-read']").trigger("click");
+        expect(mockShell!.readAsAdministrator).toHaveBeenCalledWith(elders);
+    });
+
+    test("Chat settings reads the administrators' reads as it opens, and draws them for an administrator", async () => {
+        const w = await mountBlock(1200);
+        asAdministrator();
+        await settle();
+
+        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await settle();
+
+        expect((mockShell!.adminReads as { load: jest.Mock }).load).toHaveBeenCalledTimes(1);
+        expect(document.querySelector("[data-testid='settings-admin-reads']")).not.toBeNull();
+    });
+
+    test("a private room open in the conversation, which the person is not in, says it is read as an administrator, with no Join", async () => {
+        const w = await mountBlock(1200);
+        const room = sidebarRow({ channel_id: elders, name: "elders", is_public: false, is_member: false });
+        (mockShell!.channels as { rows: SidebarRow[] }).rows.push(room);
+        roomsOf().state.facts[elders] = roomFacts({ channel_id: elders, name: "elders", room_kind: "channel", is_public: false, is_member: false, can_post: false, can_post_code: "authz.not_member" });
+        await settle();
+        await openRow(w, elders);
+
+        const main = w.get("[data-testid='frame-main']");
+        expect(main.get("[data-testid='join-bar']").attributes("data-state")).toBe("adminReading");
+        expect(main.get("[data-testid='join-bar-text']").text()).toBe("You're not in this channel, so you can't post.");
+        expect(main.find("[data-testid='join-channel']").exists()).toBe(false);
     });
 });
