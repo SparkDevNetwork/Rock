@@ -325,6 +325,21 @@ describe("the states, in Conversational", () => {
         expect(wrapper.find("[aria-live]").exists()).toBe(false);
     });
 
+    // A highlight word marks what someone wrote; a deleted message's sentence is the chat's own words.
+    test.each([["Conversational", false], ["Community", true]] as const)("a deleted message's sentence is never marked by a highlight word, in %s", (_layout, isChannel) => {
+        const drawWithWords = (row: TimelineMessage): VueWrapper => mount(MessageRow, {
+            props: { personAliasGuid: me, message: row, isChannel },
+            global: { provide: providedSession({ highlightWords: ["message"] }) }
+        });
+
+        const live = drawWithWords(message({ body: "a message for you", pieces: [{ type: "text", text: "a message for you" }] }));
+        expect(live.findAll("mark.chat-hl").map(mark => mark.text())).toEqual(["message"]);
+
+        const deleted = drawWithWords(message({ deleted_at: nineOhTwo, body: null }));
+        expect(deleted.get("[data-testid='message-body']").text()).toBe("This message was deleted.");
+        expect(deleted.findAll("mark.chat-hl")).toHaveLength(0);
+    });
+
     test("deleted: the sentence in place of the body, and nothing else of it", () => {
         const wrapper = draw({ message: message({ deleted_at: nineOhTwo, body: "secret", edited_at: nineOhTwo }) });
 
