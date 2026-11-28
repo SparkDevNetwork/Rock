@@ -1180,6 +1180,22 @@ describe("the Highlight words page", () => {
         expect(add.props("size")).toBe("sm");
     });
 
+    // The platform counts a word's characters, not the browser's UTF-16 units, and one emoji is
+    // two of those: counted as the platform counts, so the field never sends one it refuses.
+    test("a word's length is counted in characters as the platform counts, so one emoji is too short", async () => {
+        const w = mountSettings({ notify: { ...notify, highlight_words: [] } });
+        await openNotifyPage(w, "words-row");
+        const input = w.get("[data-testid='word-field'] input");
+
+        await input.setValue("\u{1F389}");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("notify")).toBeUndefined();
+
+        await input.setValue("\u{1F389}\u{1F389}");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("notify")).toEqual([["highlight_words", ["\u{1F389}\u{1F389}"]]]);
+    });
+
     test("with none, says so; at the limit the field is held and says how many", async () => {
         const empty = mountSettings({ notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(empty, "words-row");
