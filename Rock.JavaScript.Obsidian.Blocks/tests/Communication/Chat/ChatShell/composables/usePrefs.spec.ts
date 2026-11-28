@@ -143,6 +143,9 @@ type Setup = {
     toasts: Array<{ code: string, text: string, icon: string }>;
     offline: { value: boolean };
 
+    /** How many times the settings asked the sidebar to be read again. */
+    reloads: { count: number };
+
     /** What the settings last said through the chat's announcer, numbered, or null before they said anything. */
     lastSaid: () => { text: string, isAssertive: boolean, count: number } | null;
 };
@@ -152,6 +155,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
     const doorCalls: Setup["doorCalls"] = [];
     const toasts: Setup["toasts"] = [];
     const offline = { value: false };
+    const reloads = { count: 0 };
     const said: Array<{ text: string, isAssertive: boolean, count: number }> = [];
     const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
     channels.setSidebar(rows);
@@ -170,12 +174,15 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
         channels,
         isOffline: () => offline.value,
         notify: notice => toasts.push(notice),
-        announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive", count: said.length + 1 })
+        announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive", count: said.length + 1 }),
+        reloadSidebar: () => {
+            reloads.count++;
+        }
     });
 
     const lastSaid = (): { text: string, isAssertive: boolean, count: number } | null => said[said.length - 1] ?? null;
 
-    return { prefs, channels, prefCalls, doorCalls, toasts, offline, lastSaid };
+    return { prefs, channels, prefCalls, doorCalls, toasts, offline, reloads, lastSaid };
 }
 
 function rowOf(s: Setup, channelId: string): SidebarRow | undefined {
@@ -2869,3 +2876,118 @@ describe("her status across her tabs", () => {
 });
 
 // #endregion Her status across her tabs
+
+// #region Her notification settings
+
+/** Her notification settings as chat_set_prefs and the bootstrap's me answer them, resolved. */
+const notifyMe = {
+    notify_default: "all",
+    highlight_words: [] as string[],
+    message_sound: true,
+    message_volume: 70,
+    mention_sound: true,
+    mention_volume: 70,
+    missed_email: true
+};
+
+describe("her notification settings", () => {
+    test("before a me is read they hold the defaults: All, no words, both sounds on at 70, email on", () => {
+        const s = setup();
+
+        expect(s.prefs.state.notify).toEqual(notifyMe);
+    });
+
+    test("a me is read whole, and a key it lacks or holds in a shape this client does not know keeps its default", () => {
+        const s = setup();
+
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, notify_default: "mentions", highlight_words: ["pushpay", "c++"], message_sound: false, message_volume: 35, mention_volume: "loud", missed_email: false } as never);
+
+        expect(s.prefs.state.notify).toEqual({ ...notifyMe, notify_default: "mentions", highlight_words: ["pushpay", "c++"], message_sound: false, message_volume: 35, missed_email: false });
+    });
+
+    test("each shows at once and writes its own key of chat_set_prefs with no room; one that lands shows nothing more", async () => {
+        const s = setup();
+        const changes: Array<[string, unknown]> = [
+            ["notify_default", "mentions"],
+            ["highlight_words", ["pushpay", "sound board"]],
+            ["message_sound", false],
+            ["message_volume", 40],
+            ["mention_sound", false],
+            ["mention_volume", 100],
+            ["missed_email", false]
+        ];
+
+        for (const [key, value] of changes) {
+            void s.prefs.setNotify(key as never, value as never);
+            expect(s.prefs.state.notify[key as keyof typeof notifyMe]).toEqual(value);
+        }
+
+        expect(s.prefCalls.map(call => [call.channelId, call.changes])).toEqual(changes.map(([key, value]) => [null, { [key]: value }]));
+
+        s.prefCalls.forEach(call => call.answer.resolve(writtenMe({})));
+        await settle();
+
+        expect(s.prefs.state.notifyNotes).toEqual({});
+        expect(s.lastSaid()).toBeNull();
+    });
+
+    test("a refused save is put back, with the server's sentence and Try again under it, said aloud", async () => {
+        const s = setup();
+
+        void s.prefs.setNotify("message_volume", 20);
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(s.prefs.state.notify.message_volume).toBe(70);
+        expect(s.prefs.state.notifyNotes.message_volume).toEqual(expect.objectContaining({ kind: "error", text: expect.stringContaining(readOnlySentence) }));
+        expect(s.lastSaid()).toEqual(expect.objectContaining({ isAssertive: true, text: expect.stringContaining("Not saved.") }));
+    });
+
+    test("a saved default reads this device's sidebar again, so a row shows its new level and All on it is then saved", async () => {
+        const s = setup();
+
+        void s.prefs.setNotify("notify_default", "mentions");
+        expect(s.reloads.count).toBe(0);
+
+        s.prefCalls[0].answer.resolve(writtenMe({ notify_default: "mentions" }));
+        await settle();
+
+        expect(s.reloads.count).toBe(1);
+
+        // The read answers the rows as the default now resolves them: a shared channel quietened.
+        s.prefs.setRooms([sidebarRow(team, { notify_mode: "mentions" }), sidebarRow(prayer, { name: "Prayer" })]);
+        void s.prefs.setNotifyMode(team, "all", false);
+
+        expect(s.prefCalls[1]).toEqual(expect.objectContaining({ channelId: team, changes: { notify_mode: "all" } }));
+    });
+
+    test("a refused default reads nothing again", async () => {
+        const s = setup();
+
+        void s.prefs.setNotify("notify_default", "mentions");
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(s.reloads.count).toBe(0);
+        expect(s.prefs.state.notify.notify_default).toBe("all");
+    });
+
+    test("a me read while a save is out keeps what she chose; its own answer settles it", async () => {
+        const s = setup();
+
+        void s.prefs.setNotify("mention_sound", false);
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, mention_sound: true, missed_email: false } as never);
+
+        expect(s.prefs.state.notify.mention_sound).toBe(false);
+        expect(s.prefs.state.notify.missed_email).toBe(false);
+    });
+});
+
+describe("the notify modes' words, with highlight words", () => {
+    test("Mentions only names the highlight words once she has some, in the details' and the header's one wording", () => {
+        expect(notifyOptionsFor("channel", true).find(option => option.value === "mentions")?.description).toBe("Your name, @all or a highlight word.");
+        expect(notifyOptionsFor("channel", false).find(option => option.value === "mentions")?.description).toBe("When someone mentions you by name or uses @all.");
+    });
+});
+
+// #endregion Her notification settings

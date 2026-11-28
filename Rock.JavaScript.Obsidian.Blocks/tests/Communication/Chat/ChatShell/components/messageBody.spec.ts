@@ -442,3 +442,61 @@ describe("a body drawn inline", () => {
         }
     });
 });
+
+// #region Highlight words
+
+describe("the reader's highlight words", () => {
+    /** Draws someone else's message, or with isMarkable false her own, under a session holding her words. */
+    function marked(words: string[], props: Record<string, unknown>, isMarkable = true): VueWrapper {
+        return mount(MessageBody, { props: { isMarkable, ...props }, global: { provide: providedSession({ highlightWords: words }) } });
+    }
+
+    function marks(body: VueWrapper): string[] {
+        return body.findAll("mark.chat-hl").map(mark => mark.text());
+    }
+
+    test("a word in someone else's message is marked, case ignored, and the rest of the text stays as it was", () => {
+        const body = marked(["pushpay", "sound board"], { text: "Giving moved to Pushpay, so the Sound Board crew knows." });
+
+        expect(marks(body)).toEqual(["Pushpay", "Sound Board"]);
+        expect(body.text()).toBe("Giving moved to Pushpay, so the Sound Board crew knows.");
+    });
+
+    test("her own message is never marked", () => {
+        const body = marked(["pushpay"], { text: "I will ask about Pushpay too." }, false);
+
+        expect(marks(body)).toEqual([]);
+    });
+
+    test("a link and a mention chip are never marked, while the text beside them is", () => {
+        const body = marked(["pushpay"], {
+            text: "raw",
+            pieces: [
+                { type: "mention", text: "@Pushpay Admin", person_alias_guid: "a0000007-0000-4000-8000-000000000000" },
+                { type: "text", text: " see " },
+                { type: "link", text: "https://pushpay.com/give", url: "https://pushpay.com/give" },
+                { type: "text", text: " for Pushpay" }
+            ]
+        });
+
+        expect(marks(body)).toEqual(["Pushpay"]);
+        expect(body.get("a").find("mark").exists()).toBe(false);
+        expect(body.get("[data-testid='piece-mention']").find("mark").exists()).toBe(false);
+    });
+
+    test("whole words only, by the platform's own edge rule: c++ and pushpay.com match, pushpays, café for caf and axb for a.b do not", () => {
+        expect(marks(marked(["c++"], { text: "we write c++ daily" }))).toEqual(["c++"]);
+        expect(marks(marked(["pushpay"], { text: "go to pushpay.com today" }))).toEqual(["pushpay"]);
+        expect(marks(marked(["pushpay"], { text: "two pushpays later" }))).toEqual([]);
+        expect(marks(marked(["caf"], { text: "the café opens at 8" }))).toEqual([]);
+        expect(marks(marked(["a.b"], { text: "axb is not it" }))).toEqual([]);
+        expect(marks(marked(["all"], { text: "all hands, ALL day" }))).toEqual(["all", "ALL"]);
+    });
+
+    test("with no words, or none in the text, nothing is marked", () => {
+        expect(marks(marked([], { text: "Pushpay" }))).toEqual([]);
+        expect(marks(marked(["pushpay"], { text: "nothing here" }))).toEqual([]);
+    });
+});
+
+// #endregion Highlight words

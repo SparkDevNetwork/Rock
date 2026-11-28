@@ -354,6 +354,96 @@ describe("the push worker", () => {
         expect(worker.shown).toHaveLength(1);
     });
 
+    describe("its sound", () => {
+        /** A chat window that answers the on-screen ask no, and the ask to play as told, or never. */
+        function player(url: string, focused: boolean, played: boolean | null): FakeWindow {
+            return chatWindow(url, focused, message => message.type === "chat.push.play"
+                ? (played === null ? undefined : { played })
+                : { open: false });
+        }
+
+        test("off screen with a sound, one chat window is asked to play it, the focused first, and the banner then shows silently", async () => {
+            const behind = player("https://church.example/chat", false, true);
+            const front = player("https://church.example/chat?ChannelGuid=aaaa", true, true);
+            const worker = loadWorker({ windows: [behind, front] });
+
+            await worker.push(payload({ reason: "highlight", sound: "mention" }));
+
+            expect(front.posted).toContainEqual({ type: "chat.push.play", sound: "mention" });
+            expect(behind.posted).toEqual([]);
+            expect(worker.shown).toHaveLength(1);
+            expect(worker.shown[0].options.silent).toBe(true);
+        });
+
+        test("only chat windows are asked to play, never another page of the site", async () => {
+            const give = player("https://church.example/give", true, true);
+            const worker = loadWorker({ windows: [give] });
+
+            await worker.push(payload({ sound: "message" }));
+
+            expect(give.posted.some(message => (message as Record<string, unknown>).type === "chat.push.play")).toBe(false);
+            expect(worker.shown[0].options.silent).toBe(false);
+        });
+
+        test("a window that could not play passes the ask to the next, and with none playing the banner keeps its sound", async () => {
+            const front = player("https://church.example/chat", true, false);
+            const behind = player("https://church.example/chat", false, false);
+            const worker = loadWorker({ windows: [front, behind] });
+
+            await worker.push(payload({ sound: "message" }));
+
+            expect(front.posted).toContainEqual({ type: "chat.push.play", sound: "message" });
+            expect(behind.posted).toContainEqual({ type: "chat.push.play", sound: "message" });
+            expect(worker.shown[0].options.silent).toBe(false);
+        });
+
+        test("a chat window that never answers costs the wait, then the banner shows with its sound", async () => {
+            const behind = player("https://church.example/chat", false, null);
+            const worker = loadWorker({ windows: [behind] });
+
+            const work = worker.push(payload({ sound: "mention" }));
+            await settle();
+
+            expect(worker.shown).toEqual([]);
+            expect(worker.timers.map(timer => timer.milliseconds)).toEqual([250]);
+
+            worker.timers[0].callback();
+            await work;
+
+            expect(worker.shown[0].options.silent).toBe(false);
+        });
+
+        test("a push whose sound is none shows silently and asks no window to play", async () => {
+            const front = player("https://church.example/chat", true, true);
+            const worker = loadWorker({ windows: [front] });
+
+            await worker.push(payload({ sound: "none" }));
+
+            expect(front.posted).toEqual([{ type: "chat.push.is-open", channel_id: "6f1c2a9e-0000-4000-8000-000000000001" }]);
+            expect(worker.shown[0].options.silent).toBe(true);
+        });
+
+        test("a push with no sound, from an older platform, asks nothing of its sound and leaves the banner as it was", async () => {
+            const front = player("https://church.example/chat", true, true);
+            const worker = loadWorker({ windows: [front] });
+
+            await worker.push(payload({}));
+
+            expect(front.posted).toEqual([{ type: "chat.push.is-open", channel_id: "6f1c2a9e-0000-4000-8000-000000000001" }]);
+            expect(worker.shown[0].options).not.toHaveProperty("silent");
+        });
+
+        test("a push already on screen plays nothing and shows nothing", async () => {
+            const front = chatWindow("https://church.example/chat", true, message => message.type === "chat.push.play" ? { played: true } : { open: true });
+            const worker = loadWorker({ windows: [front] });
+
+            await worker.push(payload({ sound: "mention" }));
+
+            expect(front.posted).toEqual([{ type: "chat.push.is-open", channel_id: "6f1c2a9e-0000-4000-8000-000000000001" }]);
+            expect(worker.shown).toEqual([]);
+        });
+    });
+
     test("a tap focuses a window already on the chat page and tells it which channel to open", async () => {
         const chat = chatWindow("https://church.example/chat?ChannelGuid=aaaa", false, null);
         const other = chatWindow("https://church.example/give", false, null);

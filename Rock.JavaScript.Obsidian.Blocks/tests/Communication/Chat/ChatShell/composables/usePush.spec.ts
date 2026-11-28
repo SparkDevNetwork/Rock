@@ -20,7 +20,7 @@
 // with the browser session; any other load lets go the token the browser holds, so the last
 // person's notifications stop arriving here. The token goes to the platform under the person's
 // token and into a cookie, so a sign-out anywhere in Rock can take this browser out of push.
-import { createPushRegistration, PushChoice, PushDependencies } from "../../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";
+import { createPushRegistration, createSoundPlayer, PushChoice, PushDependencies, SoundAudio } from "../../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
 
 const web = { apiKey: "k", projectId: "p", messagingSenderId: "1", appId: "1:1:web:1" };
@@ -839,3 +839,115 @@ describe("a Turn on in progress", () => {
         expect(push.isOffered()).toBe(true);
     });
 });
+
+// #region The sound player
+
+/** An AudioContext as far as the player reads one: what it made, and the gain each note peaked at. */
+function fakeAudio(state: AudioContextState = "running"): SoundAudio & { notes: Array<{ frequency: number, peak: number, at: number }> } {
+    const notes: Array<{ frequency: number, peak: number, at: number }> = [];
+    return {
+        state,
+        currentTime: 5,
+        destination: {} as AudioNode,
+        notes,
+        createOscillator: () => {
+            const note = { frequency: 0, peak: 0, at: 0 };
+            return {
+                type: "sine",
+                frequency: { set value(value: number) { note.frequency = value; } },
+                connect: () => undefined,
+                start: (at: number) => {
+                    note.at = at;
+                    notes.push(note);
+                },
+                stop: () => undefined,
+                note
+            } as never;
+        },
+        createGain: () => {
+            const ramps: number[] = [];
+            return {
+                gain: {
+                    setValueAtTime: () => undefined,
+                    exponentialRampToValueAtTime: (value: number) => {
+                        ramps.push(value);
+                    }
+                },
+                connect: (oscillatorNote: unknown) => oscillatorNote,
+                ramps
+            } as never;
+        },
+        resume: async () => undefined
+    } as never;
+}
+
+describe("the sound player", () => {
+    test("plays nothing before the person's first press, since a browser keeps a page silent until then, and says so", () => {
+        const made: unknown[] = [];
+        const player = createSoundPlayer(() => {
+            const audio = fakeAudio();
+            made.push(audio);
+            return audio;
+        });
+
+        expect(player.play("mention", 70)).toBe(false);
+        expect(made).toHaveLength(0);
+    });
+
+    test("makes one audio context at the first press and keeps it for every press after", () => {
+        const made: unknown[] = [];
+        const player = createSoundPlayer(() => {
+            const audio = fakeAudio();
+            made.push(audio);
+            return audio;
+        });
+
+        player.notePress();
+        player.notePress();
+
+        expect(made).toHaveLength(1);
+    });
+
+    test("plays the mention chime as two rising notes and the message chime as one, peaking at her volume", () => {
+        const audio = fakeAudio();
+        const peaks: number[] = [];
+        const createGain = audio.createGain.bind(audio);
+        audio.createGain = (() => {
+            const gain = createGain() as unknown as { ramps: number[] };
+            peaks.push(0);
+            const index = peaks.length - 1;
+            const ramp = (gain as unknown as { gain: { exponentialRampToValueAtTime: (value: number) => void } }).gain;
+            const original = ramp.exponentialRampToValueAtTime;
+            ramp.exponentialRampToValueAtTime = (value: number) => {
+                peaks[index] = Math.max(peaks[index], value);
+                original(value);
+            };
+            return gain;
+        }) as never;
+        const player = createSoundPlayer(() => audio);
+        player.notePress();
+
+        expect(player.play("mention", 70)).toBe(true);
+        expect(audio.notes.map(note => note.frequency)).toEqual([880, 1318.5]);
+        expect(audio.notes[1].at).toBeGreaterThan(audio.notes[0].at);
+        expect(peaks).toEqual([expect.closeTo(0.21, 5), expect.closeTo(0.21, 5)]);
+
+        expect(player.play("message", 100)).toBe(true);
+        expect(audio.notes.map(note => note.frequency)).toEqual([880, 1318.5, 659.25]);
+        expect(peaks[2]).toBeCloseTo(0.3, 5);
+    });
+
+    test("answers false where the browser holds the context suspended or has no audio, so the banner keeps its own sound", () => {
+        const suspended = createSoundPlayer(() => fakeAudio("suspended"));
+        suspended.notePress();
+        expect(suspended.play("message", 70)).toBe(false);
+
+        const none = createSoundPlayer(() => {
+            throw new Error("no audio here");
+        });
+        none.notePress();
+        expect(none.play("message", 70)).toBe(false);
+    });
+});
+
+// #endregion The sound player

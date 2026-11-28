@@ -127,7 +127,7 @@ let wrapper: VueWrapper | null = null;
 
 function mountDetails(props: Record<string, unknown> = {}): VueWrapper {
     // The person, the church and the phone flag are the session's, provided as the shell provides them.
-    const { organizationName = "Cedar Hill Church", personName = "Jordan Ellis", personPhotoUrl = null, personAliasGuid = "", isPhone = false, ...rest } = props;
+    const { organizationName = "Cedar Hill Church", personName = "Jordan Ellis", personPhotoUrl = null, personAliasGuid = "", isPhone = false, highlightWords = [], ...rest } = props;
     wrapper = mount(ConversationDetails, {
         props: {
             kind: "channel",
@@ -146,6 +146,7 @@ function mountDetails(props: Record<string, unknown> = {}): VueWrapper {
             provide: providedSession({
                 isPhone: isPhone as boolean,
                 churchName: organizationName as string,
+                highlightWords: highlightWords as string[],
                 me: { personAliasGuid: personAliasGuid as string, name: personName as string, photoUrl: personPhotoUrl as string | null }
             })
         }
@@ -854,6 +855,12 @@ describe("Notifications", () => {
         const w = mountDetails({ notifyMode: null });
 
         expect(w.get("[data-testid='notify-caption']").text()).toBe("Every new message in this channel.");
+    });
+
+    test("while she keeps highlight words, Mentions only says a word of hers notifies too", () => {
+        const w = mountDetails({ notifyMode: "mentions", highlightWords: ["pushpay"] });
+
+        expect(w.get("[data-testid='notify-caption']").text()).toBe("Your name, @all or a highlight word.");
     });
 
     test("moves its line to the newly chosen mode", async () => {

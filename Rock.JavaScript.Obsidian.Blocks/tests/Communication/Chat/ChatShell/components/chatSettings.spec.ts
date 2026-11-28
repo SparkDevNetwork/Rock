@@ -955,3 +955,190 @@ describe("Status", () => {
         });
     });
 });
+
+// #region Her notification settings
+
+/** Her notification settings as the block hands them in, resolved. */
+const notify = {
+    notify_default: "all",
+    highlight_words: ["pushpay", "my well", "sound board"],
+    message_sound: true,
+    message_volume: 70,
+    mention_sound: true,
+    mention_volume: 70,
+    missed_email: true
+};
+
+function notificationsGroup(w: VueWrapper): ReturnType<VueWrapper["get"]> {
+    return w.get("[data-testid='settings-notifications']");
+}
+
+/** Opens one of the Notifications group's pages by its row. */
+async function openNotifyPage(w: VueWrapper, row: "sounds-row" | "words-row"): Promise<void> {
+    await settle();
+    await w.get(`[data-testid='${row}']`).trigger("click");
+    await settle();
+}
+
+describe("the Notifications group", () => {
+    test("holds, in order, this browser, Sounds, Highlight words, Reactions and Email when I'm away", () => {
+        const w = mountSettings({ notify, push: "on" });
+
+        const rows = notificationsGroup(w).findAll("[data-testid='push-row'], [data-testid='sounds-row'], [data-testid='words-row'], [data-testid='switch-reaction_push'], [data-testid='switch-missed_email']");
+        expect(rows.map(row => row.attributes("data-testid"))).toEqual(["push-row", "sounds-row", "words-row", "switch-reaction_push", "switch-missed_email"]);
+        expect(plain(w.get("[data-testid='sounds-row'] .chat-sg-title").text())).toBe("Sounds");
+        expect(plain(w.get("[data-testid='words-row'] .chat-sg-title").text())).toBe("Highlight words");
+        expect(plain(w.get("[data-testid='switch-missed_email']").text())).toBe("Email when I'm away Mentions and direct messages you missed");
+    });
+
+    test("Sounds says which play, and that they need this browser's notifications while those are off", () => {
+        const value = (props: Record<string, unknown>): string => {
+            const w = mountSettings(props);
+            const text = plain(w.get("[data-testid='sounds-row'] [data-testid='setting-value']").text());
+            w.unmount();
+            return text;
+        };
+
+        expect(value({ notify, push: "on" })).toBe("On");
+        expect(value({ notify: { ...notify, message_sound: false }, push: "on" })).toBe("Mentions only");
+        expect(value({ notify: { ...notify, mention_sound: false }, push: "on" })).toBe("Messages only");
+        expect(value({ notify: { ...notify, message_sound: false, mention_sound: false }, push: "on" })).toBe("Off");
+        expect(value({ notify, push: "offered" })).toBe("Needs notifications");
+        expect(value({ notify: { ...notify, message_sound: false, mention_sound: false }, push: "offered" })).toBe("Off");
+    });
+
+    test("Highlight words counts them, or says None", () => {
+        const value = (words: string[]): string => {
+            const w = mountSettings({ notify: { ...notify, highlight_words: words } });
+            const text = plain(w.get("[data-testid='words-row'] [data-testid='setting-value']").text());
+            w.unmount();
+            return text;
+        };
+
+        expect(value(["pushpay", "my well", "sound board"])).toBe("3 words");
+        expect(value(["pushpay"])).toBe("1 word");
+        expect(value([])).toBe("None");
+    });
+
+    test("the email switch is told to the block, which saves it", async () => {
+        const w = mountSettings({ notify });
+
+        await switchOf(w, "missed_email").trigger("click");
+
+        expect(w.emitted("notify")).toEqual([["missed_email", false]]);
+    });
+
+    test("Channels chooses her default on the shared segmented control, its caption saying what it means", async () => {
+        const w = mountSettings({ notify });
+
+        const channels = w.get("[data-testid='settings-channels']");
+        expect(plain(channels.get(".chat-sg-lbl").text())).toBe("Channels");
+        const options = channels.findAll("[role='radio']");
+        expect(options.map(option => plain(option.text()))).toEqual(["All messages", "Mentions only"]);
+        expect(options.map(option => option.attributes("aria-checked"))).toEqual(["true", "false"]);
+        expect(channels.findAll("[data-testid='channels-caption']").map(line => plain(line.text()))).toEqual([
+            "Every new message, unless a channel is set to less.",
+            "Direct messages keep their own setting. A channel you set yourself keeps its own."
+        ]);
+
+        await options[1].trigger("click");
+        expect(w.emitted("notify")).toEqual([["notify_default", "mentions"]]);
+
+        await w.setProps({ notify: { ...notify, notify_default: "mentions" } });
+        expect(plain(channels.findAll("[data-testid='channels-caption']")[0].text())).toBe("Only your name, @all and your highlight words.");
+    });
+});
+
+describe("the Sounds page", () => {
+    test("holds the two sounds' switches, each with its volume and Play under it while it is on", async () => {
+        const w = mountSettings({ notify: { ...notify, message_sound: false }, push: "on" });
+        await openNotifyPage(w, "sounds-row");
+
+        expect(w.get("[data-testid='page-title']").text()).toBe("Sounds");
+        expect(plain(w.get("[data-testid='switch-message_sound']").text())).toBe("Messages");
+        expect(plain(w.get("[data-testid='switch-mention_sound']").text())).toBe("Mentions and direct messages Also your highlight words");
+        expect(w.find("[data-testid='volume-message']").exists()).toBe(false);
+        const slider = w.get("[data-testid='volume-mention'] input[type='range']");
+        expect(slider.attributes("min")).toBe("0");
+        expect(slider.attributes("max")).toBe("100");
+        expect((slider.element as HTMLInputElement).value).toBe("70");
+        expect(w.find("[data-testid='sounds-info']").exists()).toBe(false);
+
+        await switchOf(w, "message_sound").trigger("click");
+        expect(w.emitted("notify")).toEqual([["message_sound", true]]);
+    });
+
+    test("a volume is saved where the slider is let go, and Play plays that sound at it", async () => {
+        const w = mountSettings({ notify, push: "on" });
+        await openNotifyPage(w, "sounds-row");
+
+        const slider = w.get("[data-testid='volume-message'] input[type='range']");
+        await slider.setValue("40");
+        await slider.trigger("change");
+        expect(w.emitted("notify")).toEqual([["message_volume", 40]]);
+
+        await w.get("[data-testid='volume-mention'] [data-testid='volume-play']").trigger("click");
+        expect(w.emitted("play")).toEqual([["mention", 70]]);
+    });
+
+    test("while this browser's notifications are off, a line leads the page saying sounds need them, with Turn on", async () => {
+        const w = mountSettings({ notify, push: "offered" });
+        await openNotifyPage(w, "sounds-row");
+
+        const info = w.get("[data-testid='sounds-info']");
+        expect(plain(info.text())).toContain("Sounds play when this browser's notifications are on.");
+        await info.get("button").trigger("click");
+        expect(w.emitted("pushOn")).toHaveLength(1);
+    });
+});
+
+describe("the Highlight words page", () => {
+    test("says what a word does, lists each with Remove, and Remove saves the list without it", async () => {
+        const w = mountSettings({ notify });
+        await openNotifyPage(w, "words-row");
+
+        expect(w.get("[data-testid='page-title']").text()).toBe("Highlight words");
+        expect(plain(w.get("[data-testid='words-lead']").text())).toBe("A message with one of these words notifies you like a mention, except in a conversation set to Off. Case is ignored; whole words only.");
+        const rows = w.findAll("[data-testid='word-row']");
+        expect(rows.map(row => plain(row.get(".chat-sg-title").text()))).toEqual(["pushpay", "my well", "sound board"]);
+        expect(rows[1].get("button").attributes("aria-label")).toBe("Remove my well");
+
+        await rows[1].get("button").trigger("click");
+        expect(w.emitted("notify")).toEqual([["highlight_words", ["pushpay", "sound board"]]]);
+    });
+
+    test("Enter adds a word trimmed and in lower case, once; one too short or already listed adds nothing", async () => {
+        const w = mountSettings({ notify });
+        await openNotifyPage(w, "words-row");
+
+        const input = w.get("[data-testid='word-field'] input");
+        expect(input.attributes("placeholder")).toBe("Add a word or phrase");
+        expect(input.attributes("maxlength")).toBe("40");
+
+        await input.setValue("  Easter Egg ");
+        await input.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("notify")).toEqual([["highlight_words", ["pushpay", "my well", "sound board", "easter egg"]]]);
+        expect((input.element as HTMLInputElement).value).toBe("");
+
+        await input.setValue("PushPay");
+        await input.trigger("keydown", { key: "Enter" });
+        await input.setValue("x");
+        await w.get("[data-testid='word-add']").trigger("click");
+        expect(w.emitted("notify")).toHaveLength(1);
+    });
+
+    test("with none, says so; at the limit the field is held and says how many", async () => {
+        const empty = mountSettings({ notify: { ...notify, highlight_words: [] } });
+        await openNotifyPage(empty, "words-row");
+        expect(plain(empty.get("[data-testid='words-empty']").text())).toBe("No highlight words yet.");
+        empty.unmount();
+
+        const full = mountSettings({ notify: { ...notify, highlight_words: Array.from({ length: 20 }, (_, i) => `word ${i}`) } });
+        await openNotifyPage(full, "words-row");
+        expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
+        expect(full.get("[data-testid='word-add']").attributes("disabled")).toBeDefined();
+        expect(plain(full.get("[data-testid='word-field']").text())).toContain("20 of 20 words");
+    });
+});
+
+// #endregion Her notification settings

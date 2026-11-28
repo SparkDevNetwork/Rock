@@ -30,6 +30,8 @@ export type SessionShape = {
 
     /** The church's emoji catalog as the shell holds it once loaded; none by default. */
     emoji?: EmojiGlyph[];
+    /** The reader's highlight words, as her settings hold them; none by default. */
+    highlightWords?: string[];
 };
 
 /**
@@ -50,7 +52,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
                 ? ref({ favorites: [], catalog: shape.emoji.map(glyph => ({ ...glyph, category: "people", keywords: [] })), recents: [], churchName: "" }) as SessionContext["emojiSource"]
                 : null,
             mentionSource: () => null,
-            backStack: shape.backStack ?? noBackStack
+            backStack: shape.backStack ?? noBackStack,
+            highlightWords: ref(shape.highlightWords ?? [])
         }
     };
 }
