@@ -929,6 +929,46 @@ describe("the search", () => {
         expect(w.find("[data-testid='sidebar-browse']").exists()).toBe(true);
     });
 
+    test("ends the list with a way to search messages for the words, while there are words", async () => {
+        const w = mountSidebar();
+        expect(w.find("[data-testid='sidebar-search-messages']").exists()).toBe(false);
+
+        await w.get("[data-testid='sidebar-search']").setValue(" hike ");
+
+        const row = w.get("[data-testid='sidebar-search-messages']");
+        expect(row.element.tagName).toBe("BUTTON");
+        expect(row.text()).toBe("Search messages for “hike”");
+        const all = w.findAll("button.chat-row");
+        expect(all[all.length - 1].element).toBe(row.element);
+
+        await row.trigger("click");
+        expect(w.emitted("searchMessages")).toEqual([["hike"]]);
+
+        await w.get("[data-testid='sidebar-search']").setValue("   ");
+        expect(w.find("[data-testid='sidebar-search-messages']").exists()).toBe(false);
+    });
+
+    test("stays when no room matches, under No results", async () => {
+        const w = mountSidebar();
+
+        await w.get("[data-testid='sidebar-search']").setValue("zzzz");
+
+        expect(w.find("[data-testid='sidebar-no-results']").exists()).toBe(true);
+        expect(w.get("[data-testid='sidebar-search-messages']").text()).toBe("Search messages for “zzzz”");
+    });
+
+    test("Enter in the field searches messages for its words, and does nothing with none", async () => {
+        const w = mountSidebar();
+        const field = w.get("[data-testid='sidebar-search']");
+
+        await field.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("searchMessages")).toBeUndefined();
+
+        await field.setValue("hike");
+        await field.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("searchMessages")).toEqual([["hike"]]);
+    });
+
     // A name cut short by the column's width shows whole in a tooltip on a resting pointer.
     test("shows a cut-short name whole in a tooltip, and nothing for a name that fits", async () => {
         const w = mountSidebar();

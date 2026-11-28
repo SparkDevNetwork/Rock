@@ -421,6 +421,49 @@ describe("the header on a phone", () => {
     });
 });
 
+// Search in this conversation: a button before Threads on a wide block, and More's first item on a phone.
+describe("the Search button", () => {
+    test("sits before Threads, named for the room, and shows the panel open as expanded", async () => {
+        const w = mountHeader({ kind: "channel", title: "young-adults", isSearchOffered: true, isThreadsOffered: true, isPrefsOffered: true, notifyMode: "all" });
+
+        const order = w.findAll(".chat-header-actions > [data-testid]").map(b => b.attributes("data-testid"));
+        expect(order).toEqual(["header-search", "header-threads", "header-notify", "header-star"]);
+
+        const search = w.get("[data-testid='header-search']");
+        expect(search.attributes("aria-label")).toBe("Search in young-adults");
+        expect(search.attributes("data-focus-stop")).toBe("search-button");
+        expect(search.attributes("aria-expanded")).toBe("false");
+        expect(hasIcon(w, search, "search")).toBe(true);
+
+        await w.setProps({ isSearchOpen: true });
+        expect(search.attributes("aria-expanded")).toBe("true");
+
+        await search.trigger("click");
+        expect(w.emitted("search")).toHaveLength(1);
+    });
+
+    test("is not offered without a conversation", () => {
+        const w = mountHeader({ kind: "channel", isThreadsOffered: true });
+
+        expect(w.find("[data-testid='header-search']").exists()).toBe(false);
+    });
+
+    test("on a phone, is More's first item, Search", async () => {
+        const w = mountHeader({ isPhone: true, kind: "channel", isSearchOffered: true, isThreadsOffered: true });
+
+        expect(w.find("[data-testid='header-search']").exists()).toBe(false);
+        await w.get("[data-testid='header-more'] button").trigger("click");
+        await settle();
+
+        const items = Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
+        expect(items.map(i => i.textContent?.trim())).toEqual(["Search", "Threads in worship-team", "Channel details"]);
+
+        items[0].click();
+        await settle();
+        expect(w.emitted("search")).toHaveLength(1);
+    });
+});
+
 // The header is this conversation: the mentions inbox is everything across conversations, so it
 // opens from the sidebar's Activity, which carries the new-mention dot, and never from here.
 describe("the Mentions button", () => {

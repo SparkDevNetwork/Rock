@@ -325,6 +325,7 @@ function fakeShell(): Record<string, unknown> {
         profile: fakeProfile(),
         roomKindOf: (channelId: string) => (rooms as unknown as ReturnType<typeof roomsOf>).state.facts[channelId]?.room_kind ?? null,
         members: fakeMembers(),
+        search: fakeSearch(),
         prefs: fakePrefs(),
         blocks: fakeBlocks(),
         // no one else typing, and the person's own typing asked of nothing
@@ -361,7 +362,8 @@ function fakeBlocks(): Record<string, unknown> {
     return {
         state,
         setAliases: jest.fn(),
-        isBlocked: () => false,
+        // read from the aliases, so a block a test makes reaches everything that asks
+        isBlocked: (personAliasGuid: string) => state.aliases.includes(personAliasGuid.toLowerCase()),
         maskEvent: (_event: string, payload: unknown) => payload,
         load: jest.fn(async () => undefined),
         ask: jest.fn((person: unknown) => {
@@ -376,6 +378,36 @@ function fakeBlocks(): Record<string, unknown> {
         }),
         unblock: jest.fn(async () => true),
         changed: jest.fn(async () => undefined),
+        stop: jest.fn()
+    };
+}
+
+/** Message search as useSearch holds it, with the calls the block makes; a test puts its results in. */
+function fakeSearch(): Record<string, unknown> {
+    const state = reactive({
+        query: "", ranQuery: null as string | null, scope: "all", channelId: null as string | null, entrance: "header", from: null, date: "any",
+        rows: [] as unknown[], rooms: {} as Record<string, unknown>, hasMore: false, isShortPage: false, cursor: null, isLoading: false, isLoadingMore: false,
+        error: null, moreError: null, fieldNote: null, currentId: null as number | null
+    });
+
+    return {
+        state,
+        begin: jest.fn(async (options: { scope: string, channelId: string | null, query?: string, entrance: string }) => {
+            Object.assign(state, { scope: options.scope, channelId: options.channelId, entrance: options.entrance, query: options.query ?? "" });
+        }),
+        setQuery: jest.fn(),
+        run: jest.fn(async () => undefined),
+        setScope: jest.fn(async () => undefined),
+        setFrom: jest.fn(async () => undefined),
+        setDate: jest.fn(async () => undefined),
+        channelShown: jest.fn(async () => undefined),
+        loadMore: jest.fn(async () => undefined),
+        refresh: jest.fn(async () => undefined),
+        opened: jest.fn((messageId: number) => {
+            state.currentId = messageId;
+        }),
+        close: jest.fn(),
+        remask: jest.fn(),
         stop: jest.fn()
     };
 }
@@ -461,6 +493,13 @@ function fakeRooms(): Record<string, unknown> {
         joinOf: (channelId: string) => state.joins[channelId] ?? { kind: "idle" },
         factsOf: (channelId: string) => state.facts[channelId] ?? null,
         previewRoom: jest.fn(),
+        // a found room with no row gets a stand-in row, as useRooms gives it, its facts unread
+        searchRoomFound: jest.fn((room: { channel_id: string, title: string, is_public: boolean }) => {
+            const channels = mockShell!.channels as { rows: SidebarRow[] };
+            if (!channels.rows.some(row => row.channel_id === room.channel_id)) {
+                channels.rows.push(sidebarRow({ channel_id: room.channel_id, name: room.title, is_public: room.is_public, is_member: false }));
+            }
+        }),
         leave: jest.fn(async () => undefined),
         leaveOf: (channelId: string) => state.leaves[channelId] ?? { kind: "idle" },
         rename: jest.fn(async () => undefined),
@@ -5435,6 +5474,113 @@ describe("a channel the person has not joined", () => {
         await settle();
 
         expect(w.find("[data-testid='main-view']").exists()).toBe(true);
+    });
+});
+
+// Message search, opened from the header scoped to the conversation or from the sidebar's search
+// scoped to every conversation, in the panel column as Threads and Activity are.
+describe("message search", () => {
+    const hikers: SidebarRow = sidebarRow({ channel_id: "c0000012-0000-4000-8000-000000000000", name: "Hikers", is_public: true, is_member: false });
+
+    function searchOf(): { state: Record<string, unknown> } & Record<string, jest.Mock> {
+        return mockShell!.search as ReturnType<typeof searchOf>;
+    }
+
+    function found(channelId: string, id: number, parentId: number | null = null): Record<string, unknown> {
+        return { channel_id: channelId, parent_id: parentId, message: storedMessage(id, { body: "the hike", pieces: [{ type: "text", text: "the hike" }] }), highlights: ["hike"] };
+    }
+
+    test("the header's Search opens the panel scoped to the conversation, with its field focused", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+
+        expect(searchOf().begin).toHaveBeenCalledWith({ scope: "conversation", channelId: team.channel_id, entrance: "header", query: undefined });
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(w.get("[data-testid='header-search']").attributes("aria-expanded")).toBe("true");
+        expect(document.activeElement).toBe(panel.get("[data-testid='search-field'] input").element);
+
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+        expect(searchOf().close).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(w.get("[data-testid='header-search']").element);
+    });
+
+    test("the sidebar's row opens Search across every conversation with its words run, no conversation open", async () => {
+        const w = await mountBlock(1200);
+
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
+        await settle();
+
+        expect(searchOf().begin).toHaveBeenCalledWith({ scope: "all", channelId: null, entrance: "sidebar", query: "hike" });
+        expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(w.find("[data-testid='search-scope']").exists()).toBe(false);
+    });
+
+    test("a result in a public room with no sidebar row opens with its Join bar, before the room's facts land", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
+        await settle();
+        Object.assign(searchOf().state, {
+            ranQuery: "hike",
+            rows: [found(hikers.channel_id, 2)],
+            rooms: { [hikers.channel_id]: { channel_id: hikers.channel_id, room_kind: "channel", channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null } }
+        });
+        await settle();
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        // the room's facts are never answered here, so the bar is drawn from the stand-in row alone
+        expect(roomsOf().state.facts[hikers.channel_id]).toBeUndefined();
+        expect(searchOf().opened).toHaveBeenCalledWith(2);
+        const main = w.get("[data-testid='frame-main']");
+        expect(main.get("[data-testid='join-bar-title']").text()).toBe("You're previewing Hikers");
+        expect(main.find("[data-testid='composer-input']").exists()).toBe(false);
+        expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
+    });
+
+    test("a reply found opens in its thread with a way back to Search", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+        Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(team.channel_id, 41, 40)] });
+        await settle();
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        expect((mockShell!.threads as Record<string, jest.Mock>).openThread).toHaveBeenCalledWith(team.channel_id, 40);
+        const back = w.get("[data-testid='frame-panel'] [data-testid='panel-back']");
+        expect(back.attributes("aria-label")).toBe("Back to Search");
+
+        await back.trigger("click");
+        await settle();
+        expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(searchOf().close).not.toHaveBeenCalled();
+    });
+});
+
+// Recent is read from the sidebar's rows and the people blocked as they change.
+describe("New message's Recent", () => {
+    test("loses a person blocked while New message is open", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='new-message']").trigger("click");
+        await settle();
+        (w.get("[data-testid='nd-to-input']").element as HTMLElement).focus();
+        await settle();
+        expect(w.findAll("[data-testid='nd-option'] b").map(b => b.text())).toEqual(["Anna Kim"]);
+
+        ((mockShell!.blocks as { state: { aliases: string[] } }).state.aliases).push("anna-kim");
+        await settle();
+
+        expect(w.find("[data-testid='nd-option']").exists()).toBe(false);
     });
 });
 

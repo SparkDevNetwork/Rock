@@ -209,3 +209,59 @@ describe("the results", () => {
         expect(draw(state({ rows: [result(3, today)], hasMore: true, isShortPage: true, cursor: "k1.3" })).get("[data-testid='search-more']").text()).toContain("Search older messages");
     });
 });
+
+describe("what the panel says aloud", () => {
+    test.each([
+        [{ rows: [result(3, today), result(2, today)], hasMore: true }, "2 results, more below"],
+        [{ rows: [result(3, today)], hasMore: false }, "1 result"],
+        [{ rows: [], hasMore: false }, "No results"]
+    ])("says what a search found once it lands (%#)", async (found, said) => {
+        const w = draw(state({ isLoading: true }));
+
+        await w.setProps({ search: state({ isLoading: false, ...found }) });
+
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toBe(said);
+    });
+});
+
+describe("in the production runtime the block ships with", () => {
+    test("redraws its rows, field and chips once each through searches run again and again", async () => {
+        // The built block runs Vue's production runtime, which keeps no element for a comment it
+        // patches in place, so a comment in a slot breaks the next redraw there and not here.
+        const previousEnvironment = process.env.NODE_ENV;
+        process.env.NODE_ENV = "production";
+        let production!: { mount: typeof mount, panel: typeof SearchPanel, session: typeof providedSession };
+        jest.isolateModules(() => {
+            production = {
+                mount: jest.requireActual("@vue/test-utils").mount,
+                panel: jest.requireActual("../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs").default,
+                session: jest.requireActual("../sessionShapes").providedSession
+            };
+        });
+        process.env.NODE_ENV = previousEnvironment;
+
+        // The production runtime logs a render that threw rather than rethrowing it.
+        const logged = jest.spyOn(console, "error");
+        const w = production.mount(production.panel, {
+            props: { search: state({ isLoading: true }), isConversationOpen: true, conversationTitle: "young-adults", isChannel: true, searchPeople: async () => [] },
+            attachTo: document.body,
+            global: { provide: production.session({ me: { personAliasGuid: me } }) }
+        });
+        wrapper = w;
+
+        for (let run = 0; run < 3; run++) {
+            await w.setProps({ search: state({ rows: [result(3, today), result(2, oct3, { parent_id: 1 })], hasMore: true, date: "week", from: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null } }) });
+            await w.setProps({ search: state({ rows: [], fieldNote: "Type at least 2 letters." }) });
+            await w.setProps({ search: state({ isLoading: true, scope: "all" }) });
+        }
+        await w.setProps({ search: state({ rows: [result(3, today)] }) });
+
+        const loggedErrors = logged.mock.calls.length;
+        logged.mockRestore();
+        expect(loggedErrors).toBe(0);
+        expect(document.querySelectorAll("[data-testid='search-row']")).toHaveLength(1);
+        expect(document.querySelectorAll("[data-testid='search-field'] input")).toHaveLength(1);
+        expect(document.querySelectorAll("[data-testid='search-from']")).toHaveLength(1);
+        expect(document.querySelectorAll("[data-testid='search-date']")).toHaveLength(1);
+    });
+});

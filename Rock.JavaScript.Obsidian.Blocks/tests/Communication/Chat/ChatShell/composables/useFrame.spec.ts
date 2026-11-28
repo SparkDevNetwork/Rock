@@ -51,8 +51,9 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
         [team]: memberFacts(team),
         [volunteers]: memberFacts(volunteers)
     });
+    // A thread opened holds no replies, so a landing on one stops at its first look.
     const threads = {
-        state: reactive({ thread: null as { channelId: string, rootId: number } | null }),
+        state: reactive({ thread: null as { channelId: string, rootId: number, replies: unknown[], hasMore: boolean } | null }),
         openList: jest.fn(async (_channelId: string, tab?: string) => {
             calls.push(tab === "all" ? "threads.openList:all" : "threads.openList");
         }),
@@ -61,7 +62,7 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
         }),
         openThread: jest.fn(async (channelId: string, rootId: number) => {
             calls.push(`threads.openThread:${rootId}`);
-            threads.state.thread = { channelId, rootId };
+            threads.state.thread = { channelId, rootId, replies: [], hasMore: false };
         }),
         isOpen: (channelId: string, rootId: number) => threads.state.thread?.channelId === channelId && threads.state.thread.rootId === rootId,
         closeThread: jest.fn(async () => {
@@ -98,6 +99,9 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             }),
             previewRoom: jest.fn((channelId: string) => {
                 calls.push(`rooms.previewRoom:${channelId}`);
+            }),
+            searchRoomFound: jest.fn((room: { channel_id: string }) => {
+                calls.push(`rooms.searchRoomFound:${room.channel_id}`);
             }),
             // The two channels' facts carry a face, as a member's do, which is what offers Members.
             // A room's facts land after it opens, so a cell can take them away and land them late.
@@ -139,6 +143,30 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
                 calls.push("members.openAdd");
             })
         },
+        // Message search: each result is a message in a room, or a reply in a thread there.
+        search: {
+            state: reactive({
+                rows: [] as Array<{ channel_id: string, parent_id: number | null, message: { id: number } }>,
+                rooms: {} as Record<string, { channel_id: string }>
+            }),
+            begin: jest.fn(async (options: { scope: string, channelId: string | null, query?: string, entrance: string }) => {
+                calls.push(`search.begin:${options.scope}:${options.channelId ?? ""}:${options.entrance}:${options.query ?? ""}`);
+            }),
+            close: jest.fn(() => {
+                calls.push("search.close");
+            }),
+            opened: jest.fn((messageId: number) => {
+                calls.push(`search.opened:${messageId}`);
+            }),
+            channelShown: jest.fn(async (channelId: string | null) => {
+                calls.push(`search.channelShown:${channelId}`);
+            })
+        },
+        // Every message a landing looks for is in the newest page.
+        timelines: {
+            state: () => ({ messages: [{ id: 1 }, { id: 2 }, { id: 3 }], hasMore: false })
+        },
+        loadOlder: jest.fn(async () => undefined),
         directMessages: {
             begin: jest.fn((people?: Array<{ nick_name: string }>) => {
                 calls.push(`directMessages.begin:${(people ?? []).map(p => p.nick_name).join(",")}`);
@@ -193,6 +221,7 @@ function mountFrame(): Mounted {
                 h("button", { "data-testid": "browse-channels" }, "Browse channels"),
                 h("section", { ref: frame.mainElement, "data-testid": "frame-main" }, [
                     h("button", { "data-testid": "header-title", "data-focus-stop": "header" }, "Title"),
+                    h("button", { "data-testid": "header-search", "data-focus-stop": "search-button" }, "Search"),
                     h("button", { "data-testid": "header-threads", "data-focus-stop": "threads-button" }, "Threads"),
                     h("button", { "data-testid": "header-pins", "data-focus-stop": "pins-button" }, "Pinned messages"),
                     hasJoinBar.value
@@ -600,6 +629,163 @@ describe("Activity", () => {
 
         expect(frame.panelKind.value).toBe("activity");
         expect(calls).toEqual(["mentions.openInbox"]);
+    });
+});
+
+/** Puts results on the stand-in's search: messages and replies, and the rooms the answer named. */
+function searchFinds(shell: ChatShell, rows: Array<{ channel_id: string, parent_id: number | null, message: { id: number } }>, rooms: Record<string, { channel_id: string }> = {}): void {
+    const search = (shell as unknown as { search: { state: { rows: unknown[], rooms: Record<string, unknown> } } }).search;
+    search.state.rows = rows;
+    search.state.rooms = rooms;
+}
+
+// Search is a panel of its own kind, opened from the header scoped to the conversation or from
+// the sidebar scoped to All, with no conversation needed. A result lands where it lives and a
+// reply in its thread comes back to Search, as Activity's rows do.
+describe("Search", () => {
+    test("takes the column's place, the list there let go before the search begins scoped to the conversation", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.onListPanel("threads");
+
+        await frame.openSearch("header");
+
+        expect(frame.panelKind.value).toBe("search");
+        expect(frame.shownList.value).toBe("search");
+        expect(calls).toEqual(["threads.openList", "threads.closeList", `search.begin:conversation:${team}:header:`]);
+    });
+
+    test("opens from the sidebar with no conversation open, scoped to All with its words run", async () => {
+        mounted = mountFrame();
+        const { frame, calls } = mounted;
+
+        await frame.openSearch("sidebar", "hike");
+
+        expect(frame.panelKind.value).toBe("search");
+        expect(calls).toEqual(["search.begin:all::sidebar:hike"]);
+    });
+
+    test("the header's button pressed again closes it, letting the search go, with focus back on the button", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch("header");
+
+        await frame.openSearch("header");
+        await settle();
+
+        expect(frame.panelKind.value).toBeNull();
+        expect(calls[calls.length - 1]).toBe("search.close");
+        expect(focused()).toBe("header-search");
+    });
+
+    test("a reply found opens in its thread with a way back to Search, which comes back as it was", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch("header");
+        searchFinds(shell, [{ channel_id: team, parent_id: 7, message: { id: 9 } }]);
+
+        frame.onSearchOpen(9);
+        await settle();
+
+        expect(frame.panelKind.value).toBe("thread");
+        expect(frame.threadOrigin.value).toBe("search");
+        expect(calls).toContain("search.opened:9");
+        expect(calls).toContain("threads.openThread:7");
+
+        await frame.onThreadBack();
+        expect(frame.panelKind.value).toBe("search");
+        expect(calls).not.toContain("search.close");
+    });
+
+    test("a result in a room with no sidebar row has its stand-in row built before the room opens", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell } = mounted;
+        await frame.openSearch("sidebar", "hike");
+        searchFinds(shell, [{ channel_id: volunteers, parent_id: null, message: { id: 2 } }], { [volunteers]: { channel_id: volunteers } });
+
+        frame.onSearchOpen(2);
+        await settle();
+
+        const found = calls.indexOf(`rooms.searchRoomFound:${volunteers}`);
+        expect(found).toBeGreaterThan(-1);
+        expect(found).toBeLessThan(calls.indexOf(`selectChannel:${volunteers}`));
+        expect(frame.landingMessageId.value).toBe(2);
+        expect(frame.panelKind.value).toBe("search");
+    });
+
+    test("a reply in a room with no sidebar row has its stand-in row built and the room opened under the thread", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell } = mounted;
+        await frame.openSearch("sidebar", "hike");
+        searchFinds(shell, [{ channel_id: volunteers, parent_id: 7, message: { id: 9 } }], { [volunteers]: { channel_id: volunteers } });
+
+        frame.onSearchOpen(9);
+        await settle();
+
+        expect(calls.indexOf(`rooms.searchRoomFound:${volunteers}`)).toBeLessThan(calls.indexOf(`selectChannel:${volunteers}`));
+        expect(frame.panelKind.value).toBe("thread");
+        expect(frame.threadOrigin.value).toBe("search");
+    });
+
+    test("tells the search of each room switch while it is open, and of none once it is closed", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch("header");
+
+        state.activeChannelId = volunteers;
+        await settle();
+        expect(calls).toContain(`search.channelShown:${volunteers}`);
+        expect(frame.panelKind.value).toBe("search");
+
+        frame.closePanel();
+        state.activeChannelId = team;
+        await settle();
+        expect(calls).not.toContain(`search.channelShown:${team}`);
+    });
+
+    test("on a phone, goes over the conversation from the header and over the list from the sidebar", async () => {
+        mounted = mountFrame();
+        const { frame, state } = mounted;
+        resize(frame, 390);
+        state.activeChannelId = team;
+        await settle();
+
+        await frame.openSearch("header");
+        expect(frame.paneOrder.value).toEqual(["list", "conversation", "panel"]);
+
+        frame.closePanel();
+        await frame.onBack();
+        expect(frame.pane.value).toBe("list");
+
+        await frame.openSearch("sidebar", "hike");
+        expect(frame.paneOrder.value).toEqual(["list", "panel"]);
+    });
+
+    test("on a phone, a result in the conversation under it comes over the results, and Back uncovers them", async () => {
+        mounted = mountFrame();
+        const { frame, shell, state } = mounted;
+        resize(frame, 390);
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch("header");
+        searchFinds(shell, [{ channel_id: team, parent_id: null, message: { id: 2 } }]);
+
+        frame.onSearchOpen(2);
+        await settle();
+        expect(frame.pane.value).toBe("conversation");
+        expect(frame.paneOrder.value).toEqual(["list", "panel", "conversation"]);
+
+        await frame.onBack();
+        expect(frame.pane.value).toBe("panel");
+        expect(frame.panelKind.value).toBe("search");
     });
 });
 
