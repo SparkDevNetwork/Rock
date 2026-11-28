@@ -884,7 +884,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from "vue";
+    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
@@ -917,12 +917,7 @@
     import ProfilePanel from "./ChatShell/components/profilePanel.partial.obs";
     import ThreadDrawer from "./ChatShell/components/threadDrawer.partial.obs";
     import ThreadsPanel from "./ChatShell/components/threadsPanel.partial.obs";
-    import { attachmentViewsKey } from "./ChatShell/composables/useAttachments.partial";
-    import { gifsKey } from "./ChatShell/composables/useGifs.partial";
-    import { presenceStatusKey } from "./ChatShell/composables/usePresenceStatus.partial";
-    import { problemReportKey } from "./ChatShell/problemReport.partial";
-    import { messageMotionKey } from "./ChatShell/messageMotion.partial";
-    import { pageRevealKey } from "./ChatShell/pageLoad.partial";
+    import { provideShellReaders } from "./ChatShell/shellReaders.partial";
     import { useFrameView } from "./ChatShell/composables/useFrameView.partial";
     import { ActivityTab } from "./ChatShell/composables/usePanelsView.partial";
     import { provideActionBars } from "./ChatShell/composables/useActionBar.partial";
@@ -1000,60 +995,9 @@
     // row and view takes its place in the new record of what happened, never the stopped one's.
     const shellBuild = ref(0);
 
-    // Every photo and face joins the first screen's reveal: it reads when the page releases and
-    // reports what it is still decoding through this. The shell is rebuilt after a birthdate
-    // answer, so the reveal is read through it each time.
-    provide(pageRevealKey, {
-        get state() {
-            return shell.value.reveal.state;
-        },
-        holdFace: decoded => shell.value.reveal.holdFace(decoded)
-    });
-
-    // Every row's files read the session's local copies and links through this, which follows the
-    // shell when it is built again, so a row never holds a session that has gone.
-    provide(attachmentViewsKey, {
-        localCopyOf: id => shell.value.attachments.localCopyOf(id),
-        links: {
-            subscribe: items => shell.value.attachments.links.subscribe(items),
-            linkOf: item => shell.value.attachments.links.linkOf(item),
-            isFresh: item => shell.value.attachments.links.isFresh(item),
-            fresh: item => shell.value.attachments.links.fresh(item)
-        }
-    });
-
-    // Every composer's GIF search, which follows the shell when it is built again in the same way.
-    provide(gifsKey, {
-        isOn: () => shell.value.gifs.isOn(),
-        search: (query, page, signal) => shell.value.gifs.search(query, page, signal),
-        covers: () => shell.value.gifs.covers(),
-        turnOff: () => shell.value.gifs.turnOff()
-    });
-
-    // Every row and view reads what happened to its messages through this, from whichever shell is
-    // current, so a row drawn after the shell is built again never reads a record that has stopped.
-    // Read only: the shell's own stores are what record.
-    provide(messageMotionKey, {
-        now: () => shell.value.motion.now(),
-        of: key => shell.value.motion.of(key),
-        typingOf: place => shell.value.motion.typingOf(place),
-        versionOf: place => shell.value.motion.versionOf(place),
-        scope: () => shell.value.motion.scope()
-    });
-
-    // Every face that draws a status reads it here, from whichever shell is current. A face
-    // registers its people with the shell it mounted under; the frame is drawn again for a new
-    // shell, so no face outlives the store it registered with. Read only: presence alone writes it.
-    provide(presenceStatusKey, {
-        statusOf: guid => shell.value.presence.status.statusOf(guid),
-        register: (people, rank) => shell.value.presence.status.register(people, rank),
-        now: () => shell.value.presence.status.now()
-    });
-
-    // A message type or block drawn by its fallback is told to the platform, through whichever shell is current.
-    provide(problemReportKey, {
-        report: (kind, code, count, detail) => shell.value.problems.report(kind, code, count, detail)
-    });
+    // Every part however deep reads the shell's records through the one current shell, which a
+    // birthdate answer builds again.
+    provideShellReaders(shell);
 
     const birthdateMessage = ref<string | null>(null);
     const isSavingBirthdate = ref(false);
