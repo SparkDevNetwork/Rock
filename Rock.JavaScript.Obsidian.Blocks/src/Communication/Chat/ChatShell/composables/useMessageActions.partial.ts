@@ -33,7 +33,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { InjectionKey, reactive } from "vue";
 import { PickerOpening } from "../components/emojiPicker.partial.obs";
-import { failedWords, inRoomKind, isRefusedForGood, isUnreached, messageForError } from "../errors.partial";
+import { failedWords, inRoomKind, isOfflineFailure, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
@@ -114,6 +114,9 @@ export type MessageActionsDependencies = {
         mark: (channelId: string, message: TimelineMessage) => Promise<() => void>;
         answered: (channelId: string, answer: MarkUnreadAnswer) => void;
     };
+
+    /** Whether the shell's live connection is lost, which a call that reached nothing needs to say offline. */
+    isOffline?: () => boolean;
 };
 
 /** What the actions hold. */
@@ -553,7 +556,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
      * pass, in the mark's own words; a refusal for good in the server's sentence.
      */
     function markUnreadRefusal(channelId: string, error: ChatError): string {
-        if (isUnreached(error)) {
+        if (isOfflineFailure(error, dependencies.isOffline?.())) {
             return "Couldn't mark unread. You're offline.";
         }
 

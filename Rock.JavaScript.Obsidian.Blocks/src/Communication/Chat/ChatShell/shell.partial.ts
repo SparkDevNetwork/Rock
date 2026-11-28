@@ -744,6 +744,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // the clipboard is only there on a secure page; without it copy says it isn't available
         writeText: globalThis.navigator?.clipboard ? text => globalThis.navigator.clipboard.writeText(text) : undefined,
         mask: message => blocks.mask(message),
+        isOffline: () => state.connection !== null,
         // Mark unread moves the visit's place back to just before the message: the line at once,
         // the visit holding the position, which bolds the row; undone together for a refusal.
         unread: {
