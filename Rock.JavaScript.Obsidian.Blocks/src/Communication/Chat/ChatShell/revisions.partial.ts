@@ -19,20 +19,35 @@
 // of copies, the timelines, the open thread and the threads list, keeps one ledger of them, so a page
 // read before a change that lands after it does not undo it, and a change older than what a page
 // showed is not laid over it.
-import { MessageDeletedEvent, MessageEditedEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
+import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
 
 /**
  * The fields of a message each history event states in full, by the group one revision orders:
- * the message itself, and its thread's counts. A reaction carries no revision and the reader's own
- * thread marks no event carries, so neither is a group.
+ * the message itself, its thread's counts, and its pin. A pin is its own group so a pin and an
+ * edit of one message never order against each other: neither states the other's fields. A
+ * reaction carries no revision and the reader's own thread marks no event carries, so neither is
+ * a group.
  */
 const groupFields = {
     message: ["body", "pieces", "blocks", "attachments", "metadata", "edited_at", "deleted_at", "visibility", "visibility_notice"],
-    thread: ["reply_count", "last_reply_at", "participant_count", "repliers"]
+    thread: ["reply_count", "last_reply_at", "participant_count", "repliers"],
+    pin: ["pinned_at"]
 } as const;
 
 /** A group of a message's fields that one revision orders. */
 export type FieldGroup = keyof typeof groupFields;
+
+/**
+ * The group a change to a message states: a pin's, or the message's own for an edit, a delete or
+ * a change of visibility.
+ *
+ * @param event The live event's name.
+ *
+ * @returns Its group.
+ */
+export function fieldGroupOf(event: string): FieldGroup {
+    return event === "message.pinned" ? "pin" : "message";
+}
 
 /**
  * One group of one message as a holder has it: the revision a copy last showed the whole group at,
@@ -191,7 +206,7 @@ export function layNewer(ledger: RevisionLedger, copy: TimelineMessage, rev: num
 }
 
 /**
- * What an edit, a delete or a change of visibility sets on a message, stated in full, for a copy
+ * What an edit, a delete, a change of visibility or a pin sets on a message, stated in full, for a copy
  * not held yet to have laid over it when its page lands; null for any other event.
  *
  * @param event The live event's name.
@@ -206,6 +221,9 @@ export function changedFields(event: string, payload: unknown): Partial<Timeline
     }
     if (event === "message.deleted") {
         return { deleted_at: (payload as MessageDeletedEvent).deleted_at, body: null, pieces: null, blocks: null, attachments: null, metadata: null };
+    }
+    if (event === "message.pinned") {
+        return { pinned_at: (payload as MessagePinnedEvent).pinned_at ?? null };
     }
     if (event === "message.visibility") {
         const changed = payload as MessageVisibilityEvent;

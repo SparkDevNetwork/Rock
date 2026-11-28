@@ -156,6 +156,7 @@ export const finalRefusals = {
     codes: [
         "authz.wrong_scope",
         "authz.wrong_tenant",
+        "authz.cannot_pin",
         "authz.dm_blocked",
         "authz.dm_unavailable",
         "authz.no_announcement_right",
@@ -179,6 +180,7 @@ export const finalRefusals = {
         "rpc.message_deleted",
         "rpc.message_hidden",
         "rpc.not_editable",
+        "rpc.not_pinnable",
         "rpc.person_not_found",
         "rpc.attachment_type",
         "rpc.attachment_size",

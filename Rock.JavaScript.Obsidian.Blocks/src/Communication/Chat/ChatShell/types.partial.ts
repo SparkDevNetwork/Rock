@@ -40,6 +40,7 @@ export type FocusStop =
     | "new-message"
     | "members-button"
     | "threads-button"
+    | "pins-button"
     | "sidebar-me"
     | "activity-button"
     | "sidebar-button"
@@ -506,6 +507,9 @@ export type TimelineMessage = {
     thread_unread?: boolean | null;
     created_at: string;
     edited_at?: string | null;
+
+    /** When the message was pinned to its room for everyone who reads it; null or absent when it is not. */
+    pinned_at?: string | null;
     deleted_at?: string | null;
 
     /** visible, hidden or removed; the platform decides, and a hidden or removed body is withheld. */
@@ -858,6 +862,32 @@ export type MentionRow = {
     channel_id: string;
     parent_id: number | null;
     message: TimelineMessage;
+};
+
+/**
+ * One row of the Pinned panel, as chat_list_pins returns it: the message in the shape a page of
+ * history carries, and who pinned it, a person whose names are null where the reader may not see
+ * them named (not listed, on the Ban List, inactive, or blocked by the reader).
+ */
+export type PinRow = TimelineMessage & {
+    pinned_by: ChatPerson;
+};
+
+/** What chat_list_pins returns: the room's live pins, newest pin first, and the room's revision they were read at. */
+export type PinListPage = {
+    pins: PinRow[];
+    rev: number;
+};
+
+/**
+ * A message pinned or unpinned, on the room's topic, ordered by the room's revision. It names no
+ * one: the marker draws no name, and the Pinned panel reads its list again for who pinned it.
+ */
+export type MessagePinnedEvent = {
+    id: number;
+    channel_id: string;
+    pinned_at: string | null;
+    rev?: number;
 };
 
 /** What chat_list_mentions returns, newest first. */

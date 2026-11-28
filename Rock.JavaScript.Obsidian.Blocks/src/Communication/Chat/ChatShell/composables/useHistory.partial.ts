@@ -44,7 +44,7 @@ import { computeBackoff } from "../platformCall.partial";
 import { HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
 import { applyMessageChange, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
-import { changedFields, FieldGroup, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { changedFields, FieldGroup, fieldGroupOf, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
@@ -601,7 +601,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 }
             }
         }
-        else if (isMessageChange(event)) {
+        else if (isMessageChange(event) || event === "message.pinned") {
             const fields = changedFields(event, payload);
             if (fields) {
                 changeMessage(channelId, event, payload, rev, fields, isLive);
@@ -610,22 +610,28 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * Lays an edit, a delete or a change of visibility over the message held, when it is newer than
-     * what is held, and records it, held or not, for a page read before it.
+     * Lays an edit, a delete, a change of visibility or a pin over the message held, when it is
+     * newer than what is held of its group, and records it, held or not, for a page read before
+     * it. A pin changes only its marker: it names no one to mask and plays none of an edit's motion.
      */
-    function changeMessage(channelId: string, event: MessageChangeEvent, payload: { id: number }, rev: number | null, fields: Partial<TimelineMessage>, isLive: boolean): void {
-        const newer = takeChange(ledger, payload.id, "message", rev, fields);
+    function changeMessage(channelId: string, event: MessageChangeEvent | "message.pinned", payload: { id: number }, rev: number | null, fields: Partial<TimelineMessage>, isLive: boolean): void {
+        const newer = takeChange(ledger, payload.id, fieldGroupOf(event), rev, fields);
         if (!newer) {
             return;
         }
         const message = find(channelId, payload.id);
-        if (message) {
-            applyMessageChange(message, event, payload, newer);
-            // a change in place is a write like any other: its pieces may name someone blocked
-            maskHeld([message], mask);
-            if (isLive) {
-                dependencies.motion.changed(message, event);
-            }
+        if (!message) {
+            return;
+        }
+        if (event === "message.pinned") {
+            Object.assign(message, fields, newer);
+            return;
+        }
+        applyMessageChange(message, event, payload, newer);
+        // a change in place is a write like any other: its pieces may name someone blocked
+        maskHeld([message], mask);
+        if (isLive) {
+            dependencies.motion.changed(message, event);
         }
     }
 

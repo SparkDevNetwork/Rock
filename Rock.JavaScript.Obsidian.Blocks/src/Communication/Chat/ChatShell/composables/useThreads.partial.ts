@@ -56,7 +56,7 @@ import { applyMessageChange, holdMessage, isMessageChange, maskHeld, MessageMask
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
-import { changedFields, heldRevisions, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
+import { changedFields, fieldGroupOf, heldRevisions, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
@@ -1129,24 +1129,30 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 return;
             }
 
-            if (!isMessageChange(event)) {
+            if (!isMessageChange(event) && event !== "message.pinned") {
                 return;
             }
 
-            // an edit, a delete or a hide reaches the root and the replies the drawer holds, when newer
-            // than the copy, and waits in the ledger for a page still on its way
+            // an edit, a delete, a hide or a pin reaches the root and the replies the drawer holds,
+            // when newer than the copy, and waits in the ledger for a page still on its way
             const fields = changedFields(event, payload);
-            const newer = fields ? takeChange(ledger, payload.id, "message", revOf(payload), fields) : null;
+            const newer = fields ? takeChange(ledger, payload.id, fieldGroupOf(event), revOf(payload), fields) : null;
             if (!newer) {
                 return;
             }
             const held = thread.root?.id === payload.id ? thread.root : thread.replies.find(r => r.id === payload.id);
-            if (held) {
-                applyMessageChange(held, event, payload, newer);
-                // a change in place is a write like any other: its pieces may name someone blocked
-                maskHeld([held], mask);
-                dependencies.motion.changed(held, event);
+            if (!held) {
+                return;
             }
+            // a pin changes only its marker: no one to mask, and none of an edit's motion
+            if (event === "message.pinned") {
+                Object.assign(held, fields, newer);
+                return;
+            }
+            applyMessageChange(held, event, payload, newer);
+            // a change in place is a write like any other: its pieces may name someone blocked
+            maskHeld([held], mask);
+            dependencies.motion.changed(held, event);
         },
 
         upsertReply: (channelId: string, message: TimelineMessage): void => {
