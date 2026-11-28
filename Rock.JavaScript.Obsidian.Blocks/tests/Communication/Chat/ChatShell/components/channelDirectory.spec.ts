@@ -1322,10 +1322,13 @@ describe("private channels, for a Chat Administrator", () => {
         expect(w.get("[data-testid='directory-count']").text()).toBe("3 channels");
     });
 
-    test("each private row draws a lock and says Private before its campus and count; the joined check as today", () => {
+    // A list row draws a room by its letter tile everywhere in chat; the lock belongs to the header,
+    // the intro and the details.
+    test("each private row draws its letter tile and says Private before its campus and count; the joined check as today", () => {
         const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory() });
 
         const row = rowOf(w, elders.channel_id);
+        expect(row.get("[data-testid='channel-mark-letter']").text()).not.toBe("");
         expect(row.getComponent(ChannelMark).props("isPublic")).toBe(false);
         expect(row.findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Private", "Downtown Campus", "9 members"]);
         expect(rowOf(w, praise.channel_id).find("[data-testid='directory-row-joined']").exists()).toBe(true);
@@ -1448,6 +1451,69 @@ describe("private channels, for a Chat Administrator", () => {
         const empty = w.get("[data-testid='directory-empty']");
         expect(empty.text()).toContain("No private channels");
         expect(empty.text()).not.toContain("opens channels to everyone");
+    });
+
+    // Three options leave the count too little room beside them, so for an administrator the
+    // control takes its own row above the count, in one place whichever list is shown; two options
+    // keep today's one line.
+    test("an administrator's three options take their own row above the count, which keeps one line; anyone else keeps today's line", () => {
+        const admin = mountDirectory({ isChatAdministrator: true, directory: privateDirectory() });
+        const line = admin.get("[data-testid='directory-count']").element.parentElement as HTMLElement;
+        expect(line.classList.contains("has-private")).toBe(true);
+        admin.unmount();
+
+        const plain = mountDirectory();
+        expect((plain.get("[data-testid='directory-count']").element.parentElement as HTMLElement).classList.contains("has-private")).toBe(false);
+
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs"), "utf8");
+        const rule = (selector: string): string => new RegExp(`\\n${selector.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`).exec(source)?.[1] ?? "";
+        expect(rule(".chat-fd-count.has-private")).toMatch(/flex-wrap:\s*wrap/);
+        expect(rule(".chat-fd-count.has-private .chat-fd-show")).toMatch(/flex:\s*1 1 100%/);
+        expect(rule(".chat-fd-count.has-private .chat-fd-show")).toMatch(/order:\s*-1/);
+        expect(rule(".chat-fd-count-words")).toMatch(/white-space:\s*nowrap/);
+        expect(plain.get("[data-testid='directory-count']").classes()).toContain("chat-fd-count-words");
+    });
+
+    test("the private note heads the results under the count line, so choosing Private never moves the control", () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory() });
+
+        const note = w.get("[data-testid='directory-private-note']").element as HTMLElement;
+        expect(note.closest(".chat-fd-tools")).toBeNull();
+        expect(note.closest("[data-testid='directory-results']")).not.toBeNull();
+        expect(note.previousElementSibling?.classList.contains("chat-fd-count")).toBe(true);
+    });
+
+    // Read goes as the room opens, taking the button that held focus with it; focus moves to the
+    // feed now drawn there, and the footer's words, which say the read is on record, are said.
+    test("a Read that lands with focus in the gate moves focus to the preview's feed and says the footer's words", async () => {
+        const w = mountDirectory({
+            isChatAdministrator: true,
+            directory: privateDirectory(),
+            previewId: elders.channel_id,
+            previewRead: previewRead(elders.channel_id),
+            slots: { feed: "<div data-testid='the-feed'>messages</div>" }
+        });
+        (w.get("[data-testid='admin-read']").element as HTMLElement).focus();
+
+        await w.setProps({ adminReads: { [elders.channel_id]: "2026-11-28T21:14:00Z" }, previewRead: { channelId: elders.channel_id, isLoading: false, error: null } });
+        await nextTick();
+
+        expect(document.activeElement).toBe(w.get("[data-testid='directory-preview-feed']").element);
+        const said = document.querySelector("[data-testid='announcer-polite']")?.textContent ?? "";
+        expect(said).toContain("Reading as a Chat Administrator.");
+        expect(said).toContain("You're not in this channel, so you can't post. First read");
+    });
+
+    test("a gate that closes while focus is elsewhere leaves focus where it is and says nothing", async () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory(), previewId: elders.channel_id, previewRead: previewRead(elders.channel_id) });
+        const search = w.get("[data-testid='directory-search']").element as HTMLElement;
+        search.focus();
+
+        await w.setProps({ adminReads: { [elders.channel_id]: "2026-11-28T21:14:00Z" }, previewRead: { channelId: elders.channel_id, isLoading: false, error: null } });
+        await nextTick();
+
+        expect(document.activeElement).toBe(search);
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent ?? "").not.toContain("Reading as a Chat Administrator");
     });
 });
 
