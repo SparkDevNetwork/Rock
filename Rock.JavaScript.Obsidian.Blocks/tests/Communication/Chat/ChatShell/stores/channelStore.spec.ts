@@ -661,15 +661,17 @@ describe("a read position marked unread", () => {
         expect(s.rows[0]).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
     });
 
-    // The open room's bold is the visit's, drawn while it holds the position, never the stored flag's.
-    test("the open room's row takes the position and the counts but is not marked unread itself", () => {
+    // The open room's bold while it is open is the visit's, drawn by the sidebar from the hold;
+    // the row itself holds the platform's truth, so it is bold once the person leaves.
+    test("the open room's row takes the position, the counts and the bold, which shows once the person leaves", () => {
         const { store: s } = store();
-        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false })]);
+        s.setSidebar([row(one, { last_message_id: 12, read_cursor: 12, is_unread: false }), row(two)]);
         s.setActive(one);
 
         s.applyMarkRead(one, marked);
+        s.setActive(two);
 
-        expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: false, mention_count: 1, all_mention_count: 2 }));
+        expect(s.rows.find(r => r.channel_id === one)).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: true, mention_count: 1, all_mention_count: 2 }));
     });
 
     // A room held but not open on this device opens later on the page it holds, so it takes the
