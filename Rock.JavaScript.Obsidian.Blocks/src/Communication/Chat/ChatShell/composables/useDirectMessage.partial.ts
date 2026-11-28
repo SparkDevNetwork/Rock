@@ -44,7 +44,7 @@
 import { reactive, toRaw } from "vue";
 import { failedWords, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
-import { ChatError, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
+import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { newLocalId, noKeySentence, SendTry } from "./useSend.partial";
@@ -281,8 +281,32 @@ type FirstMessage = {
  *
  * @returns True when the button shows.
  */
-export function recentPeople(_rows: readonly SidebarRow[], _isBlocked: (personAliasGuid: string) => boolean, _chosen: readonly string[]): PersonRow[] {
-    return [];
+/** How many people New message's Recent offers. */
+export const recentPeopleCount = 5;
+
+/**
+ * The people New message offers as Recent before a name is typed: the other person of each
+ * two-person conversation in the sidebar, newest first, read from the rows as they are, so no call
+ * is made and the list follows the sidebar. A person the reader cannot start a conversation with
+ * is left out: one the platform no longer lists, or blocked either way, which the row's send
+ * refusal says, and one the reader blocked. A row that only refuses a send for a read-only room or
+ * maintenance keeps its person.
+ *
+ * @param rows The sidebar's rows.
+ * @param isBlocked Whether the reader blocked a person.
+ * @param chosen The people already chosen, by alias.
+ *
+ * @returns At most five people.
+ */
+export function recentPeople(rows: readonly SidebarRow[], isBlocked: (personAliasGuid: string) => boolean, chosen: readonly string[]): PersonRow[] {
+    const picked = new Set(chosen.map(guid => guid.toLowerCase()));
+    return rows
+        .filter(row => row.room_kind === "person" && row.dm_people?.length === 1 && !(row.can_post_code ?? "").startsWith("authz.dm_"))
+        .map(row => ({ at: row.last_message_at ? Date.parse(row.last_message_at) : 0, person: (row.dm_people as ChatPerson[])[0] }))
+        .filter(({ person }) => !isBlocked(person.person_alias_guid) && !picked.has(person.person_alias_guid.toLowerCase()))
+        .sort((a, b) => b.at - a.at)
+        .slice(0, recentPeopleCount)
+        .map(({ person }) => ({ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name ?? "", last_name: person.last_name ?? "", avatar_url: person.avatar_url, campus_id: null }));
 }
 
 export function isNewMessageShown(session: { canStartDm?: boolean | null }): boolean {
