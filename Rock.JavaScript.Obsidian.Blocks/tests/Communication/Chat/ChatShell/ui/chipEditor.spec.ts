@@ -548,6 +548,7 @@ describe("formatting with the keys", () => {
         await press(w, ctrl("KeyB", "b"));
 
         expect(textOf(w)).toBe("say *word* now");
+        expect(selectedText(w)).toBe("word");
     });
 
     test("two selected lines are wrapped one line at a time", async () => {

@@ -223,6 +223,15 @@ describe("the highlighter's markup", () => {
         expect(Array.from(span.element.classList).sort()).toEqual(["function_", "hljs-title"]);
     });
 
+    test("takes class names from spans only, never from another element", async () => {
+        mockHighlighter.current = answering(() => "<b class=\"hljs-keyword\">bold</b> <a class=\"hljs-string\" href=\"https://x.org\">link</a>");
+        const wrapper = draw({ text: "bold link", lang: "js" });
+        await runIdle();
+
+        expect(tags(wrapper)).toEqual([]);
+        expect(wrapper.get("code").element.textContent).toBe("bold link");
+    });
+
     test("markup that would change the text drawn is dropped, and the text is drawn plain", async () => {
         mockHighlighter.current = answering(() => "<span class=\"hljs-keyword\">let</span> b = 2; // not what was sent");
         const wrapper = draw({ text: "let c = 3;", lang: "js" });
