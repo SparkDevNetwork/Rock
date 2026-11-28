@@ -156,6 +156,52 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( "New messages in Ted, Ann and 4 others", email.Subject );
         }
 
+        /// <summary>
+        /// A group someone renamed shows its name in the sidebar, so the email names it the same
+        /// way, or the person looks for a title chat never shows.
+        /// </summary>
+        [TestMethod]
+        public void Group_Renamed_IsTitledByItsNameAsTheSidebarIs()
+        {
+            var email = Compose(
+                Payload( Group( titlePeople: new[] { Ted, Ann, Pete, Ben }, others: 2, senders: new[] { Ted }, messages: 1 ) ),
+                new Dictionary<Guid, string> { [DirectMessage] = "Sunday Setup" } );
+
+            Assert.AreEqual( "Sunday Setup", email.Conversations.Single().Title );
+            Assert.AreEqual( "New messages in Sunday Setup", email.Subject );
+        }
+
+        /// <summary>
+        /// Rock gives every direct message group a placeholder name, which the sidebar treats as no
+        /// name at all; so does the email.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "Chat Direct Message" )]
+        [DataRow( "  Chat Direct Message " )]
+        [DataRow( "   " )]
+        [DataRow( "" )]
+        public void Group_WithRocksPlaceholderOrNoName_IsTitledByItsPeople( string name )
+        {
+            var email = Compose(
+                Payload( Group( titlePeople: new[] { Ted, Ann, Pete, Ben }, others: 2, senders: new[] { Ted }, messages: 1 ) ),
+                new Dictionary<Guid, string> { [DirectMessage] = name } );
+
+            Assert.AreEqual( "Ted, Ann, Pete, Ben and 2 more", email.Conversations.Single().Title );
+            Assert.AreEqual( "New messages in Ted, Ann and 4 others", email.Subject );
+        }
+
+        /// <summary>
+        /// A conversation of two is always titled by the other person, whatever its group is called.
+        /// </summary>
+        [TestMethod]
+        public void Pair_IsTitledByTheOtherPersonWhateverItsGroupIsCalled()
+        {
+            var email = Compose( Payload( Pair( messages: 1 ) ), new Dictionary<Guid, string> { [DirectMessage] = "Old name" } );
+
+            Assert.AreEqual( "Ted Decker", email.Conversations.Single().Title );
+            Assert.AreEqual( "Ted Decker sent you a message", email.Subject );
+        }
+
         [TestMethod]
         public void Mention_NamesTheSenderAndTheChannel()
         {
@@ -196,7 +242,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( "These came in while you were away.", email.Lead );
             CollectionAssert.AreEqual( new[] { "Small Group Leaders", "Ted Decker" }, email.Conversations.Select( r => r.Title ).ToArray() );
             Assert.AreEqual( 5, email.MoreCount );
-            Assert.AreEqual( "And 5 more conversations. Open chat to see them.", email.More );
+
+            // The template links "Open chat to see them." through the chat link, so the count is
+            // its own sentence.
+            Assert.AreEqual( "And 5 more conversations.", email.More );
         }
 
         [TestMethod]
@@ -341,6 +390,77 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.Run();
 
             Assert.AreEqual( "no-reply@church.example.org", world.Sent.Single().FromEmail );
+        }
+
+        /// <summary>
+        /// A no-reply address is made only at a domain the church sends from, its Safe Sender
+        /// Domains. Anywhere else it would name a mailbox at someone else's domain, such as a free
+        /// mail provider's, where a reply would land, so the sender is left to Rock's own fallback.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "office@outlook.com", "church.example.org" )]
+        [DataRow( "office@church.example.org", "" )]
+        public void Run_ATemplateWithNoSender_AndADomainTheChurchDoesNotSendFrom_LeavesTheSenderToRock( string organizationEmail, string safeSenderDomains )
+        {
+            var world = new World { OrganizationEmail = organizationEmail };
+            world.SafeSenderDomains.Clear();
+            world.SafeSenderDomains.AddRange( safeSenderDomains.Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries ) );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            var from = world.Sent.Single().FromEmail;
+            Assert.IsTrue( string.IsNullOrWhiteSpace( from ), "the sender named a domain the church does not send from: " + from );
+        }
+
+        [TestMethod]
+        public void Run_ATemplateWithNoSender_MatchesTheSafeSenderDomainInAnyCase()
+        {
+            var world = new World { OrganizationEmail = "Office@Church.Example.org" };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( "no-reply@Church.Example.org", world.Sent.Single().FromEmail );
+        }
+
+        [TestMethod]
+        public void Run_ARenamedGroup_IsTitledByTheNameRockHolds()
+        {
+            var world = new World();
+            world.RockContext.Set<Rock.Model.Group>().Add( new Rock.Model.Group { Id = 21, Guid = DirectMessage, Name = "Sunday Setup", GroupTypeId = 2 } );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Group( titlePeople: new[] { Ted, Ann }, others: 1, senders: new[] { Ted }, messages: 2 ) ) ) ) );
+
+            world.Run();
+
+            var fields = JsonConvert.SerializeObject( world.Sent.Single().AdditionalMergeFields["MissedChat"] );
+            StringAssert.Contains( fields, "\"Title\":\"Sunday Setup\"" );
+            StringAssert.Contains( fields, "\"Subject\":\"New messages in Sunday Setup\"" );
+        }
+
+        /// <summary>
+        /// An email held while the person was Busy can go out the day after its message, so a time
+        /// from before today carries its day, as chat's own day labels do.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "2026-11-28T15:42:00+00:00", "1 new message · 8:42 AM" )]
+        [DataRow( "2026-11-28T06:42:00+00:00", "1 new message · Yesterday 11:42 PM" )]
+        [DataRow( "2026-11-25T15:42:00+00:00", "1 new message · Wednesday 8:42 AM" )]
+        [DataRow( "2026-11-01T15:42:00+00:00", "1 new message · November 1 8:42 AM" )]
+        [DataRow( "2025-11-01T15:42:00+00:00", "1 new message · November 1, 2025 8:42 AM" )]
+        public void Run_ATimeFromBeforeToday_CarriesItsDay( string lastAt, string detail )
+        {
+            var conversation = Pair( messages: 1 );
+            conversation["last_at"] = lastAt;
+
+            // 9:00 AM on Saturday, November 28, in Phoenix.
+            var world = new World { Clock = () => new DateTime( 2026, 11, 28, 16, 0, 0, DateTimeKind.Utc ) };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( new[] { conversation }, more: 0 ) ) ) );
+
+            world.Run();
+
+            var fields = JsonConvert.SerializeObject( world.Sent.Single().AdditionalMergeFields["MissedChat"] );
+            StringAssert.Contains( fields, "\"Detail\":\"" + detail + "\"" );
         }
 
         [TestMethod]
@@ -541,10 +661,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
         private static ChatPlatformEventHelper.MissedEmail Compose( JObject payload )
         {
+            return Compose( payload, ChannelNames() );
+        }
+
+        private static ChatPlatformEventHelper.MissedEmail Compose( JObject payload, Dictionary<Guid, string> groupNames )
+        {
             var read = ChatPlatformEventHelper.ReadMissedPayload( payload );
             Assert.IsNotNull( read, "the payload could not be read" );
 
-            return ChatPlatformEventHelper.ComposeMissedEmail( read, Names(), ChannelNames(), ChatPage, Phoenix );
+            return ChatPlatformEventHelper.ComposeMissedEmail( read, Names(), groupNames, ChatPage, Phoenix );
         }
 
         private static Dictionary<Guid, ChatName> Names()
@@ -709,6 +834,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public ILogger Logger { get; set; } = new RecordingLogger();
 
+            public string OrganizationEmail { get; set; } = "office@church.example.org";
+
+            public List<string> SafeSenderDomains { get; } = new List<string> { "church.example.org" };
+
+            // 9:00 AM in Phoenix on the day of every event's last message.
+            public Func<DateTime> Clock { get; set; } = () => new DateTime( 2026, 11, 28, 16, 0, 0, DateTimeKind.Utc );
+
             public ChatPlatformEventHelper.RunReport Run()
             {
                 var configuration = new ChatPlatformConfiguration
@@ -724,7 +856,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                     {
                         ChatPageUrl = ChatPage,
                         TimeZone = Phoenix,
-                        OrganizationEmail = "office@church.example.org",
+                        OrganizationEmail = OrganizationEmail,
+                        SafeSenderDomains = SafeSenderDomains,
+                        Clock = Clock,
                         Logger = Logger,
                         Send = message =>
                         {

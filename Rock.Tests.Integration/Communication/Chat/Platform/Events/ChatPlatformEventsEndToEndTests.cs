@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -226,9 +227,56 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
                     Assert.AreEqual( composed.Conversations.Count, CountOf( email.Message, ">Open</a>" ), "one button a row: " + entry.Key );
                     Assert.AreEqual( composed.MoreCount > 0, composed.More.IsNotNullOrWhiteSpace() && email.Message.Contains( System.Net.WebUtility.HtmlEncode( composed.More ) ), "the count of the rest: " + entry.Key );
+                    Assert.AreEqual( composed.MoreCount > 0, Regex.IsMatch( email.Message, "<a href=\"" + Regex.Escape( ChatPageUrl ) + "\"[^>]*>Open chat to see them\\.</a>" ), "the rest open chat: " + entry.Key );
                     Assert.IsTrue( email.Message.Contains( ChatPageUrl + "?ChatSettings=notifications" ), "the settings link: " + entry.Key );
                 }
             }
+        }
+
+        /// <summary>
+        /// The church's email header styles every cell, heading and link the body draws: under 600
+        /// px it stretches every cell under its columns to the whole width, it greys headings, and
+        /// it recolours links on hover and once visited, the last two with !important. Only an
+        /// inline !important beats a sheet's, so the body pins each of its own.
+        /// </summary>
+        [TestMethod]
+        public void TheTemplatePinsWhatTheChurchsEmailHeaderStyles()
+        {
+            var body = Rock.Migrations.AddChatPlatformEventsJob.MissedMessagesBody;
+
+            var cells = Regex.Matches( body, @"<td\b[^>]*>" ).Cast<System.Text.RegularExpressions.Match>().Select( m => m.Value ).ToList();
+            Assert.IsTrue( cells.Count >= 4, "the rows' cells were found" );
+            foreach ( var cell in cells )
+            {
+                StringAssert.Matches( cell, new Regex( @"style=""[^""]*width:\s*[^;""]+!important" ), "a cell the header can stretch" );
+
+                // A width attribute is the cell's whole width; its padding would otherwise add to it.
+                var attribute = Regex.Match( cell, @"\swidth=""(\d+)""" );
+                if ( attribute.Success )
+                {
+                    StringAssert.Contains( cell, "width:" + attribute.Groups[1].Value + "px !important", "a cell whose two widths differ" );
+                }
+            }
+
+            StringAssert.Contains( body, @"<td width=""40""", "the face's cell is the face's width, so the gap to the title is its padding alone" );
+            StringAssert.Matches( body, new Regex( @"<td[^>]*width:1% !important;white-space:nowrap;" ), "the button's cell is as narrow as its button" );
+
+            foreach ( System.Text.RegularExpressions.Match heading in Regex.Matches( body, @"<h1\b[^>]*>" ) )
+            {
+                StringAssert.Contains( heading.Value, "color:#0D1117 !important", "a heading the header greys" );
+            }
+
+            var links = Regex.Matches( body, @"<a\b[^>]*>" ).Cast<System.Text.RegularExpressions.Match>().Select( m => m.Value ).ToList();
+            Assert.IsTrue( links.Count >= 3, "the button, the rest and the settings links were found" );
+            foreach ( var link in links )
+            {
+                StringAssert.Matches( link, new Regex( @"color:\s*#[0-9A-Fa-f]{6} !important" ), "a link the header recolours on hover" );
+                StringAssert.Matches( link, new Regex( @"text-decoration:\s*(none|underline) !important" ), "a link the header strips or underlines" );
+            }
+
+            // The settings link is the only way to turn these emails off, set in grey text where
+            // colour alone would not show it is a link.
+            StringAssert.Matches( body, new Regex( @"<a [^>]*text-decoration:underline !important;[^>]*>Turn these emails off" ) );
         }
 
         #endregion The template

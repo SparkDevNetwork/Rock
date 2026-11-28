@@ -133,6 +133,12 @@ namespace Rock.Communication.Chat.Platform.Events
             public string OrganizationEmail { get; set; }
 
             /// <summary>
+            /// The domains the church sends its email from, Rock's Safe Sender Domains. A no-reply
+            /// sender is made only at one of these.
+            /// </summary>
+            public IReadOnlyCollection<string> SafeSenderDomains { get; set; } = new string[0];
+
+            /// <summary>
             /// Sends one email; true where it went.
             /// </summary>
             public Func<RockEmailMessage, bool> Send { get; set; } = message => message.Send( out _ );
