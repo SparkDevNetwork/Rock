@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -64,6 +65,15 @@ namespace Rock.Communication.Chat.Platform.Sync
             private const string UnregisterDevicePath = "/rest/v1/rpc/chat_unregister_device";
 
             private const string SystemMessagePath = "/rest/v1/rpc/chat_send_system_message";
+
+            private const string ClaimEventsPath = "/rest/v1/rpc/chat_rock_events_claim";
+
+            private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
+
+            // The platform refuses more than these in one call, so a caller never sends more.
+            internal const int MaximumClaim = 50;
+
+            internal const int MaximumAck = 200;
 
             // Estimates, revisited when the platform is measured at full scale.
             internal const int TransportAttempts = 3;
@@ -627,6 +637,16 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
             }
 
+            public Task<ClaimedEvents> ClaimEventsAsync( IReadOnlyCollection<string> kinds, int limit, CancellationToken cancellationToken )
+            {
+                throw new NotImplementedException();
+            }
+
+            public Task<string> AckEventsAsync( IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken )
+            {
+                throw new NotImplementedException();
+            }
+
             /// <summary>
             /// A response body as JSON, read without blocking, or null where it is not JSON. Dates are
             /// left as written, because Json.NET would turn an instant with an offset into a local time.
@@ -893,6 +913,48 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 return isParsed ? parsed : ( DateTimeOffset? ) null;
             }
+        }
+
+        /// <summary>
+        /// One event the platform holds for this church, as a claim hands it over.
+        /// </summary>
+        internal sealed class PlatformEvent
+        {
+            /// <summary>
+            /// The event's own id: what it is acknowledged by, and what tells a repeat from a new one.
+            /// </summary>
+            public Guid EventId { get; set; }
+
+            /// <summary>
+            /// What the event is about, which decides who handles it.
+            /// </summary>
+            public string Kind { get; set; }
+
+            /// <summary>
+            /// The event's ids and counts, or null where it carried none.
+            /// </summary>
+            public JObject Payload { get; set; }
+
+            /// <summary>
+            /// How many times it has been claimed, this claim included.
+            /// </summary>
+            public int Attempts { get; set; }
+        }
+
+        /// <summary>
+        /// What a claim returned: the events, or why there are none.
+        /// </summary>
+        internal sealed class ClaimedEvents
+        {
+            /// <summary>
+            /// The events claimed, empty where the platform holds none; null where the claim failed.
+            /// </summary>
+            public List<PlatformEvent> Events { get; set; }
+
+            /// <summary>
+            /// Why the claim failed, or null where it did not.
+            /// </summary>
+            public string Failure { get; set; }
         }
     }
 }

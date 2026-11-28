@@ -476,6 +476,11 @@ namespace Rock.SystemGuid
         public const string CHAT_PLATFORM_SYNC_JOB = "C1F5B0B4-6C2E-4E84-9A34-1E0E2C9B7A55";
 
         /// <summary>
+        /// The job that takes the events the chat platform holds for this church and delivers them, such as the email for chat messages a person missed.
+        /// </summary>
+        public const string CHAT_PLATFORM_EVENTS_JOB = "DCBBD579-EA38-442D-9EE5-5122B9CD9089";
+
+        /// <summary>
         /// The job to run Post v17.1 Data Migrations to migrate login history from the History table to the HistoryLogin table.
         /// </summary>
         public const string DATA_MIGRATIONS_171_MIGRATE_LOGIN_HISTORY = "D5E7B461-748F-4A01-BA3F-FA7BEF6AC0F0";

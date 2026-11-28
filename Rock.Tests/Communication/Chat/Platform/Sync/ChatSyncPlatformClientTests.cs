@@ -784,6 +784,142 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         #endregion Polling
 
+        #region Events
+
+        /// <summary>
+        /// A claim asks for the kinds this Rock handles under the platform token, and reads the
+        /// events back by their own ids, never the platform's row numbers.
+        /// </summary>
+        [TestMethod]
+        public void ClaimEvents_AsksForTheKindsAndReadsEachEventByItsId()
+        {
+            var eventId = Guid.NewGuid();
+            var handler = StubHandler.Returning( HttpStatusCode.OK,
+                "[{\"event_id\":\"" + eventId + "\",\"kind\":\"chat.missed\",\"payload\":{\"person\":\"x\"},\"attempts\":2,\"created_at\":\"2026-11-28T15:42:00+00:00\"},"
+                + "{\"kind\":\"chat.missed\",\"payload\":{}}]" );
+
+            ChatPlatformSyncHelper.ClaimedEvents claimed;
+            using ( var client = Client( handler ) )
+            {
+                claimed = client.ClaimEventsAsync( new[] { "chat.missed" }, 50, CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( claimed.Failure );
+            var only = claimed.Events.Single();
+            Assert.AreEqual( eventId, only.EventId );
+            Assert.AreEqual( "chat.missed", only.Kind );
+            Assert.AreEqual( 2, only.Attempts );
+            Assert.AreEqual( "x", ( string ) only.Payload["person"] );
+
+            var request = handler.Requests.Single();
+            Assert.AreEqual( ProjectUrl + "/rest/v1/rpc/chat_rock_events_claim", request.Url );
+            Assert.AreEqual( "Bearer " + Token, request.Header( "Authorization" ) );
+            Assert.AreEqual( PublishableKey, request.Header( "apikey" ) );
+            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\"],\"p_limit\":50}", request.Body );
+        }
+
+        [TestMethod]
+        public void ClaimEvents_WhenRefused_GivesTheCodeAndNoEvents()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.BadRequest, "{\"code\":\"P0001\",\"message\":\"sync.kill_switch\"}" );
+
+            ChatPlatformSyncHelper.ClaimedEvents claimed;
+            using ( var client = Client( handler ) )
+            {
+                claimed = client.ClaimEventsAsync( new[] { "chat.missed" }, 50, CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( claimed.Events );
+            StringAssert.Contains( claimed.Failure, "sync.kill_switch" );
+        }
+
+        /// <summary>
+        /// A claim whose answer was lost has leased its events already, so it is never sent again
+        /// inside the run: a second claim would find nothing it did not.
+        /// </summary>
+        [TestMethod]
+        public void ClaimEvents_WhenUnreached_IsNotRetried()
+        {
+            var handler = StubHandler.ThrowingThenReturning( 1, HttpStatusCode.OK, "[]" );
+
+            ChatPlatformSyncHelper.ClaimedEvents claimed;
+            using ( var client = Client( handler ) )
+            {
+                claimed = client.ClaimEventsAsync( new[] { "chat.missed" }, 50, CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNotNull( claimed.Failure );
+            Assert.AreEqual( 1, handler.Requests.Count );
+        }
+
+        [TestMethod]
+        public void ClaimEvents_RefusesALimitThePlatformWouldRefuse()
+        {
+            using ( var client = Client( StubHandler.Returning( HttpStatusCode.OK, "[]" ) ) )
+            {
+                Assert.ThrowsExactly<ArgumentOutOfRangeException>( () => client.ClaimEventsAsync( new[] { "chat.missed" }, 51, CancellationToken.None ).GetAwaiter().GetResult() );
+                Assert.ThrowsExactly<ArgumentOutOfRangeException>( () => client.ClaimEventsAsync( new[] { "chat.missed" }, 0, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+        }
+
+        [TestMethod]
+        public void AckEvents_SendsTheIdsUnderThePlatformToken()
+        {
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "null" );
+
+            string failure;
+            using ( var client = Client( handler ) )
+            {
+                failure = client.AckEventsAsync( new[] { first, second }, CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( failure );
+
+            var request = handler.Requests.Single();
+            Assert.AreEqual( ProjectUrl + "/rest/v1/rpc/chat_rock_events_ack", request.Url );
+            Assert.AreEqual( "Bearer " + Token, request.Header( "Authorization" ) );
+            Assert.AreEqual( "{\"p_event_ids\":[\"" + first + "\",\"" + second + "\"]}", request.Body );
+        }
+
+        [TestMethod]
+        public void AckEvents_WithNothingToAcknowledge_CallsNothing()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "null" );
+
+            using ( var client = Client( handler ) )
+            {
+                Assert.IsNull( client.AckEventsAsync( new Guid[0], CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+
+            Assert.AreEqual( 0, handler.Requests.Count );
+        }
+
+        [TestMethod]
+        public void AckEvents_RefusesMoreThanThePlatformTakes()
+        {
+            var ids = Enumerable.Range( 0, 201 ).Select( _ => Guid.NewGuid() ).ToArray();
+
+            using ( var client = Client( StubHandler.Returning( HttpStatusCode.OK, "null" ) ) )
+            {
+                Assert.ThrowsExactly<ArgumentOutOfRangeException>( () => client.AckEventsAsync( ids, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+        }
+
+        [TestMethod]
+        public void AckEvents_WhenRefused_SaysWhy()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.Forbidden, "{\"message\":\"auth.not_sync\"}" );
+
+            using ( var client = Client( handler ) )
+            {
+                StringAssert.Contains( client.AckEventsAsync( new[] { Guid.NewGuid() }, CancellationToken.None ).GetAwaiter().GetResult(), "auth.not_sync" );
+            }
+        }
+
+        #endregion Events
+
         #region Support
 
         private static ChatPlatformConfiguration Configuration( string projectUrl )

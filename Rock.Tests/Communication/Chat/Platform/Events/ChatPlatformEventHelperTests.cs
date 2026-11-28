@@ -1,0 +1,869 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Microsoft.Extensions.Logging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using Rock.Communication;
+using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
+using Rock.Data;
+using Rock.Model;
+using Rock.Tests.Shared.TestFramework;
+
+using ChatName = Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.ChatName;
+using DeliveryOptions = Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.DeliveryOptions;
+using PlatformClient = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.PlatformClient;
+
+namespace Rock.Tests.Communication.Chat.Platform.Events
+{
+    /// <summary>
+    /// The missed chat email as Rock delivers it from the platform's events: what it says, whom it
+    /// reaches, and when an event is acknowledged.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The platform decides who missed what and hands Rock ids and counts. Rock names people and
+    /// channels from its own records of the ids the event lists, never from anyone else, so a group
+    /// titled by the platform's sidebar rule can never name someone that rule hid.
+    /// </para>
+    /// <para>
+    /// Delivery is at least once. An event is acknowledged only after its email went, or once Rock
+    /// knows none can go; one whose acknowledgement was lost comes back and is known by its id.
+    /// </para>
+    /// </remarks>
+    [TestClass]
+    public class ChatPlatformEventHelperTests
+    {
+        #region Fields
+
+        private const string ProjectUrl = "https://example.supabase.co";
+
+        private const string ChatPage = "https://church.example.org/chat";
+
+        private static readonly Guid Cindy = Guid.Parse( "c1c1c1c1-0000-4000-8000-000000000001" );
+
+        private static readonly Guid Ted = Guid.Parse( "7ed00000-0000-4000-8000-000000000002" );
+
+        private static readonly Guid Ann = Guid.Parse( "a0000000-0000-4000-8000-000000000003" );
+
+        private static readonly Guid Pete = Guid.Parse( "9e7e0000-0000-4000-8000-000000000004" );
+
+        private static readonly Guid Ben = Guid.Parse( "be000000-0000-4000-8000-000000000005" );
+
+        // In Rock and in the group, but hidden from its title by the platform's sidebar rule.
+        private static readonly Guid Hidden = Guid.Parse( "41dde000-0000-4000-8000-000000000006" );
+
+        private static readonly Guid DirectMessage = Guid.Parse( "d0000000-0000-4000-8000-00000000000d" );
+
+        private static readonly Guid SmallGroupLeaders = Guid.Parse( "5c000000-0000-4000-8000-00000000005c" );
+
+        private const int InactiveRecordStatusValueId = 3;
+
+        private const int CindyPersonId = 1;
+
+        private static readonly TimeZoneInfo Phoenix = TimeZoneInfo.CreateCustomTimeZone( "Phoenix", TimeSpan.FromHours( -7 ), "Phoenix", "Phoenix" );
+
+        // 8:42 AM in Phoenix.
+        private const string LastAt = "2026-11-28T15:42:00+00:00";
+
+        #endregion Fields
+
+        #region Setup
+
+        [TestInitialize]
+        public void ForgetHandledIds()
+        {
+            ChatPlatformEventHelper.ForgetHandledIds();
+        }
+
+        #endregion Setup
+
+        #region What the email says
+
+        [TestMethod]
+        public void Pair_OneMessage_NamesTheSenderAndOpensTheMessage()
+        {
+            var email = Compose( Payload( Pair( messages: 1 ) ) );
+
+            Assert.AreEqual( "Ted Decker sent you a message", email.Subject );
+            Assert.AreEqual( "You have unread messages in chat", email.Heading );
+            Assert.AreEqual( "Ted Decker wrote to you while you were away.", email.Lead );
+
+            var row = email.Conversations.Single();
+            Assert.AreEqual( "Ted Decker", row.Title );
+            Assert.AreEqual( "1 new message · 8:42 AM", row.Detail );
+            Assert.AreEqual( string.Empty, row.Label );
+            Assert.AreEqual( ChatPage + "?ChannelGuid=" + DirectMessage + "&Message=48211", row.Link );
+            Assert.AreEqual( "person", row.FaceKind );
+            Assert.AreEqual( "TD", row.Faces.Single().Initials );
+        }
+
+        [TestMethod]
+        public void Pair_SeveralMessages_CountsThem()
+        {
+            var email = Compose( Payload( Pair( messages: 3 ) ) );
+
+            Assert.AreEqual( "Ted Decker sent you 3 messages", email.Subject );
+            Assert.AreEqual( "3 new messages · 8:42 AM", email.Conversations.Single().Detail );
+        }
+
+        [TestMethod]
+        public void Group_IsTitledByItsListedPeopleAsTheSidebarIs()
+        {
+            var email = Compose( Payload( Group( titlePeople: new[] { Ted, Ann, Pete, Ben }, others: 0, senders: new[] { Ted, Ann }, messages: 5 ) ) );
+
+            Assert.AreEqual( "New messages in Ted, Ann and 2 others", email.Subject );
+            Assert.AreEqual( "Your group conversation has new messages.", email.Lead );
+
+            var row = email.Conversations.Single();
+            Assert.AreEqual( "Ted, Ann, Pete and Ben", row.Title );
+            Assert.AreEqual( "5 new messages from Ted and Ann · 8:42 AM", row.Detail );
+            Assert.AreEqual( "pair", row.FaceKind );
+            CollectionAssert.AreEqual( new[] { "T", "A" }, row.Faces.Select( f => f.Initials ).ToArray() );
+        }
+
+        [TestMethod]
+        public void Group_PastFourPeople_CountsTheRestAsTheSidebarDoes()
+        {
+            var email = Compose( Payload( Group( titlePeople: new[] { Ted, Ann, Pete, Ben }, others: 2, senders: new[] { Ted }, messages: 1 ) ) );
+
+            Assert.AreEqual( "Ted, Ann, Pete, Ben and 2 more", email.Conversations.Single().Title );
+            Assert.AreEqual( "New messages in Ted, Ann and 4 others", email.Subject );
+        }
+
+        [TestMethod]
+        public void Mention_NamesTheSenderAndTheChannel()
+        {
+            var email = Compose( Payload( Channel( root: null ) ) );
+
+            Assert.AreEqual( "Ted Decker mentioned you in Small Group Leaders", email.Subject );
+            Assert.AreEqual( "You were mentioned while you were away.", email.Lead );
+
+            var row = email.Conversations.Single();
+            Assert.AreEqual( "Small Group Leaders", row.Title );
+            Assert.AreEqual( "Mentioned you", row.Label );
+            Assert.AreEqual( "Ted Decker · 8:42 AM", row.Detail );
+            Assert.AreEqual( "channel", row.FaceKind );
+            Assert.AreEqual( ChatPage + "?ChannelGuid=" + SmallGroupLeaders + "&Message=48211", row.Link );
+        }
+
+        [TestMethod]
+        public void ThreadMention_SaysThreadAndTheLinkOpensTheThread()
+        {
+            var email = Compose( Payload( Channel( root: 48100 ) ) );
+
+            Assert.AreEqual( "Ted Decker mentioned you in a thread in Small Group Leaders", email.Subject );
+
+            var row = email.Conversations.Single();
+            Assert.AreEqual( "Mentioned you in a thread", row.Label );
+            Assert.AreEqual( ChatPage + "?ChannelGuid=" + SmallGroupLeaders + "&Message=48211&ThreadRoot=48100", row.Link );
+        }
+
+        [TestMethod]
+        public void Several_CountsEveryConversationListsNewestFirstAndCountsTheRest()
+        {
+            var older = Pair( messages: 1 );
+            older["last_at"] = "2026-11-28T15:05:00+00:00";
+
+            var email = Compose( Payload( new[] { older, Channel( root: null ) }, more: 5 ) );
+
+            Assert.AreEqual( "You have messages in 7 conversations", email.Subject );
+            Assert.AreEqual( "These came in while you were away.", email.Lead );
+            CollectionAssert.AreEqual( new[] { "Small Group Leaders", "Ted Decker" }, email.Conversations.Select( r => r.Title ).ToArray() );
+            Assert.AreEqual( 5, email.MoreCount );
+            Assert.AreEqual( "And 5 more conversations. Open chat to see them.", email.More );
+        }
+
+        [TestMethod]
+        public void TheFootLinksToChatSettingsAtNotifications()
+        {
+            var email = Compose( Payload( Pair( messages: 1 ) ) );
+
+            Assert.AreEqual( ChatPage + "?ChatSettings=notifications", email.SettingsLink );
+            Assert.AreEqual( ChatPage, email.ChatLink );
+        }
+
+        [TestMethod]
+        public void APageAddressWithItsOwnQuery_KeepsIt()
+        {
+            var payload = ChatPlatformEventHelper.ReadMissedPayload( Payload( Pair( messages: 1 ) ) );
+            var email = ChatPlatformEventHelper.ComposeMissedEmail( payload, Names(), ChannelNames(), "https://church.example.org/page/12?Theme=Dark", Phoenix );
+
+            Assert.AreEqual( "https://church.example.org/page/12?Theme=Dark&ChannelGuid=" + DirectMessage + "&Message=48211", email.Conversations.Single().Link );
+            Assert.AreEqual( "https://church.example.org/page/12?Theme=Dark&ChatSettings=notifications", email.SettingsLink );
+        }
+
+        /// <summary>
+        /// The face in the email is the face in chat: the chat page hashes the shown name to a hue
+        /// and draws it at fixed saturations, so the email does the same arithmetic.
+        /// </summary>
+        [TestMethod]
+        public void FacesTakeTheirColourFromTheNameAsChatDoes()
+        {
+            // The chat page's own function gives these for these names.
+            Assert.AreEqual( 172, ChatPlatformEventHelper.AvatarHue( "Ted Decker" ) );
+            Assert.AreEqual( 345, ChatPlatformEventHelper.AvatarHue( "Ann Marble" ) );
+            Assert.AreEqual( 18, ChatPlatformEventHelper.AvatarHue( "Zoë 😀 Ng" ) );
+
+            var face = Compose( Payload( Pair( messages: 1 ) ) ).Conversations.Single().Faces.Single();
+            Assert.AreEqual( "#D4F7F3", face.Background );
+            Assert.AreEqual( "#2E7067", face.Color );
+        }
+
+        #endregion What the email says
+
+        #region Whom it reaches and what it carries
+
+        [TestMethod]
+        public void Run_SendsOneEmailToThePersonWithNoRecordAndNoCopies_AndAcknowledgesIt()
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            world.Template.Cc = "office@church.example.org";
+            world.Template.Bcc = "audit@church.example.org";
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            var sent = world.Sent.Single();
+            Assert.IsFalse( sent.CreateCommunicationRecord, "the email would leave a communication record of who wrote to whom" );
+            Assert.IsFalse( sent.CreateCommunicationRecordImmediately );
+            Assert.AreEqual( 0, sent.CCEmails.Count, "the template's copy went out" );
+            Assert.AreEqual( 0, sent.BCCEmails.Count, "the template's blind copy went out" );
+            Assert.AreEqual( "cindy@example.org", sent.GetRecipients().Single().To );
+
+            Assert.AreEqual( 1, report.Sent );
+            Assert.IsFalse( report.IsFailure );
+            CollectionAssert.AreEqual( new[] { eventId.ToString( "D" ) }, world.Platform.AckedIds() );
+        }
+
+        [TestMethod]
+        public void Run_CarriesNoMessageTextAndNoPhotoAddress()
+        {
+            var conversation = Pair( messages: 1 );
+
+            // Text that has no place in an event: if one ever carried it, the email still would not.
+            conversation["text"] = "the pastor's private note";
+            conversation["photo_url"] = "https://church.example.org/GetImage.ashx?id=7";
+
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( new[] { conversation }, more: 0 ) ) ) );
+
+            world.Run();
+
+            var fields = JsonConvert.SerializeObject( world.Sent.Single().AdditionalMergeFields["MissedChat"] );
+            StringAssert.DoesNotMatch( fields, new System.Text.RegularExpressions.Regex( "private note|GetImage|photo", System.Text.RegularExpressions.RegexOptions.IgnoreCase ) );
+            StringAssert.Contains( fields, "\"Initials\":\"TD\"" );
+        }
+
+        /// <summary>
+        /// A group's title comes from the people the platform listed for it alone. Rock knows the
+        /// hidden member too, and still never names them.
+        /// </summary>
+        [TestMethod]
+        public void Run_AGroupNeverNamesSomeoneTheEventDidNotList()
+        {
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Group( titlePeople: new[] { Ted, Ann }, others: 0, senders: new[] { Ted }, messages: 2 ) ) ) ) );
+
+            world.Run();
+
+            var sent = world.Sent.Single();
+            var fields = JsonConvert.SerializeObject( sent.AdditionalMergeFields["MissedChat"] );
+            StringAssert.DoesNotMatch( fields, new System.Text.RegularExpressions.Regex( "Hidden|Person" ) );
+            StringAssert.Contains( fields, "Ted and Ann" );
+        }
+
+        [TestMethod]
+        [DataRow( "no email" )]
+        [DataRow( "inactive email" )]
+        [DataRow( "do not email" )]
+        [DataRow( "inactive record" )]
+        [DataRow( "deceased" )]
+        [DataRow( "not in Rock" )]
+        public void Run_APersonWhoCannotBeEmailed_IsAcknowledgedAndNotSent( string why )
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            var cindy = world.Cindy;
+
+            switch ( why )
+            {
+                case "no email": cindy.Email = null; break;
+                case "inactive email": cindy.IsEmailActive = false; break;
+                case "do not email": cindy.EmailPreference = EmailPreference.DoNotEmail; break;
+                case "inactive record": cindy.RecordStatusValueId = InactiveRecordStatusValueId; break;
+                case "deceased": cindy.IsDeceased = true; break;
+                case "not in Rock": world.RockContext.Set<PersonAlias>().Remove( world.CindyAlias ); break;
+            }
+
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 1, report.NotSent );
+            Assert.IsFalse( report.IsFailure );
+            CollectionAssert.AreEqual( new[] { eventId.ToString( "D" ) }, world.Platform.AckedIds(), "an event no email can come of would be claimed again every lease" );
+        }
+
+        [TestMethod]
+        public void Run_ATemplateWithNoSender_SendsFromNoReplyAtTheChurchsDomain()
+        {
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( "no-reply@church.example.org", world.Sent.Single().FromEmail );
+        }
+
+        [TestMethod]
+        public void Run_ATemplateWithASender_KeepsIt()
+        {
+            var world = new World();
+            world.Template.From = "chat@church.example.org";
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( "chat@church.example.org", world.Sent.Single().FromEmail );
+        }
+
+        #endregion Whom it reaches and what it carries
+
+        #region When an event is acknowledged
+
+        [TestMethod]
+        public void Run_AcknowledgesOnlyAfterTheEmailWent()
+        {
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            CollectionAssert.AreEqual( new[] { "claim", "send", "ack" }, world.Steps.ToArray() );
+        }
+
+        [TestMethod]
+        public void Run_AnEmailThatFails_IsNotAcknowledged()
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World { SendSucceeds = false };
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, report.Failed );
+            Assert.IsTrue( report.IsFailure );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length, "a failed email was acknowledged, so it would never be sent" );
+        }
+
+        [TestMethod]
+        public void Run_AnEmailThatThrows_IsNotAcknowledged()
+        {
+            var world = new World { SendThrows = true };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, report.Failed );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length );
+        }
+
+        [TestMethod]
+        public void Run_AnUnknownKind_IsLeftUnacknowledged()
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, new JObject(), kind: "chat.message" ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, report.Unhandled );
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length, "an event of a kind this Rock cannot handle was dropped" );
+        }
+
+        /// <summary>
+        /// At least once: an email sent whose acknowledgement was lost comes back after its lease,
+        /// and its id says it was already sent.
+        /// </summary>
+        [TestMethod]
+        public void Run_AnEventWhoseAcknowledgementWasLost_IsAcknowledgedAgainWithoutASecondEmail()
+        {
+            var eventId = Guid.NewGuid();
+            var claim = Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) );
+
+            var world = new World();
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( claim );
+
+            var first = world.Run();
+            Assert.IsTrue( first.IsFailure );
+            Assert.AreEqual( 1, world.Sent.Count );
+
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( claim );
+
+            var second = world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count, "the repeat sent a second email" );
+            Assert.AreEqual( 1, second.Repeated );
+            Assert.IsTrue( world.Platform.AckedIds().Contains( eventId.ToString( "D" ) ) );
+        }
+
+        [TestMethod]
+        public void Run_TheSameEventTwiceInOneClaim_SendsOnce()
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ), Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count );
+            Assert.AreEqual( 1, report.Repeated );
+        }
+
+        [TestMethod]
+        public void Run_ClaimsAnotherPageOnlyAfterAFullOne_AndAtMostFour()
+        {
+            var world = new World();
+            var full = Claim( Enumerable.Range( 0, PlatformClient.MaximumClaim ).Select( _ => Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ).ToArray() );
+            world.Platform.ClaimsInTurn( full, full, full, full, full );
+
+            world.Run();
+
+            Assert.AreEqual( ChatPlatformEventHelper.PagesPerRun, world.Platform.Claims.Count );
+            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\"],\"p_limit\":50}", world.Platform.Claims[0] );
+
+            var shortPage = new World();
+            shortPage.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ), full );
+
+            shortPage.Run();
+
+            Assert.AreEqual( 1, shortPage.Platform.Claims.Count, "a short page means nothing more is waiting" );
+        }
+
+        [TestMethod]
+        public void Run_WithTheTemplateInactive_ClaimsNothing()
+        {
+            var world = new World();
+            world.Template.IsActive = false;
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Platform.Claims.Count );
+            Assert.IsFalse( report.IsFailure );
+        }
+
+        [TestMethod]
+        public void Run_WithTheTemplateMissing_ClaimsNothingAndSaysSo()
+        {
+            var world = new World();
+            world.RockContext.Set<SystemCommunication>().Remove( world.Template );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Platform.Claims.Count );
+            Assert.IsTrue( report.IsFailure );
+        }
+
+        #endregion When an event is acknowledged
+
+        #region What is logged
+
+        /// <summary>
+        /// The logs name no one and quote nothing: every line carries ids, kinds, counts and a
+        /// reason, whatever became of the event.
+        /// </summary>
+        [TestMethod]
+        public void Run_LogsHoldNoNamesAddressesOrPayloads()
+        {
+            var logger = new RecordingLogger();
+
+            var refused = new World { Logger = logger };
+            refused.Cindy.EmailPreference = EmailPreference.DoNotEmail;
+            refused.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+            refused.Run();
+
+            var failed = new World { Logger = logger, SendThrows = true, SendFailureText = "could not send to cindy@example.org" };
+            failed.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Group( titlePeople: new[] { Ted, Ann }, others: 0, senders: new[] { Ted }, messages: 2 ) ) ) ) );
+            failed.Run();
+
+            var unknown = new World { Logger = logger };
+            unknown.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), new JObject { ["secret"] = "Ted Decker" }, kind: "chat.message" ) ) );
+            unknown.Run();
+
+            var lostAck = new World { Logger = logger };
+            lostAck.Platform.AckFails = true;
+            lostAck.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Channel( root: null ) ) ) ) );
+            lostAck.Run();
+
+            Assert.IsTrue( logger.Lines.Count >= 4, "a run that refused, failed or left an event logged nothing" );
+
+            foreach ( var line in logger.Lines )
+            {
+                StringAssert.DoesNotMatch( line, new System.Text.RegularExpressions.Regex( "Cindy|Decker|Ted|Ann|Small Group|@|example\\.org" ), "a log line named someone or something: " + line );
+            }
+        }
+
+        #endregion What is logged
+
+        #region Support
+
+        private static ChatPlatformEventHelper.MissedEmail Compose( JObject payload )
+        {
+            var read = ChatPlatformEventHelper.ReadMissedPayload( payload );
+            Assert.IsNotNull( read, "the payload could not be read" );
+
+            return ChatPlatformEventHelper.ComposeMissedEmail( read, Names(), ChannelNames(), ChatPage, Phoenix );
+        }
+
+        private static Dictionary<Guid, ChatName> Names()
+        {
+            return new Dictionary<Guid, ChatName>
+            {
+                [Ted] = new ChatName { NickName = "Ted", LastName = "Decker" },
+                [Ann] = new ChatName { NickName = "Ann", LastName = "Marble" },
+                [Pete] = new ChatName { NickName = "Pete", LastName = "Foster" },
+                [Ben] = new ChatName { NickName = "Ben", LastName = "Jones" }
+            };
+        }
+
+        private static Dictionary<Guid, string> ChannelNames()
+        {
+            return new Dictionary<Guid, string> { [SmallGroupLeaders] = "Small Group Leaders" };
+        }
+
+        private static JObject Payload( JObject conversation )
+        {
+            return Payload( new[] { conversation }, more: 0 );
+        }
+
+        private static JObject Payload( JObject[] conversations, int more )
+        {
+            return new JObject
+            {
+                ["person"] = Cindy.ToString(),
+                ["conversations"] = new JArray( conversations ),
+                ["more"] = more
+            };
+        }
+
+        private static JObject Pair( int messages )
+        {
+            return new JObject
+            {
+                ["channel"] = DirectMessage.ToString(),
+                ["kind"] = "pair",
+                ["first"] = 48211,
+                ["root"] = null,
+                ["messages"] = messages,
+                ["mentions"] = 0,
+                ["senders"] = new JArray( Ted.ToString() ),
+                ["title_people"] = new JArray( Ted.ToString() ),
+                ["others"] = 0,
+                ["last_at"] = LastAt
+            };
+        }
+
+        private static JObject Group( Guid[] titlePeople, int others, Guid[] senders, int messages )
+        {
+            return new JObject
+            {
+                ["channel"] = DirectMessage.ToString(),
+                ["kind"] = "group",
+                ["first"] = 48190,
+                ["root"] = null,
+                ["messages"] = messages,
+                ["mentions"] = 0,
+                ["senders"] = new JArray( senders.Select( g => g.ToString() ) ),
+                ["title_people"] = new JArray( titlePeople.Select( g => g.ToString() ) ),
+                ["others"] = others,
+                ["last_at"] = LastAt
+            };
+        }
+
+        private static JObject Channel( long? root )
+        {
+            return new JObject
+            {
+                ["channel"] = SmallGroupLeaders.ToString(),
+                ["kind"] = "channel",
+                ["first"] = 48211,
+                ["root"] = root.HasValue ? ( JToken ) root.Value : JValue.CreateNull(),
+                ["messages"] = 1,
+                ["mentions"] = 1,
+                ["senders"] = new JArray( Ted.ToString() ),
+                ["title_people"] = new JArray(),
+                ["others"] = 0,
+                ["last_at"] = LastAt
+            };
+        }
+
+        private static JObject Event( Guid eventId, JObject payload, string kind = "chat.missed" )
+        {
+            return new JObject
+            {
+                ["event_id"] = eventId.ToString(),
+                ["kind"] = kind,
+                ["payload"] = payload,
+                ["attempts"] = 1,
+                ["created_at"] = LastAt
+            };
+        }
+
+        private static string Claim( params JObject[] events )
+        {
+            return new JArray( events ).ToString( Formatting.None );
+        }
+
+        /// <summary>
+        /// One church's Rock and its platform: Cindy, who missed the messages, the people who wrote,
+        /// the channel, the template, and a platform that answers claims from a script.
+        /// </summary>
+        private sealed class World
+        {
+            public World()
+            {
+                RockContext = MockDatabaseHelper.CreateRockContextMock().Object;
+
+                RockContext.Set<DefinedValue>().Add( new DefinedValue
+                {
+                    Id = InactiveRecordStatusValueId,
+                    Guid = Guid.Parse( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE )
+                } );
+
+                Cindy = AddPerson( CindyPersonId, Cindy_, "Cindy", "Decker", "cindy@example.org", out var cindyAlias );
+                CindyAlias = cindyAlias;
+                AddPerson( 2, Ted, "Ted", "Decker", "ted@example.org", out _ );
+                AddPerson( 3, Ann, "Ann", "Marble", "ann@example.org", out _ );
+                AddPerson( 4, Hidden, "Hidden", "Person", "hidden@example.org", out _ );
+
+                RockContext.Set<Rock.Model.Group>().Add( new Rock.Model.Group { Id = 20, Guid = SmallGroupLeaders, Name = "Small Group Leaders", GroupTypeId = 1 } );
+
+                Template = new SystemCommunication
+                {
+                    Id = 30,
+                    Guid = Guid.Parse( Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES ),
+                    Title = "Chat Missed Messages",
+                    IsActive = true,
+                    From = string.Empty,
+                    Subject = "{{ MissedChat.Subject }}",
+                    Body = "{{ MissedChat.Heading }}"
+                };
+                RockContext.Set<SystemCommunication>().Add( Template );
+
+                Platform = new FakePlatform( Steps );
+            }
+
+            private static Guid Cindy_ => ChatPlatformEventHelperTests.Cindy;
+
+            public RockContext RockContext { get; }
+
+            public Person Cindy { get; }
+
+            public PersonAlias CindyAlias { get; }
+
+            public SystemCommunication Template { get; }
+
+            public FakePlatform Platform { get; }
+
+            public List<string> Steps { get; } = new List<string>();
+
+            public List<RockEmailMessage> Sent { get; } = new List<RockEmailMessage>();
+
+            public bool SendSucceeds { get; set; } = true;
+
+            public bool SendThrows { get; set; }
+
+            public string SendFailureText { get; set; } = "the mail server refused";
+
+            public ILogger Logger { get; set; } = new RecordingLogger();
+
+            public ChatPlatformEventHelper.RunReport Run()
+            {
+                var configuration = new ChatPlatformConfiguration
+                {
+                    TenantId = Guid.Parse( "11111111-1111-4111-8111-111111111111" ),
+                    ProjectUrl = ProjectUrl,
+                    PublishableKey = "sb_publishable_test"
+                };
+
+                using ( var client = new PlatformClient( configuration, Platform ) { PlatformToken = "stub.platform.token" } )
+                {
+                    return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
+                    {
+                        ChatPageUrl = ChatPage,
+                        TimeZone = Phoenix,
+                        OrganizationEmail = "office@church.example.org",
+                        Logger = Logger,
+                        Send = message =>
+                        {
+                            Steps.Add( "send" );
+
+                            if ( SendThrows )
+                            {
+                                throw new InvalidOperationException( SendFailureText );
+                            }
+
+                            if ( SendSucceeds )
+                            {
+                                Sent.Add( message );
+                            }
+
+                            return SendSucceeds;
+                        }
+                    } );
+                }
+            }
+
+            private Person AddPerson( int id, Guid aliasGuid, string nickName, string lastName, string email, out PersonAlias alias )
+            {
+                var person = new Person
+                {
+                    Id = id,
+                    NickName = nickName,
+                    FirstName = nickName,
+                    LastName = lastName,
+                    Email = email,
+                    IsEmailActive = true,
+                    EmailPreference = EmailPreference.EmailAllowed,
+                    RecordStatusValueId = 1,
+                    PrimaryAliasGuid = aliasGuid
+                };
+
+                alias = new PersonAlias { Id = id + 100, Guid = aliasGuid, PersonId = id, Person = person };
+
+                RockContext.Set<Person>().Add( person );
+                RockContext.Set<PersonAlias>().Add( alias );
+
+                return person;
+            }
+        }
+
+        /// <summary>
+        /// The platform's two event calls: claims answered from a script, acknowledgements recorded.
+        /// </summary>
+        private sealed class FakePlatform : HttpMessageHandler
+        {
+            private readonly List<string> _steps;
+
+            private readonly Queue<string> _claims = new Queue<string>();
+
+            public FakePlatform( List<string> steps )
+            {
+                _steps = steps;
+            }
+
+            public List<string> Claims { get; } = new List<string>();
+
+            public List<string> Acks { get; } = new List<string>();
+
+            public bool AckFails { get; set; }
+
+            public void ClaimsInTurn( params string[] answers )
+            {
+                foreach ( var answer in answers )
+                {
+                    _claims.Enqueue( answer );
+                }
+            }
+
+            public string[] AckedIds()
+            {
+                return Acks
+                    .Where( body => body != null )
+                    .SelectMany( body => JObject.Parse( body )["p_event_ids"].Select( id => ( string ) id ) )
+                    .ToArray();
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                var body = request.Content?.ReadAsStringAsync().Result;
+                var path = request.RequestUri.AbsolutePath;
+
+                if ( path.EndsWith( "/rpc/chat_rock_events_claim" ) )
+                {
+                    _steps.Add( "claim" );
+                    Claims.Add( body );
+
+                    return Task.FromResult( Answer( HttpStatusCode.OK, _claims.Count > 0 ? _claims.Dequeue() : "[]" ) );
+                }
+
+                if ( path.EndsWith( "/rpc/chat_rock_events_ack" ) )
+                {
+                    _steps.Add( "ack" );
+
+                    if ( AckFails )
+                    {
+                        return Task.FromResult( Answer( HttpStatusCode.BadGateway, "bad gateway" ) );
+                    }
+
+                    Acks.Add( body );
+                    return Task.FromResult( Answer( HttpStatusCode.OK, "null" ) );
+                }
+
+                return Task.FromResult( Answer( HttpStatusCode.NotFound, "{}" ) );
+            }
+
+            private static HttpResponseMessage Answer( HttpStatusCode code, string body )
+            {
+                return new HttpResponseMessage( code ) { Content = new StringContent( body, System.Text.Encoding.UTF8, "application/json" ) };
+            }
+        }
+
+        /// <summary>
+        /// A logger that keeps every line as written, its values filled in.
+        /// </summary>
+        private sealed class RecordingLogger : ILogger
+        {
+            public List<string> Lines { get; } = new List<string>();
+
+            public IDisposable BeginScope<TState>( TState state )
+            {
+                return null;
+            }
+
+            public bool IsEnabled( LogLevel logLevel )
+            {
+                return true;
+            }
+
+            public void Log<TState>( LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter )
+            {
+                Lines.Add( formatter( state, exception ) + ( exception == null ? string.Empty : " " + exception ) );
+            }
+        }
+
+        #endregion Support
+    }
+}

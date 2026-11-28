@@ -268,6 +268,15 @@ namespace Rock.SystemGuid
 
         #endregion
 
+        #region Chat
+
+        /// <summary>
+        /// The email a person gets for chat messages that named them or reached them directly while they were away from chat.
+        /// </summary>
+        public const string CHAT_MISSED_MESSAGES = "8690C94E-78D1-4B6A-9068-A111AD8E0A76";
+
+        #endregion
+
         /// <summary>
         /// Gets the template guid for a Login Confirmation Alert.
         /// </summary>
