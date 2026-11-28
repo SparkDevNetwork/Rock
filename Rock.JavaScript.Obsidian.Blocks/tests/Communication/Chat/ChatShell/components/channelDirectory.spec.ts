@@ -1382,6 +1382,15 @@ describe("private channels, for a Chat Administrator", () => {
         expect(gate.find("[data-testid='admin-read']").exists()).toBe(false);
     });
 
+    test("a refusal that arrives is said through the chat's one voice", async () => {
+        const w = mountDirectory({ isChatAdministrator: true, directory: privateDirectory(), previewId: elders.channel_id, previewRead: previewRead(elders.channel_id, { isLoading: true }) });
+
+        await w.setProps({ previewRead: previewRead(elders.channel_id, { error: { code: "authz.not_administrator", severity: "permission", text: "Only Chat Administrators can read private channels they aren't in." } }) });
+
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toContain("Only Chat Administrators can read private channels they aren't in.");
+        expect(w.find("[role='alert']").exists()).toBe(false);
+    });
+
     test("a Read that did not reach the platform says so and keeps Read, which asks again", () => {
         const w = mountDirectory({
             isChatAdministrator: true,
