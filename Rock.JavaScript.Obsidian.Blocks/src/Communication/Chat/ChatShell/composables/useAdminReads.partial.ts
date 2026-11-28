@@ -19,14 +19,15 @@
 import { reactive } from "vue";
 import { CallResult } from "../platformCall.partial";
 import { AdminRead, ChatError } from "../types.partial";
+import type { BlocksState } from "./useBlocks.partial";
 
 /** What the reads hold for the screen. */
 export type AdminReadsState = {
     /** The reads listed so far, newest first. */
     reads: AdminRead[];
 
-    /** Where the first page has got to: not asked, on its way, read, or failed. */
-    listState: "idle" | "loading" | "loaded" | "failed";
+    /** Where the first page has got to: not asked, on its way, read, or failed, as the blocked list's does. */
+    listState: BlocksState["listState"];
 
     /** Whether a page past the last one read may hold more. */
     hasMore: boolean;

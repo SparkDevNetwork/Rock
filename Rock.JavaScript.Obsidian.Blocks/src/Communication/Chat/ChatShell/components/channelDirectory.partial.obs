@@ -247,7 +247,7 @@
                     <EmptyState icon="lock"
                                 :title="`Read ${previewRow.name} as a Chat Administrator?`"
                                 text="You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told." />
-                    <span v-if="gateError" class="chat-fd-gate-err" role="alert" data-testid="admin-read-error"><Icon name="alert" size="xs" />{{ gateError }}</span>
+                    <span v-if="gateError" class="chat-fd-gate-err" data-testid="admin-read-error"><Icon name="alert" size="xs" />{{ gateError }}</span>
                     <Button v-if="canRead"
                             kind="brand"
                             size="lg"
@@ -410,10 +410,6 @@
     align-items: center;
     justify-content: center;
     padding: 0 24px 32px;
-}
-
-.chat-fd-gate .chat-empty {
-    padding-bottom: 6px;
 }
 
 /* A refusal under the gate's words, in the red a failure's line draws. */
@@ -1284,6 +1280,13 @@
     // A page that did not come is said as it is drawn, since the reader's place is elsewhere.
     watch([loadFailure, moreFailure], ([load, more], [loadBefore, moreBefore]) => {
         const words = load && load !== loadBefore ? load : more && more !== moreBefore ? more : "";
+        if (words) {
+            announcer.announce(words);
+        }
+    });
+
+    // A Read refused or not answered is said as the gate draws it, since focus stays on Read or the view.
+    watch(gateError, words => {
         if (words) {
             announcer.announce(words);
         }
