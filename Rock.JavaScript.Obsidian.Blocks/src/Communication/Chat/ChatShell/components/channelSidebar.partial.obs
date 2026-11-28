@@ -614,6 +614,11 @@
     color: var(--chat-text);
 }
 
+/* The open room marked unread is bold as any unread row is, over the current row's weight. */
+.chat-row.is-cs.is-unread[aria-current="true"] .chat-row-name {
+    font-weight: 700;
+}
+
 .chat-row.is-cs.is-out .chat-row-name {
     color: var(--chat-muted);
 }
