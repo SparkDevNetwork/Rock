@@ -2925,6 +2925,18 @@ describe("the pinned marker", () => {
         expect(meta.get("[data-testid='pinned-tag']").text()).toBe("Pinned");
     });
 
+    // A line under a bubble mid-group labels the bubble above it, so it keeps more room below than
+    // above; with the group's gap alone it would sit as near the next bubble and read as its label.
+    test.each([["Pinned", { pinned_at: nineOhTwo }], ["Edited", { edited_at: nineOhTwo }]] as const)("a bubble's line that says %s mid-group keeps room under it, the group's last line none", (_words, change) => {
+        const middle = draw({ message: message(change), position: "middle" }).get("[data-testid='message-meta']");
+        const last = draw({ message: message(change), position: "last" }).get("[data-testid='message-meta']");
+
+        expect(middle.classes()).toContain("is-mid-group");
+        expect(last.classes()).not.toContain("is-mid-group");
+        const style = rowStyles().replace(/\/\*[\s\S]*?\*\//g, "");
+        expect(/\.chat-meta\.is-mid-group\s*\{([^}]*)\}/.exec(style)?.[1]).toMatch(/margin-bottom:\s*6px/);
+    });
+
     test("an unpinned message and a deleted one draw none", () => {
         expect(draw({ message: message(), isChannel: true, position: "first" }).find("[data-testid='pinned-tag']").exists()).toBe(false);
         expect(draw({ message: message({ pinned_at: nineOhTwo, deleted_at: nineOhTwo, body: null }), isChannel: true, position: "first" }).find("[data-testid='pinned-tag']").exists()).toBe(false);
