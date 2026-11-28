@@ -251,14 +251,17 @@
                 <div v-if="isGated" ref="gateElement" class="chat-fd-gate" data-testid="admin-read-gate">
                     <EmptyState icon="lock"
                                 :title="`Read ${previewRow.name} as a Chat Administrator?`"
-                                text="You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told." />
-                    <span v-if="gateError" class="chat-fd-gate-err" data-testid="admin-read-error"><Icon name="alert" size="xs" />{{ gateError }}</span>
-                    <Button v-if="canRead"
-                            kind="brand"
-                            size="lg"
-                            :busy="isReading"
-                            data-testid="admin-read"
-                            @click="onRead(previewRow!.id)">{{ isReading ? "Opening" : "Read channel" }}</Button>
+                                text="You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told.">
+                        <template #action>
+                            <span v-if="gateError" class="chat-fd-gate-err" data-testid="admin-read-error"><Icon name="alert" size="xs" />{{ gateError }}</span>
+                            <Button v-if="canRead"
+                                    kind="brand"
+                                    size="lg"
+                                    :busy="isReading"
+                                    data-testid="admin-read"
+                                    @click="onRead(previewRow!.id)">{{ isReading ? "Opening" : "Read channel" }}</Button>
+                        </template>
+                    </EmptyState>
                 </div>
                 <slot v-else name="feed" :channelId="previewRow.id"></slot>
             </div>
@@ -412,12 +415,11 @@
     outline: none;
 }
 
-/* The gate: the list's empty state with the one Read under it, centred in the feed's place. */
+/* The gate: the list's empty state with the one Read as its action, centred in the feed's place. */
 .chat-fd-gate {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 10px;
     align-items: center;
     justify-content: center;
     padding: 0 24px 32px;
