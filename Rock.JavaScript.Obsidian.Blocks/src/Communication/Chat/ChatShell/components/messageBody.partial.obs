@@ -376,6 +376,24 @@ button.chat-mn {
         isCompact: {
             type: Boolean,
             default: false
+        },
+
+        /**
+         * Words the caller hands in to mark, as a search's matched words, in any message, the
+         * reader's own included: they mark what was asked for, not what notified her.
+         */
+        marks: {
+            type: Array as PropType<string[]>,
+            default: () => []
+        },
+
+        /**
+         * Starts the text a few words before its first mark, behind an ellipsis, when that mark
+         * would fall past the first line, so a clamped row still shows why it matched.
+         */
+        markWindow: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -418,6 +436,13 @@ button.chat-mn {
     };
     Wrap.props = ["tags", "value"];
 
+    /**
+     * About one line of a panel row's text, in characters: past this a first mark would fall on a
+     * later line, so the window starts the text near it. An estimate for the 392px panel at the
+     * list's type size; jsdom and a phone's narrower rows both read it as a character count.
+     */
+    const markWindowChars = 60;
+
     const session = useChatSession();
 
     // The mention chips' photos are faces, so they arrive with the others drawn in the same frame.
@@ -440,8 +465,8 @@ button.chat-mn {
 
     // #region Computed Values
 
-    /** The reader's highlight words as one matcher, or null where nothing is marked. */
-    const matcher = computed((): RegExp | null => props.isMarkable ? highlightMatcher(session.highlightWords?.value ?? []) : null);
+    /** The words marked, as one matcher: the reader's highlight words where marked, and the words handed in; null for none. */
+    const matcher = computed((): RegExp | null => highlightMatcher([...(props.isMarkable ? session.highlightWords?.value ?? [] : []), ...props.marks]));
 
     /**
      * What is drawn. The server's pieces and blocks are read as untrusted shapes: a kind this
@@ -453,7 +478,8 @@ button.chat-mn {
             return props.blocks.flatMap(blockRows);
         }
 
-        return pieceRows(drawnPieces(props.pieces, props.text), "chat-body-text");
+        const pieces = drawnPieces(props.pieces, props.text);
+        return pieceRows(props.markWindow ? windowed(pieces) : pieces, "chat-body-text");
     });
 
     // #endregion Computed Values
@@ -836,6 +862,23 @@ button.chat-mn {
         endRun();
 
         return out;
+    }
+
+    /**
+     * Starts the pieces a few words before the first mark, behind an ellipsis, once the text before
+     * it is longer than a line holds, so a clamped row still shows the word it matched. Anything
+     * before those words, a chip or a link included, is left out of the drawing.
+     */
+    function windowed(pieces: DrawnPiece[]): DrawnPiece[] {
+        const at = pieces.findIndex(piece => piece.kind === "highlight");
+        const before = pieces.slice(0, at).reduce((count, piece) => count + piece.text.length, 0);
+        if (at < 0 || before <= markWindowChars) {
+            return pieces;
+        }
+
+        const previous = pieces[at - 1];
+        const lead = previous?.kind === "text" ? previous.text.match(/(?:\S+\s+){0,3}$/)?.[0] ?? "" : "";
+        return [{ kind: "text", text: `…${lead}` }, ...pieces.slice(at)];
     }
 
     /** Moves the punctuation that follows a chip onto the chip, so the two never break apart. */
