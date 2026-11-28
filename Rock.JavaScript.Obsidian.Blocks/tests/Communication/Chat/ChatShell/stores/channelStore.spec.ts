@@ -699,6 +699,57 @@ describe("a read position marked unread", () => {
 
         expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true }));
     });
+
+    // The room on screen is read as things arrive in it, except while its visit holds a mark: that
+    // visit saves nothing on leaving, so no answer would put the row right, and the row must keep
+    // what the platform holds, unread, with every mention that arrived counted.
+    describe("while the open room's visit holds the mark", () => {
+        const dmOne = "d0000001-0000-4000-8000-000000000000";
+        const held = new Set<string>();
+
+        function heldStore(rows: SidebarRow[]): ReturnType<typeof createChannelStore> {
+            held.clear();
+            const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined, isHeld: channelId => held.has(channelId) });
+            s.setSidebar(rows);
+            return s;
+        }
+
+        test("a direct message's new message leaves its row unread, as it is once the person leaves", () => {
+            const s = heldStore([row(dmOne, { channel_type: "dm", room_kind: "person", last_message_id: 12, read_cursor: 12 }), row(two)]);
+            s.setActive(dmOne);
+            s.applyMarkRead(dmOne, marked);
+            held.add(dmOne);
+
+            s.applyPersonalEvent("dm.preview", {
+                channel_id: dmOne, message_id: 13, preview: "still there?", sent_at: "2026-11-28T10:00:00Z", sender: { nick_name: "Ben", last_name: "Okafor" },
+                is_own: false, posted_by_rock: false, preview_line: "still there?", id: "5e000027-0000-4000-8000-000000000000"
+            });
+            held.delete(dmOne);
+            s.setActive(two);
+
+            expect(s.rowOf(dmOne)).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
+        });
+
+        test("a channel's mention is counted, so the badge after leaving counts it", () => {
+            const s = heldStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
+            s.setActive(one);
+            s.applyMarkRead(one, marked);
+            held.add(one);
+
+            s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
+
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 2 }));
+        });
+
+        test("a room open but not held still reads what arrives, as before", () => {
+            const s = heldStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
+            s.setActive(one);
+
+            s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
+
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 0 }));
+        });
+    });
 });
 
 // A sidebar reload in flight keeps every personal event that arrived meanwhile and replays them

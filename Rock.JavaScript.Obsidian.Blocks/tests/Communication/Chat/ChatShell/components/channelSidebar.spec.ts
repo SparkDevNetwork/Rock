@@ -1601,6 +1601,58 @@ describe("the open room marked unread", () => {
         expect(rowOf(w, team.channel_id).find("[data-testid='row-mention-badge']").exists()).toBe(false);
     });
 
+    /**
+     * The font weight the sidebar's own styles give an element, worked out as the browser's
+     * cascade does: of the rules that match it, the most specific wins, then the latest. jsdom
+     * applies no component styles, and a rule present but outranked draws nothing, so the
+     * attribute alone never proves the bold is seen.
+     */
+    function drawnWeight(element: Element): string | null {
+        const source = readFileSync(join(shellFolder, "components/channelSidebar.partial.obs"), "utf8");
+        const style = source.slice(source.indexOf(">", source.indexOf("<style")) + 1, source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+        const specificity = (selector: string): number => {
+            const plain = selector.replace(/:not\(([^)]*)\)/g, " $1");
+            const ids = (plain.match(/#[\w-]+/g) ?? []).length;
+            const classes = (plain.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length;
+            const types = (plain.replace(/\[[^\]]*\]/g, "").match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+            return ids * 10000 + classes * 100 + types;
+        };
+        let best: { rank: number, value: string } | null = null;
+        for (const match of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            const weight = /font-weight:\s*([^;]+);/.exec(match[2])?.[1].trim();
+            if (!weight) {
+                continue;
+            }
+            for (const part of match[1].split(",").map(p => p.trim())) {
+                let isMatch = false;
+                try {
+                    isMatch = element.matches(part);
+                }
+                catch {
+                    // a selector jsdom cannot read is not one of the row's
+                }
+                if (isMatch && (best === null || specificity(part) >= best.rank)) {
+                    best = { rank: specificity(part), value: weight };
+                }
+            }
+        }
+        return best?.value ?? null;
+    }
+
+    // The open channel row's name is drawn at 600 as the current row; a held mark must outrank it,
+    // or the row says unread to a reader of the page and nothing to the eye.
+    test("its channel row's name is drawn bold over the current row's weight, and back at the current row's once the hold ends", async () => {
+        const w = mountSidebar({ rows: [marked], activeChannelId: team.channel_id, isActiveHeld: true });
+        const name = (): Element => rowOf(w, team.channel_id).get("[data-testid='row-name']").element;
+        expect(rowOf(w, team.channel_id).classes()).toContain("is-cs");
+
+        expect(drawnWeight(name())).toBe("700");
+
+        await w.setProps({ isActiveHeld: false });
+
+        expect(drawnWeight(name())).toBe("600");
+    });
+
     test("opened again after the person left it, is not bold though the flag is set", () => {
         const w = mountSidebar({ rows: [{ ...marked, is_unread: true }], activeChannelId: team.channel_id });
 

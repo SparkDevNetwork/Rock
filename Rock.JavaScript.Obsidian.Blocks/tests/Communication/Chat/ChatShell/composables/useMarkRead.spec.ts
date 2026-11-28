@@ -355,6 +355,22 @@ describe("holding a position marked unread", () => {
         expect(saves).toEqual([`${channel}:14`]);
     });
 
+    // A second mark in the same visit that the platform refuses leaves the first standing there,
+    // so the visit keeps holding it: what is scrolled past must not be saved over the first mark.
+    test("a refused second mark keeps the first mark's hold, and nothing scrolled past is saved on leaving", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        await t.hold(channel, 7);
+
+        const undoSecond = await t.hold(channel, 4);
+        undoSecond();
+        expect(t.isHeld(channel)).toBe(true);
+        t.seen(15);
+        await t.leave();
+
+        expect(saves).toEqual([]);
+    });
+
     test("an undo that comes after the hold has ended takes nothing back", async () => {
         const { tracker: t, saves } = tracker();
         t.open(channel, 10);

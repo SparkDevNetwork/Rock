@@ -119,6 +119,41 @@ describe("marking messages seen", () => {
         expect(observers[0].watched).toHaveLength(2);
     });
 
+    // A row is told once, as it comes into view; a reader whose reads went unsaved for a while, a
+    // visit held at a mark unread, asks again for what is on screen now.
+    it("tells again, when asked, the rows on screen now, and none that left it or left the list", async () => {
+        const scroller = feed();
+        await settle();
+        seen.observeAll(scroller, "[data-message-id]");
+        const first = scroller.querySelector("[data-message-id='1']") as HTMLElement;
+        const second = scroller.querySelector("[data-message-id='2']") as HTMLElement;
+        observers[0].see(first);
+        observers[0].see(second);
+        observers[0].see(first, false);
+        onSeen.mockReset();
+
+        seen.reportInView();
+        expect(onSeen.mock.calls).toEqual([[second]]);
+
+        second.remove();
+        onSeen.mockReset();
+        seen.reportInView();
+        expect(onSeen).not.toHaveBeenCalled();
+    });
+
+    it("tells nothing again in a page the reader is not looking at", async () => {
+        const scroller = feed();
+        await settle();
+        seen.observeAll(scroller, "[data-message-id]");
+        observers[0].see(scroller.querySelector("[data-message-id='1']") as HTMLElement);
+        onSeen.mockReset();
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+
+        seen.reportInView();
+
+        expect(onSeen).not.toHaveBeenCalled();
+    });
+
     it("stops with the list", async () => {
         const scroller = feed();
         await settle();

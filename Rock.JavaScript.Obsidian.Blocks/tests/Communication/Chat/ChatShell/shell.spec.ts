@@ -7366,4 +7366,44 @@ describe("Mark unread in the open conversation", () => {
         expect(h.shell.isReadHeld(channelA)).toBe(false);
         expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
     });
+
+    // A phone's Back leaves the room open under the list, so its visit, and the hold, go on. Coming
+    // back to it is a new look at the room: the hold ends, and what is read from then is saved.
+    test("coming back to the open room ends the hold, and what is read after is saved", async () => {
+        const h = await startedOnRow();
+        h.listAnswers.chat_mark_unread = answer;
+        const message = h.shell.timelines.state(channelA).messages[0];
+        await h.shell.messageActions.markUnread(channelA, message);
+        const before = h.saves.length;
+
+        h.shell.cameBack(channelA);
+        expect(h.shell.isReadHeld(channelA)).toBe(false);
+        h.shell.seen(10);
+        h.fireBlur();
+        await settle();
+
+        expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
+    });
+
+    test("coming back to a room that is not the open one holds on", async () => {
+        const h = await startedOnRow();
+        h.listAnswers.chat_mark_unread = answer;
+        await h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
+
+        h.shell.cameBack(channelB);
+
+        expect(h.shell.isReadHeld(channelA)).toBe(true);
+    });
+
+    // The sidebar asks the tracker's hold, so the open room's row keeps the platform's unread while
+    // the visit that saves nothing is held.
+    test("a mention arriving in the held open room is counted on its row", async () => {
+        const h = await startedOnRow();
+        h.listAnswers.chat_mark_unread = answer;
+        await h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
+
+        personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+
+        expect(h.shell.channels.rowOf(channelA)?.mention_count).toBe(1);
+    });
 });

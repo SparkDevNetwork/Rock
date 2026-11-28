@@ -303,6 +303,7 @@ function fakeShell(): Record<string, unknown> {
         markRead: jest.fn(),
         // no visit here holds a position marked unread
         isReadHeld: () => false,
+        cameBack: jest.fn(),
         firstMessageShown: jest.fn(),
         send: jest.fn(),
         turnOnPush: jest.fn(),
@@ -1242,6 +1243,40 @@ describe("the phone's Back, one screen at a time", () => {
 
         expect(paneOf(w)).toBe("list");
         expect(depthNow()).toBe(0);
+    });
+
+    // Back leaves the room open under the list, its visit going on; tapping it again is the person
+    // coming back to it, which the shell hears so a Mark unread's hold ends and reading saves again.
+    test("tapping the conversation open behind the list is a come-back to it; opening a room is not", async () => {
+        const w = await mountBlock(390);
+        await openRow(w, team.channel_id);
+        expect(mockShell!.cameBack).not.toHaveBeenCalled();
+        await w.get("[data-testid='header-back']").trigger("click");
+        await settle();
+
+        await openRow(w, team.channel_id);
+
+        expect(mockShell!.cameBack).toHaveBeenCalledWith(team.channel_id);
+        expect(paneOf(w)).toBe("conversation");
+    });
+
+    // The feed tells its rows on screen seen again as the hold ends, so it is handed the hold.
+    test("the conversation's feed is told whether its visit is held", async () => {
+        const w = await mountBlock(390);
+        // asked as the room's feed is drawn, which the open below does first
+        mockShell!.isReadHeld = (channelId: string | null) => channelId === team.channel_id;
+        await openRow(w, team.channel_id);
+
+        expect(w.findComponent(MessageFeedComponent).props("isReadHeld")).toBe(true);
+    });
+
+    test("on a wide block, choosing the open room's row again is no come-back: it never left the screen", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+
+        await openRow(w, team.channel_id);
+
+        expect(mockShell!.cameBack).not.toHaveBeenCalled();
     });
 
     test("a channel mention in the conversation open behind the list brings that conversation over Activity", async () => {
