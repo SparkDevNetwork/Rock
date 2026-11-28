@@ -140,6 +140,16 @@ describe("the Pinned panel", () => {
         expect(w.emitted("unpin")).toEqual([[9]]);
     });
 
+    // A phone row keeps the message's time and draws no Unpin, as a Threads row keeps its date and
+    // draws no follow switch there; a phone unpins from the message's own sheet.
+    test("on a phone a row keeps its time and draws no Unpin, even for one who may pin", () => {
+        const w = draw({ canPin: true }, true);
+
+        expect(w.find("[data-testid='pin-row-unpin']").exists()).toBe(false);
+        expect(w.get("[data-testid='pin-row'] .chat-ls-t").text()).not.toBe("");
+        expect(w.get(".chat-sr-only").text()).toBe("Up and down arrows move between rows.");
+    });
+
     test("an unpinned row stays, dimmed, saying Unpinned, with no Unpin button", () => {
         const w = draw({ unpinnedIds: [9], canPin: true });
 
