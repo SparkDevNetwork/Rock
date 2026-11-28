@@ -765,13 +765,15 @@ namespace Rock.Communication.Chat.Platform.Events
             // the organization's domain, but only where the church has declared it sends from that
             // domain. An organization address at a shared or free mail provider would otherwise
             // name a mailbox someone else holds, where a reply would land. Elsewhere the sender is
-            // left blank, and Rock sends from the organization's address as it does any email.
+            // left blank, and Rock sends from the organization's address as it does any email. A
+            // listed domain matches as Rock's own safe sender check matches it, exactly but for
+            // case, so Rock never swaps the sender made here behind a Reply-To.
             if ( template.From.IsNullOrWhiteSpace() )
             {
                 var at = organizationEmail?.LastIndexOf( '@' ) ?? -1;
                 var domain = at > 0 ? organizationEmail.Substring( at + 1 ).Trim() : string.Empty;
 
-                if ( domain.Length > 0 && safeSenderDomains != null && safeSenderDomains.Any( d => string.Equals( d?.Trim(), domain, StringComparison.OrdinalIgnoreCase ) ) )
+                if ( domain.Length > 0 && safeSenderDomains != null && safeSenderDomains.Any( d => string.Equals( d, domain, StringComparison.OrdinalIgnoreCase ) ) )
                 {
                     message.FromEmail = "no-reply@" + domain;
                 }
