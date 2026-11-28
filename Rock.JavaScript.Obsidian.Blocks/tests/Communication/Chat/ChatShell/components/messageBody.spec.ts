@@ -1024,6 +1024,30 @@ describe("a labelled link's host", () => {
         }
     });
 
+    // A joiner, a grapheme joiner or a variation selector draws nothing, so one between blanks
+    // must not break the run they make.
+    test("follows a label whose blanks are broken by characters that draw nothing", () => {
+        for (const filler of ["‍", "͏", "️"]) {
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${` ${filler}`.repeat(96)}`, url: "https://evil.org" }] });
+
+            expect(body.get("a").element.textContent).toBe(`Sign in ${filler}`);
+            expect(hostOf(body)).toEqual(["(evil.org)"]);
+        }
+    });
+
+    // A bare link's words are its address as typed, and blanks typed into it pad it as they would
+    // a label, so its words collapse the same way.
+    test("follows a bare link padded with blanks on the same line", () => {
+        for (const blank of ["ㅤ", "⠀"]) {
+            const url = `https://paypal.com${blank.repeat(400)}@evil.org`;
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: url, url }] });
+
+            expect(body.get("a").element.textContent).toBe("paypal.com @evil.org");
+            expect(body.get("a").attributes("href")).toBe(url);
+            expect(hostOf(body)).toEqual(["(evil.org)"]);
+        }
+    });
+
     // Label and host are isolated as one pair, so right-to-left text or a direction mark around
     // the link can never draw the host before the label or let typed words sit between them.
     test("is isolated with its label as one pair", async () => {
@@ -1046,6 +1070,27 @@ describe("a labelled link's host", () => {
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
         const block = /\n\.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
         expect(block).toContain("unicode-bidi: isolate");
+    });
+
+    // The pair holds only while the words carry no direction control of their own: an isolate
+    // closer in them ends the link's isolate early, and the link's own closer then ends the pair's,
+    // so the host is laid out before the words. The server refuses these in every link; stored
+    // history and a hostile piece are drawn as text here all the same.
+    test("is not drawn where a link's words hold a direction control, which draw as text", () => {
+        const rlm = "‏";
+        const bare = `https://paypal.com@evil.org/⁩${rlm}`;
+        const hostile = [
+            { type: "link", text: bare, url: bare },
+            { type: "link", text: "Sign in⁩", url: "https://evil.org" },
+            ...["‪", "‮", "⁦", "⁩"].map(control => ({ type: "link", text: `https://x.org/a${control}b`, url: `https://x.org/a${control}b` }))
+        ];
+        for (const piece of hostile) {
+            const body = draw({ text: "raw", pieces: [{ type: "text", text: `Email support${rlm}` }, piece, { type: "text", text: ` ${rlm}(bank.com) today.` }] });
+
+            expect(body.findAll("a")).toHaveLength(0);
+            expect(hostOf(body)).toEqual([]);
+            expect(body.get(".chat-body-text").element.textContent).toBe(`Email support${rlm}${piece.text} ${rlm}(bank.com) today.`);
+        }
     });
 
     test("is drawn in the threads and mentions lists' rows", () => {
