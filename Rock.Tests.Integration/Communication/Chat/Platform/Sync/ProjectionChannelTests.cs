@@ -187,6 +187,30 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        public void AGroupThatGrantsASecurityRole_IsProjectedMarkedAsOne()
+        {
+            // The platform keeps a Chat Administrator's reading of private rooms off a group whose
+            // members hold a Rock security role, as Rock keeps the manage right off it, and it can
+            // only know such a room by this value: the group's own flag, or the security role type.
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var byFlag = fixture.AddChannel( fixture.SharedGroupTypeId, "Staff role", group => group.IsSecurityRole = true );
+                var byType = fixture.AddChannel( GroupTypeCache.GetSecurityRoleGroupType().Id, "Role by its type" );
+                fixture.EnableChatForGroupTypeOf( byType );
+                var sibling = fixture.AddChannel( fixture.SharedGroupTypeId, "Staff chat" );
+
+                var payload = fixture.Project();
+
+                Assert.AreEqual( true, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", byFlag ), "is_security_role" ),
+                    "a group marked a security role" );
+                Assert.AreEqual( true, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", byType ), "is_security_role" ),
+                    "a group of the security role type" );
+                Assert.AreEqual( false, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", sibling ), "is_security_role" ),
+                    "its plain sibling under the same type" );
+            }
+        }
+
         /// <summary>
         /// Asserts a channel was projected public, always shown and leavable, or none of the three.
         /// </summary>
