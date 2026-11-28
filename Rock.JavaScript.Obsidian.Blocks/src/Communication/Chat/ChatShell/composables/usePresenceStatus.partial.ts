@@ -361,6 +361,13 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
     let inputAt = Date.now();
     let inputWorkedAt = -Infinity;
 
+    /**
+     * The whole seconds since her last input on this page, which every body and the goodbye report.
+     * Only this page's own input counts, never her other tabs', and a hidden page's timers are not
+     * input, so a tab left in the background never tells the platform she was there.
+     */
+    const idleSeconds = (): number => Math.max(0, Math.floor((Date.now() - inputAt) / 1000));
+
     /** What a person draws now, words and all, or null for nothing: what a face reads, and what a change is measured against. */
     function drawnNow(key: string): Omit<FaceStatus, "revision"> | null {
         if (key === self) {
@@ -759,11 +766,13 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
     /**
      * The page is put away or closed: a goodbye for the id a body carried, so she leaves the
      * others' faces in seconds rather than at her row's end, and never with status off, when the
-     * platform keeps no row. The id is spent either way; a page restored goes on under a new one.
+     * platform keeps no row. It carries her idle seconds, so the platform keeps what she did since
+     * the last beat, which a missed-message email reads as whether she was away. The id is spent
+     * either way; a page restored goes on under a new one.
      */
     function onPageHide(): void {
         if (pageId !== null && pageId === carriedId && isBodySent() && !isStopped()) {
-            leave(pageId, 0);
+            leave(pageId, idleSeconds());
         }
         pageId = null;
     }
@@ -947,7 +956,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
             return {
                 client_id: id,
                 kind: "web",
-                idle_seconds: Math.max(0, Math.floor((Date.now() - inputAt) / 1000)),
+                idle_seconds: idleSeconds(),
                 ...(watched.length > 0 ? { watched } : {})
             };
         },
@@ -988,7 +997,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
             // too, so her row ends now rather than running on beside the next page's; the session
             // still holds its token here, and a goodbye never mints.
             if (pageId !== null && pageId === carriedId && isBodySent()) {
-                leave(pageId, 0);
+                leave(pageId, idleSeconds());
             }
             pageId = null;
             if (deadline !== null) {

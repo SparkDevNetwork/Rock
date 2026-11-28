@@ -1151,7 +1151,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         targets: options.pageTargets,
         // Straight through the call path, never the shell's call: a page closing has no time to
         // ask for a token, and a goodbye refused as expired only costs her the seconds it saves.
-        leave: clientId => void platform.call("chat_set_status", { p_client: clientId, p_change: { client: "leave" } }, { keepalive: true }),
+        leave: (clientId, idleSeconds) => void platform.call("chat_set_status", { p_client: clientId, p_change: { client: "leave", idle_seconds: idleSeconds } }, { keepalive: true }),
         state,
         rowOf: channelId => channels.rows.find(row => row.channel_id === channelId) ?? null,
         peopleOf: channelId => rooms.factsOf(channelId)?.people ?? [],
