@@ -831,9 +831,13 @@
      * drawn to go as that read lands, the rows above stepping by its height. It is read once, so a
      * save made while reading leaves the visit's divider standing, and a send raises it to the
      * newest message, since sending means they have caught up to that point; the read position is
-     * still saved only from what is seen.
+     * still saved only from what is seen. Mark unread is the one thing that drops it, to the
+     * position the person moved back to.
      */
     const pastId = ref<number | null>(props.readCursor);
+
+    /** How the visit's line stood before its last Mark unread, which an undo of that mark puts back. */
+    let beforeMark: { at: number, pastId: number | null, isMarkedRead: boolean } | null = null;
 
     /**
      * Whether the reader is at the newest message, kept there through the feed's own box and the
@@ -1301,6 +1305,34 @@
 
         if (props.timeline.messages.length > 0) {
             emit("firstShown");
+        }
+    });
+
+    // A Mark unread is taken as a send's raise is, from the timeline's event record: the fence
+    // drops to the position the person moved back to and a line faded by Mark as read draws again,
+    // with its strip, and the mark is said. An undo, for a refused mark, puts the line back as it
+    // stood. Not immediate, so a feed mounted after a mark never takes it again.
+    watch(() => props.timeline.unreadMark, mark => {
+        if (!mark) {
+            return;
+        }
+
+        if (mark.undoes !== null) {
+            if (beforeMark?.at === mark.undoes) {
+                pastId.value = beforeMark.pastId;
+                isMarkedRead.value = beforeMark.isMarkedRead;
+                beforeMark = null;
+            }
+            return;
+        }
+
+        beforeMark = { at: mark.at, pastId: pastId.value, isMarkedRead: isMarkedRead.value };
+        pastId.value = mark.cursor;
+        isMarkedRead.value = false;
+
+        const first = props.timeline.messages.find(m => m.id === props.timeline.firstUnreadId);
+        if (first) {
+            announcer.announce(`Marked unread from ${timeLabel(new Date(first.created_at))}`);
         }
     });
 
