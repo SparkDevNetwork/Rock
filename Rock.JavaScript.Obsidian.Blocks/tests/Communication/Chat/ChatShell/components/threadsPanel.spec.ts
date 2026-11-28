@@ -571,18 +571,17 @@ describe("the keyboard", () => {
 describe("a row's text", () => {
     // A mention in a row's text is quiet: its pill is as tall as the list's own line, so two lines
     // of a root holding a chip are as tall as two without. In the conversation a chip stands on its
-    // own 20px line; the list must not.
+    // own 20px line; the list must not. The rule is the stylesheet's, beside the list text it
+    // serves, so every list draws its chips alike.
 
-    /** The panel's own style rules, selector and body, read from the component's source. */
-    function panelRules(): Array<{ selector: string, body: string }> {
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs"), "utf8");
-        // the rules after the opening tag, so the first rule's selector is its own
-        const style = source.slice(source.indexOf(">", source.indexOf("<style")) + 1, source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
-        return Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
+    /** The chat stylesheet's rules, selector and body. */
+    function sheetRules(): Array<{ selector: string, body: string }> {
+        const sheet = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        return Array.from(sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
     }
 
     test("draws a mention chip on the list's own line, so a chip never makes its line taller", () => {
-        const chip = panelRules().find(r => r.selector === ".chat-ls-text :deep(.chat-mn)");
+        const chip = sheetRules().find(r => r.selector === ".chat-shell .chat-ls-text .chat-mn");
 
         expect(chip?.body).toMatch(/line-height:\s*inherit;/);
         expect(chip?.body).not.toMatch(/display:/);

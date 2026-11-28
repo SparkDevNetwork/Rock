@@ -1143,20 +1143,25 @@ describe("the components' own styles", () => {
     });
 
     // A chip that is a button must take the sheet's line, not its parent's, or the pill grows
-    // back to the paragraph's leading. In the editor and the two lists a chip takes its parent's
+    // back to the paragraph's leading. In the editor and every list a chip takes its parent's
     // line instead, so it is exactly as tall as that line and never makes it taller; only the line
-    // changes there, so the one centring rule holds at every size.
+    // changes there, so the one centring rule holds at every size. The lists' rule is the sheet's,
+    // beside the list text it serves, so every list draws its chips alike and none restyles the
+    // inside of another component.
     test("a message's chip keeps the sheet's line; the editor's and the lists' take their parent's, and nothing else", () => {
         expect(declarationOf(resolve(components, "messageBody.partial.obs"), "button.chat-mn", "line-height")).toBe("");
         for (const [file, selector] of [
             ["../ui/chipEditor.partial.obs", ".chat-ed :deep(.chat-mn)"],
-            ["threadsPanel.partial.obs", ".chat-ls-text :deep(.chat-mn)"],
-            ["mentionsPanel.partial.obs", ".chat-ls-text :deep(.chat-mn)"]
+            [sheetPath, ".chat-shell .chat-ls-text .chat-mn"]
         ]) {
-            expect(declarationOf(resolve(components, file), selector, "line-height")).toBe("inherit");
-            expect(declarationOf(resolve(components, file), selector, "display")).toBe("");
-            expect(declarationOf(resolve(components, file), selector, "vertical-align")).toBe("");
+            const path = resolve(components, file);
+            expect(declarationOf(path, selector, "line-height")).toBe("inherit");
+            expect(declarationOf(path, selector, "display")).toBe("");
+            expect(declarationOf(path, selector, "vertical-align")).toBe("");
         }
+
+        const restyled = readdirSync(components).filter(name => name.endsWith(".obs") && /\.chat-ls-text\s*:deep\(\.chat-mn\)/.test(readFileSync(resolve(components, name), "utf8")));
+        expect(restyled).toEqual([]);
     });
 
     // A mention badge is a soft tint with the church's ink, never text on the church's fill, so no
