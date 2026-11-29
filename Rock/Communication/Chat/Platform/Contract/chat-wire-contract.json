@@ -485,6 +485,7 @@
     "search_page_size": 20,
     "search_query_max": 200,
     "search_query_min": 2,
+    "search_words_max": 8,
     "thread_page_size": 30,
     "typing_expiry_ms": 7500,
     "history_page_size": 50,
