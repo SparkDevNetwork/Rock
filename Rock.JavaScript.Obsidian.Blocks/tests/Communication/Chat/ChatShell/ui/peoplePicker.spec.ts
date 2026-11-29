@@ -404,10 +404,10 @@ describe("the reader", () => {
 
         expect(optionNames(w)).toEqual(["You", "Anna Reyes"]);
         expect(w.findAll("[data-testid='pp-option'] [data-testid='avatar']")[0].text()).toBe("AP");
-        expect(w.get("[data-testid='pp-chip']").text()).toBe("Andre Lin");
+        expect(w.get("[data-testid='pp-chip'] .chat-pk-chip-n").text()).toBe("Andre Lin");
 
         await w.setProps({ chosen: [aaron] });
-        expect(w.get("[data-testid='pp-chip']").text()).toBe("You");
+        expect(w.get("[data-testid='pp-chip'] .chat-pk-chip-n").text()).toBe("You");
         expect(w.get("[data-testid='pp-chip-remove']").attributes("aria-label")).toBe("Remove You");
     });
 });

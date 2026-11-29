@@ -71,7 +71,7 @@
                 <div v-if="isFull" class="chat-pk-msg" :data-testid="`${prefix}-cap`"><Icon class="chat-pk-msg-ic" name="info" size="xs" />{{ capText }}</div>
                 <template v-else-if="query.trim() || isSuggesting">
                     <!-- Before a name is typed, the owner's suggestions under their heading, as New message's Recent. -->
-                    <div v-if="isSuggesting" class="chat-pk-head chat-section-label" :data-testid="`${prefix}-suggestions-heading`">{{ suggestions?.heading }}</div>
+                    <div v-if="isSuggesting && suggestions?.heading" class="chat-pk-head chat-section-label" :data-testid="`${prefix}-suggestions-heading`">{{ suggestions?.heading }}</div>
                     <EmptyState v-if="!isSuggesting && searchError"
                                 tone="error"
                                 :title="searchError"
@@ -388,6 +388,7 @@
     import MatchText from "./matchText.partial.obs";
     import { PersonRow } from "../types.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
+    import { useChatSession } from "../chatSession.partial";
 
     // #region Types
 
@@ -573,8 +574,11 @@
 
     // #region Values
 
+    /** The reader, whom the picker names "You" wherever they are offered or chosen, as a message row does. */
+    const { me } = useChatSession();
+
     // The results drawn, from the search's own answer, which tells the store before they are drawn.
-    const statusOf = useFaceStatus(() => (props.results ?? []).map(person => person.person_alias_guid), 3);
+    const statusOf =useFaceStatus(() => (props.results ?? []).map(person => person.person_alias_guid), 3);
 
     const inputElement = ref<HTMLInputElement>();
 
@@ -768,12 +772,21 @@
 
     // #region Functions
 
-    function nameOf(person: PersonRow): string {
+    function isReader(person: PersonRow): boolean {
+        return !!me.value.personAliasGuid && person.person_alias_guid === me.value.personAliasGuid;
+    }
+
+    function fullNameOf(person: PersonRow): string {
         return `${person.nick_name ?? ""} ${person.last_name ?? ""}`.trim() || "Someone";
     }
 
+    function nameOf(person: PersonRow): string {
+        return isReader(person) ? "You" : fullNameOf(person);
+    }
+
+    /** The face is always drawn from the real name, so the reader's own shows their initials, not a "Y". */
     function faceOf(person: PersonRow): AvatarPerson {
-        return { name: nameOf(person), photoUrl: person.avatar_url };
+        return { name: fullNameOf(person), photoUrl: person.avatar_url };
     }
 
     /** The campus, which the search sends only for a person who shows their details. */

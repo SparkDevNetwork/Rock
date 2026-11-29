@@ -89,7 +89,7 @@
             </div>
 
             <template v-else>
-                <EmptyState v-if="isNoResults" icon="search" title="No results" data-testid="sidebar-no-results" />
+                <EmptyState v-if="isNoResults" icon="search" title="No conversations match" data-testid="sidebar-no-results" />
                 <div v-for="section in sections"
                      :key="section.key"
                      data-testid="sidebar-section"
@@ -206,7 +206,7 @@
                 <!-- The words that find rooms can find messages too: the list's last row, a key of its own. -->
                 <button v-if="searchWords"
                         type="button"
-                        class="chat-row is-cs is-find"
+                        class="chat-row is-cs is-find is-active"
                         data-testid="sidebar-search-messages"
                         data-layout="community"
                         v-bind="listKeys.itemAttrs(findKey)"
@@ -657,6 +657,11 @@
 
 .chat-row.is-find .chat-row-name {
     font-weight: 600;
+}
+
+/* It is always Enter's target in the field above, so it is marked as a picker marks the row Enter takes. */
+.chat-row.is-find.is-active {
+    --chat-row-fill: var(--chat-brand-tint);
 }
 
 .chat-ch-tile.is-find {

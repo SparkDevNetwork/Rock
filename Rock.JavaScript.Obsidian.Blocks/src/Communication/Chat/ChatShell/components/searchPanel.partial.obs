@@ -53,7 +53,7 @@
                               data-testid="search-from"
                               aria-haspopup="dialog"
                               :aria-expanded="isFromOpen ? 'true' : 'false'"
-                              @click="fromPop.toggle()">{{ search.from ? `From: ${personName(search.from)}` : "From" }}</Pill>
+                              @click="fromPop.toggle()">{{ search.from ? `From: ${personName(search.from)}` : "From" }}<Icon name="down" size="xs" /></Pill>
                         <IconButton v-if="search.from" icon="x" size="sm" label="Clear From" data-testid="search-from-clear" @click="emit('from', null)" />
                     </span>
                     <span class="chat-sp-chipset">
@@ -359,17 +359,17 @@
 
     const dateWords = computed((): string => props.search.date === "any" ? "Date" : dateChoices.find(choice => choice.key === props.search.date)?.label ?? "Date");
 
-    /** "You" leads From's empty field. */
+    /** The reader's own row leads From's empty field, which the picker names "You" over their own face. */
     const fromSuggestions = computed(() => ({
         heading: "",
-        people: [{ person_alias_guid: me.value.personAliasGuid, nick_name: "You", last_name: "", avatar_url: me.value.photoUrl }]
+        people: [{ person_alias_guid: me.value.personAliasGuid, nick_name: me.value.name, last_name: "", avatar_url: me.value.photoUrl }]
     }));
 
     /** Each state's words: before a search, a short page with nothing yet, or no results. */
     const empty = computed((): { title: string, text: string, action: string } => {
         const search = props.search;
         if (search.ranQuery === null) {
-            return { title: "Search messages", text: "Every word must appear, unless you write or between words. Put a phrase in quotes, or a - before a word to leave it out.", action: "" };
+            return { title: "Search messages", text: "Every word must appear, unless you put “or” between them. Put a phrase in quotes, or put “-” before a word to leave it out.", action: "" };
         }
 
         if (search.hasMore && search.isShortPage) {
@@ -470,7 +470,12 @@
 
     // #region Functions
 
+    /** The chip's person, "You" for the reader, as the picker names them. */
     function personName(person: PersonRow): string {
+        if (person.person_alias_guid === me.value.personAliasGuid) {
+            return "You";
+        }
+
         return `${person.nick_name ?? ""} ${person.last_name ?? ""}`.trim();
     }
 
