@@ -917,12 +917,13 @@ describe("the loading sidebar", () => {
 
 // A search that matches nothing says so, rather than leaving bare headings with their plus buttons.
 describe("the search", () => {
-    test("says No results when nothing matches, with no bare headings, Browse channels kept", async () => {
+    test("says No conversations match when no room matches, with no bare headings, Browse channels kept", async () => {
         const w = mountSidebar();
 
         await w.get("[data-testid='sidebar-search']").setValue("zzzz");
 
-        expect(w.get("[data-testid='sidebar-no-results']").text()).toContain("No results");
+        // Only rooms were looked for: the message search under it has not run, so nothing says "No results".
+        expect(w.get("[data-testid='sidebar-no-results']").text()).toBe("No conversations match");
         expect(w.findAll("[data-testid='section-heading']")).toHaveLength(0);
         expect(w.find("[data-testid='section-browse']").exists()).toBe(false);
         expect(w.find("[data-testid='section-new-message']").exists()).toBe(false);
@@ -948,7 +949,15 @@ describe("the search", () => {
         expect(w.find("[data-testid='sidebar-search-messages']").exists()).toBe(false);
     });
 
-    test("stays when no room matches, under No results", async () => {
+    test("marks the row as Enter's target, as a picker marks the row Enter takes", async () => {
+        const w = mountSidebar();
+
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+
+        expect(w.get("[data-testid='sidebar-search-messages']").classes()).toContain("is-active");
+    });
+
+    test("stays when no room matches, under No conversations match", async () => {
         const w = mountSidebar();
 
         await w.get("[data-testid='sidebar-search']").setValue("zzzz");

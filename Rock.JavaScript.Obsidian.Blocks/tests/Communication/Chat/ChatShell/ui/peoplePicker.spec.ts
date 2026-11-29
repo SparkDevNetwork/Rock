@@ -28,6 +28,7 @@ import { nextTick } from "vue";
 import PeoplePicker from "../../../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
 import Field from "../../../../../src/Communication/Chat/ChatShell/ui/field.partial.obs";
 import { PersonRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession } from "../sessionShapes";
 import { anna as statusAnna, badgesIn, ben as statusBen, carl as statusCarl, createStatusStore, provideStatus, fillsAndRings, setsBothRings, shellFolder, StatusStore, styleRules } from "../statusStore";
 
 /** One person as chat_search_people answers them, exactly its keys. */
@@ -390,6 +391,27 @@ describe("online status", () => {
     });
 });
 
+describe("the reader", () => {
+    test("is named You, with their own face, in the list and on a chip", async () => {
+        wrapper = mount(PeoplePicker, {
+            props: { chosen: [andre], query: "", results: null, max: 8, label: "Add", prefix: "pp", inputTestId: "pp-input", listTestId: "pp-list", isInline: true },
+            attachTo: document.body,
+            global: { provide: providedSession({ me: { personAliasGuid: aaron.person_alias_guid, name: "Aaron Park" } }) }
+        });
+        const w = wrapper;
+
+        await answer(w, "a", [{ ...aaron, nick_name: "Aaron", last_name: "Park" }, anna]);
+
+        expect(optionNames(w)).toEqual(["You", "Anna Reyes"]);
+        expect(w.findAll("[data-testid='pp-option'] [data-testid='avatar']")[0].text()).toBe("AP");
+        expect(w.get("[data-testid='pp-chip']").text()).toBe("Andre Lin");
+
+        await w.setProps({ chosen: [aaron] });
+        expect(w.get("[data-testid='pp-chip']").text()).toBe("You");
+        expect(w.get("[data-testid='pp-chip-remove']").attributes("aria-label")).toBe("Remove You");
+    });
+});
+
 describe("suggestions for an empty field", () => {
     const recent = { heading: "Recent", people: [aaron, andre] };
 
@@ -397,6 +419,14 @@ describe("suggestions for an empty field", () => {
         input(w).focus();
         await nextTick();
     }
+
+    test("with no heading, draw none above them", async () => {
+        const w = draw({ suggestions: { heading: "", people: [aaron] } });
+        await focused(w);
+
+        expect(optionNames(w)).toEqual(["Aaron Park"]);
+        expect(w.find("[data-testid='pp-suggestions-heading']").exists()).toBe(false);
+    });
 
     test("open under their heading while the field is focused and empty", async () => {
         const w = draw({ suggestions: recent });

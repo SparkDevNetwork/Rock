@@ -62,7 +62,7 @@ function draw(search: SearchState, props: Record<string, unknown> = {}): VueWrap
     wrapper = mount(SearchPanel, {
         props: { search, isConversationOpen: true, conversationTitle: "young-adults", isChannel: true, searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: providedSession({ me: { personAliasGuid: me } }) }
+        global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" } }) }
     });
     return wrapper;
 }
@@ -150,6 +150,32 @@ describe("the panel's frame", () => {
         expect(document.activeElement).toBe(chip.element);
     });
 
+    test("From's chip opens a chooser, so it carries Date's down chevron", () => {
+        const w = draw(state());
+
+        expect(w.get("[data-testid='search-from'] svg.chat-ic").exists()).toBe(true);
+        expect(w.get("[data-testid='search-date'] svg.chat-ic").exists()).toBe(true);
+    });
+
+    test("From's You is the reader's own row: their own face and name behind it, named You in the list and on the chip", async () => {
+        const w = draw(state());
+        await w.get("[data-testid='search-from']").trigger("click");
+        await flush();
+
+        const first = document.querySelector<HTMLElement>("[data-testid='popover'] [role='option']");
+        expect(first?.querySelector("b")?.textContent?.trim()).toBe("You");
+        expect(first?.querySelector("[data-testid='avatar']")?.textContent?.trim()).toBe("JE");
+
+        first?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        await flush();
+        const chosen = w.emitted("from")?.[0]?.[0] as Record<string, unknown>;
+        expect(chosen).toMatchObject({ person_alias_guid: me });
+        expect(`${chosen.nick_name ?? ""} ${chosen.last_name ?? ""}`.trim()).toBe("Jamie Ellis");
+
+        wrapper?.unmount();
+        expect(draw(state({ from: chosen as never })).get("[data-testid='search-from']").text()).toBe("From: You");
+    });
+
     test("Escape closes From's popover and leaves the panel open", async () => {
         const w = draw(state());
         await w.get("[data-testid='search-from']").trigger("click");
@@ -175,7 +201,7 @@ describe("the panel's states", () => {
         const w = draw(state({ query: "", ranQuery: null }));
 
         expect(w.get("[data-testid='search-empty']").text()).toContain("Search messages");
-        expect(w.get("[data-testid='search-empty']").text()).toContain("Every word must appear, unless you write or between words. Put a phrase in quotes, or a - before a word to leave it out.");
+        expect(w.get("[data-testid='search-empty']").text()).toContain("Every word must appear, unless you put “or” between them. Put a phrase in quotes, or put “-” before a word to leave it out.");
     });
 
     test("no results: the words searched, and in a conversation a way to search them all", async () => {
