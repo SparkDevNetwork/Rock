@@ -187,6 +187,47 @@ describe("running a search", () => {
         expect(s.search.state.rows).toEqual([]);
     });
 
+    // The platform refuses a query of more than eight words with the same refusal as one of
+    // excluded words only, so the field says which it is before asking, as it does for too few
+    // letters, rather than telling a person with nine words to add one.
+    test("more than eight words says so under the field and asks nothing", async () => {
+        const s = setup();
+        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.setQuery("hike plans for the ridge on saturday morning early");
+
+        await s.search.run();
+
+        expect(s.calls).toEqual([]);
+        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
+        expect(s.search.state.ranQuery).toBeNull();
+    });
+
+    test("the sidebar's carried query of more than eight words says so too, and asks nothing", async () => {
+        const s = setup();
+
+        await s.search.begin({ scope: "all", channelId: null, query: "one two three four five six seven eight nine", entrance: "sidebar" });
+
+        expect(s.calls).toEqual([]);
+        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
+    });
+
+    test("words are counted as the platform counts them: an excluded word counts, or does not, a hyphenated word counts whole and by its parts", async () => {
+        const s = setup();
+        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+
+        // eight words joined by or, one of them excluded: eight
+        s.search.setQuery("hike or bike or swim or run walk climb ski -skate");
+        await s.search.run();
+        expect(s.calls).toHaveLength(1);
+        expect(s.search.state.fieldNote).toBeNull();
+
+        // "e-mail" is three to the platform (the whole and each part), so six words and it are nine
+        s.search.setQuery("send the e-mail to the ridge team");
+        await s.search.run();
+        expect(s.calls).toHaveLength(1);
+        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
+    });
+
     test("any other failure is the list's error, kept apart from the field", async () => {
         const s = setup();
         s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });

@@ -18,6 +18,7 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { defaultLimits } from "../../../src/Communication/Chat/ChatShell/composables/useSession.partial";
+import { searchPageSize, searchQueryMin, searchWordsMax } from "../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 
 /*
     9/16/26 - CLAUDE
@@ -100,5 +101,21 @@ describe("chat wire contract", () => {
         expect(shared).toEqual(expect.arrayContaining(["typing_interval_ms", "typing_expiry_ms"]));
         expect(Object.fromEntries(shared.map(key => [key, defaultLimits[key as keyof typeof defaultLimits]])))
             .toEqual(Object.fromEntries(shared.map(key => [key, contract.limits[key]])));
+    });
+
+    // Search's limits are checked in the field before asking, so the field's numbers are the
+    // platform's, read from the contract rather than trusted to stay in step by hand.
+    it("holds search's page size, fewest letters and most words at the contract's values", () => {
+        const contract = readContract();
+
+        // a limit missing from both sides would otherwise compare equal
+        for (const key of ["search_page_size", "search_query_min", "search_words_max"]) {
+            expect(contract.limits[key]).toEqual(expect.any(Number));
+        }
+        expect({ searchPageSize, searchQueryMin, searchWordsMax }).toEqual({
+            searchPageSize: contract.limits.search_page_size,
+            searchQueryMin: contract.limits.search_query_min,
+            searchWordsMax: contract.limits.search_words_max
+        });
     });
 });
