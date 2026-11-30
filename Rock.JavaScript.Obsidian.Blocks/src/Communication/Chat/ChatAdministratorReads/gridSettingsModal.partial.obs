@@ -1,0 +1,142 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Modal v-model="isVisible"
+           title="Settings"
+           saveText="Save"
+           @save="onSave">
+        <SectionHeader title="Filters" />
+
+        <NotificationBox v-if="errorMessage"
+                         alertType="warning">
+            {{ errorMessage }}
+        </NotificationBox>
+
+        <div class="row">
+            <div class="col-md-6">
+                <PersonPicker v-model="person"
+                              label="Person"
+                              help="Reads by this person, under any alias they hold, merged ones included." />
+            </div>
+
+            <div class="col-md-6">
+                <GroupPicker v-model="channel"
+                             label="Channel"
+                             help="Reads of this channel's group." />
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6">
+                <SlidingDateRangePicker v-model="readDateRange"
+                                        label="Read Date Range"
+                                        :isRangeClearable="false"
+                                        rules="required" />
+            </div>
+        </div>
+
+        <p class="text-muted">Shows at most the newest {{ maximumReadsText }} reads in the range.</p>
+    </Modal>
+</template>
+
+<script setup lang="ts">
+    import Modal from "@Obsidian/Controls/modal.obs";
+    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import PersonPicker from "@Obsidian/Controls/personPicker.obs";
+    import GroupPicker from "@Obsidian/Controls/groupPicker.obs";
+    import SlidingDateRangePicker from "@Obsidian/Controls/slidingDateRangePicker.obs";
+    import { computed, ref, PropType, watch } from "vue";
+    import { GridSettingsOptions } from "./types.partial";
+    import { useVModelPassthrough } from "@Obsidian/Utility/component";
+    import { deepEqual } from "@Obsidian/Utility/util";
+    import { calculateSlidingDateRange, RangeType, SlidingDateRange } from "@Obsidian/Utility/slidingDateRange";
+    import { TimeUnitType } from "@Obsidian/Enums/Controls/timeUnitType";
+    import { isNullOrWhiteSpace } from "@Obsidian/Utility/stringUtils";
+    import { toNumberOrNull } from "@Obsidian/Utility/numberUtils";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+
+    const props = defineProps({
+        modelValue: {
+            type: Object as PropType<GridSettingsOptions>,
+            required: true
+        },
+
+        visible: {
+            type: Boolean as PropType<boolean>,
+            required: true
+        },
+
+        /** The most reads the list shows, as the block says. */
+        maximumReads: {
+            type: Number as PropType<number>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "update:modelValue", value: GridSettingsOptions): void;
+        (e: "update:visible", value: boolean): void;
+        (e: "close"): void;
+    }>();
+
+    // The block's own default, so a cleared range opens on what the list shows without one.
+    const defaultReadDateRange = {
+        rangeType: RangeType.Last,
+        timeUnit: TimeUnitType.Month,
+        timeValue: 12
+    } as SlidingDateRange;
+
+    const errorMessage = ref();
+    const person = ref<ListItemBag | undefined>(props.modelValue.person ?? undefined);
+    const channel = ref<ListItemBag | undefined>(props.modelValue.channel ?? undefined);
+    const readDateRange = ref<SlidingDateRange>(props.modelValue.readDateRange ?? defaultReadDateRange);
+
+    const isVisible = useVModelPassthrough(props, "visible", emit);
+
+    const maximumReadsText = computed((): string => (toNumberOrNull(props.maximumReads) ?? 0).toLocaleString());
+
+    function onSave(): void {
+        const dates = calculateSlidingDateRange(readDateRange.value);
+
+        if (!dates.start || !dates.end) {
+            errorMessage.value = "Please select a valid date range.";
+            return;
+        }
+
+        errorMessage.value = "";
+        const value: GridSettingsOptions = {
+            person: person.value ?? null,
+            channel: channel.value ?? null,
+            readDateRange: readDateRange.value
+        };
+
+        if (!deepEqual(value, props.modelValue, true)) {
+            emit("update:modelValue", value);
+        }
+
+        isVisible.value = false;
+    }
+
+    watch(() => props.modelValue, () => {
+        person.value = props.modelValue.person ?? undefined;
+        channel.value = props.modelValue.channel ?? undefined;
+        readDateRange.value = props.modelValue.readDateRange ?? defaultReadDateRange;
+    });
+
+    watch(readDateRange, () => {
+        if (!isNullOrWhiteSpace(errorMessage.value)) {
+            const dates = calculateSlidingDateRange(readDateRange.value);
+
+            if (dates.start && dates.end) {
+                errorMessage.value = "";
+            }
+        }
+    });
+
+    watch(isVisible, () => {
+        errorMessage.value = "";
+        if (!isVisible.value) {
+            emit("close");
+        }
+    });
+</script>
