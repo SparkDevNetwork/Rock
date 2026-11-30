@@ -391,37 +391,106 @@ describe("when the colouring runs", () => {
 
         expect(mockHighlighter.calls).toEqual([]);
     });
+});
 
-    // A long body of markers a highlighter backtracks on is the worst a page meets: 50 such blocks
-    // at the longest length that is still coloured, timed in this test DOM, whose parser is slower
-    // than a browser's. The work is spread one block per idle callback, so the
-    // page stays responsive if each callback stays under a long task (50 ms), and drawing the page
-    // itself does no colouring at all.
-    test("a page of 50 adversarial blocks stays within budget", async () => {
-        mockHighlighter.current = realHighlighter();
-        const shapes = ["x\n", "{", "\"", "/*", "<a ", "`${", "a(b[c{d\"e'f/*g", "$(", "#{", "'"];
-        const languages = ["cpp", "javascript", "python", "sql", "xml", "css", "csharp", "bash", "json", "php"];
+/*
+    The worst a page meets: long bodies of markers a highlighter backtracks on, each in a language
+    that reads that marker. A page stays responsive while every idle callback stays under a long
+    task (50 ms). That rests on drawing a page colouring nothing, on each callback colouring one
+    block no longer than the cap (held without a clock), and on the cost of colouring the worst
+    block at the cap, which is timed, but never in milliseconds against a fixed number: a loaded
+    machine running many suites at once stretches every millisecond. The cap itself is held by the
+    cell on 1,500 characters above.
+*/
+describe("a page of adversarial blocks", () => {
+    const shapes = ["x\n", "{", "\"", "/*", "<a ", "`${", "a(b[c{d\"e'f/*g", "$(", "#{", "'"];
+    const languages = ["cpp", "javascript", "python", "sql", "xml", "css", "csharp", "bash", "json", "php"];
 
-        const drawStart = performance.now();
-        for (let index = 0; index < 50; index++) {
-            const shape = shapes[index % shapes.length];
-            draw({ text: shape.repeat(Math.floor((1500 - 2) / shape.length)) + String(index), lang: languages[index % languages.length] });
+    /** A fixed piece of work, the same on every run, timed: the unit a block's cost is counted in. */
+    function unitOfWork(): number {
+        const start = performance.now();
+        let text = "";
+        for (let index = 0; index < 20000; index++) {
+            text += String.fromCharCode(97 + index % 26) + (index % 7 === 0 ? "\n" : "");
         }
-        const drawMs = performance.now() - drawStart;
+        let found = 0;
+        for (let pass = 0; pass < 20; pass++) {
+            found += (text.match(/[aeiou]+[^aeiou\n]*/g) ?? []).length;
+        }
+        const spent = performance.now() - start;
+        return found > 0 ? spent : Infinity;
+    }
 
+    /** The shape at an index repeated to about a length, ended with a tag so no two texts are kept as one. */
+    function adversarial(index: number, length: number, tag: string): { text: string, lang: string } {
+        const shape = shapes[index % shapes.length];
+        return { text: shape.repeat(Math.floor((length - tag.length) / shape.length)) + tag, lang: languages[index % languages.length] };
+    }
+
+    // Which blocks are coloured and when is the block's doing, not the highlighter's, so a fake that
+    // knows every language stands in, and the cell does no colouring work worth timing.
+    test("drawing 50 colours none of them, and each idle callback then colours one, within the cap", async () => {
+        mockHighlighter.current = {
+            getLanguage: () => ({}),
+            highlight: text => ({ value: `<span class="hljs-string">${escape(text)}</span>` })
+        };
+        for (let index = 0; index < 50; index++) {
+            draw(adversarial(index, 1500, String(index).padStart(2, "0")));
+        }
         await flushPromises();
-        const slices: number[] = [];
+
+        expect(mockHighlighter.calls).toEqual([]);
+
+        let turns = 0;
         while (idle.length > 0) {
-            const start = performance.now();
+            const before = mockHighlighter.calls.length;
             idle.shift()?.({ didTimeout: false, timeRemaining: () => 50 });
-            slices.push(performance.now() - start);
+            expect(mockHighlighter.calls.length - before).toBe(1);
+            turns++;
             await flushPromises();
         }
 
-        slices.sort((a, b) => a - b);
-        expect(slices).toHaveLength(50);
-        expect(mockHighlighter.calls).toHaveLength(50);
-        expect(slices[Math.floor(slices.length * 0.95)]).toBeLessThan(50);
-        expect(drawMs).toBeLessThan(1000);
+        expect(turns).toBe(50);
+        expect(new Set(mockHighlighter.calls).size).toBe(50);
+        expect(Math.max(...mockHighlighter.calls.map(text => text.length))).toBe(1500);
+    }, 60000);
+
+    // A cost is the least of several turns, since a busy machine only ever adds time, and it is
+    // counted in units of a fixed piece of work timed beside it, so a machine slowed throughout by
+    // other suites slows both alike and the count holds. On the developer machine the cap was
+    // measured on, at rest, the unit takes about 2.5 ms, so 20 units is the long task's 50 ms there;
+    // the worst shape there costs about 6 units, and up to 9 with the machine busy.
+    test("colouring the worst of them costs each idle callback less than a long task", async () => {
+        mockHighlighter.current = realHighlighter();
+        const repeats = 7;
+        let turn = 0;
+
+        /** The time the block's one idle callback takes to colour a text not coloured before. */
+        async function cost(index: number): Promise<number> {
+            const block = draw(adversarial(index, 1500, `#${turn++}`));
+            await flushPromises();
+            const start = performance.now();
+            idle.shift()?.({ didTimeout: false, timeRemaining: () => 50 });
+            const spent = performance.now() - start;
+            block.unmount();
+            mounted.splice(mounted.indexOf(block), 1);
+            return spent;
+        }
+
+        const overBudget: string[] = [];
+        for (let index = 0; index < shapes.length; index++) {
+            let leastBlock = Infinity;
+            let leastUnit = Infinity;
+            for (let repeat = 0; repeat < repeats; repeat++) {
+                leastUnit = Math.min(leastUnit, unitOfWork());
+                leastBlock = Math.min(leastBlock, await cost(index));
+            }
+            if (leastBlock / leastUnit >= 20) {
+                overBudget.push(`${languages[index]} ${JSON.stringify(shapes[index])}: ${(leastBlock / leastUnit).toFixed(1)} units (${leastBlock.toFixed(1)} ms, unit ${leastUnit.toFixed(2)} ms)`);
+            }
+        }
+
+        expect(mockHighlighter.calls).toHaveLength(shapes.length * repeats);
+        expect(overBudget).toEqual([]);
     }, 60000);
 });
