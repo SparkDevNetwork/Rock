@@ -69,7 +69,8 @@ namespace Rock.Blocks.CheckIn
             var builder = GetGridBuilder();
 
             box.IsAddEnabled = false;
-            box.IsDeleteEnabled = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+            var group = GroupCache.Get( PageParameter( PageParameterKey.GroupId ), true );
+            box.IsDeleteEnabled = group != null && CanManageAttendance( group );
             box.ExpectedRowCount = null;
             box.Options = GetBoxOptions();
             box.GridDefinition = builder.BuildDefinition();
@@ -98,9 +99,26 @@ namespace Rock.Blocks.CheckIn
             var groupLocationId = new GroupLocationService( rockContext ).GetSelect( PageParameter( PageParameterKey.LocationId ), l => (int?)l.Id, !PageCache.Layout.Site.DisablePredictableIds );
             var attendanceDate = PageParameter( PageParameterKey.AttendanceDate ).AsDateTime();
 
+            // Only list attendance for a group the current person may view or take attendance for.
+            var group = groupId.HasValue ? GroupCache.Get( groupId.Value, rockContext ) : null;
+            var currentPerson = RequestContext.CurrentPerson;
+
+            if ( group == null
+                || !( group.IsAuthorized( Authorization.VIEW, currentPerson )
+                    || group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || group.IsAuthorized( Authorization.TAKE_ATTENDANCE, currentPerson ) ) )
+            {
+                return attendance.AsQueryable();
+            }
+
             if ( groupId.HasValue && scheduleId.HasValue && groupLocationId.HasValue && attendanceDate.HasValue )
             {
                 var groupLocation = new GroupLocationService( rockContext ).Get( groupLocationId.Value );
+
+                if ( groupLocation == null || groupLocation.GroupId != groupId.Value )
+                {
+                    return attendance.AsQueryable();
+                }
 
                 //
                 // Check for existing attendance records.
@@ -125,6 +143,23 @@ namespace Rock.Blocks.CheckIn
         {
             return queryable.OrderBy( a => a.PersonAlias.Person.LastName )
                     .ThenBy( a => a.PersonAlias.Person.FirstName );
+        }
+
+        /// <summary>
+        /// Determines whether the current person can change attendance for the specified group.
+        /// Requires block EDIT and either EDIT, TAKE_ATTENDANCE or MANAGE_MEMBERS on the group.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the current person can change attendance for the group; otherwise, <c>false</c>.</returns>
+        private bool CanManageAttendance( GroupCache group )
+        {
+            var currentPerson = RequestContext.CurrentPerson;
+
+            return group != null
+                && BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                && ( group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || group.IsAuthorized( Authorization.TAKE_ATTENDANCE, currentPerson )
+                    || group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson ) );
         }
 
         /// <inheritdoc/>
@@ -154,15 +189,23 @@ namespace Rock.Blocks.CheckIn
         {
             using ( var rockContext = new RockContext() )
             {
+                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {Attendance.FriendlyTypeName}." );
+                }
+
                 var entityService = new AttendanceService( rockContext );
                 var entity = entityService.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
-                if ( entity == null )
+                // Only allow changes to a record in the listed occurrence.
+                if ( entity == null || !GetListQueryable( rockContext ).Any( a => a.Id == entity.Id ) )
                 {
                     return ActionBadRequest( $"{Attendance.FriendlyTypeName} not found." );
                 }
 
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                var groupId = entity.Occurrence?.GroupId;
+
+                if ( !groupId.HasValue || !CanManageAttendance( GroupCache.Get( groupId.Value, rockContext ) ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {Attendance.FriendlyTypeName}." );
                 }
