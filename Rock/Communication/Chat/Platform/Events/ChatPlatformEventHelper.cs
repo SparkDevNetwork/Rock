@@ -239,14 +239,16 @@ namespace Rock.Communication.Chat.Platform.Events
                     Unhandled,
                     Failed );
 
-                // Off, the run reads nothing it claims, so its counts would all be zero but one.
+                // Off, the run reads no missed email it claims, so those counts would all be zero.
+                // Only one that was emailed or refused means the switch went off during the run.
                 var dropped = string.Format( CultureInfo.InvariantCulture, "{0} {1} dropped unsent.", Dropped, Dropped == 1 ? "was" : "were" );
-                var handled = Sent + NotSent + Repeated + Unhandled + Failed;
+                var emailed = Sent + NotSent + Failed;
+                var others = Repeated + Unhandled;
                 var body = !WereEmailsOff
                     ? counts
-                    : handled == 0
-                        ? "Missed chat emails are off; " + dropped
-                        : counts + " Then missed chat emails were turned off; " + dropped;
+                    : emailed == 0
+                        ? ( others == 0 ? string.Empty : counts + " " ) + "Missed message emails are off; " + dropped
+                        : counts + " Then missed message emails were turned off; " + dropped;
 
                 return Problem == null ? body : Problem + " " + body;
             }
@@ -668,31 +670,26 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 report.Claimed += claimed.Events.Count;
 
-                // Off, what the platform holds is acknowledged by its id alone: neither read nor
-                // logged, so turning the emails back on later never sends what waited meanwhile.
                 if ( chatPageUrl == null )
                 {
                     report.WereEmailsOff = true;
-
-                    if ( !Acknowledge( client, claimed.Events.Select( e => e.EventId ).ToList(), report, options ) )
-                    {
-                        break;
-                    }
-
-                    report.Dropped += claimed.Events.Count;
-
-                    if ( claimed.Events.Count < PlatformClient.MaximumClaim )
-                    {
-                        break;
-                    }
-
-                    continue;
                 }
 
                 var done = new List<Guid>();
+                var dropped = 0;
 
                 foreach ( var platformEvent in claimed.Events )
                 {
+                    // Off, a missed email's event is acknowledged by its id alone: neither read nor
+                    // logged, so turning the emails back on later never sends what waited meanwhile.
+                    // The switch is this kind's alone; any other kind goes on to be handled.
+                    if ( chatPageUrl == null && platformEvent.Kind == MissedMessagesKind )
+                    {
+                        dropped++;
+                        done.Add( platformEvent.EventId );
+                        continue;
+                    }
+
                     // An event this process already handled, whose acknowledgement was lost, is
                     // acknowledged again and nothing more.
                     if ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || !seenThisRun.Add( platformEvent.EventId ) )
@@ -733,6 +730,9 @@ namespace Rock.Communication.Chat.Platform.Events
                 {
                     break;
                 }
+
+                // Counted once acknowledged, since only then is it gone unsent.
+                report.Dropped += dropped;
 
                 foreach ( var eventId in done )
                 {

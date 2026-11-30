@@ -36,7 +36,7 @@ namespace Rock.Blocks.Communication.Chat
 
     [DisplayName( "Chat Configuration" )]
     [Category( "Communication > Chat" )]
-    [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, the badges members carry, and the missed chat email." )]
+    [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, the badges members carry, and the missed message email." )]
     [SupportedSiteTypes( Model.SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "4E1EF8E8-8984-47EA-A6FC-31125C3B6153" )]
