@@ -278,8 +278,7 @@ public class LaunchWorkflow : IHttpHandler
                 }
                 else
                 {
-                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} and value {cookieFromDictionary.Value} was used " );
-                    WriteToLog( $"Cookie with path {cookie.Path} and value {cookie.Value} was not used." );
+                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} was used and the duplicate cookie with path {cookie.Path} was not used. The values differ." );
                 }
 
                 continue;
