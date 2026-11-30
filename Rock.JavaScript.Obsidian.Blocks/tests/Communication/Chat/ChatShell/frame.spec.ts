@@ -4326,6 +4326,29 @@ describe("a missed-message email's links", () => {
         expect(isSettingsOpen()).toBe(false);
     });
 
+    test("Chat settings greys her email switch while the church's emails or its online status are off, as the shell last heard", async () => {
+        Object.assign(mockConfig, { chatSettingsSection: "notifications" });
+        await mountBlock(1200);
+        await settle();
+        const emailSwitch = (): Element => document.querySelector("[data-testid='switch-missed_email'] [role='switch']")!;
+        const emailRow = (): string => (document.querySelector("[data-testid='switch-missed_email']")?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+        Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: false, isStatusShown: true });
+        await settle();
+        expect(emailSwitch().getAttribute("aria-disabled")).toBe("true");
+        expect(emailRow()).toContain("Chat emails are off for your church");
+
+        Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: true, isStatusShown: false });
+        await settle();
+        expect(emailSwitch().getAttribute("aria-disabled")).toBe("true");
+        expect(emailRow()).toContain("Your church has online status off");
+
+        Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: true, isStatusShown: true });
+        await settle();
+        expect(emailSwitch().getAttribute("aria-disabled")).toBeNull();
+        expect(emailRow()).toContain("Mentions and direct messages you missed");
+    });
+
     test("only the link's opening is at Notifications: closed and opened again from the sidebar's foot, the dialog opens at its top", async () => {
         Object.assign(mockConfig, { chatSettingsSection: "notifications" });
         const w = await mountBlock(1200);

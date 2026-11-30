@@ -75,6 +75,17 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         public bool AreGifsEnabled { get; set; }
 
+        /// <summary>
+        /// Whether a person away from chat is emailed the mentions and direct messages they missed.
+        /// </summary>
+        public bool IsMissedEmailEnabled { get; set; }
+
+        /// <summary>
+        /// The page that holds the chat block, which every link in a missed chat email opens, or
+        /// null where none is chosen.
+        /// </summary>
+        public Guid? ChatPageGuid { get; set; }
+
         #endregion Church half
 
         #region Platform half

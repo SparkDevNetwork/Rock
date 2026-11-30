@@ -30,5 +30,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// The settings to store, or null when the save was refused.
         /// </summary>
         public ChatPlatformConfiguration Configuration { get; set; }
+
+        /// <summary>
+        /// Whether the screen sent no missed chat email switch, so the stored one is kept: a screen
+        /// opened before the switch existed sends none, and must not turn the emails off.
+        /// </summary>
+        public bool IsMissedEmailSwitchKept { get; set; }
     }
 }

@@ -418,7 +418,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
                 return ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( configuration ), new ChatPlatformEventHelper.DeliveryOptions
                 {
-                    ChatPageUrl = ChatPageUrl,
+                    ReadChatPageUrl = () => ChatPageUrl,
                     OrganizationEmail = OrganizationEmail,
                     Send = message => transport.Send( message, 0, new Dictionary<string, string>(), out _ )
                 } );

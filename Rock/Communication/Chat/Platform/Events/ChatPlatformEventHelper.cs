@@ -26,6 +26,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Logging;
@@ -118,9 +119,10 @@ namespace Rock.Communication.Chat.Platform.Events
         internal sealed class DeliveryOptions
         {
             /// <summary>
-            /// The absolute address of the chat page the email's links open.
+            /// Reads the absolute address of the chat page the email's links open, or null while
+            /// missed chat emails are off.
             /// </summary>
-            public string ChatPageUrl { get; set; }
+            public Func<string> ReadChatPageUrl { get; set; } = () => null;
 
             /// <summary>
             /// The zone times are shown in, the organization's.
@@ -199,6 +201,11 @@ namespace Rock.Communication.Chat.Platform.Events
             public int Failed { get; set; }
 
             /// <summary>
+            /// Events acknowledged unread and unsent because missed chat emails were off.
+            /// </summary>
+            public int Dropped { get; set; }
+
+            /// <summary>
             /// Why the run stopped short or did nothing, or null.
             /// </summary>
             public string Problem { get; set; }
@@ -226,6 +233,32 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 return Problem == null ? counts : Problem + " " + counts;
             }
+        }
+
+        /// <summary>
+        /// Whether missed chat emails go out here, and if not, why.
+        /// </summary>
+        internal enum MissedEmailState
+        {
+            /// <summary>
+            /// They go out.
+            /// </summary>
+            On,
+
+            /// <summary>
+            /// The church turned them off.
+            /// </summary>
+            SwitchedOff,
+
+            /// <summary>
+            /// No chat page is chosen, or the one chosen no longer exists.
+            /// </summary>
+            NoChatPage,
+
+            /// <summary>
+            /// Rock's public address is not set, so no link could be written.
+            /// </summary>
+            NoPublicAddress
         }
 
         /// <summary>
@@ -508,6 +541,26 @@ namespace Rock.Communication.Chat.Platform.Events
         #region Running
 
         /// <summary>
+        /// Whether missed chat emails go out here.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <returns>True when they go out.</returns>
+        internal static bool IsMissedEmailOn( ChatPlatformConfiguration configuration )
+        {
+            return false;
+        }
+
+        /// <summary>
+        /// Whether missed chat emails go out here, and the chat page's address while they do.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <returns>The state, and the address, which is null unless they go out.</returns>
+        internal static (MissedEmailState State, string ChatPageUrl) ReadMissedEmailSwitch( ChatPlatformConfiguration configuration )
+        {
+            return (MissedEmailState.SwitchedOff, null);
+        }
+
+        /// <summary>
         /// Claims this church's events a page at a time, handles each and acknowledges the ones
         /// that are done, up to <see cref="PagesPerRun"/> pages.
         /// </summary>
@@ -539,6 +592,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
             var kinds = new[] { MissedMessagesKind };
             var seenThisRun = new HashSet<Guid>();
+            var chatPageUrl = options.ReadChatPageUrl();
 
             ForgetOldHandledIds( options.Clock() );
 
@@ -572,7 +626,7 @@ namespace Rock.Communication.Chat.Platform.Events
                         continue;
                     }
 
-                    var outcome = Handle( rockContext, platformEvent, template, options );
+                    var outcome = Handle( rockContext, platformEvent, template, chatPageUrl, options );
 
                     switch ( outcome )
                     {
@@ -655,7 +709,7 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// Hands one event to what handles its kind.
         /// </summary>
-        private static EventOutcome Handle( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, DeliveryOptions options )
+        private static EventOutcome Handle( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, DeliveryOptions options )
         {
             if ( platformEvent.Kind != MissedMessagesKind )
             {
@@ -665,7 +719,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
             try
             {
-                return SendMissedEmail( rockContext, platformEvent, template, options );
+                return SendMissedEmail( rockContext, platformEvent, template, chatPageUrl, options );
             }
             catch ( Exception exception )
             {
@@ -683,7 +737,7 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// Sends the missed messages email one event asks for, or says why none goes.
         /// </summary>
-        private static EventOutcome SendMissedEmail( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, DeliveryOptions options )
+        private static EventOutcome SendMissedEmail( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, DeliveryOptions options )
         {
             var payload = ReadMissedPayload( platformEvent.Payload );
             if ( payload == null )
@@ -716,7 +770,7 @@ namespace Rock.Communication.Chat.Platform.Events
                 .ToDictionary( g => g.Guid, g => g.Name );
 
             var now = new DateTimeOffset( DateTime.SpecifyKind( options.Clock(), DateTimeKind.Utc ) );
-            var email = ComposeMissedEmail( payload, names, groupNames, options.ChatPageUrl, options.TimeZone, now );
+            var email = ComposeMissedEmail( payload, names, groupNames, chatPageUrl, options.TimeZone, now );
 
             var mergeFields = new Dictionary<string, object>
             {

@@ -21,8 +21,12 @@ using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
+
+using MissedEmailState = Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.MissedEmailState;
 
 namespace Rock.Tests.Communication.Chat.Platform.Blocks
 {
@@ -261,6 +265,115 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
 
         #endregion Pins
 
+        #region The missed chat email
+
+        [TestMethod]
+        public void ToConfigurationBag_CarriesTheMissedEmailSwitchAndTheChatPage()
+        {
+            var stored = Stored();
+            stored.IsMissedEmailEnabled = false;
+            stored.ChatPageGuid = Guid.Parse( "dddddddd-dddd-4ddd-8ddd-dddddddddddd" );
+
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
+
+            Assert.AreEqual( false, bag.IsMissedEmailEnabled );
+            Assert.AreEqual( "dddddddd-dddd-4ddd-8ddd-dddddddddddd", bag.ChatPage?.Page?.Value );
+
+            stored.IsMissedEmailEnabled = true;
+            stored.ChatPageGuid = null;
+            bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
+
+            Assert.AreEqual( true, bag.IsMissedEmailEnabled );
+            Assert.IsNull( bag.ChatPage );
+        }
+
+        [TestMethod]
+        public void SaveConfiguration_TakesTheMissedEmailSwitchAndTheChatPage()
+        {
+            var page = Guid.NewGuid();
+            var stored = Stored();
+            stored.IsMissedEmailEnabled = false;
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
+            bag.IsMissedEmailEnabled = true;
+            bag.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = page.ToString(), Text = "Chat" } };
+
+            var on = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+
+            Assert.IsTrue( on.Configuration.IsMissedEmailEnabled );
+            Assert.IsFalse( on.IsMissedEmailSwitchKept );
+            Assert.AreEqual( page, on.Configuration.ChatPageGuid );
+
+            bag.IsMissedEmailEnabled = false;
+            bag.ChatPage = null;
+
+            var off = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+
+            Assert.IsFalse( off.Configuration.IsMissedEmailEnabled );
+            Assert.IsFalse( off.IsMissedEmailSwitchKept );
+            Assert.IsNull( off.Configuration.ChatPageGuid );
+        }
+
+        [TestMethod]
+        public void SaveConfiguration_WithNoSwitchSent_KeepsTheStoredOne()
+        {
+            // A screen opened before the upgrade sends no switch, and its save must not turn
+            // every person's missed chat email off.
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
+            bag.IsMissedEmailEnabled = null;
+
+            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+
+            Assert.IsTrue( result.IsMissedEmailSwitchKept );
+        }
+
+        [TestMethod]
+        public void MissedEmailStatus_TheJobInactiveOrMissing_SaysNoEmailIsSent()
+        {
+            var inactive = ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, Job( isActive: false ), Now );
+            var missing = ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, null, Now );
+
+            AssertStatus( inactive, "No email is sent.", "The Chat Platform Events job is inactive.", isWarning: true );
+            AssertStatus( missing, "No email is sent.", "The Chat Platform Events job is missing.", isWarning: true );
+        }
+
+        [TestMethod]
+        public void MissedEmailStatus_OnWithNoPageOrNoPublicAddress_SaysWhatToSet()
+        {
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.NoChatPage, Job(), Now ),
+                "No email is sent.", "Choose a chat page to send these emails.", isWarning: true );
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.NoPublicAddress, Job(), Now ),
+                "No email is sent.", "Set the Public Application Root global attribute to send these emails.", isWarning: true );
+        }
+
+        [TestMethod]
+        public void MissedEmailStatus_OnOrOff_SaysWhatTheLastRunDid()
+        {
+            var ranToday = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed." );
+            var ranBefore = Job( lastRun: new DateTime( 2026, 11, 28, 16, 5, 0 ), lastStatus: "Success", lastMessage: "Missed chat emails are off; 2 were dropped unsent." );
+            var warned = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Warning", lastMessage: "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 0 were dropped unsent." );
+
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, ranToday, Now ),
+                "Last run 9:41 AM:", "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed.", isWarning: false );
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ranBefore, Now ),
+                "Last run Nov 28 at 4:05 PM:", "Missed chat emails are off; 2 were dropped unsent.", isWarning: false );
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, warned, Now ),
+                "Last run 9:41 AM:", "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 0 were dropped unsent.", isWarning: true );
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, Job(), Now ),
+                null, "The job has not run yet.", isWarning: false );
+        }
+
+        [TestMethod]
+        public void MissedEmailStatus_SwitchedOffWithNoPage_SaysWhatTheLastRunDid()
+        {
+            // Off is the church's choice, so the missing page it would also need is not asked for.
+            var ran = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "Missed chat emails are off; 0 were dropped unsent." );
+
+            AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ran, Now ),
+                "Last run 9:41 AM:", "Missed chat emails are off; 0 were dropped unsent.", isWarning: false );
+        }
+
+        #endregion The missed chat email
+
         #region A church enabled whose credentials cannot be read
 
         [TestMethod]
@@ -298,6 +411,28 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         private static bool EveryDataViewIsOfPeople( Guid dataViewGuid )
         {
             return true;
+        }
+
+        // The organization's time when the screen opens.
+        private static readonly DateTime Now = new DateTime( 2026, 11, 30, 10, 0, 0 );
+
+        private static ServiceJob Job( bool isActive = true, DateTime? lastRun = null, string lastStatus = null, string lastMessage = null )
+        {
+            return new ServiceJob
+            {
+                IsActive = isActive,
+                LastRunDateTime = lastRun,
+                LastStatus = lastStatus,
+                LastStatusMessage = lastMessage
+            };
+        }
+
+        private static void AssertStatus( ChatMissedEmailStatusBag status, string heading, string message, bool isWarning )
+        {
+            Assert.IsNotNull( status, "no status line" );
+            Assert.AreEqual( heading, status.Heading );
+            Assert.AreEqual( message, status.Message );
+            Assert.AreEqual( isWarning, status.IsWarning );
         }
 
         private static ChatPlatformConfiguration Stored()

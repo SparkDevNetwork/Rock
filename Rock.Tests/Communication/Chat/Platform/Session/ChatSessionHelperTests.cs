@@ -27,6 +27,8 @@ using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Enums.Crm;
 using Rock.Model;
+using Rock.Tests.Communication.Chat.Platform.Events;
+using Rock.Tests.Shared.TestFramework;
 
 using static Rock.Tests.Communication.Chat.Platform.Session.ChatSessionFixture;
 
@@ -526,6 +528,59 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             var result = ChatSessionHelper.TryMintSyncToken( config );
 
             Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "gifs" ), "no person sends with a sync token, so it never carries the GIF switch" );
+        }
+
+        [TestMethod]
+        public void TryMintChurchToken_MissedEmailOn_CarriesMissedEmailAsAJsonBoolean()
+        {
+            // The platform answers the switch only for the JSON value true, so the signed bytes are read.
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var config = SigningConfig();
+                config.Configuration.IsMissedEmailEnabled = true;
+                config.Configuration.ChatPageGuid = ChatPageFixture.AddChatPage();
+
+                var payload = SignedPayload( ChatSessionHelper.TryMintChurchToken( Adult(), config, _rockContext ).ChurchToken );
+
+                Assert.AreEqual( JTokenType.Boolean, payload["missed_email"]?.Type, "a person token of a church whose missed chat emails go out says so as a JSON boolean" );
+                Assert.IsTrue( payload["missed_email"].Value<bool>() );
+            }
+        }
+
+        [TestMethod]
+        public void TryMintChurchToken_MissedEmailSwitchedOffOrWithNoChatPage_CarriesNoMissedEmail()
+        {
+            // The claim follows the one answer the job also reads, so a switch that is on with no
+            // page to link to, which sends nothing, never tells a person it does.
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var page = ChatPageFixture.AddChatPage();
+
+                var off = SigningConfig();
+                off.Configuration.IsMissedEmailEnabled = false;
+                off.Configuration.ChatPageGuid = page;
+
+                var noPage = SigningConfig();
+                noPage.Configuration.IsMissedEmailEnabled = true;
+
+                Assert.IsNull( SignedPayload( ChatSessionHelper.TryMintChurchToken( Adult(), off, _rockContext ).ChurchToken ).Property( "missed_email" ), "switched off" );
+                Assert.IsNull( SignedPayload( ChatSessionHelper.TryMintChurchToken( Adult(), noPage, _rockContext ).ChurchToken ).Property( "missed_email" ), "no chat page" );
+            }
+        }
+
+        [TestMethod]
+        public void TryMintSyncToken_MissedEmailOn_CarriesNoMissedEmail()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var config = SigningConfig();
+                config.Configuration.IsMissedEmailEnabled = true;
+                config.Configuration.ChatPageGuid = ChatPageFixture.AddChatPage();
+
+                var result = ChatSessionHelper.TryMintSyncToken( config );
+
+                Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "missed_email" ), "a sync token is no person's, so it never carries a person's switch" );
+            }
         }
 
         #endregion

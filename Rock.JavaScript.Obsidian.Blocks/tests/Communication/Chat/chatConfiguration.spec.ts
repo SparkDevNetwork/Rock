@@ -32,6 +32,9 @@ function bag(): Record<string, unknown> {
         profileCardLavaTemplate: "{{ Person | Groups }}",
         profileCardEnabledLavaCommands: [{ value: "RockEntity", text: "RockEntity" }],
         areGifsEnabled: true,
+        isMissedEmailEnabled: true,
+        chatPage: { page: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", text: "Chat" } },
+        missedEmailStatus: { heading: "Last run 9:41 AM:", message: "3 claimed: 3 sent.", isWarning: false },
         projectUrl: "https://example.supabase.co",
         publishableKey: "sb_publishable_test",
         tenantId: "11111111-1111-4111-8111-111111111111",
@@ -52,6 +55,36 @@ describe("chatConfiguration view model", () => {
         expect(form.profileCardLavaTemplate).toBe("{{ Person | Groups }}");
         expect(form.profileCardEnabledLavaCommands.map(item => item.value)).toEqual(["RockEntity"]);
         expect(form.areGifsEnabled).toBe(true);
+    });
+
+    it("shows the missed chat email switch and the chat page the box carried", () => {
+        const form = toFormModel({ ...bag(), isMissedEmailEnabled: false });
+
+        expect(form.isMissedEmailEnabled).toBe(false);
+        expect(form.chatPage?.page?.value).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+        expect(toFormModel({ ...bag(), chatPage: null }).chatPage).toBeNull();
+    });
+
+    // The server sends the switch as stored, on unless the church turned it off.
+    it("starts the missed chat email switch on where the box carried none", () => {
+        expect(toFormModel({ ...bag(), isMissedEmailEnabled: undefined }).isMissedEmailEnabled).toBe(true);
+    });
+
+    it("sends the missed chat email switch and the chat page as edited", () => {
+        const form = toFormModel(bag());
+        form.isMissedEmailEnabled = false;
+        form.chatPage = { page: { value: "ffffffff-ffff-4fff-8fff-ffffffffffff", text: "Chat Two" } };
+
+        const sent = toBag(form);
+
+        expect(sent.isMissedEmailEnabled).toBe(false);
+        expect(sent.chatPage?.page?.value).toBe("ffffffff-ffff-4fff-8fff-ffffffffffff");
+    });
+
+    // The status line is the server's, read only; it is shown from the box and never sent back.
+    it("keeps the missed chat email status out of the form and the save", () => {
+        expect((toFormModel(bag()) as Record<string, unknown>).missedEmailStatus).toBeUndefined();
+        expect((toBag(toFormModel(bag())) as Record<string, unknown>).missedEmailStatus).toBeUndefined();
     });
 
     it("starts a church that never chose with GIFs off", () => {
@@ -107,7 +140,9 @@ describe("chatConfiguration view model", () => {
             "areChatProfilesVisible",
             "areGifsEnabled",
             "chatBadgeDataViews",
+            "chatPage",
             "directMessageAccessDataView",
+            "isMissedEmailEnabled",
             "isOpenDirectMessagingAllowed",
             "minimumAge",
             "profileCardEnabledLavaCommands",
@@ -144,6 +179,9 @@ describe("chatConfiguration unsaved edits", () => {
             form => { form.chatBadgeDataViews = [...form.chatBadgeDataViews, { value: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", text: "Elders" }]; },
             form => { form.profileCardLavaTemplate = ""; },
             form => { form.areGifsEnabled = false; },
+            form => { form.isMissedEmailEnabled = false; },
+            form => { form.chatPage = null; },
+            form => { form.chatPage = { page: { value: "ffffffff-ffff-4fff-8fff-ffffffffffff", text: "Chat Two" } }; },
             form => { form.profileCardEnabledLavaCommands = [...form.profileCardEnabledLavaCommands, { value: "Sql", text: "Sql" }]; }
         ];
 
@@ -170,6 +208,11 @@ describe("chatConfiguration unsaved edits", () => {
         form.directMessageAccessDataView = { value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", text: "" };
 
         expect(hasUnsavedChanges(form, toFormModel(bag()))).toBe(false);
+
+        const page = toFormModel(bag());
+        page.chatPage = { page: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", text: "" } };
+
+        expect(hasUnsavedChanges(page, toFormModel(bag()))).toBe(false);
     });
 });
 

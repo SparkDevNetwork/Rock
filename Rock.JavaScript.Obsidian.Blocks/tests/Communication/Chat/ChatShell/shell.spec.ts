@@ -4179,6 +4179,25 @@ describe("settings", () => {
         expect(h.shell.state.isStatusShown).toBe(false);
     });
 
+    test("the church's missed chat email switch shows on the page as each exchange says it, so Chat settings greys her own while it is off", async () => {
+        const h = build();
+        h.exchangeSettings.value = { limits: platformLimits, flags: { missed_email: true } };
+        h.bootstrap.value = { channels: [], me: { unread_mentions: [] } };
+        expect(h.shell.state.isChurchEmailOn).toBe(false);
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        expect(h.shell.state.isChurchEmailOn).toBe(true);
+
+        h.exchangeSettings.value = { limits: platformLimits, flags: { missed_email: false } };
+        personal(h, "session.recheck", {});
+        await settle();
+        await settle();
+        expect(h.shell.state.isChurchEmailOn).toBe(false);
+    });
+
     // The sidebar's foot has two shapes, the face that sets a status or none, so a reload draws
     // the one the person's last load ended on from the first paint, rather than moving when the
     // platform answers; a sign-out since forgets it.

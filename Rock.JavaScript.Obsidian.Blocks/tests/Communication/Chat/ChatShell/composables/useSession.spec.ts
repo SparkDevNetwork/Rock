@@ -527,8 +527,8 @@ describe("settings from the token exchange", () => {
             // no list takes no files
             attachment_types: []
         },
-        // GIFs, typing and online status are off unless the platform says the church has them on
-        flags: { gifs: false, typing: false, online: false },
+        // GIFs, typing, online status and missed chat emails are off unless the platform says the church has them on
+        flags: { gifs: false, typing: false, online: false, missed_email: false },
         push: { web: null, vapid_key: null, prompt: "after_send" }
     };
 
@@ -580,7 +580,16 @@ describe("settings from the token exchange", () => {
         expect(readSettings({ flags: { gifs: "true" } }).flags.gifs).toBe(false);
         expect(readSettings({ flags: { gifs: 1 } }).flags.gifs).toBe(false);
         expect(readSettings({ flags: {} }).flags.gifs).toBe(false);
-        expect(readSettings({ flags: { gifs: true, other: "kept" } }).flags).toEqual({ gifs: true, typing: false, online: false, other: "kept" });
+        expect(readSettings({ flags: { gifs: true, other: "kept" } }).flags).toEqual({ gifs: true, typing: false, online: false, missed_email: false, other: "kept" });
+    });
+
+    // The platform answers the church's missed chat email switch, which Rock signs, only as the JSON
+    // value true; anything else, an older Rock's silence included, reads as off and greys her switch.
+    test("missed chat emails are on only when the platform's flag is the boolean true", () => {
+        expect(readSettings({ flags: { missed_email: true } }).flags.missed_email).toBe(true);
+        expect(readSettings({ flags: { missed_email: "true" } }).flags.missed_email).toBe(false);
+        expect(readSettings({ flags: { missed_email: 1 } }).flags.missed_email).toBe(false);
+        expect(readSettings({ flags: {} }).flags.missed_email).toBe(false);
     });
 
     test("the first wait and the minimum show are read as sent, else 0.7 and 1 second, and no setting says whether a stop is taken", () => {

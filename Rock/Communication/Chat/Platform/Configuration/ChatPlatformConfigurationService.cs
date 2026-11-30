@@ -18,6 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Rock.Communication.Chat.Platform.Events;
+using Rock.Model;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
@@ -86,7 +88,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// from a screen opened before chat was enabled cannot undo the enabling.
         /// </summary>
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration )
+        /// <param name="isMissedEmailSwitchKept">Whether the stored missed chat email switch is kept rather than taken from <paramref name="configuration"/>.</param>
+        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailSwitchKept = false )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
 
@@ -238,6 +241,19 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     AreGifsEnabled = sent.AreGifsEnabled
                 }
             };
+        }
+
+        /// <summary>
+        /// The line the Chat Configuration block shows under the missed chat email's settings:
+        /// why no email is sent, or what the job last did.
+        /// </summary>
+        /// <param name="state">Whether missed chat emails go out, and if not, why.</param>
+        /// <param name="job">The Chat Platform Events job, or null where it is missing.</param>
+        /// <param name="now">The organization's time now, which says whether the last run was today.</param>
+        /// <returns>The line.</returns>
+        public static ChatMissedEmailStatusBag ToMissedEmailStatus( ChatPlatformEventHelper.MissedEmailState state, ServiceJob job, DateTime now )
+        {
+            return null;
         }
 
         /// <summary>

@@ -177,6 +177,75 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             }
         }
 
+        [TestMethod]
+        public void Read_SettingsStoredBeforeTheMissedEmailSwitch_ReadItOn()
+        {
+            // Every church that upgrades holds settings written before the switch existed, so its
+            // absence must read as on, the default the church turns off.
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{\"AreGifsEnabled\":true,\"MinimumAge\":13}" );
+                RockCache.ClearAllCachedItems( false );
+
+                var read = ChatPlatformConfigurationService.Read();
+
+                Assert.IsTrue( read.AreGifsEnabled, "the stored settings were read" );
+                Assert.IsTrue( read.IsMissedEmailEnabled, "an absent switch reads on" );
+                Assert.IsNull( read.ChatPageGuid );
+            }
+        }
+
+        [TestMethod]
+        public void Read_WhenNothingWasEverSaved_HasMissedEmailsOnAndNoChatPage()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+
+                var read = ChatPlatformConfigurationService.Read();
+
+                Assert.IsTrue( read.IsMissedEmailEnabled );
+                Assert.IsNull( read.ChatPageGuid );
+            }
+        }
+
+        [TestMethod]
+        public void SaveChurchSettings_StoresTheMissedEmailSwitchAndTheChatPage()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var chatPage = Guid.NewGuid();
+
+                SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = false, ChatPageGuid = chatPage } );
+
+                var read = ChatPlatformConfigurationService.Read();
+                Assert.IsFalse( read.IsMissedEmailEnabled );
+                Assert.AreEqual( chatPage, read.ChatPageGuid );
+            }
+        }
+
+        [TestMethod]
+        public void SaveChurchSettings_WhenTheScreenSentNoSwitch_KeepsTheStoredOne()
+        {
+            // A screen opened before the upgrade sends no switch; its save must not turn emails off,
+            // nor back on once the church turned them off.
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                SeedStored( new ChatPlatformConfiguration { IsMissedEmailEnabled = false } );
+                var chatPage = Guid.NewGuid();
+
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = chatPage }, isMissedEmailSwitchKept: true );
+                RockCache.ClearAllCachedItems( false );
+
+                var read = ChatPlatformConfigurationService.Read();
+                Assert.IsFalse( read.IsMissedEmailEnabled, "the stored switch was overwritten" );
+                Assert.AreEqual( chatPage, read.ChatPageGuid, "the rest of the church half was still saved" );
+            }
+        }
+
         #endregion Round trip
 
         #region Who owns which field

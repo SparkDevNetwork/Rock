@@ -602,32 +602,185 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 1, shortPage.Platform.Claims.Count, "a short page means nothing more is waiting" );
         }
 
+        #endregion When an event is acknowledged
+
+        #region While missed chat emails are off
+
+        /// <summary>
+        /// Off, Rock claims and acknowledges what the platform holds without reading it, so turning
+        /// emails back on never sends something stale. Nothing is built and nothing is logged.
+        /// </summary>
         [TestMethod]
-        public void Run_WithTheTemplateInactive_ClaimsNothing()
+        public void Run_WhileOff_AcknowledgesEveryEventUnreadAndSendsNothing()
+        {
+            var world = new World { ReadChatPageUrl = () => null };
+            var readable = Guid.NewGuid();
+            var unreadable = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim(
+                Event( readable, Payload( Pair( messages: 1 ) ) ),
+                Event( unreadable, new JObject { ["not"] = "a missed email" } ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.IsFalse( world.Steps.Contains( "send" ), "an email was attempted while off" );
+            CollectionAssert.AreEquivalent( new[] { readable.ToString(), unreadable.ToString() }, world.Platform.AckedIds(), "every claimed event is acknowledged, read or not" );
+            Assert.AreEqual( 2, report.Claimed );
+            Assert.AreEqual( 2, report.Dropped );
+            Assert.AreEqual( 0, report.NotSent, "an event dropped unread is not one Rock read and refused" );
+            Assert.IsFalse( report.IsFailure, "a church that turned emails off needs nobody's attention" );
+            Assert.AreEqual( "Missed chat emails are off; 2 were dropped unsent.", report.Describe() );
+            Assert.AreEqual( 0, ( ( RecordingLogger ) world.Logger ).Lines.Count, "the drain logged something" );
+        }
+
+        [TestMethod]
+        public void Run_WhileOff_DrainsUpToFourFullPages()
+        {
+            var world = new World { ReadChatPageUrl = () => null };
+            var full = Claim( Enumerable.Range( 0, PlatformClient.MaximumClaim ).Select( _ => Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ).ToArray() );
+            world.Platform.ClaimsInTurn( full, full, full, full, full );
+
+            var report = world.Run();
+
+            Assert.AreEqual( ChatPlatformEventHelper.PagesPerRun, world.Platform.Claims.Count );
+            Assert.AreEqual( ChatPlatformEventHelper.PagesPerRun * PlatformClient.MaximumClaim, report.Dropped );
+            Assert.AreEqual( 0, world.Sent.Count );
+        }
+
+        /// <summary>
+        /// The switch is read again before each page's claim, so an off saved during a run stops
+        /// that run's later pages.
+        /// </summary>
+        [TestMethod]
+        public void Run_TurnedOffBetweenPages_DropsTheLaterPagesUnsent()
+        {
+            var reads = 0;
+            var world = new World { ReadChatPageUrl = () => ++reads == 1 ? ChatPage : null };
+            var firstPage = Enumerable.Range( 0, PlatformClient.MaximumClaim ).Select( _ => Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ).ToArray();
+            var late = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( firstPage ), Claim( Event( late, Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 2, world.Platform.Claims.Count );
+            Assert.AreEqual( PlatformClient.MaximumClaim, world.Sent.Count, "the first page, claimed while on, is sent" );
+            Assert.AreEqual( 1, report.Dropped, "the second page, claimed after the switch went off, is not" );
+            CollectionAssert.Contains( world.Platform.AckedIds(), late.ToString() );
+            StringAssert.EndsWith( report.Describe(), "Then missed chat emails were turned off; 1 was dropped unsent." );
+        }
+
+        /// <summary>
+        /// An inactive template is one more way the church turns these emails off, so its events
+        /// drain as they do while off; the job warns, since the person's switch cannot see it.
+        /// </summary>
+        [TestMethod]
+        public void Run_WithTheTemplateInactive_DropsUnsentAndWarns()
         {
             var world = new World();
             world.Template.IsActive = false;
-            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+            var eventId = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
 
             var report = world.Run();
 
-            Assert.AreEqual( 0, world.Platform.Claims.Count );
-            Assert.IsFalse( report.IsFailure );
+            Assert.AreEqual( 0, world.Sent.Count );
+            CollectionAssert.AreEqual( new[] { eventId.ToString() }, world.Platform.AckedIds() );
+            Assert.AreEqual( 1, report.Dropped );
+            Assert.IsTrue( report.IsFailure );
+            Assert.AreEqual( "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 1 was dropped unsent.", report.Describe() );
         }
 
         [TestMethod]
-        public void Run_WithTheTemplateMissing_ClaimsNothingAndSaysSo()
+        public void Run_WithTheTemplateMissing_DropsUnsentAndWarns()
         {
             var world = new World();
             world.RockContext.Set<SystemCommunication>().Remove( world.Template );
+            var eventId = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) ) );
 
             var report = world.Run();
 
-            Assert.AreEqual( 0, world.Platform.Claims.Count );
+            Assert.AreEqual( 0, world.Sent.Count );
+            CollectionAssert.AreEqual( new[] { eventId.ToString() }, world.Platform.AckedIds() );
             Assert.IsTrue( report.IsFailure );
+            StringAssert.StartsWith( report.Describe(), "The Chat Missed Messages system communication is missing." );
         }
 
-        #endregion When an event is acknowledged
+        [TestMethod]
+        public void TheJob_HasNoChatPageOfItsOwn()
+        {
+            // The chat page moved to Chat Configuration, beside the switch it decides with.
+            var fields = typeof( Rock.Jobs.ChatPlatformEvents ).GetCustomAttributes( typeof( Rock.Attribute.FieldAttribute ), true );
+
+            Assert.AreEqual( 0, fields.Length );
+        }
+
+        #endregion While missed chat emails are off
+
+        #region Whether missed chat emails go out
+
+        [TestMethod]
+        public void MissedEmailSwitch_OnWithAPageAndAPublicAddress_IsOnAndLinksToThePage()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var configuration = new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = ChatPageFixture.AddChatPage() };
+
+                var read = ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration );
+
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.On, read.State );
+                Assert.AreEqual( $"https://church.example.org/page/{ChatPageFixture.ChatPageId}", read.ChatPageUrl );
+                Assert.IsTrue( ChatPlatformEventHelper.IsMissedEmailOn( configuration ) );
+            }
+        }
+
+        [TestMethod]
+        public void MissedEmailSwitch_TurnedOff_IsOffWhateverElseIsSet()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var configuration = new ChatPlatformConfiguration { IsMissedEmailEnabled = false, ChatPageGuid = ChatPageFixture.AddChatPage() };
+
+                var read = ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration );
+
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.SwitchedOff, read.State );
+                Assert.IsNull( read.ChatPageUrl );
+                Assert.IsFalse( ChatPlatformEventHelper.IsMissedEmailOn( configuration ) );
+            }
+        }
+
+        [TestMethod]
+        public void MissedEmailSwitch_WithNoPageOrOneDeleted_IsOff()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                ChatPageFixture.AddChatPage();
+                var noPage = new ChatPlatformConfiguration { IsMissedEmailEnabled = true };
+                var deleted = new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = Guid.NewGuid() };
+
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.NoChatPage, ChatPlatformEventHelper.ReadMissedEmailSwitch( noPage ).State );
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.NoChatPage, ChatPlatformEventHelper.ReadMissedEmailSwitch( deleted ).State );
+                Assert.IsFalse( ChatPlatformEventHelper.IsMissedEmailOn( noPage ) );
+                Assert.IsFalse( ChatPlatformEventHelper.IsMissedEmailOn( deleted ) );
+            }
+        }
+
+        [TestMethod]
+        public void MissedEmailSwitch_WithNoPublicAddress_IsOff()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var configuration = new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = ChatPageFixture.AddChatPage( publicApplicationRoot: " " ) };
+
+                var read = ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration );
+
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.NoPublicAddress, read.State );
+                Assert.IsNull( read.ChatPageUrl );
+                Assert.IsFalse( ChatPlatformEventHelper.IsMissedEmailOn( configuration ) );
+            }
+        }
+
+        #endregion Whether missed chat emails go out
 
         #region What is logged
 
@@ -657,6 +810,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             lostAck.Platform.AckFails = true;
             lostAck.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Channel( root: null ) ) ) ) );
             lostAck.Run();
+
+            var drained = new World { Logger = logger, ReadChatPageUrl = () => null };
+            drained.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+            drained.Run();
 
             Assert.IsTrue( logger.Lines.Count >= 4, "a run that refused, failed or left an event logged nothing" );
 
@@ -845,6 +1002,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public ILogger Logger { get; set; } = new RecordingLogger();
 
+            /// <summary>
+            /// The chat page's address as the switch reads it before each page's claim; null while
+            /// missed chat emails are off.
+            /// </summary>
+            public Func<string> ReadChatPageUrl { get; set; } = () => ChatPage;
+
             public string OrganizationEmail { get; set; } = "office@church.example.org";
 
             public List<string> SafeSenderDomains { get; } = new List<string> { "church.example.org" };
@@ -865,7 +1028,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 {
                     return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
                     {
-                        ChatPageUrl = ChatPage,
+                        ReadChatPageUrl = ReadChatPageUrl,
                         TimeZone = Phoenix,
                         OrganizationEmail = OrganizationEmail,
                         SafeSenderDomains = SafeSenderDomains,

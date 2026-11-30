@@ -16,6 +16,7 @@
 //
 using System.Collections.Generic;
 
+using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
@@ -68,6 +69,25 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// Gets or sets whether people may search for and send GIFs.
         /// </summary>
         public bool AreGifsEnabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a person away from chat is emailed the mentions and direct
+        /// messages they missed. Null keeps the stored value, so a screen opened before this
+        /// setting existed cannot save it off.
+        /// </summary>
+        public bool? IsMissedEmailEnabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets the page that holds the chat block, which every link in a missed
+        /// chat email opens.
+        /// </summary>
+        public PageRouteValueBag ChatPage { get; set; }
+
+        /// <summary>
+        /// Gets or sets what the missed chat email's job last did, or why no email is sent.
+        /// Shown here read only, and never taken back from here.
+        /// </summary>
+        public ChatMissedEmailStatusBag MissedEmailStatus { get; set; }
 
         /// <summary>
         /// Gets or sets the chat project this church talks to. Issued when chat was

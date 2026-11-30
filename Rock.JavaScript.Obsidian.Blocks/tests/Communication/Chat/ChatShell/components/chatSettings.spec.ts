@@ -1033,6 +1033,73 @@ describe("the Notifications group", () => {
         expect(w.emitted("notify")).toEqual([["missed_email", false]]);
     });
 
+    // The church's switch and online status reach the dialog as the platform answered them. While
+    // either is off no email can go, so her switch is greyed with the reason as its line, still
+    // showing her own choice, which nothing here writes.
+    describe("while no email can go", () => {
+        /** The email row's line, as a screen reader hears it through the switch. */
+        function emailLine(w: VueWrapper): string {
+            const ids = switchOf(w, "missed_email").attributes("aria-describedby")?.split(" ") ?? [];
+            return ids.map(id => plain(document.getElementById(id)?.textContent ?? "")).join(" ");
+        }
+
+        test.each([
+            [{ isChurchEmailOn: false, isOnlineStatusOn: true }, "Chat emails are off for your church"],
+            [{ isChurchEmailOn: true, isOnlineStatusOn: false }, "Your church has online status off"],
+            // the church's own off says more than online status does, so it wins
+            [{ isChurchEmailOn: false, isOnlineStatusOn: false }, "Chat emails are off for your church"]
+        ])("%o greys the switch and says why", (flags, line) => {
+            const w = mountSettings({ notify, ...flags });
+
+            const sw = switchOf(w, "missed_email");
+            expect(sw.attributes("aria-disabled")).toBe("true");
+            expect(sw.attributes("aria-checked")).toBe("true");
+            expect(emailLine(w)).toBe(line);
+            expect(w.get("[data-testid='switch-missed_email']").classes()).toContain("is-disabled");
+        });
+
+        test("still shows her choice when it is off", () => {
+            const w = mountSettings({ notify: { ...notify, missed_email: false }, isChurchEmailOn: false });
+
+            expect(switchOf(w, "missed_email").attributes("aria-checked")).toBe("false");
+        });
+
+        test("a press on the switch or its words changes nothing", async () => {
+            const w = mountSettings({ notify, isChurchEmailOn: false });
+
+            await switchOf(w, "missed_email").trigger("click");
+            await w.get("[data-testid='switch-missed_email']").trigger("click");
+
+            expect(w.emitted("notify")).toBeUndefined();
+        });
+
+        test("with both on, the switch is live and keeps its own line", async () => {
+            const w = mountSettings({ notify, isChurchEmailOn: true, isOnlineStatusOn: true });
+
+            expect(switchOf(w, "missed_email").attributes("aria-disabled")).toBeUndefined();
+            expect(emailLine(w)).toBe("Mentions and direct messages you missed");
+            expect(w.get("[data-testid='switch-missed_email']").classes()).not.toContain("is-disabled");
+
+            await w.get("[data-testid='switch-missed_email']").trigger("click");
+            expect(w.emitted("notify")).toEqual([["missed_email", false]]);
+        });
+
+        test("only the email switch is greyed", () => {
+            const w = mountSettings({ notify, isChurchEmailOn: false, isOnlineStatusOn: false });
+
+            for (const key of ["profile_details", "open_dm", "reaction_push"]) {
+                expect(switchOf(w, key).attributes("aria-disabled")).toBeUndefined();
+            }
+        });
+
+        test("a greyed row keeps a plain cursor, as its switch does", () => {
+            const style = styleOf("settingSwitch.partial.obs");
+
+            expect(ruleOf(style, ".chat-set-row")).toMatch(/cursor:\s*pointer/);
+            expect(ruleOf(style, ".chat-set-row.is-disabled")).toMatch(/cursor:\s*default/);
+        });
+    });
+
     test("Channels chooses her default on the shared segmented control, its caption saying what it means", async () => {
         const w = mountSettings({ notify });
 

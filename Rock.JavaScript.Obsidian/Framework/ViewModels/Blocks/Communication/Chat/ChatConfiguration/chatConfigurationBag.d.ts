@@ -20,6 +20,8 @@
 // limitations under the License.
 // </copyright>
 //
+import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
+import { PageRouteValueBag } from "@Obsidian/ViewModels/Rest/Controls/pageRouteValueBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
 /** The church's chat settings as the configuration screen sees them. */
@@ -53,6 +55,18 @@ export type ChatConfigurationBag = {
 
     /** Gets or sets whether people may search for and send GIFs. */
     areGifsEnabled: boolean;
+
+    /**
+     * Gets or sets whether a person away from chat is emailed the mentions and direct
+     * messages they missed. Null keeps the stored value.
+     */
+    isMissedEmailEnabled?: boolean | null;
+
+    /** Gets or sets the page that holds the chat block, which every link in a missed chat email opens. */
+    chatPage?: PageRouteValueBag | null;
+
+    /** Gets or sets what the missed chat email's job last did, or why no email is sent. Read only. */
+    missedEmailStatus?: ChatMissedEmailStatusBag | null;
 
     /** Gets or sets the chat project this church talks to. Read only. */
     projectUrl?: string | null;
