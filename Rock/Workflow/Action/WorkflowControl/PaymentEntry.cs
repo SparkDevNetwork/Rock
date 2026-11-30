@@ -621,6 +621,48 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// Resolves the campus to use for the transaction from the campus
+        /// posted by the component. Only a campus the form offered or the
+        /// payer's own primary campus is accepted.
+        /// </summary>
+        /// <param name="configuration">The workflow action configuration.</param>
+        /// <param name="postedCampusGuid">The campus unique identifier posted by the component.</param>
+        /// <param name="campusGuid">On return, the campus unique identifier to use for the transaction.</param>
+        /// <returns><c>true</c> if the posted campus is allowed; otherwise <c>false</c>.</returns>
+        private static bool TryResolveCampusGuid( PaymentConfiguration configuration, Guid? postedCampusGuid, out Guid? campusGuid )
+        {
+            /*
+                11/30/26 - MSE
+
+                The campus picks the child account the gift is booked to, so
+                only a campus the form could have sent is accepted: one from the
+                offered list or the payer's primary campus, which the form
+                pre-selects. With the picker hidden the form only ever sends
+                the primary campus, so that is used.
+
+                Reason: The posted campus decides which account receives the gift.
+            */
+            var primaryCampusGuid = configuration.AuthorizedPersonAlias?.Person?.PrimaryCampus?.Guid;
+
+            if ( !configuration.ShowCampusPicker )
+            {
+                campusGuid = primaryCampusGuid;
+                return true;
+            }
+
+            if ( !postedCampusGuid.HasValue
+                || postedCampusGuid == primaryCampusGuid
+                || configuration.Campuses.Any( c => c.Value.AsGuidOrNull() == postedCampusGuid ) )
+            {
+                campusGuid = postedCampusGuid;
+                return true;
+            }
+
+            campusGuid = null;
+            return false;
+        }
+
+        /// <summary>
         /// Charges the payment using the provided payment data, creates the
         /// <see cref="FinancialTransaction"/> record in the database and then
         /// saves the payment method as a new saved account if requested.
@@ -994,10 +1036,17 @@ namespace Rock.Workflow.Action
                 return CreateErrorResult( "Please enter an amount greater than zero." );
             }
 
+            var postedCampusGuid = componentData.GetValueOrNull( ComponentDataKey.Campus ).AsGuidOrNull();
+
+            if ( !TryResolveCampusGuid( configuration, postedCampusGuid, out var campusGuid ) )
+            {
+                return CreateErrorResult( "Please select a valid campus." );
+            }
+
             var paymentData = new PaymentData
             {
                 Amount = amount,
-                CampusGuid = componentData.GetValueOrNull( ComponentDataKey.Campus ).AsGuidOrNull(),
+                CampusGuid = campusGuid,
                 SaveAccount = componentData.GetValueOrNull( ComponentDataKey.SaveAccount ).AsBoolean(),
                 SaveAccountName = componentData.GetValueOrNull( ComponentDataKey.SaveAccountName ),
                 Token = componentData.GetValueOrNull( ComponentDataKey.Token ),
