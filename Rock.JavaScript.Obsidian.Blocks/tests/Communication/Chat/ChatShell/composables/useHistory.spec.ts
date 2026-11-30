@@ -770,9 +770,14 @@ describe("catching up when fetches fail or are overtaken", () => {
         };
     }
 
+    /**
+     * Lets every answer given land, and what each asks in turn. A next tick runs only once every
+     * pending promise has run, so each turn waits on no real timer, which would wait for the
+     * system clock's next tick, about 15 ms on Windows and longer on a busy machine.
+     */
     async function settle(): Promise<void> {
         for (let i = 0; i < 20; i++) {
-            await new Promise(r => setTimeout(r, 0));
+            await new Promise(r => process.nextTick(r));
         }
     }
 
@@ -2087,10 +2092,14 @@ describe("a block, as what is held is masked where it is written", () => {
         return timelines.state(channelId).messages.filter(m => m.blocked || m.quoted?.blocked).map(m => m.id);
     }
 
-    /** Lets every answer given land, through waits of any length the timelines chain. */
+    /**
+     * Lets every answer given land, through waits of any length the timelines chain. Each turn
+     * waits on a next tick, which runs once every pending promise has, rather than on a real timer,
+     * which waits for the system clock's next tick and longer on a busy machine.
+     */
     async function flush(): Promise<void> {
         for (let i = 0; i < 20; i++) {
-            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => process.nextTick(resolve));
         }
     }
 

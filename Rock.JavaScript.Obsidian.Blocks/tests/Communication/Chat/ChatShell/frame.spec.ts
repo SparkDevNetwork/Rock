@@ -1329,6 +1329,14 @@ describe("the phone's Back, one screen at a time", () => {
         await settle();
 
         expect(w.get("[data-testid='chat-frame']").classes()).toContain("is-pane-motion-on");
+
+        // The swipe's popstate moved no entry, so this Back lands on the conversation's older
+        // entry and goes back once more to the list's: two trips, each waited for, so neither
+        // lands in the next test's page after its history is reset.
+        await historyMoved();
+        await historyMoved();
+        expect(paneOf(w)).toBe("list");
+        expect(depthNow()).toBe(0);
     });
 
     test("off a phone, nothing is pushed", async () => {

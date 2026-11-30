@@ -14,7 +14,8 @@ for (const key of Object.keys(paths)) {
 /** @type {import('ts-jest/dist/types').TsJestCompileOptions} */
 module.exports = {
     preset: "ts-jest",
-    testEnvironment: "jsdom",
+    // jsdom, with a fake clock whose async advance does not wait on the real clock; see the file.
+    testEnvironment: "<rootDir>/tests/environment.js",
     testEnvironmentOptions: {
         customExportConditions: ["node", "node-addons"]
     },
