@@ -45,7 +45,7 @@
     import { LearningCourseDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningCourseDetail/learningCourseDetailOptionsBag";
     import TabbedContent from "@Obsidian/Controls/tabbedContent.obs";
     import { RequirementTypeDescription } from "@Obsidian/Enums/Lms/requirementType";
-    import { pluralize } from "@Obsidian/Utility/stringUtils";
+    import { escapeHtml, pluralize } from "@Obsidian/Utility/stringUtils";
     import { asYesNoOrNull } from "@Obsidian/Utility/booleanUtils";
     import { ConfigurationMode } from "@Obsidian/Enums/Lms/configurationMode";
     import Billboard from "@Obsidian/Controls/billboard.obs";
@@ -151,8 +151,8 @@
         // Create a function for constructing the html that will represent a single requirement.
         const requirementHtml = (r: LearningCourseRequirementBag): string => {
             const updatedUrl = window.location.href.replace(r.learningCourseIdKey ?? "", r.requiredLearningCourseIdKey ?? "");
-            const courseCodeElement = r.requiredLearningCourseCode ? ` <span class="text-muted text-sm">${r.requiredLearningCourseCode}</span>` : "";
-            return `<li><a target="_blank" href="${updatedUrl}">${r.requiredLearningCourseName}</a>${courseCodeElement}</li>`;
+            const courseCodeElement = r.requiredLearningCourseCode ? ` <span class="text-muted text-sm">${escapeHtml(r.requiredLearningCourseCode)}</span>` : "";
+            return `<li><a target="_blank" href="${escapeHtml(updatedUrl)}">${escapeHtml(r.requiredLearningCourseName ?? "")}</a>${courseCodeElement}</li>`;
         };
 
         // Get a distinct list of requirement types and build a section for each.
