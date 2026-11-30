@@ -31,6 +31,8 @@ using Rock.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
+using Rock.Web;
+using Rock.Web.Cache;
 
 using ClaimedEvents = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.ClaimedEvents;
 using PlatformClient = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.PlatformClient;
@@ -70,8 +72,8 @@ namespace Rock.Communication.Chat.Platform.Events
 
         /// <summary>
         /// How many pages one run claims at most. Four pages of the platform's largest claim is
-        /// two hundred events a minute, far past one church's missed emails at its hourly cap of
-        /// five hundred, so a backlog clears in a few runs. An estimate.
+        /// two hundred events a minute, far past the missed emails of any church we know of, so a
+        /// backlog clears in a few runs. An estimate.
         /// </summary>
         internal const int PagesPerRun = 4;
 
@@ -206,6 +208,11 @@ namespace Rock.Communication.Chat.Platform.Events
             public int Dropped { get; set; }
 
             /// <summary>
+            /// Whether any page of the run found missed chat emails off and drained what it claimed.
+            /// </summary>
+            public bool WereEmailsOff { get; set; }
+
+            /// <summary>
             /// Why the run stopped short or did nothing, or null.
             /// </summary>
             public string Problem { get; set; }
@@ -231,7 +238,25 @@ namespace Rock.Communication.Chat.Platform.Events
                     Unhandled,
                     Failed );
 
-                return Problem == null ? counts : Problem + " " + counts;
+                // Off, the run reads nothing it claims, so its counts would all be zero but one.
+                var dropped = string.Format( CultureInfo.InvariantCulture, "{0} {1} dropped unsent.", Dropped, Dropped == 1 ? "was" : "were" );
+                var handled = Sent + NotSent + Repeated + Unhandled + Failed;
+                var body = !WereEmailsOff
+                    ? counts
+                    : handled == 0
+                        ? "Missed chat emails are off; " + dropped
+                        : counts + " Then missed chat emails were turned off; " + dropped;
+
+                return Problem == null ? body : Problem + " " + body;
+            }
+
+            /// <summary>
+            /// Adds a reason the run stopped short or did nothing, after any already given.
+            /// </summary>
+            /// <param name="problem">One sentence.</param>
+            public void AddProblem( string problem )
+            {
+                Problem = Problem == null ? problem : Problem + " " + problem;
             }
         }
 
@@ -545,9 +570,14 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <returns>True when they go out.</returns>
+        /// <remarks>
+        /// The one answer, read by the job before each page's claim and by every person token's
+        /// signing, so a person's switch is never live while the job would send nothing. Cached
+        /// reads only: the token is signed every few minutes for every person in chat.
+        /// </remarks>
         internal static bool IsMissedEmailOn( ChatPlatformConfiguration configuration )
         {
-            return false;
+            return ReadMissedEmailSwitch( configuration ).State == MissedEmailState.On;
         }
 
         /// <summary>
@@ -557,7 +587,28 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <returns>The state, and the address, which is null unless they go out.</returns>
         internal static (MissedEmailState State, string ChatPageUrl) ReadMissedEmailSwitch( ChatPlatformConfiguration configuration )
         {
-            return (MissedEmailState.SwitchedOff, null);
+            if ( configuration == null || !configuration.IsMissedEmailEnabled )
+            {
+                return (MissedEmailState.SwitchedOff, null);
+            }
+
+            // A page chosen and since deleted is no page: every link would lead nowhere.
+            var page = configuration.ChatPageGuid.HasValue ? PageCache.Get( configuration.ChatPageGuid.Value ) : null;
+            if ( page == null )
+            {
+                return (MissedEmailState.NoChatPage, null);
+            }
+
+            // An email is read away from Rock, so its links need Rock's public address.
+            var publicApplicationRoot = GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" );
+            if ( publicApplicationRoot.IsNullOrWhiteSpace() )
+            {
+                return (MissedEmailState.NoPublicAddress, null);
+            }
+
+            var url = publicApplicationRoot.Trim().TrimEnd( '/' ) + "/" + new PageReference( page.Id ).BuildUrl().TrimStart( '/' );
+
+            return (MissedEmailState.On, url);
         }
 
         /// <summary>
@@ -575,29 +626,32 @@ namespace Rock.Communication.Chat.Platform.Events
             var templateGuid = Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
             var template = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == templateGuid );
 
-            if ( template == null )
-            {
-                report.Problem = "Nothing was claimed. The Chat Missed Messages system communication is missing, so no missed chat email can be sent.";
-                report.IsFailure = true;
-                return report;
-            }
+            // A template missing or inactive sends nothing, as the switch off does, so its events
+            // drain the same way. It warns every run, since a person's switch cannot see it and
+            // still says the emails are on.
+            var templateProblem = template == null
+                ? "The Chat Missed Messages system communication is missing."
+                : template.IsActive != true
+                    ? "The Chat Missed Messages system communication is inactive."
+                    : null;
 
-            // The church turns these emails off by making the template inactive. Its events are then
-            // not claimed at all, and the platform drops them when they pass their life.
-            if ( template.IsActive != true )
+            if ( templateProblem != null )
             {
-                report.Problem = "Nothing was claimed. The Chat Missed Messages system communication is inactive, so missed chat emails are off.";
-                return report;
+                report.AddProblem( templateProblem );
+                report.IsFailure = true;
             }
 
             var kinds = new[] { MissedMessagesKind };
             var seenThisRun = new HashSet<Guid>();
-            var chatPageUrl = options.ReadChatPageUrl();
 
             ForgetOldHandledIds( options.Clock() );
 
             for ( var page = 0; page < PagesPerRun; page++ )
             {
+                // Read before each page's claim, so an off saved during a run stops its later pages:
+                // nothing claimed while off is emailed.
+                var chatPageUrl = templateProblem == null ? options.ReadChatPageUrl() : null;
+
                 ClaimedEvents claimed;
                 using ( var timeout = new CancellationTokenSource( CallTimeout ) )
                 {
@@ -606,12 +660,33 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 if ( claimed.Failure != null )
                 {
-                    report.Problem = "The claim failed: " + claimed.Failure + ".";
+                    report.AddProblem( "The claim failed: " + claimed.Failure + "." );
                     report.IsFailure = true;
                     break;
                 }
 
                 report.Claimed += claimed.Events.Count;
+
+                // Off, what the platform holds is acknowledged by its id alone: neither read nor
+                // logged, so turning the emails back on later never sends what waited meanwhile.
+                if ( chatPageUrl == null )
+                {
+                    report.WereEmailsOff = true;
+
+                    if ( !Acknowledge( client, claimed.Events.Select( e => e.EventId ).ToList(), report, options ) )
+                    {
+                        break;
+                    }
+
+                    report.Dropped += claimed.Events.Count;
+
+                    if ( claimed.Events.Count < PlatformClient.MaximumClaim )
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
 
                 var done = new List<Guid>();
 
@@ -653,17 +728,8 @@ namespace Rock.Communication.Chat.Platform.Events
                     done.Add( platformEvent.EventId );
                 }
 
-                string ackFailure;
-                using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+                if ( !Acknowledge( client, done, report, options ) )
                 {
-                    ackFailure = client.AckEventsAsync( done, timeout.Token ).GetAwaiter().GetResult();
-                }
-
-                if ( ackFailure != null )
-                {
-                    options.Logger.LogWarning( "Chat events were handled but not acknowledged ({Count}); they come back after their lease and are acknowledged then.", done.Count );
-                    report.Problem = "The acknowledgement failed: " + ackFailure + ".";
-                    report.IsFailure = true;
                     break;
                 }
 
@@ -680,6 +746,30 @@ namespace Rock.Communication.Chat.Platform.Events
             }
 
             return report;
+        }
+
+        /// <summary>
+        /// Acknowledges events by id, saying so in the report when the platform did not take it.
+        /// </summary>
+        /// <returns>True where the acknowledgement landed.</returns>
+        private static bool Acknowledge( PlatformClient client, List<Guid> eventIds, RunReport report, DeliveryOptions options )
+        {
+            string ackFailure;
+            using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+            {
+                ackFailure = client.AckEventsAsync( eventIds, timeout.Token ).GetAwaiter().GetResult();
+            }
+
+            if ( ackFailure == null )
+            {
+                return true;
+            }
+
+            options.Logger.LogWarning( "Chat events were handled but not acknowledged ({Count}); they come back after their lease and are acknowledged then.", eventIds.Count );
+            report.AddProblem( "The acknowledgement failed: " + ackFailure + "." );
+            report.IsFailure = true;
+
+            return false;
         }
 
         /// <summary>

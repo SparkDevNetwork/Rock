@@ -101,8 +101,9 @@ namespace Rock.Migrations
         /// <summary>
         /// Adds the job, every minute, since a missed chat email is meant to arrive minutes after
         /// the message. It claims nothing until chat is set up for this church, so an installation
-        /// without chat pays one cached settings read a run; the church may change the schedule or
-        /// make the job inactive to stop the emails.
+        /// without chat pays one cached settings read a run. The church turns the emails off in
+        /// Chat Configuration, where the job then acknowledges them unsent; making the job
+        /// inactive also stops them, but leaves them waiting on the platform until they expire.
         /// </summary>
         private void SeedChatPlatformEventsJob()
         {

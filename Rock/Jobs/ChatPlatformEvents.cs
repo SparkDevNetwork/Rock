@@ -18,12 +18,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 
-using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
-using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Jobs
@@ -39,29 +37,17 @@ namespace Rock.Jobs
     /// platform until a run claims them or they pass their life there.
     /// </para>
     /// <para>
-    /// The church turns the missed chat email off by making this job or the Chat Missed Messages
-    /// system communication inactive, and edits that communication to change what it says.
+    /// The church turns the missed chat email on and off, and chooses the chat page its links open,
+    /// in Chat Configuration, and edits the Chat Missed Messages system communication to change what
+    /// it says. While the emails are off, or that communication is missing or inactive, the job still
+    /// claims the events and acknowledges them unsent, so turning the emails back on never sends
+    /// what waited meanwhile; a missing or inactive communication also warns every run.
     /// </para>
     /// </remarks>
     [DisplayName( "Chat Platform Events" )]
     [Description( "Takes the events the chat platform holds for this church and delivers them, such as the email for chat messages a person missed while away." )]
-
-    [LinkedPage( "Chat Page",
-        Description = "The page that holds the chat block. Every link in a missed chat email opens this page, at the message or at Chat settings.",
-        IsRequired = false,
-        Key = AttributeKey.ChatPage,
-        Order = 0 )]
     public class ChatPlatformEvents : RockJob
     {
-        #region Attribute Keys
-
-        private static class AttributeKey
-        {
-            public const string ChatPage = "ChatPage";
-        }
-
-        #endregion Attribute Keys
-
         #region Execute
 
         /// <inheritdoc />
@@ -77,14 +63,6 @@ namespace Rock.Jobs
                 return;
             }
 
-            var chatPageUrl = ChatPageUrl( GetAttributeValue( AttributeKey.ChatPage ), GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" ) );
-            if ( chatPageUrl == null )
-            {
-                // Claimed events would be sent with no link to open, so they are left on the platform.
-                Result = "Nothing was claimed. Choose this job's Chat Page, the page every missed chat email links to.";
-                throw new RockJobWarningException( Result );
-            }
-
             ChatPlatformEventHelper.RunReport report;
             using ( var rockContext = new RockContext() )
             {
@@ -93,7 +71,8 @@ namespace Rock.Jobs
                     ChatPlatformSyncHelper.TransportFor( configuration ),
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
-                        ReadChatPageUrl = () => chatPageUrl,
+                        // Read again before each page's claim, so an off saved mid-run stops the run.
+                        ReadChatPageUrl = () => ChatPlatformEventHelper.ReadMissedEmailSwitch( ChatPlatformConfigurationService.Read() ).ChatPageUrl,
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );
@@ -110,30 +89,7 @@ namespace Rock.Jobs
 
         #endregion Execute
 
-        #region Links
-
-        /// <summary>
-        /// The chat page's absolute address, or null where no page is chosen or the public address
-        /// is not set.
-        /// </summary>
-        /// <param name="linkedPageValue">The Chat Page attribute's value.</param>
-        /// <param name="publicApplicationRoot">The public address of this Rock.</param>
-        /// <returns>The address, or null.</returns>
-        internal static string ChatPageUrl( string linkedPageValue, string publicApplicationRoot )
-        {
-            if ( linkedPageValue.IsNullOrWhiteSpace() || publicApplicationRoot.IsNullOrWhiteSpace() )
-            {
-                return null;
-            }
-
-            var pageReference = new PageReference( linkedPageValue );
-            if ( !pageReference.IsValid )
-            {
-                return null;
-            }
-
-            return publicApplicationRoot.TrimEnd( '/' ) + "/" + pageReference.BuildUrl().TrimStart( '/' );
-        }
+        #region Sending
 
         /// <summary>
         /// The domains the church sends its email from, its Safe Sender Domains.
@@ -146,6 +102,6 @@ namespace Rock.Jobs
             return domains?.Select( v => v.Value ).Where( v => v.IsNotNullOrWhiteSpace() ).ToList() ?? new List<string>();
         }
 
-        #endregion Links
+        #endregion Sending
     }
 }

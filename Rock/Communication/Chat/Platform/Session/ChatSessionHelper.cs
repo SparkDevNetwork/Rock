@@ -27,6 +27,7 @@ using System.Web.Security;
 using Microsoft.IdentityModel.Tokens;
 
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
 using Rock.Data;
 using Rock.Model;
 using Rock.Reporting;
@@ -1025,6 +1026,14 @@ namespace Rock.Communication.Chat.Platform.Session
                 if ( config.AreGifsEnabled && scope == PersonScope )
                 {
                     claims.Add( new Claim( "gifs", "true", ClaimValueTypes.Boolean ) );
+                }
+
+                // Whether this church's missed chat emails go out rides the same way, from the one
+                // answer the job sends by, so a person's own switch is greyed whenever the job would
+                // send nothing. It only greys: the job and the platform decide what is sent.
+                if ( scope == PersonScope && ChatPlatformEventHelper.IsMissedEmailOn( config ) )
+                {
+                    claims.Add( new Claim( "missed_email", "true", ClaimValueTypes.Boolean ) );
                 }
 
                 var credentials = new SigningCredentials( jwk, SecurityAlgorithms.EcdsaSha256 );
