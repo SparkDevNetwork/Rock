@@ -586,7 +586,35 @@ namespace Rock.Blocks.Group
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            var group = GetGroup( null );
+
+            if ( group == null )
+            {
+                return ActionBadRequest( "Group not found." );
+            }
+
+            if ( !IsGroupHistoryEnabled( group ) )
+            {
+                return ActionBadRequest( "Group history is not available for this group." );
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                The posted keys come from the client, so only keys of the rows
+                GetGridData sends for this group may go into the entity set.
+                Keys of any other record are dropped.
+
+                Reason: Limit grid entity sets to records the grid showed.
+            */
+            var allowedEntityKeys = new GridEntityKeys();
+
+            GridHelper.AddGridEntityKeys(
+                allowedEntityKeys,
+                GetGridBuilder().Build( GetHistoricalGroupMembers( group.Id ) ),
+                new GridEntityKeyOptions { EntityTypeId = EntityTypeCache.GetId<GroupMember>() } );
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() ? allowedEntityKeys : null );
 
             if ( rockEntitySet == null )
             {
