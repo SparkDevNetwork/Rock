@@ -328,7 +328,15 @@ namespace Rock.Blocks.Finance
             // Handle BenevolenceRequestType configurable options including any staging transforms needed on AdditionalSettingsJson
             var commonMergeFields = new Lava.CommonMergeFieldsOptions();
             var mergeFields = Lava.LavaHelper.GetCommonMergeFields( null, null, commonMergeFields );
-            mergeFields.Add( "BenevolenceRequest", new BenevolenceRequestService( RockContext ).Get( RequestContext.GetPageParameter( PageParameterKey.BenevolenceRequestId ) ) );
+
+            // Only merge the request into the Lava if the person can view it.
+            var requestForLava = new BenevolenceRequestService( RockContext ).Get( RequestContext.GetPageParameter( PageParameterKey.BenevolenceRequestId ) );
+            if ( requestForLava != null && !requestForLava.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                requestForLava = null;
+            }
+
+            mergeFields.Add( "BenevolenceRequest", requestForLava );
             foreach ( var requestType in options.BenevolenceRequestTypes )
             {
                 // Replace the raw LavaDetails above with the merged, ready to display text
