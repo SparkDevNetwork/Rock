@@ -234,7 +234,7 @@ namespace RockWeb.Blocks.CheckIn
                     .ToList()
                     .ForEach( l => l.LabelFile = urlRoot + l.LabelFile );
 
-                AddLabelScript( printFromClient.ToJson() );
+                AddLabelScript( ZebraPrint.ToScriptSafeJson( printFromClient ) );
             }
 
             if ( printFromServer.Any() )
