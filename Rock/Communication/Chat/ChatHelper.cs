@@ -4392,10 +4392,37 @@ namespace Rock.Communication.Chat
             {
                 // If group ID (channel) is defined, we'll treat Rock as the system of truth and operate against its
                 // known group member people.
-                fallbackNotificationPersonQry = new GroupMemberService( RockContext )
+                /*
+                    11/30/2026 - MSE
+
+                    Only people the chat sync keeps in the channel as active, non-banned members are notified. The sync
+                    decides per person, from the one record GetRockChatGroupMembers picks: the first active record by
+                    role order, then leader, then role ID. So each person is matched on that record only, and is left
+                    out if it, or an active record tied with it on role, is chat banned. The ID tiebreak keeps one row
+                    per person.
+
+                    Reason: Inactive and chat banned channel members must not receive chat notifications.
+                */
+                var groupId = config.GroupId.Value;
+                var activeMemberQry = new GroupMemberService( RockContext )
                     .Queryable()
+                    .Where( gm => gm.GroupId == groupId && gm.GroupMemberStatus == GroupMemberStatus.Active );
+
+                fallbackNotificationPersonQry = activeMemberQry
                     .Include( gm => gm.Person.PhoneNumbers ) // Eager-load phone numbers for SMS notifications.
-                    .Where( gm => gm.GroupId == config.GroupId.Value )
+                    .Where( gm =>
+                        !gm.IsChatBanned
+                        && !activeMemberQry.Any( o =>
+                            o.PersonId == gm.PersonId
+                            && o.Id != gm.Id
+                            && (
+                                o.GroupRole.Order < gm.GroupRole.Order
+                                || ( o.GroupRole.Order == gm.GroupRole.Order && o.GroupRole.IsLeader && !gm.GroupRole.IsLeader )
+                                || ( o.GroupRole.Order == gm.GroupRole.Order && o.GroupRole.IsLeader == gm.GroupRole.IsLeader && o.GroupRoleId < gm.GroupRoleId )
+                                || ( o.GroupRoleId == gm.GroupRoleId && ( o.IsChatBanned || o.Id < gm.Id ) )
+                            )
+                        )
+                    )
                     .Select( gm => new FallbackChatNotificationPerson
                     {
                         RecipientPerson = gm.Person,
