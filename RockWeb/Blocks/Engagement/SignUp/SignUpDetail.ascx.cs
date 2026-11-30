@@ -544,16 +544,35 @@ namespace RockWeb.Blocks.Engagement.SignUp
             if ( groupId.HasValue && groupId.Value >= 0 )
             {
                 Group group = null;
+                var canShowName = false;
 
                 if ( groupId.Value > 0 )
                 {
                     using ( var rockContext = new RockContext() )
                     {
                         group = new GroupService( rockContext ).GetNoTracking( groupId.Value );
+
+                        /*
+                            11/30/2026 - MSE
+
+                            The breadcrumb is built before the block body runs its sign-up type and VIEW
+                            checks, so it must apply the same checks before showing the group's name.
+                            The VIEW check runs inside this context because it may lazy-load the parent group.
+
+                            Reason: Don't reveal the names of groups the person may not view.
+                        */
+                        if ( group != null )
+                        {
+                            var groupType = GroupTypeCache.Get( group.GroupTypeId );
+                            var isSignUpType = groupType != null
+                                && ( groupType.Id == this.SignUpGroupTypeId || groupType.InheritedGroupTypeId.GetValueOrDefault() == this.SignUpGroupTypeId );
+
+                            canShowName = isSignUpType && group.IsAuthorized( Authorization.VIEW, this.CurrentPerson );
+                        }
                     }
                 }
 
-                if ( group != null )
+                if ( group != null && canShowName )
                 {
                     /*
                         10/18/2026 - MSE
@@ -564,6 +583,10 @@ namespace RockWeb.Blocks.Engagement.SignUp
                         Reason: Prevent stored cross-site scripting in the breadcrumb.
                     */
                     breadCrumbs.Add( new BreadCrumb( group.Name.EncodeHtml(), pageReference ) );
+                }
+                else if ( groupId.Value > 0 )
+                {
+                    breadCrumbs.Add( new BreadCrumb( "Sign-Up Project", pageReference ) );
                 }
                 else
                 {

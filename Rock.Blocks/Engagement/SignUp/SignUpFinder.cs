@@ -1628,6 +1628,11 @@ namespace Rock.Blocks.Engagement.SignUp
         [BlockAction]
         public BlockActionResult GetUpdatedDisplayAttributeFilters( IEnumerable<string> selectedProjectTypeGuidStrings )
         {
+            if ( !BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, this.RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "Not authorized to edit block settings." );
+            }
+
             return ActionOk( GetCustomSettingsDisplayAttributeFilters( selectedProjectTypeGuidStrings, GetCustomSettingsProjectTypeGuids() ) );
         }
 
@@ -1639,6 +1644,11 @@ namespace Rock.Blocks.Engagement.SignUp
         [BlockAction]
         public BlockActionResult GetUpdatedAvailableCampuses( GetAvailableCampusesBag bag )
         {
+            if ( !BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, this.RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "Not authorized to edit block settings." );
+            }
+
             if ( bag == null )
             {
                 return ActionBadRequest();

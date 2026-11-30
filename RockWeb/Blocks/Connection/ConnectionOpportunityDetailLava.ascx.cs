@@ -175,6 +175,9 @@ namespace RockWeb.Blocks.Connection
                 // Resolve any lava in the summary/description fields before adding the opportunity
                 connectionOpportunity.Summary = connectionOpportunity.Summary.ResolveMergeFields( mergeFields );
                 connectionOpportunity.Description = connectionOpportunity.Description.ResolveMergeFields( mergeFields );
+
+                connectionOpportunity.LoadAttributes();
+                RemoveUnauthorizedAttributes( connectionOpportunity );
                 mergeFields.Add( "Opportunity", connectionOpportunity );
 
                 // Format the opportunity using lava template
@@ -187,6 +190,35 @@ namespace RockWeb.Blocks.Connection
                     RockPage.PageTitle = pageTitle;
                     RockPage.BrowserTitle = String.Format( "{0} | {1}", pageTitle, RockPage.Site.Name );
                     RockPage.Header.Title = String.Format( "{0} | {1}", pageTitle, RockPage.Site.Name );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Removes the attributes the current person is not authorized to view.
+        /// </summary>
+        /// <param name="entity">The entity, with its attributes already loaded.</param>
+        private void RemoveUnauthorizedAttributes( IHasAttributes entity )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The Lava template can list every attribute value of the opportunity, so
+                any attribute the person may not view is removed first. The attributes
+                are loaded before this runs so a later lazy load cannot bring them back.
+
+                Only rules on the attribute itself are checked. IsAuthorized would
+                fall through to the entity type's defaults (for example Group View
+                is denied to All Users), which would hide every attribute.
+
+                Reason: Attribute view security must apply to the Lava output.
+            */
+            foreach ( var attribute in entity.Attributes.Values.ToList() )
+            {
+                if ( !( Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, CurrentPerson ) ?? true ) )
+                {
+                    entity.Attributes.Remove( attribute.Key );
+                    entity.AttributeValues.Remove( attribute.Key );
                 }
             }
         }
