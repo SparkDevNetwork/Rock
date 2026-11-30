@@ -1698,7 +1698,10 @@ namespace Rock.Blocks.Engagement
 
             if ( dataView.IsPersisted() && dataView.PersistedLastRefreshDateTime.HasValue )
             {
-                return RockContext.Set<DataViewPersistedValue>().Select( e => e.EntityId ).ToList();
+                return RockContext.Set<DataViewPersistedValue>()
+                    .Where( e => e.DataViewId == dataViewId )
+                    .Select( e => e.EntityId )
+                    .ToList();
             }
             else
             {
