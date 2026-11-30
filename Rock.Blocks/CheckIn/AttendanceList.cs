@@ -69,7 +69,7 @@ namespace Rock.Blocks.CheckIn
             var builder = GetGridBuilder();
 
             box.IsAddEnabled = false;
-            var group = GroupCache.Get( PageParameter( PageParameterKey.GroupId ), true );
+            var group = GroupCache.Get( PageParameter( PageParameterKey.GroupId ), !PageCache.Layout.Site.DisablePredictableIds );
             box.IsDeleteEnabled = group != null && CanManageAttendance( group );
             box.ExpectedRowCount = null;
             box.Options = GetBoxOptions();
