@@ -91,8 +91,9 @@
             <SettingSwitch name="missed_email"
                            icon="mail"
                            title="Email when I'm away"
-                           description="Mentions and direct messages you missed"
+                           :description="emailLine"
                            :isOn="notify.missed_email"
+                           :isDisabled="isEmailGreyed"
                            :note="notifyNotes.missed_email ?? null"
                            @toggle="emit('notify', 'missed_email', $event)" />
         </SettingGroup>
@@ -439,6 +440,21 @@
             default: () => ({ highlight_words_max: 0, highlight_word_min_length: 0, highlight_word_max_length: 0 })
         },
 
+        /**
+         * Whether the church's missed chat emails go out, as the platform last answered Rock's
+         * signed switch. While off her switch is greyed and says so.
+         */
+        isChurchEmailOn: {
+            type: Boolean,
+            default: true
+        },
+
+        /** Whether the church's online status is on, which the email's away rule reads. */
+        isOnlineStatusOn: {
+            type: Boolean,
+            default: true
+        },
+
         /** This browser's push. */
         push: {
             type: String as PropType<PushState>,
@@ -558,6 +574,24 @@
     // #region Computed Values
 
     const ownStatus = computed(() => props.personAliasGuid ? statusOf(props.personAliasGuid) : null);
+
+    /**
+     * Whether no missed chat email can go now: the church's are off, or its online status is, since
+     * without it nobody can be told from away. Her own choice is still shown and never written here.
+     */
+    const isEmailGreyed = computed((): boolean => !props.isChurchEmailOn || !props.isOnlineStatusOn);
+
+    /**
+     * The email row's line: why it is greyed, the church's off first as it says more, or else what
+     * the email covers. Both reasons name the church, so neither reads as her own status.
+     */
+    const emailLine = computed((): string => {
+        if (!props.isChurchEmailOn) {
+            return "Chat emails are off for your church";
+        }
+
+        return props.isOnlineStatusOn ? "Mentions and direct messages you missed" : "Your church has online status off";
+    });
 
     /** Whether a Turn on is on its way, the browser's box up or not: Turn on is held, with its spinner. */
     const isPushTurningOn = computed((): boolean => props.push === "asking" || props.push === "turning_on");

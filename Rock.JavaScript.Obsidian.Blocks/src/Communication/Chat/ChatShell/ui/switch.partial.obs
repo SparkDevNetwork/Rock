@@ -5,7 +5,8 @@
             class="chat-switch"
             :class="{ 'is-sm': size === 'sm' }"
             role="switch"
-            :aria-checked="isOn ? 'true' : 'false'">
+            :aria-checked="isOn ? 'true' : 'false'"
+            :aria-disabled="isDisabled ? 'true' : undefined">
         <!-- The press is the owner's: a setting saves it, a composer keeps it for the next send. -->
         <span class="chat-switch-knob"></span>
     </button>
@@ -36,7 +37,7 @@
     --chat-switch-h: 16px;
 }
 
-.chat-switch:hover {
+.chat-switch:not([aria-disabled="true"]):hover {
     background: color-mix(in srgb, var(--chat-line-strong) 80%, var(--chat-text));
 }
 
@@ -44,8 +45,17 @@
     background: var(--chat-brand-fill);
 }
 
-.chat-switch[aria-checked="true"]:hover {
+.chat-switch[aria-checked="true"]:not([aria-disabled="true"]):hover {
     background: color-mix(in srgb, var(--chat-brand-fill) 88%, var(--chat-shade));
+}
+
+/*
+    Greyed: half opacity, as a disabled button is, with no hover. It is never a disabled button,
+    which would drop focus and with it the line that says why it cannot change.
+*/
+.chat-switch[aria-disabled="true"] {
+    cursor: default;
+    opacity: .5;
 }
 
 .chat-switch:focus-visible {
@@ -75,6 +85,12 @@
 
     defineProps({
         isOn: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Greyed: it still shows its choice and takes focus, and its owner ignores a press. */
+        isDisabled: {
             type: Boolean,
             default: false
         },

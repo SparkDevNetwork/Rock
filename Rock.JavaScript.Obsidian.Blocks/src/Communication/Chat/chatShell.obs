@@ -600,6 +600,8 @@
                           :notes="shell.prefs.state.meNotes"
                           :notify="shell.prefs.state.notify"
                           :notifyNotes="shell.prefs.state.notifyNotes"
+                          :isChurchEmailOn="shell.state.isChurchEmailOn"
+                          :isOnlineStatusOn="shell.state.isStatusShown"
                           :push="shell.state.push"
                           :limits="shell.state.limits"
                           :blocked="shell.blocks.state"

@@ -5,12 +5,14 @@
                 :sub="description"
                 :note="note"
                 class="chat-set-row"
+                :class="{ 'is-disabled': isDisabled }"
                 :data-testid="`switch-${name}`"
                 @click="onRowClick"
                 @retry="switchElement?.focus()">
         <template #default="{ ids }">
             <Switch ref="switchElement"
                     :isOn="isOn"
+                    :isDisabled="isDisabled"
                     :aria-labelledby="ids.title ?? undefined"
                     :aria-describedby="describedBy(ids)"
                     @click.stop="onToggle" />
@@ -21,6 +23,10 @@
 <style scoped>
 .chat-set-row {
     cursor: pointer;
+}
+
+.chat-set-row.is-disabled {
+    cursor: default;
 }
 </style>
 
@@ -61,6 +67,15 @@
         note: {
             type: Object as PropType<Note | null>,
             default: null
+        },
+
+        /**
+         * Greyed: the switch keeps showing her choice, its line says why it cannot change, and a
+         * press on it or its words asks for nothing.
+         */
+        isDisabled: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -87,6 +102,10 @@
     // #region Event Handlers
 
     function onToggle(): void {
+        if (props.isDisabled) {
+            return;
+        }
+
         emit("toggle", !props.isOn);
     }
 

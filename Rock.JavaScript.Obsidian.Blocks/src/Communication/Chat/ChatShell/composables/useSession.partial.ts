@@ -84,10 +84,10 @@ export type ChatSettings = {
     } & PlatformLimits & AttachmentTypes;
     /**
      * Switches by name; gifs is whether the church may search for and send GIFs, typing whether
-     * its conversations show who is typing, and online whether people's online status is shared,
-     * each off unless true.
+     * its conversations show who is typing, online whether people's online status is shared, and
+     * missed_email whether its missed chat emails go out, each off unless true.
      */
-    flags: Record<string, unknown> & { gifs: boolean, typing: boolean, online: boolean };
+    flags: Record<string, unknown> & { gifs: boolean, typing: boolean, online: boolean, missed_email: boolean };
     push: { web: Record<string, unknown> | null, vapid_key: string | null, prompt: string };
 };
 /* eslint-enable @typescript-eslint/naming-convention */
@@ -230,7 +230,7 @@ export function readSettings(raw: unknown): ChatSettings {
                 : []
         },
         // only the JSON true turns a switch on, so a value this client cannot read leaves it off
-        flags: { ...flags, gifs: flags.gifs === true, typing: flags.typing === true, online: flags.online === true },
+        flags: { ...flags, gifs: flags.gifs === true, typing: flags.typing === true, online: flags.online === true, missed_email: flags.missed_email === true },
         push: {
             web: hasPush ? web : null,
             vapid_key: hasPush ? push.vapid_key as string : null,

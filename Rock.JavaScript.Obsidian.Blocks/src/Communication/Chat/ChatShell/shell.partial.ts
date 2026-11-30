@@ -220,6 +220,12 @@ export type ShellState = {
     /** Whether online status is on, as the latest token exchange said, which splits the sidebar's foot to set it. */
     isStatusShown: boolean;
 
+    /**
+     * Whether the church's missed chat emails go out, as the latest token exchange said; Chat
+     * settings greys her own switch while they do not.
+     */
+    isChurchEmailOn: boolean;
+
     /** The platform's limits as the latest token exchange answered them, which the screens draw. */
     limits: PlatformLimits & AttachmentTypes;
 
@@ -444,6 +450,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isComposerOpen: true,
         // the foot as the person's last load left it
         isStatusShown: readRememberedStatusShown(footStorage, storageKey),
+        isChurchEmailOn: false,
         // the platform's, from the first exchange; nothing is drawn from them before it answers
         limits: readSettings(undefined).limits,
         isPushOffered: false,
@@ -533,6 +540,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         state.isComposerOpen = isComposerOpen(settings.service.state);
         state.isStatusShown = settings.flags.online;
         writeRememberedStatusShown(footStorage, storageKey, settings.flags.online);
+        state.isChurchEmailOn = settings.flags.missed_email;
         state.limits = settings.limits;
     }
 
