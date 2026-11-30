@@ -426,6 +426,21 @@ export function quoteWords(message: { pieces?: readonly DisplayPiece[] | null, b
 }
 
 /**
+ * A value as a link's words and host are compared and its host is drawn: lower case, without its
+ * scheme, a trailing "/" or a leading "www.". The "www." goes only while what is left still names a
+ * domain, so "www.com" stays itself rather than reading as "com", and "www." never reads as nothing.
+ * One rule for the host a link in the words draws and the host its preview card draws, so the same
+ * link reads the same in both.
+ *
+ * @param value A host, an address or a link's words.
+ *
+ * @returns The value as it is compared and drawn.
+ */
+export function plainAddress(value: string): string {
+    return value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\.(?=[^/?#]*\.[^./?#])/, "").replace(/\/$/, "");
+}
+
+/**
  * Whether a piece mentions the whole room. The platform marks the room's mention as such when it
  * admits it, and nothing else does, so a piece's text never makes one.
  *

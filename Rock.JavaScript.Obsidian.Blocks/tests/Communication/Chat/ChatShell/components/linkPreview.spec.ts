@@ -149,6 +149,8 @@ describe("Remove", () => {
         const wrapper = draw({ preview: preview(), isRemovable: true });
 
         await wrapper.get("[data-testid='link-preview-remove']").trigger("click");
+        // the same words said by an earlier press are cleared and written again in the next task
+        await new Promise(resolve => setTimeout(resolve, 0));
 
         expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toBe("Preview removed");
         wrapper.unmount();

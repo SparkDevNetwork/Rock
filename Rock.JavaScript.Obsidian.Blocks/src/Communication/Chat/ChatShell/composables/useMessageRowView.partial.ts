@@ -187,6 +187,26 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     /** The link's preview card under the words, on a stored message only; a send still going has none yet. */
     const preview = computed((): LinkPreview | null => props.message ? linkPreviewOf(props.message) : null);
 
+    /**
+     * The card's part is mounted only on a row that has had a card, so a long feed pays for cards
+     * only where they are. Once mounted it stays, so a card that goes leaves through its own
+     * collapse rather than vanishing with its part.
+     */
+    let hasHadPreview = false;
+    const isPreviewMounted = computed((): boolean => {
+        if (preview.value) {
+            hasHadPreview = true;
+        }
+
+        return hasHadPreview;
+    });
+
+    /**
+     * A card that lands on a row already drawn fades in as its part mounts; one the row was drawn
+     * with, on a page load or an older page, does not. Read once, as the row is first drawn.
+     */
+    const isPreviewArriving = preview.value === null;
+
     /** Only the sender may take the card away, as only they may edit the words it came from. */
     const isPreviewRemovable = computed((): boolean => props.isOwn && !!props.message);
 
@@ -452,6 +472,8 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         failedReason,
         canRetryFailed,
         preview,
+        isPreviewMounted,
+        isPreviewArriving,
         isPreviewRemovable
     };
 }

@@ -1,9 +1,9 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Transition name="chat-link-slot">
+    <Transition name="chat-link-slot" :appear="isArriving">
         <div v-if="link" class="chat-link-slot" data-testid="link-preview">
             <div class="chat-link-card" :class="{ 'is-removable': isRemovable }">
-                <div class="chat-link-card-site" data-testid="link-preview-site"><span>{{ link.host }}</span><bdi v-if="link.site">{{ ` · ${link.site}` }}</bdi></div>
+                <div class="chat-link-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
                 <div class="chat-link-card-title" dir="auto">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
                 </div>
@@ -14,7 +14,7 @@
                             size="sm"
                             label="Remove preview"
                             data-testid="link-preview-remove"
-                            @click="emit('remove')" />
+                            @click="onRemove" />
             </div>
         </div>
     </Transition>
@@ -24,15 +24,17 @@
 /*
     A link's preview under a message's words: the block quote's left bar on the raised fill with a
     hairline ring, at the control's corners, so it reads as quoted from elsewhere and never as a
-    message of its own. It is never wider than its column. The holder is one grid row, so the card
-    gives its height back as it leaves; that is a row collapse, timed by the token the sheet takes
-    to nothing under reduced motion. It arrives by a fade alone: the rows around it step for its
+    message of its own. Its cap is a fixed width, never a percentage: in a bubble sized by its
+    content a percentage cannot be resolved, so the cap would be dropped and the bubble grow to the
+    card's longest line; a block still fills a column narrower than the cap. The holder is one
+    grid row, so the card gives its height back as it leaves; that is a row collapse, timed by the
+    token the sheet takes to nothing under reduced motion. It arrives by a fade alone: the rows around it step for its
     height through the feed's tail on the newest message and its growth follow on an older one.
 */
 .chat-link-slot {
     display: grid;
     grid-template-rows: 1fr;
-    max-width: min(420px, 100%);
+    max-width: 420px;
     margin-top: 6px;
 }
 
@@ -58,13 +60,28 @@
     padding-right: 30px;
 }
 
-/* The host the address opens, then the page's own name: one line, cut short if it must be. */
+/*
+    The host the address opens, then the page's own name. The host is never cut: its end names who
+    owns it, so a host longer than the line breaks anywhere, as a link's host in the words does.
+    Only the page's name may be cut, to the line it lands on, which is the next one where it does
+    not fit beside the host.
+*/
 .chat-link-card-site {
-    overflow: hidden;
     font-size: var(--chat-fs-small);
     color: var(--chat-text-2);
+}
+
+.chat-link-card-host {
+    overflow-wrap: anywhere;
+}
+
+.chat-link-card-name {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    vertical-align: top;
 }
 
 .chat-link-card-title,
@@ -142,6 +159,8 @@
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import IconButton from "../ui/iconButton.partial.obs";
+    import { useAnnouncer } from "../ui/announcer.partial";
+    import { plainAddress } from "../heldMessage.partial";
     import { LinkPreview } from "../types.partial";
 
     const props = defineProps({
@@ -155,6 +174,15 @@
         isRemovable: {
             type: Boolean as PropType<boolean>,
             default: false
+        },
+
+        /**
+         * The card lands on a row already drawn, so it fades in as it mounts; one drawn with its
+         * row, on a page load or an older page, simply is there.
+         */
+        isArriving: {
+            type: Boolean as PropType<boolean>,
+            default: false
         }
     });
 
@@ -162,14 +190,17 @@
         (e: "remove"): void
     }>();
 
+    const { announce } = useAnnouncer();
+
     /** The card as drawn, its address read afresh so only an https one is ever a link. */
     type DrawnLink = { href: string, host: string, site: string | null, title: string, description: string | null };
 
     /**
      * What the card draws. Its first line is the host the stored address opens, never the stored
-     * host or the page's words, which a page could write to pass for another site; the page's own
-     * name follows only where it says something the host does not. An address that does not read
-     * as https draws no card at all, so a stored script or data address never becomes a link.
+     * host or the page's words, which a page could write to pass for another site, folded as a
+     * link's host in the words is so the same link reads the same; the page's own name follows
+     * only where it says something the host does not. An address that does not read as https
+     * draws no card at all, so a stored script or data address never becomes a link.
      */
     const link = computed((): DrawnLink | null => {
         const preview = props.preview;
@@ -189,7 +220,17 @@
             return null;
         }
 
-        const site = preview.site && preview.site.toLowerCase() !== address.hostname ? preview.site : null;
-        return { href: address.href, host: address.hostname, site, title: preview.title, description: preview.description ?? null };
+        const host = plainAddress(address.hostname);
+        const site = preview.site && plainAddress(preview.site) !== host ? preview.site : null;
+        return { href: address.href, host, site, title: preview.title, description: preview.description ?? null };
     });
+
+    /**
+     * Remove takes the card away at once, so a screen reader is told it went; a refusal puts it
+     * back with the shared toast's own words.
+     */
+    function onRemove(): void {
+        announce("Preview removed");
+        emit("remove");
+    }
 </script>

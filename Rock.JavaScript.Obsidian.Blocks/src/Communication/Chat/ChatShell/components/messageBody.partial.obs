@@ -191,7 +191,7 @@ button.chat-mn {
     import { avatarHue } from "../ui/brand.partial";
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import { isActionCall } from "../composables/useMessageActions.partial";
-    import { isRoomMention } from "../heldMessage.partial";
+    import { isRoomMention, plainAddress } from "../heldMessage.partial";
     import { useChatSession } from "../chatSession.partial";
     import { problemReportKey } from "../problemReport.partial";
     import Tip from "../ui/tip.partial.obs";
@@ -702,15 +702,6 @@ button.chat-mn {
      */
     function labelText(label: string): string {
         return label.replace(/[\s⠀ㅤﾠᅟᅠ][\s⠀ㅤﾠᅟᅠ‍͏︀-️]*[\s⠀ㅤﾠᅟᅠ]/g, " ");
-    }
-
-    /**
-     * A value as a link's words and host are compared: lower case, without its scheme, a trailing
-     * "/" or a leading "www.". The "www." goes only while what is left still names a domain, so
-     * "www.com" stays itself rather than reading as "com", and "www." never reads as nothing.
-     */
-    function plainAddress(value: string): string {
-        return value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\.(?=[^/?#]*\.[^./?#])/, "").replace(/\/$/, "");
     }
 
     /**

@@ -578,7 +578,8 @@
         },
         follow: reader.toNewest,
         arrives,
-        drawn: () => [drawnTyping.value, newestReplyId(), pendingReplies.value.length, repliesLaidOut.value?.typing?.isInRun]
+        // the newest reply's link preview changes the tail's height after it was drawn
+        drawn: () => [drawnTyping.value, newestReplyId(), pendingReplies.value.length, repliesLaidOut.value?.typing?.isInRun, props.replies[props.replies.length - 1]?.metadata]
     });
 
     /** The thread's parts for the panel's entrance, none until the root is there to draw. */
