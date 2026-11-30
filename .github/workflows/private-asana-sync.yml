@@ -24,8 +24,9 @@ name: Asana Sync
 # that several PRs finish: it only adds the commit links as a comment.
 #
 # It only moves a task forward, and leaves alone a task in any other section
-# (QA Kickback, Needs Attention) or not on Core Pipeline. Every step checks
-# first, so re-running the job is safe.
+# (QA Kickback, Needs Attention) or not on Core Pipeline. A task on Rock Core
+# Styling Issues instead only gets the commit links as a comment, and isn't a
+# failure. Every step checks first, so re-running the job is safe.
 #
 # Never runs in the public repo, and nothing from the mirror goes on the
 # public issue: only the label.
