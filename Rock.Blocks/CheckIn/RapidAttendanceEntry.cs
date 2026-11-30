@@ -654,7 +654,7 @@ namespace Rock.Blocks.CheckIn
         {
             var group = GroupCache.Get( groupGuid );
 
-            if ( group == null )
+            if ( group == null || !IsGroupAllowed( group ) )
             {
                 return ActionNotFound( "The selected group no longer exists." );
             }
@@ -706,7 +706,7 @@ namespace Rock.Blocks.CheckIn
             var group = GroupCache.Get( groupGuid );
             var location = NamedLocationCache.Get( locationGuid );
 
-            if ( group == null || location == null )
+            if ( group == null || location == null || !IsGroupAllowed( group ) )
             {
                 return ActionNotFound( "The selected group or location no longer exists." );
             }
