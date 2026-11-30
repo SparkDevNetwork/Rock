@@ -351,13 +351,20 @@ namespace Rock.CheckIn.v2
 
                 return saveResult;
             }
+            catch ( CheckInMessageException ex )
+            {
+                return new FamilyRegistrationSaveResult
+                {
+                    ErrorMessage = ex.Message
+                };
+            }
             catch ( Exception ex )
             {
                 ExceptionLogService.LogException( ex );
 
                 return new FamilyRegistrationSaveResult
                 {
-                    ErrorMessage = ex.Message
+                    ErrorMessage = "An error occurred while saving the family."
                 };
             }
         }
@@ -753,7 +760,7 @@ namespace Rock.CheckIn.v2
 
             if ( family.Name.IsNullOrWhiteSpace() )
             {
-                throw new Exception( "Unable to determine family name for new family." );
+                throw new CheckInMessageException( "Unable to determine family name for new family." );
             }
 
             new GroupService( _rockContext ).Add( family );
@@ -1113,7 +1120,7 @@ namespace Rock.CheckIn.v2
 
                 if ( person == null )
                 {
-                    throw new Exception( "Person was not found." );
+                    throw new CheckInMessageException( "Person was not found." );
                 }
 
                 isMatched = false;
