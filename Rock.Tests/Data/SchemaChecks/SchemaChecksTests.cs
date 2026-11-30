@@ -189,6 +189,24 @@ public class SchemaChecksTests
     }
 
     [TestMethod]
+    public void Names_NameLongerThan128Characters_ExpectsTheTruncatedName()
+    {
+        var catalog = new SchemaCatalog();
+        var table = catalog.AddTable( new SchemaCatalogTable { Name = "CommunicationFlowInstanceCommunicationConversion" } );
+        var fullName = "FK_dbo.CommunicationFlowInstanceCommunicationConversion_dbo.CommunicationFlowInstanceCommunication_CommunicationFlowInstanceCommunicationId";
+        table.ForeignKeys.Add( new SchemaCatalogForeignKey { Name = fullName.Substring( 0, 128 ), Columns = new List<string> { "CommunicationFlowInstanceCommunicationId" }, ReferencedTable = "dbo.CommunicationFlowInstanceCommunication" } );
+        table.ForeignKeys.Add( new SchemaCatalogForeignKey { Name = fullName, Columns = new List<string> { "CommunicationFlowInstanceCommunicationId" }, ReferencedTable = "dbo.CommunicationFlowInstanceCommunication" } );
+
+        var findings = Rock.Data.SchemaChecks.CheckNames( catalog );
+
+        CollectionAssert.AreEqual( new[]
+        {
+            $"FAIL names ForeignKeyName dbo.CommunicationFlowInstanceCommunicationConversion/{fullName}"
+        }, SchemaFindings.Describe( findings ) );
+        Assert.AreEqual( $"Expected the EF6 name '{fullName.Substring( 0, 128 )}'.", findings.Single().Message );
+    }
+
+    [TestMethod]
     public void Names_AllowListedNonconformingName_IsAllowed()
     {
         var catalog = new SchemaCatalog();

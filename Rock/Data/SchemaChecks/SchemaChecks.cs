@@ -48,6 +48,12 @@ internal static class SchemaChecks
     /// </summary>
     public const string DataCheck = "data";
 
+    /// <summary>
+    /// The longest identifier SQL Server allows, which EF6 cut its
+    /// default key and index names to.
+    /// </summary>
+    private const int MaximumNameLength = 128;
+
     #region Mapping Check
 
     /// <summary>
@@ -234,6 +240,21 @@ internal static class SchemaChecks
     /// </summary>
     private static void CheckName( List<SchemaFinding> findings, string code, SchemaCatalogTable table, string actualName, string expectedName )
     {
+        /*
+            11/30/26 - CLAUDE
+
+            EF6 cut every default key and index name to 128 characters,
+            SQL Server's identifier limit, so a long table and column
+            combination has a truncated name in the database. Compare
+            against the name EF6 actually generated.
+
+            Reason: Long EF6 names are truncated, not wrong.
+        */
+        if ( expectedName.Length > MaximumNameLength )
+        {
+            expectedName = expectedName.Substring( 0, MaximumNameLength );
+        }
+
         if ( !string.Equals( actualName, expectedName, StringComparison.Ordinal ) )
         {
             findings.Add( SchemaFinding.Failure( NamesCheck, code, $"{table.Key}/{actualName}", $"Expected the EF6 name '{expectedName}'." ) );
