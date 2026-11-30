@@ -385,19 +385,23 @@ function fakeBlocks(): Record<string, unknown> {
 /** Message search as useSearch holds it, with the calls the block makes; a test puts its results in. */
 function fakeSearch(): Record<string, unknown> {
     const state = reactive({
-        query: "", ranQuery: null as string | null, scope: "all", channelId: null as string | null, entrance: "header", from: null, date: "any",
+        query: "", ranQuery: null as string | null, scope: "all", channelId: null as string | null, from: null, date: "any",
         rows: [] as unknown[], rooms: {} as Record<string, unknown>, hasMore: false, isShortPage: false, cursor: null, isLoading: false, isLoadingMore: false,
         error: null, moreError: null, fieldNote: null, currentId: null as number | null
     });
 
     return {
         state,
-        begin: jest.fn(async (options: { scope: string, channelId: string | null, query?: string, entrance: string }) => {
-            Object.assign(state, { scope: options.scope, channelId: options.channelId, entrance: options.entrance, query: options.query ?? "" });
+        // Begun afresh, the words it carried run at once; Enter runs the words typed.
+        begin: jest.fn(async (options: { scope: string, channelId: string | null, query?: string }) => {
+            Object.assign(state, { scope: options.scope, channelId: options.channelId, query: options.query ?? "", ranQuery: options.query ? options.query : null, rows: [] });
         }),
-        setQuery: jest.fn(),
-        run: jest.fn(async () => undefined),
-        setScope: jest.fn(async () => undefined),
+        setQuery: jest.fn((text: string) => {
+            state.query = text;
+        }),
+        run: jest.fn(async () => {
+            state.ranQuery = state.query;
+        }),
         setFrom: jest.fn(async () => undefined),
         setDate: jest.fn(async () => undefined),
         channelShown: jest.fn(async () => undefined),
@@ -5477,8 +5481,9 @@ describe("a channel the person has not joined", () => {
     });
 });
 
-// Message search, opened from the header scoped to the conversation or from the sidebar's search
-// scoped to every conversation, in the panel column as Threads and Activity are.
+// Message search, split by where it is opened: the header's Search in the panel column searches
+// the open conversation alone, and Activity's field searches every conversation over its tabs,
+// opened from the sidebar's row and from the end of the header's results with their words.
 describe("message search", () => {
     const hikers: SidebarRow = sidebarRow({ channel_id: "c0000012-0000-4000-8000-000000000000", name: "Hikers", is_public: true, is_member: false });
 
@@ -5490,16 +5495,20 @@ describe("message search", () => {
         return { channel_id: channelId, parent_id: parentId, message: storedMessage(id, { body: "the hike", pieces: [{ type: "text", text: "the hike" }] }), highlights: ["hike"] };
     }
 
-    test("the header's Search opens the panel scoped to the conversation, with its field focused", async () => {
+    const hikersRoom = { channel_id: hikers.channel_id, room_kind: "channel", channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null };
+
+    test("the header's Search opens the panel on the conversation alone, with no scope to choose and its field focused", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
 
         await w.get("[data-testid='header-search']").trigger("click");
         await settle();
 
-        expect(searchOf().begin).toHaveBeenCalledWith({ scope: "conversation", channelId: team.channel_id, entrance: "header", query: undefined });
+        expect(searchOf().begin).toHaveBeenCalledWith({ scope: "conversation", channelId: team.channel_id });
         const panel = w.get("[data-testid='frame-panel']");
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
+        expect(panel.find("[data-testid='search-scope']").exists()).toBe(false);
         expect(w.get("[data-testid='header-search']").attributes("aria-expanded")).toBe("true");
         expect(document.activeElement).toBe(panel.get("[data-testid='search-field'] input").element);
 
@@ -5509,16 +5518,90 @@ describe("message search", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='header-search']").element);
     });
 
-    test("the sidebar's row opens Search across every conversation with its words run, no conversation open", async () => {
+    test("Activity draws its search field over its tabs, and opens with focus on its tab, as a phone's keyboard would cover Mentions", async () => {
+        for (const width of [1200, 390]) {
+            const w = await mountBlock(width);
+
+            await w.get("[data-testid='sidebar-activity']").trigger("click");
+            await settle();
+
+            const field = w.get("[data-testid='frame-panel'] [data-testid='activity-search-field'] input");
+            expect(field.attributes("placeholder")).toBe("Search all conversations");
+            expect(field.attributes("aria-label")).toBe("Search all conversations");
+            expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null });
+            const order = w.findAll("[data-testid='frame-panel'] [data-testid='activity-search-field'], [data-testid='frame-panel'] [data-testid='activity-tab']").map(e => e.attributes("data-testid"));
+            expect(order).toEqual(["activity-search-field", "activity-tab", "activity-tab"]);
+            expect(document.activeElement).toBe(w.get("[data-testid='activity-tab'][data-value='mentions']").element);
+
+            wrapper?.unmount();
+            wrapper = null;
+        }
+    });
+
+    test("Enter in Activity's field searches every conversation, its results in the tabs' place, and clearing the field brings the tabs back", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='sidebar-activity']").trigger("click");
+        await settle();
+        const field = w.get("[data-testid='activity-search-field'] input");
+
+        await field.setValue("hike");
+        expect(searchOf().setQuery).toHaveBeenLastCalledWith("hike");
+        expect(searchOf().run).not.toHaveBeenCalled();
+        expect(w.find("[data-testid='activity-tab']").exists()).toBe(true);
+
+        await field.trigger("keydown", { key: "Enter" });
+        Object.assign(searchOf().state, { rows: [found(hikers.channel_id, 2)], rooms: { [hikers.channel_id]: hikersRoom } });
+        await settle();
+
+        expect(searchOf().run).toHaveBeenCalledTimes(1);
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.find("[data-testid='activity-tab']").exists()).toBe(false);
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.find("[data-testid='search-from']").exists()).toBe(true);
+        expect(panel.get("[data-testid='search-row-room']").text()).toBe("Hikers");
+        expect(panel.findAll("[data-testid='activity-search-field'] input")).toHaveLength(1);
+        expect(panel.find("[data-testid='search-field']").exists()).toBe(false);
+
+        await panel.get("[data-testid='activity-search-field'] button[aria-label='Clear search']").trigger("click");
+        await settle();
+
+        expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null });
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(false);
+        expect(panel.find("[data-testid='activity-tab']").exists()).toBe(true);
+    });
+
+    test("the sidebar's row opens Activity's search with its words run, no conversation open", async () => {
         const w = await mountBlock(1200);
 
         await w.get("[data-testid='sidebar-search']").setValue("hike");
         await w.get("[data-testid='sidebar-search-messages']").trigger("click");
         await settle();
 
-        expect(searchOf().begin).toHaveBeenCalledWith({ scope: "all", channelId: null, entrance: "sidebar", query: "hike" });
-        expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
-        expect(w.find("[data-testid='search-scope']").exists()).toBe(false);
+        expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null, query: "hike" });
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+        expect((panel.get("[data-testid='activity-search-field'] input").element as HTMLInputElement).value).toBe("hike");
+        expect(w.get("[data-testid='sidebar-activity']").attributes("aria-expanded")).toBe("true");
+    });
+
+    test("the header's results end with a way to search every conversation, which opens Activity's search with the same words", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+        Object.assign(searchOf().state, { query: "hike", ranQuery: "hike", rows: [found(team.channel_id, 2)] });
+        await settle();
+
+        await w.get("[data-testid='search-widen']").trigger("click");
+        await settle();
+
+        expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null, query: "hike" });
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+        expect(w.get("[data-testid='header-search']").attributes("aria-expanded")).toBe("false");
     });
 
     test("a result in a public room with no sidebar row opens with its Join bar, before the room's facts land", async () => {
@@ -5526,11 +5609,7 @@ describe("message search", () => {
         await w.get("[data-testid='sidebar-search']").setValue("hike");
         await w.get("[data-testid='sidebar-search-messages']").trigger("click");
         await settle();
-        Object.assign(searchOf().state, {
-            ranQuery: "hike",
-            rows: [found(hikers.channel_id, 2)],
-            rooms: { [hikers.channel_id]: { channel_id: hikers.channel_id, room_kind: "channel", channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null } }
-        });
+        Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(hikers.channel_id, 2)], rooms: { [hikers.channel_id]: hikersRoom } });
         await settle();
 
         await w.get("[data-testid='search-row-open']").trigger("click");
@@ -5588,6 +5667,27 @@ describe("message search", () => {
         await settle();
         expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
         expect(searchOf().close).not.toHaveBeenCalled();
+    });
+
+    test("a reply found by Activity's search opens in its thread with a way back to Activity, on its results", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
+        await settle();
+        Object.assign(searchOf().state, { rows: [found(team.channel_id, 41, 40)] });
+        await settle();
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        const back = w.get("[data-testid='frame-panel'] [data-testid='panel-back']");
+        expect(back.attributes("aria-label")).toBe("Back to Activity");
+
+        await back.trigger("click");
+        await settle();
+        const panel = w.get("[data-testid='frame-panel']");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
     });
 });
 

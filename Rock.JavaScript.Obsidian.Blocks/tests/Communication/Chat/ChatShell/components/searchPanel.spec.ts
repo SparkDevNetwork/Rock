@@ -88,18 +88,40 @@ const lastYear = new Date(today.getFullYear() - 1, 9, 3, 9, 41);
 // #endregion Fixtures
 
 describe("the panel's frame", () => {
-    test("is titled Search, under the conversation's name or All conversations", () => {
-        expect(draw(state()).text()).toContain("young-adults");
+    test("is titled Search under the conversation's name, and in Activity is Activity's with no line under it", () => {
+        const w = draw(state());
+        expect(w.get("[data-testid='panel-title']").text()).toBe("Search");
+        expect(w.text()).toContain("young-adults");
         wrapper?.unmount();
-        expect(draw(state({ scope: "all" })).text()).toContain("All conversations");
+
+        const all = draw(state({ scope: "all" }));
+        expect(all.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(all.text()).not.toContain("All conversations");
+        expect(all.text()).not.toContain("young-adults");
     });
 
-    test("offers This channel or All only while a conversation is open", () => {
-        expect(draw(state()).findAll("[data-testid='search-scope']").map(o => o.text())).toEqual(["This channel", "All"]);
-        wrapper?.unmount();
-        expect(draw(state(), { isChannel: false }).findAll("[data-testid='search-scope']").map(o => o.text())).toEqual(["This conversation", "All"]);
-        wrapper?.unmount();
-        expect(draw(state({ scope: "all" }), { isConversationOpen: false }).find("[data-testid='search-scope']").exists()).toBe(false);
+    test("searches only the conversation it was opened in: no scope to choose, and the field names the conversation", () => {
+        const w = draw(state());
+
+        expect(w.find("[data-testid='search-scope']").exists()).toBe(false);
+        const input = w.get("[data-testid='search-field'] input");
+        expect(input.attributes("placeholder")).toBe("Search young-adults");
+        expect(input.attributes("aria-label")).toBe("Search young-adults");
+    });
+
+    test("in Activity, the column draws the field: the panel keeps its place over the chips, and draws no field of its own", () => {
+        const w = mount(SearchPanel, {
+            props: { search: state({ scope: "all" }), conversationTitle: "young-adults", searchPeople: async () => [] },
+            slots: { field: "<div data-testid='activity-place'></div>" },
+            attachTo: document.body,
+            global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" } }) }
+        });
+        wrapper = w;
+
+        expect(w.find("[data-testid='activity-place']").exists()).toBe(true);
+        expect(w.find("[data-testid='search-field']").exists()).toBe(false);
+        expect(w.find("[data-testid='search-from']").exists()).toBe(true);
+        expect(w.find("[data-testid='search-date']").exists()).toBe(true);
     });
 
     test("Enter in the field runs the search, and typing only tells the words", async () => {
@@ -270,6 +292,27 @@ describe("the results", () => {
         await w.get("[data-testid='search-row-open']").trigger("click");
 
         expect(w.emitted("open")?.[0]).toEqual([3]);
+    });
+
+    test("in a conversation, end with every result said and a way to search them all with the same words", async () => {
+        const w = draw(state({ rows: [result(3, today)] }));
+
+        expect(w.get("[data-testid='search-end']").text()).toBe("That's every result in young-adults");
+        const widen = w.get("[data-testid='search-widen']");
+        expect(widen.text()).toBe("Search all conversations");
+        await widen.trigger("click");
+        expect(w.emitted("widen")).toHaveLength(1);
+
+        wrapper?.unmount();
+        const more = draw(state({ rows: [result(3, today)], hasMore: true, cursor: "k1.3" }));
+        expect(more.find("[data-testid='search-widen']").exists()).toBe(false);
+    });
+
+    test("in Activity, end with every result said and nowhere wider to go", () => {
+        const w = draw(state({ scope: "all", rows: [result(3, today)] }));
+
+        expect(w.get("[data-testid='search-end']").text()).toBe("That's every result");
+        expect(w.find("[data-testid='search-widen']").exists()).toBe(false);
     });
 
     test("page with Load more results, a short page with Search older messages", () => {

@@ -421,7 +421,7 @@ describe("the header on a phone", () => {
     });
 });
 
-// Search in this conversation: a button before Threads on a wide block, and More's first item on a phone.
+// Search in this conversation alone: a button before Threads on a wide block, and More's first item on a phone.
 describe("the Search button", () => {
     test("sits before Threads, named for the room, and shows the panel open as expanded", async () => {
         const w = mountHeader({ kind: "channel", title: "young-adults", isSearchOffered: true, isThreadsOffered: true, isPrefsOffered: true, notifyMode: "all" });
@@ -448,7 +448,7 @@ describe("the Search button", () => {
         expect(w.find("[data-testid='header-search']").exists()).toBe(false);
     });
 
-    test("on a phone, is More's first item, Search", async () => {
+    test("on a phone, is More's first item, named for the room it searches as Threads is", async () => {
         const w = mountHeader({ isPhone: true, kind: "channel", isSearchOffered: true, isThreadsOffered: true });
 
         expect(w.find("[data-testid='header-search']").exists()).toBe(false);
@@ -456,7 +456,7 @@ describe("the Search button", () => {
         await settle();
 
         const items = Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
-        expect(items.map(i => i.textContent?.trim())).toEqual(["Search", "Threads in worship-team", "Channel details"]);
+        expect(items.map(i => i.textContent?.trim())).toEqual(["Search in worship-team", "Threads in worship-team", "Channel details"]);
 
         items[0].click();
         await settle();
