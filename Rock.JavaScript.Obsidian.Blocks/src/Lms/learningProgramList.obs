@@ -98,6 +98,7 @@
     import { RockColor } from "@Obsidian/Core/Utilities/rockColor";
     import { ConfigurationMode, ConfigurationModeDescription } from "@Obsidian/Enums/Lms/configurationMode";
     import { asBoolean } from "@Obsidian/Utility/booleanUtils";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
 
     const config = useConfigurationValues<ListBlockBox<LearningProgramListOptionsBag>>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -131,7 +132,7 @@
     function getRowBadge(row: Record<string, unknown>): string {
         const baseColor = row.highlightColor as string;
         const pair = RockColor.calculateColorPair(new RockColor(baseColor));
-        const iconCssClass = row.iconCssClass as string;
+        const iconCssClass = escapeHtml((row.iconCssClass as string | undefined) ?? "");
 
         return `
             <span class="fa-stack">
