@@ -1006,15 +1006,21 @@ namespace RockWeb.Blocks.CheckIn.Manager
                 return;
             }
 
+            // Only use a snippet from the list this block offers to the current person.
+            var snippet = GetSnippets().FirstOrDefault( s => s.Id == snippetId.Value );
+            if ( snippet == null )
+            {
+                ResetSms();
+                DisplaySmsError( "The snippet could not be loaded." );
+                return;
+            }
+
             var rockContext = new RockContext();
-            var snippetService = new SnippetService( rockContext );
             var personService = new PersonService( rockContext );
 
             Guid personGuid = GetPersonGuid();
             var person = personService.Queryable( true, true ).Include( a => a.PhoneNumbers ).Include( a => a.RecordStatusValue )
                 .FirstOrDefault( a => a.Guid == personGuid );
-
-            var snippet = snippetService.Get( snippetId.Value );
 
             var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( RockPage, CurrentPerson );
             mergeFields.Add( "Person", person );
