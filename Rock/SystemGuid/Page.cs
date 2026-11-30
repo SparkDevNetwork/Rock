@@ -572,6 +572,13 @@ namespace Rock.SystemGuid
         public const string COMMUNICATIONS_ROCK_SETTINGS = "199DC522-F4D6-4D82-AF44-3C16EE9D2CDA";
 
         /// <summary>
+        /// The Chat Administrator Reads page, which lists each time a Chat Administrator opened
+        /// a private chat channel they were not in.
+        /// ParentPage: Communications
+        /// </summary>
+        public const string CHAT_ADMINISTRATOR_READS = "9D0BB272-EFC2-4342-B1D6-FB8CD51A2BDB";
+
+        /// <summary>
         /// Gets the Configuration page guid
         /// ParentPage: Check-in Configuration
         /// </summary>

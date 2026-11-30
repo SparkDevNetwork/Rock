@@ -47,4 +47,10 @@ export type ChatConfigurationInitializationBox = {
 
     /** Gets or sets where an administrator goes to enable chat. */
     connectedServicesUrl?: string | null;
+
+    /**
+     * Gets or sets where the list of Chat Administrator reads is, or null when the
+     * person looking may not open it.
+     */
+    administratorReadsUrl?: string | null;
 };

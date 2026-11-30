@@ -45,5 +45,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// Gets or sets where an administrator goes to enable chat.
         /// </summary>
         public string ConnectedServicesUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets where the list of Chat Administrator reads is, or null when the
+        /// person looking may not open it.
+        /// </summary>
+        public string AdministratorReadsUrl { get; set; }
     }
 }
