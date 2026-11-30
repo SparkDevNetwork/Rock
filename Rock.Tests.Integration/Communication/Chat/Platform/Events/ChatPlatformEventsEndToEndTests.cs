@@ -145,6 +145,73 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
             }
         }
 
+        [TestMethod]
+        [TestCategory( "ChatPlatformEndToEnd" )]
+        public void WithTheChurchsEmailsOffTheJobEmptiesTheOutboxUnsentAndBackOnSendsNothingStale()
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new HttpClientHandler() ) )
+            {
+                // The church has a chat page and Rock a public address, so only its switch decides.
+                var configuration = platform.ProvisionChurch();
+                var tenantId = configuration.TenantId.Value;
+                configuration.ChatPageGuid = Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE.AsGuid();
+                configuration.IsMissedEmailEnabled = false;
+                fixture.StoreConfiguration( configuration );
+                fixture.EnsureChatPeopleGroup();
+                var lobby = fixture.AddChannel( fixture.SharedGroupTypeId, "Lobby" );
+
+                var ted = AddPerson( fixture, lobby, "Ted", "Decker", "ted.decker@example.org" );
+                var cindy = AddPerson( fixture, lobby, "Cindy", "Decker", "cindy.decker@example.org" );
+
+                Assert.IsFalse( ChatPlatformEventHelper.IsMissedEmailOn( ChatPlatformConfigurationService.Read() ), "the stored switch is off" );
+
+                // While the church's switch is off the platform still decides and queues: it never
+                // sees Rock's switch, only Spark's.
+                var whileOff = MissDirectMessage( platform, ted, cindy, "Sent while emails are off", configuration );
+                Assert.AreEqual( 1, CountEvents( platform, tenantId ), "the sweep queued one event while the church's emails were off" );
+
+                var sent = new List<RockEmailMessage>();
+                var off = RunJob( configuration, sent, isSwitchStored: true );
+
+                Assert.IsFalse( off.IsFailure, off.Describe() );
+                Assert.IsTrue( off.WereEmailsOff, off.Describe() );
+                Assert.AreEqual( 1, off.Claimed, off.Describe() );
+                Assert.AreEqual( 1, off.Dropped, off.Describe() );
+                Assert.AreEqual( 0, off.Sent, off.Describe() );
+                Assert.AreEqual( 0, sent.Count, "no email went through the transport" );
+                Assert.AreEqual( 0, CountEvents( platform, tenantId ), "the run emptied the church's outbox" );
+
+                // Back on: nothing that waited while off is sent.
+                configuration.IsMissedEmailEnabled = true;
+                ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+                Assert.IsTrue( ChatPlatformEventHelper.IsMissedEmailOn( ChatPlatformConfigurationService.Read() ), "the stored switch is on" );
+
+                var backOn = RunJob( configuration, sent, isSwitchStored: true );
+                Assert.IsFalse( backOn.IsFailure, backOn.Describe() );
+                Assert.AreEqual( 0, backOn.Claimed, "nothing stale was left to claim" );
+                Assert.AreEqual( 0, sent.Count, "no stale email" );
+
+                // The dropped event still started Cindy's gap between emails; fifteen minutes pass,
+                // and the next message she misses is emailed, naming only itself.
+                platform.RunSql( $"update private.chat_missed_mailed set mailed_at = now() - interval '16 minutes' where tenant_id = '{tenantId}';" );
+                var afterOn = MissDirectMessage( platform, ted, cindy, "Sent after emails are back on", configuration );
+
+                var fresh = RunJob( configuration, sent, isSwitchStored: true );
+                Assert.IsFalse( fresh.IsFailure, fresh.Describe() );
+                Assert.AreEqual( 1, fresh.Sent, fresh.Describe() );
+                Assert.AreEqual( 1, sent.Count, "one email, for the message missed after the switch came back on" );
+
+                var email = sent[0];
+                Assert.AreEqual( "Ted Decker sent you a message", email.Subject, "one message, not the dropped one with it" );
+                Assert.IsTrue( email.Message.Contains( $"Message={afterOn}" ), "its button opens the message missed after on" );
+                Assert.IsFalse( email.Message.Contains( $"Message={whileOff}" ), "the dropped message is not linked" );
+                Assert.AreEqual( 0, CountEvents( platform, tenantId ) );
+            }
+        }
+
         #endregion The round trip
 
         #region The template
@@ -399,6 +466,30 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
             return personId;
         }
 
+        /// <summary>
+        /// A direct message from one person to another that the platform's sweep finds missed:
+        /// sent, then dated six minutes back with the sweep's marks read around it alone, as five
+        /// minutes passing with the recipient away.
+        /// </summary>
+        private static long MissDirectMessage( LocalChatPlatform platform, int from, int to, string body, ChatPlatformConfiguration configuration )
+        {
+            // The sweep's cursor is put just below the message, so the run reads this message alone
+            // whatever else the stack holds.
+            platform.RunSql( @"delete from private.chat_missed_marks;
+insert into private.chat_missed_marks (taken_at, max_id)
+values (now() - interval '7 minutes', (select coalesce(max(id), 0) from public.messages));" );
+
+            var posted = ChatDoorHelper.SendWorkflowDirectMessage( from, to, body, configuration );
+            Assert.AreEqual( "ok", posted.Code, posted.Message );
+            var messageId = posted.MessageId.Value;
+
+            platform.RunSql( $@"update public.messages set created_at = now() - interval '6 minutes' where id = {messageId};
+insert into private.chat_missed_marks (taken_at, max_id) values (now() - interval '6 minutes', {messageId});
+select private.chat_missed_sweep();" );
+
+            return messageId;
+        }
+
         private static int CountEvents( LocalChatPlatform platform, Guid tenantId )
         {
             return ( int ) platform.RunSql( $"select count(*)::int as n from private.chat_rock_events where tenant_id = '{tenantId}' and dead_at is null;" )[0]["n"];
@@ -408,20 +499,26 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
         /// One run of the job's work against the church's platform, its emails sent through Rock's
         /// email transport with only the last step, the hand-off to a mail server, captured.
         /// </summary>
-        private static ChatPlatformEventHelper.RunReport RunJob( ChatPlatformConfiguration configuration, List<RockEmailMessage> sent )
+        /// <param name="isSwitchStored">Whether the run reads the church's stored switch and chat page, as the job does, rather than a fixed chat page.</param>
+        private static ChatPlatformEventHelper.RunReport RunJob( ChatPlatformConfiguration configuration, List<RockEmailMessage> sent, bool isSwitchStored = false )
         {
             ChatPlatformEventHelper.ForgetHandledIds();
 
             using ( var rockContext = new RockContext() )
             {
                 var transport = Transport( sent );
-
-                return ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( configuration ), new ChatPlatformEventHelper.DeliveryOptions
+                var options = new ChatPlatformEventHelper.DeliveryOptions
                 {
-                    ReadChatPageUrl = () => ChatPageUrl,
                     OrganizationEmail = OrganizationEmail,
                     Send = message => transport.Send( message, 0, new Dictionary<string, string>(), out _ )
-                } );
+                };
+
+                if ( !isSwitchStored )
+                {
+                    options.ReadChatPageUrl = () => ChatPageUrl;
+                }
+
+                return ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( configuration ), options );
             }
         }
 
