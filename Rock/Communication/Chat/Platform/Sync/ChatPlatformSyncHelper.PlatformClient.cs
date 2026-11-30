@@ -800,9 +800,165 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="query">The filters, each open where it is null.</param>
             /// <param name="cancellationToken">Ends the list when its time is up.</param>
             /// <returns>The reads, or why there are none. Never an exception.</returns>
-            public Task<AdministratorReads> ReadAdministratorReadsAsync( AdministratorReadsQuery query, CancellationToken cancellationToken )
+            /// <remarks>
+            /// A page at a time, each after the whole cursor of the last row read, until a short page
+            /// or <see cref="MaximumAdministratorReads"/>. One page failing fails the list, since part
+            /// of an audit shown as all of it would clear whoever was left out. Once, without a retry:
+            /// the person waiting asks again by reloading.
+            /// </remarks>
+            public async Task<AdministratorReads> ReadAdministratorReadsAsync( AdministratorReadsQuery query, CancellationToken cancellationToken )
             {
-                throw new NotImplementedException();
+                var filters = new JObject();
+
+                // An open filter is left out rather than sent empty, which the platform refuses.
+                if ( query.ReaderAliases != null )
+                {
+                    filters["p_reader_aliases"] = new JArray( query.ReaderAliases.Select( alias => alias.ToString( "D" ) ) );
+                }
+
+                if ( query.ChannelId.HasValue )
+                {
+                    filters["p_channel_id"] = query.ChannelId.Value.ToString( "D" );
+                }
+
+                // With their offset, so the platform reads the instant Rock means whatever its own zone.
+                if ( query.From.HasValue )
+                {
+                    filters["p_from"] = query.From.Value.ToString( "o", CultureInfo.InvariantCulture );
+                }
+
+                if ( query.To.HasValue )
+                {
+                    filters["p_to"] = query.To.Value.ToString( "o", CultureInfo.InvariantCulture );
+                }
+
+                var reads = new List<AdministratorRead>();
+                JObject cursor = null;
+
+                while ( true )
+                {
+                    var request = ( JObject ) filters.DeepClone();
+                    if ( cursor != null )
+                    {
+                        request.Merge( cursor );
+                    }
+
+                    request["p_limit"] = AdministratorReadsPage;
+
+                    var answer = await PostAsync( AdministratorReadsPath, request, cancellationToken ).ConfigureAwait( false );
+                    if ( answer.Failure != null )
+                    {
+                        return new AdministratorReads { Failure = answer.Failure };
+                    }
+
+                    if ( !( ( answer.Body as JObject )?["reads"] is JArray rows ) )
+                    {
+                        return new AdministratorReads { Failure = "the chat platform answered a list of reads with something that is not one" };
+                    }
+
+                    foreach ( var row in rows )
+                    {
+                        var read = ReadAdministratorRead( row as JObject );
+                        if ( read == null )
+                        {
+                            return new AdministratorReads { Failure = "the chat platform answered a list of reads with a row that is not a read" };
+                        }
+
+                        reads.Add( read );
+                    }
+
+                    if ( rows.Count < AdministratorReadsPage || reads.Count >= MaximumAdministratorReads )
+                    {
+                        return new AdministratorReads { Reads = reads };
+                    }
+
+                    // The time goes back exactly as written: parsed and written again it could lose its
+                    // microseconds, and the next page would repeat or skip a row.
+                    var last = ( JObject ) rows.Last;
+                    cursor = new JObject
+                    {
+                        ["p_before_at"] = last["read_at"],
+                        ["p_before_reader"] = last["reader_alias"],
+                        ["p_before_channel"] = last["channel_id"]
+                    };
+                }
+            }
+
+            /// <summary>
+            /// Posts one data call under the platform token, signing in first where it is needed,
+            /// and reads its answer as any JSON, since a list comes back as an array.
+            /// </summary>
+            /// <returns>The answer's body, or why there is no answer to read.</returns>
+            private async Task<(JToken Body, string Failure)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
+            {
+                try
+                {
+                    if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        return (null, "this church could not sign in to the chat platform");
+                    }
+
+                    var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+
+                    using ( var message = BuildDataRequest( path, content ) )
+                    using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
+                        JToken body = null;
+
+                        if ( text.IsNotNullOrWhiteSpace() )
+                        {
+                            try
+                            {
+                                using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
+                                {
+                                    body = JToken.Load( reader );
+                                }
+                            }
+                            catch ( JsonException )
+                            {
+                                // A gateway that answered in its own words rather than the project's.
+                            }
+                        }
+
+                        if ( response.IsSuccessStatusCode )
+                        {
+                            return (body, null);
+                        }
+
+                        // A refusal names its code in the message, as the data API reports a raise.
+                        var code = ( string ) ( body as JObject )?["message"] ?? "HTTP " + ( int ) response.StatusCode;
+
+                        return (null, "the chat platform refused the call: " + code);
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message);
+                }
+            }
+
+            /// <summary>
+            /// One row of a list of reads, or null where it is not a whole read.
+            /// </summary>
+            private static AdministratorRead ReadAdministratorRead( JObject row )
+            {
+                var readerAlias = ReadGuid( row?["reader_alias"] );
+                var channelId = ReadGuid( row?["channel_id"] );
+                var readAt = ReadTime( row?["read_at"] );
+
+                if ( !readerAlias.HasValue || !channelId.HasValue || !readAt.HasValue )
+                {
+                    return null;
+                }
+
+                return new AdministratorRead
+                {
+                    ReaderAlias = readerAlias.Value,
+                    ChannelId = channelId.Value,
+                    ChannelName = ( string ) row["channel_name"],
+                    ReadAt = readAt.Value
+                };
             }
 
             /// <summary>

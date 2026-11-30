@@ -754,6 +754,19 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Lists the church's Chat Administrator reads under its sync credential, newest first,
+        /// through the client the pushes use, so a list made just after a push reuses its sign-in.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="query">The filters, each open where it is null.</param>
+        /// <param name="cancellationToken">Ends the list when its time is up.</param>
+        /// <returns>The reads, or why there are none.</returns>
+        internal static Task<AdministratorReads> ReadAdministratorReadsAsync( ChatPlatformConfiguration configuration, AdministratorReadsQuery query, CancellationToken cancellationToken )
+        {
+            return TransportFor( configuration ).ReadAdministratorReadsAsync( query, cancellationToken );
+        }
+
+        /// <summary>
         /// Sends every immediate push through another transport until the returned override is
         /// disposed. For tests.
         /// </summary>
