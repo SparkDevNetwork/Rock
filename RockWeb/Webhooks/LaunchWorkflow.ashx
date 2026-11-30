@@ -131,7 +131,7 @@ public class LaunchWorkflow : IHttpHandler
         var dt = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.WEBHOOK_TO_WORKFLOW.AsGuid() );
         if ( dt != null )
         {
-            foreach ( DefinedValueCache hook in dt.DefinedValues.OrderBy( h => h.Order ) )
+            foreach ( DefinedValueCache hook in dt.DefinedValues.Where( h => h.IsActive ).OrderBy( h => h.Order ) )
             {
                 if ( hook.GetAttributeValue( "ProcessRequest" ).ResolveMergeFields( requestDict ).Trim().AsBoolean() )
                 {
