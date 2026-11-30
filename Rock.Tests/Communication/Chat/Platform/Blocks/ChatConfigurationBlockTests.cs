@@ -300,7 +300,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var on = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( on.Configuration.IsMissedEmailEnabled );
-            Assert.IsFalse( on.IsMissedEmailSwitchKept );
+            Assert.IsFalse( on.IsMissedEmailKept );
             Assert.AreEqual( page, on.Configuration.ChatPageGuid );
 
             bag.IsMissedEmailEnabled = false;
@@ -309,7 +309,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var off = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsFalse( off.Configuration.IsMissedEmailEnabled );
-            Assert.IsFalse( off.IsMissedEmailSwitchKept );
+            Assert.IsFalse( off.IsMissedEmailKept );
             Assert.IsNull( off.Configuration.ChatPageGuid );
         }
 
@@ -323,7 +323,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
 
             var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
-            Assert.IsTrue( result.IsMissedEmailSwitchKept );
+            Assert.IsTrue( result.IsMissedEmailKept );
         }
 
         [TestMethod]

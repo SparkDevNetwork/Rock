@@ -237,7 +237,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 SeedStored( new ChatPlatformConfiguration { IsMissedEmailEnabled = false } );
                 var chatPage = Guid.NewGuid();
 
-                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = chatPage }, isMissedEmailSwitchKept: true );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = chatPage }, isMissedEmailKept: true );
                 RockCache.ClearAllCachedItems( false );
 
                 var read = ChatPlatformConfigurationService.Read();

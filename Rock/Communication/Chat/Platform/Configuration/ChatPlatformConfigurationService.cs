@@ -90,8 +90,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// from a screen opened before chat was enabled cannot undo the enabling.
         /// </summary>
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
-        /// <param name="isMissedEmailSwitchKept">Whether the stored missed chat email switch is kept rather than taken from <paramref name="configuration"/>.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailSwitchKept = false )
+        /// <param name="isMissedEmailKept">Whether the stored missed chat email switch is kept rather than taken from <paramref name="configuration"/>.</param>
+        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
 
@@ -109,7 +109,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.AreGifsEnabled = source.AreGifsEnabled;
                 stored.ChatPageGuid = source.ChatPageGuid;
 
-                if ( !isMissedEmailSwitchKept )
+                if ( !isMissedEmailKept )
                 {
                     stored.IsMissedEmailEnabled = source.IsMissedEmailEnabled;
                 }
@@ -229,7 +229,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
             return new ChatConfigurationSaveResult
             {
                 IsSaved = true,
-                IsMissedEmailSwitchKept = !sent.IsMissedEmailEnabled.HasValue,
+                IsMissedEmailKept = !sent.IsMissedEmailEnabled.HasValue,
                 Configuration = new ChatPlatformConfiguration
                 {
                     AreChatProfilesVisible = sent.AreChatProfilesVisible,

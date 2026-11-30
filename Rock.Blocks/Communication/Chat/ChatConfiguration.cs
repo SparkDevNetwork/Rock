@@ -114,7 +114,7 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailSwitchKept );
+            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
 
             return ActionOk();
         }
