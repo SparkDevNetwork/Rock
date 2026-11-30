@@ -83,7 +83,11 @@ export type MessageMotion = {
      */
     arrived: (message: Pick<TimelineMessage, "id" | "client_key">, place: string) => void;
 
-    /** A live edit, delete or change of visibility, by its event's name, was applied to a held copy. */
+    /**
+     * A live edit, delete or change of visibility, by its event's name, was applied to a held copy.
+     * A link's preview is told too and replaces no words, so its row swaps none: the card's own
+     * entrance, and the tail's for the newest row, are its motion.
+     */
     changed: (message: Pick<TimelineMessage, "id" | "client_key">, event: MessageChangeEvent) => void;
 
     /** The reader's own reaction landed on a held copy. */
@@ -246,7 +250,11 @@ export function createMessageMotion(): MessageMotion {
             }
         },
 
-        changed: (message, event) => record(rowKey(message), held => ({ ...held, content: { seq: ++seq, isEdit: event === "message.edited" } })),
+        changed: (message, event) => {
+            if (event !== "message.preview") {
+                record(rowKey(message), held => ({ ...held, content: { seq: ++seq, isEdit: event === "message.edited" } }));
+            }
+        },
 
         reacted: (message, code, motion) => record(rowKey(message), held => ({ ...held, reaction: { seq: ++seq, code, motion } })),
 

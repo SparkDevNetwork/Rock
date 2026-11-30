@@ -1,0 +1,192 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Transition name="chat-link-slot">
+        <div v-if="link" class="chat-link-slot" data-testid="link-preview">
+            <div class="chat-link-card" :class="{ 'is-removable': isRemovable }">
+                <div class="chat-link-card-site" data-testid="link-preview-site"><span>{{ link.host }}</span><bdi v-if="link.site">{{ ` · ${link.site}` }}</bdi></div>
+                <div class="chat-link-card-title" dir="auto">
+                    <a :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
+                </div>
+                <div v-if="link.description" class="chat-link-card-description" dir="auto" data-testid="link-preview-description">{{ link.description }}</div>
+                <IconButton v-if="isRemovable"
+                            class="chat-link-card-remove"
+                            icon="x"
+                            size="sm"
+                            label="Remove preview"
+                            data-testid="link-preview-remove"
+                            @click="emit('remove')" />
+            </div>
+        </div>
+    </Transition>
+</template>
+
+<style scoped>
+/*
+    A link's preview under a message's words: the block quote's left bar on the raised fill with a
+    hairline ring, at the control's corners, so it reads as quoted from elsewhere and never as a
+    message of its own. It is never wider than its column. The holder is one grid row, so the card
+    gives its height back as it leaves; that is a row collapse, timed by the token the sheet takes
+    to nothing under reduced motion. It arrives by a fade alone: the rows around it step for its
+    height through the feed's tail on the newest message and its growth follow on an older one.
+*/
+.chat-link-slot {
+    display: grid;
+    grid-template-rows: 1fr;
+    max-width: min(420px, 100%);
+    margin-top: 6px;
+}
+
+.chat-link-card {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px 10px;
+    font-size: var(--chat-fs-ui);
+    font-style: normal;
+    line-height: 1.4;
+    color: var(--chat-text);
+    text-align: start;
+    overflow-wrap: anywhere;
+    background: var(--chat-raised);
+    border-left: 3px solid var(--chat-quote-bar);
+    border-radius: var(--chat-r-control);
+    box-shadow: inset 0 0 0 1px var(--chat-line);
+}
+
+/* Room at the top right for Remove, so the host line never runs under it. */
+.chat-link-card.is-removable {
+    padding-right: 30px;
+}
+
+/* The host the address opens, then the page's own name: one line, cut short if it must be. */
+.chat-link-card-site {
+    overflow: hidden;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-link-card-title,
+.chat-link-card-description {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.chat-link-card-title {
+    font-weight: 600;
+}
+
+.chat-link-card-title a {
+    color: var(--chat-text);
+    text-decoration: none;
+}
+
+.chat-link-card-title a:hover {
+    text-decoration: underline;
+}
+
+.chat-link-card-title a:focus-visible {
+    outline: var(--chat-focus-ring);
+    outline-offset: 1px;
+}
+
+.chat-link-card-description {
+    color: var(--chat-text-2);
+}
+
+/*
+    Remove shows while a pointer rests on the card or it holds the keyboard's focus; where there is
+    no hover it is always shown, its hit area grown to a finger's by the icon button itself.
+*/
+.chat-link-card-remove {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    opacity: 0;
+    transition: opacity var(--chat-t-fast) var(--chat-ease-state);
+}
+
+.chat-link-card:hover .chat-link-card-remove,
+.chat-link-card-remove:focus-visible {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .chat-link-card-remove {
+        opacity: 1;
+    }
+}
+
+.chat-link-slot-enter-active {
+    animation: chat-fade-in var(--chat-t-base) var(--chat-ease-in);
+}
+
+.chat-link-slot-leave-active {
+    overflow: hidden;
+    transition: grid-template-rows var(--chat-d-row-collapse) var(--chat-ease-out), margin-top var(--chat-d-row-collapse) var(--chat-ease-out), opacity var(--chat-t-fast) var(--chat-ease-out);
+}
+
+.chat-link-slot-leave-to {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import { LinkPreview } from "../types.partial";
+
+    const props = defineProps({
+        /** The preview the platform stored for the message's first link, or null for no card. */
+        preview: {
+            type: Object as PropType<LinkPreview | null>,
+            default: null
+        },
+
+        /** The reader sent the message, so the card offers Remove. */
+        isRemovable: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "remove"): void
+    }>();
+
+    /** The card as drawn, its address read afresh so only an https one is ever a link. */
+    type DrawnLink = { href: string, host: string, site: string | null, title: string, description: string | null };
+
+    /**
+     * What the card draws. Its first line is the host the stored address opens, never the stored
+     * host or the page's words, which a page could write to pass for another site; the page's own
+     * name follows only where it says something the host does not. An address that does not read
+     * as https draws no card at all, so a stored script or data address never becomes a link.
+     */
+    const link = computed((): DrawnLink | null => {
+        const preview = props.preview;
+        if (!preview) {
+            return null;
+        }
+
+        let address: URL;
+        try {
+            address = new URL(preview.url);
+        }
+        catch {
+            return null;
+        }
+
+        if (address.protocol !== "https:" || !address.hostname) {
+            return null;
+        }
+
+        const site = preview.site && preview.site.toLowerCase() !== address.hostname ? preview.site : null;
+        return { href: address.href, host: address.hostname, site, title: preview.title, description: preview.description ?? null };
+    });
+</script>

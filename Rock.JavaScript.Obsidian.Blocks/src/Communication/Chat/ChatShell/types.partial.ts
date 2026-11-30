@@ -503,7 +503,12 @@ export type TimelineMessage = {
      * body is and withheld wherever the body is, so a hidden or deleted message shows none.
      */
     attachments?: AttachmentItem[] | null;
-    metadata?: unknown;
+
+    /**
+     * What the platform learned about the message after it was stored: the preview of the page its
+     * first link opens, or that the sender removed it. Withheld wherever the body is.
+     */
+    metadata?: MessageMetadata | null;
     reply_count?: number;
     last_reply_at?: string | null;
     participant_count?: number;
@@ -1080,6 +1085,37 @@ export type MessageEditedEvent = {
     edited_at: string | null;
 };
 
+/**
+ * The text the platform read from the page a message's first link opens: the address it fetched,
+ * that address's host, and the page's own name, title and description, each already cut to length.
+ * The host and the name are the page's to claim, so a card names the host its address opens.
+ */
+export type LinkPreview = {
+    url: string;
+    host?: string | null;
+    site?: string | null;
+    title: string;
+    description?: string | null;
+};
+
+/** A message's metadata: its link's preview, or that its sender removed it, which no later fetch undoes. */
+export type MessageMetadata = {
+    v: number;
+    preview?: LinkPreview | null;
+    removed?: boolean;
+};
+
+/**
+ * A message's metadata changed, on a channel topic: its link's preview arrived, an edit that
+ * changed the link cleared it, or its sender removed it. It states the metadata in full, null
+ * when cleared.
+ */
+export type MessagePreviewEvent = {
+    id: number;
+    channel_id: string;
+    metadata: MessageMetadata | null;
+};
+
 /** A soft delete on a channel topic. It carries no body. */
 export type MessageDeletedEvent = {
     id: number;
@@ -1182,6 +1218,7 @@ export type ChannelTopicEvent =
     | { event: "message.edited", payload: MessageEditedEvent }
     | { event: "message.deleted", payload: MessageDeletedEvent }
     | { event: "message.visibility", payload: MessageVisibilityEvent }
+    | { event: "message.preview", payload: MessagePreviewEvent }
     | { event: "thread.updated", payload: ThreadUpdatedEvent }
     | { event: "reaction.added" | "reaction.removed", payload: ReactionEvent };
 

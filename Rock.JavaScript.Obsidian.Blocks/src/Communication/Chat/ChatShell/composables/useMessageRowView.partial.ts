@@ -21,14 +21,14 @@
 // neither works any of them out again. A fact only one look draws lives in that look.
 
 import { ComponentPublicInstance, computed, inject, Ref, UnwrapNestedRefs, watch } from "vue";
-import { isRoomMention, MessageDisplay, messageDisplay, pendingPieces } from "../heldMessage.partial";
+import { isRoomMention, linkPreviewOf, MessageDisplay, messageDisplay, pendingPieces } from "../heldMessage.partial";
 import { MessageRowRequests } from "./useMessageActions.partial";
 import type { ReactionMotion } from "../messageMotion.partial";
 import { RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
 import { problemReportKey } from "../problemReport.partial";
-import { AttachmentItem, ChatError, DisplayPiece, PendingMessage, ReactorsCursor, ReactorsPage, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, ReactorsCursor, ReactorsPage, TimelineMessage } from "../types.partial";
 
 /** What the row is drawing, which is also the marker the styles and the screenshots key on. */
 export type RowState = "message" | "sending" | "sent" | "failed" | "deleted" | "hidden" | "removed" | "unknown" | "system" | "card" | "blocked";
@@ -133,6 +133,9 @@ export type MessageRowHandlers = {
 
     runBlockAction: MessageRowRequests["runBlockAction"];
 
+    /** Takes the link's preview off the reader's own message, from the card's Remove. */
+    removePreview: () => void;
+
     /** Where the look draws the bar's dock, handed to the row as the element mounts and goes. */
     setDock: (element: Element | ComponentPublicInstance | null) => void;
 };
@@ -180,6 +183,12 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
         return display.value.kind === "message" ? props.message?.attachments ?? [] : [];
     });
+
+    /** The link's preview card under the words, on a stored message only; a send still going has none yet. */
+    const preview = computed((): LinkPreview | null => props.message ? linkPreviewOf(props.message) : null);
+
+    /** Only the sender may take the card away, as only they may edit the words it came from. */
+    const isPreviewRemovable = computed((): boolean => props.isOwn && !!props.message);
 
     const isBlockPost = computed((): boolean => Array.isArray(props.message?.blocks) && (props.message?.blocks?.length ?? 0) > 0);
 
@@ -441,6 +450,8 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         quoting,
         isSendingShown,
         failedReason,
-        canRetryFailed
+        canRetryFailed,
+        preview,
+        isPreviewRemovable
     };
 }

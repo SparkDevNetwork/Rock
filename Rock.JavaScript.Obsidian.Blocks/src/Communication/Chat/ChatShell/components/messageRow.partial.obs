@@ -896,7 +896,7 @@ img.chat-sheet-glyph {
     }
 
     /** The bar's and the sheet's choices, the chips', the editor's and a block button's, each one request. */
-    const { actions: actionHandlers, reactions: reactionsHandlers, editor: editorHandlers, runBlockAction } = messageRowRequests({
+    const { actions: actionHandlers, reactions: reactionsHandlers, editor: editorHandlers, runBlockAction, removePreview } = messageRowRequests({
         message: () => props.message,
         request: (request: MessageActionRequest) => emit("messageAction", request),
         openThread: place => emit("openThread", place),
@@ -933,6 +933,11 @@ img.chat-sheet-glyph {
         editor: editorHandlers,
         reactions: reactionsHandlers,
         runBlockAction,
+        // The row takes focus before the card goes, so the Remove pressed never leaves focus nowhere.
+        removePreview: () => {
+            rowElement.value?.focus({ preventScroll: true });
+            removePreview();
+        },
         // The look's dock arrives as it mounts and goes as it unmounts, during the patch, before
         // the watcher that lends it to the bar reads it.
         setDock: element => {

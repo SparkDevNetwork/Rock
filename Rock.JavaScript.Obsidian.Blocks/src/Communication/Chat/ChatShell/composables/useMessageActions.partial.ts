@@ -14,10 +14,11 @@
 // limitations under the License.
 // </copyright>
 //
-// Acting on a message: editing the person's own message, deleting it behind a confirm, copying
-// its text, quoting it into the next message, pinning it to its room, marking another's message
-// unread, and running an action the server listed on it. The message's menu is one list here, drawn alike by the hover bar's More and
-// the phone's sheet, so a new action is one key more in one place.
+// Acting on a message: editing the person's own message, deleting it behind a confirm, removing
+// its link's preview, copying its text, quoting it into the next message, pinning it to its room,
+// marking another's message unread, and running an action the server listed on it. The message's
+// menu is one list here, drawn alike by the hover bar's More and the phone's sheet, so a new action
+// is one key more in one place.
 //
 // Each call answers in its own time. An edit's answer that a newer edit or a conversation switch
 // overtook is dropped, so a late answer never undoes what the person sees now or closes an editor
@@ -31,12 +32,12 @@
 // someone else starts with a new shell that holds none. The database refuses what it must whatever the client offers; the
 // client only keeps from offering what would be refused.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { InjectionKey, reactive } from "vue";
+import { InjectionKey, reactive, toRaw } from "vue";
 import { PickerOpening } from "../components/emojiPicker.partial.obs";
 import { failedWords, inRoomKind, isOfflineFailure, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
+import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
@@ -59,7 +60,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin" | "markUnread", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin" | "markUnread" | "removePreview", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -164,6 +165,12 @@ export type MessageActions = {
 
     /** Deletes the message the confirm is open for; true once the platform took it. */
     confirmDelete: () => Promise<boolean>;
+
+    /**
+     * Takes the link's preview off the person's own message at once and asks the platform to
+     * remove it for everyone; true once it took it. A refusal puts the card back and toasts why.
+     */
+    removePreview: (channelId: string, message: TimelineMessage) => Promise<boolean>;
 
     /** Runs an action the server listed on a message and toasts its sentence. */
     runAction: (channelId: string, messageId: number, action: MessageAction) => Promise<void>;
@@ -454,6 +461,9 @@ export type MessageRowRequests = {
     editor: { save: (body: string) => void, cancel: () => void };
 
     runBlockAction: (action: MessageAction) => Promise<void>;
+
+    /** The card's Remove, on the row's own message's link preview. */
+    removePreview: () => void;
 };
 
 /**
@@ -510,7 +520,8 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
             return message
                 ? new Promise<void>(resolve => place.request({ kind: "server", message, action, onSettled: resolve }))
                 : Promise.resolve();
-        }
+        },
+        removePreview: (): void => about(message => ({ kind: "removePreview", message }))
     };
 }
 
@@ -708,6 +719,36 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 deleted_at: answer.deleted_at ?? new Date().toISOString()
             });
             dependencies.notify({ code: "message-deleted", text: "Message deleted", icon: "trash" });
+            return true;
+        },
+
+        removePreview: async (channelId: string, message: TimelineMessage): Promise<boolean> => {
+            if (isStopped) {
+                return false;
+            }
+
+            // The card goes as it is pressed, laid over every copy as the platform's own change
+            // would be; with no revision it is recorded nowhere, so the live change that follows,
+            // or a page, still orders against it.
+            const held = message.metadata ?? null;
+            const removed: MessageMetadata = { v: 1, removed: true };
+            const lay = (metadata: MessageMetadata | null): void => applyAnswer(channelId, "message.preview", { id: message.id, channel_id: channelId, metadata });
+            lay(removed);
+
+            const result = await dependencies.call("chat_remove_preview", { p_message_id: message.id });
+            if (isStopped) {
+                return false;
+            }
+
+            if (!result.ok) {
+                // Put back only over what this press laid: a change heard since is newer than both.
+                if (toRaw(message.metadata) === removed) {
+                    lay(held);
+                }
+                notifyRefusal(channelId, result.error);
+                return false;
+            }
+
             return true;
         },
 

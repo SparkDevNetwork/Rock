@@ -72,6 +72,7 @@
                 <span v-if="view.readerMention && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="view.readerMention && !view.isHead" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
             </div>
             <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :items="view.files" :isPending="view.isPending" />
+            <LinkPreview v-if="view.message && !view.isEditorShown" :preview="view.preview" :isRemovable="view.isPreviewRemovable" @remove="on.removePreview" />
             <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
             <!-- The same pill and chips as a direct message's, under the text at the text column's left edge. -->
             <MessageReactions v-if="view.message && (view.hasThread || view.isReactable)" v-bind="view.reactionsProps" isCommunity v-on="on.reactions">
@@ -402,6 +403,7 @@
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";
     import Attachments from "./attachments.partial.obs";
+    import LinkPreview from "./linkPreview.partial.obs";
     import BlockCard from "./blockCard.partial.obs";
     import MessageBody from "./messageBody.partial.obs";
     import MessageEditor from "./messageEditor.partial.obs";

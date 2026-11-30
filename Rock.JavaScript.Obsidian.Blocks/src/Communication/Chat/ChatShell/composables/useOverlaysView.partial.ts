@@ -383,6 +383,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 }
                 break;
 
+            // the row took focus as it was pressed, so the card going leaves it there
+            case "removePreview":
+                void actions.removePreview(channelId, request.message);
+                break;
+
             // the confirmation names the sender as the message does
             case "block":
                 askBlock({

@@ -19,7 +19,7 @@
 // of copies, the timelines, the open thread and the threads list, keeps one ledger of them, so a page
 // read before a change that lands after it does not undo it, and a change older than what a page
 // showed is not laid over it.
-import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
+import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePreviewEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
 
 /**
  * The fields of a message each history event states in full, by the group one revision orders:
@@ -226,7 +226,7 @@ export function layNewer(ledger: RevisionLedger, copy: TimelineMessage, rev: num
 }
 
 /**
- * What an edit, a delete, a change of visibility or a pin sets on a message, stated in full, for a copy
+ * What an edit, a delete, a change of visibility, a pin or a link's preview sets on a message, stated in full, for a copy
  * not held yet to have laid over it when its page lands; null for any other event.
  *
  * @param event The live event's name.
@@ -238,6 +238,9 @@ export function changedFields(event: string, payload: unknown): Partial<Timeline
     if (event === "message.edited") {
         const edited = payload as MessageEditedEvent;
         return { body: edited.body, pieces: edited.pieces ?? null, edited_at: edited.edited_at };
+    }
+    if (event === "message.preview") {
+        return { metadata: (payload as MessagePreviewEvent).metadata ?? null };
     }
     if (event === "message.deleted") {
         return { deleted_at: (payload as MessageDeletedEvent).deleted_at, body: null, pieces: null, blocks: null, attachments: null, metadata: null };

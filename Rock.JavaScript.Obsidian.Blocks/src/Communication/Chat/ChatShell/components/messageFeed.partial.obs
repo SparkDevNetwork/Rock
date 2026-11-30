@@ -1003,7 +1003,8 @@
         },
         follow: reader.toNewest,
         arrives,
-        drawn: () => [drawnTyping.value, newestId(), channelPending.value.length, laidOut.value.typing?.isInRun],
+        // the newest message's link preview changes the tail's height after it was drawn
+        drawn: () => [drawnTyping.value, newestId(), channelPending.value.length, laidOut.value.typing?.isInRun, props.timeline.messages[props.timeline.messages.length - 1]?.metadata],
         // the feed mounts as its room opens, so the first page read after that is its open's
         landed: () => props.timeline.pagesRead > pagesReadAtOpen
     });

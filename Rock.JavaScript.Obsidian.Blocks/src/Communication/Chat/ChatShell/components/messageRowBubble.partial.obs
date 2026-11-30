@@ -50,6 +50,7 @@
                     </div>
                     <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
                     <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" @person="on.person" />
+                    <LinkPreview v-if="view.message" :preview="view.preview" :isRemovable="view.isPreviewRemovable" @remove="on.removePreview" />
                 </div>
                 <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :data-tail="isBubbleShown ? undefined : 'box'" :items="view.files" :isOwn="view.isOwn" :isPending="view.isPending" />
                 <span v-if="view.isDockLent" :ref="on.setDock" class="chat-tools-dock"></span>
@@ -524,6 +525,7 @@
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import Attachments from "./attachments.partial.obs";
+    import LinkPreview from "./linkPreview.partial.obs";
     import BlockCard from "./blockCard.partial.obs";
     import MessageBody from "./messageBody.partial.obs";
     import MessageEditor from "./messageEditor.partial.obs";

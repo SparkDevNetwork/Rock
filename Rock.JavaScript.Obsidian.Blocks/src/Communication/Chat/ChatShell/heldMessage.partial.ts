@@ -17,7 +17,7 @@
 // A message as every holder keeps it: one shape whichever path brought the copy, its send's key in
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
-import { DisplayPiece, EmojiGlyph, MessageDeletedEvent, MessageEditedEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
+import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
 
 /** What a message row draws: what kind of row, and its text. */
 export type MessageDisplay = {
@@ -146,6 +146,41 @@ export function messageDisplay(message: TimelineMessage): MessageDisplay {
     }
 
     return { kind: message.message_type === "system" ? "system" : "message", text: message.body };
+}
+
+/**
+ * The preview card a message draws under its words: the one the platform stored for its first
+ * link, on a message shown as itself that carries no files, and none once its sender removed it.
+ * Metadata is the platform's to grow, so anything not in this shape draws no card; whether the
+ * address is one a card may open is the card's own check.
+ *
+ * @param message The message.
+ *
+ * @returns The preview, or null for no card.
+ */
+export function linkPreviewOf(message: TimelineMessage): LinkPreview | null {
+    if (messageDisplay(message).kind !== "message" || (message.attachments?.length ?? 0) > 0) {
+        return null;
+    }
+
+    const metadata = message.metadata as Record<string, unknown> | null | undefined;
+    if (!metadata || typeof metadata !== "object" || metadata.removed === true) {
+        return null;
+    }
+
+    const preview = metadata.preview as Record<string, unknown> | null | undefined;
+    if (!preview || typeof preview !== "object" || typeof preview.url !== "string" || typeof preview.title !== "string" || preview.title.trim() === "") {
+        return null;
+    }
+
+    const textOrNull = (value: unknown): string | null => typeof value === "string" && value !== "" ? value : null;
+    return {
+        url: preview.url,
+        host: textOrNull(preview.host),
+        site: textOrNull(preview.site),
+        title: preview.title,
+        description: textOrNull(preview.description)
+    };
 }
 
 /** What stands in place of a message by someone the reader blocked. */
@@ -402,22 +437,25 @@ export function isRoomMention(piece: Readonly<Record<string, unknown>>): boolean
     return piece.type === "mention" && piece.all === true;
 }
 
-/** A live change to a message held: an edit, a delete, or a moderator's change of visibility. */
-export type MessageChangeEvent = "message.edited" | "message.deleted" | "message.visibility";
+/**
+ * A live change to a message held: an edit, a delete, a moderator's change of visibility, or its
+ * link's preview arriving, going or removed.
+ */
+export type MessageChangeEvent = "message.edited" | "message.deleted" | "message.visibility" | "message.preview";
 
 /**
  * Whether a live event is a change to a message held.
  *
  * @param event The live event's name.
  *
- * @returns True for an edit, a delete or a change of visibility.
+ * @returns True for an edit, a delete, a change of visibility or a link's preview.
  */
 export function isMessageChange(event: string): event is MessageChangeEvent {
-    return event === "message.edited" || event === "message.deleted" || event === "message.visibility";
+    return event === "message.edited" || event === "message.deleted" || event === "message.visibility" || event === "message.preview";
 }
 
 /**
- * Lays an edit, a delete or a change of visibility over a message held on screen, wherever it is
+ * Lays an edit, a delete, a change of visibility or a link's preview over a message held on screen, wherever it is
  * held: the conversation's timeline or an open thread. A deleted message keeps no edit, and a
  * hidden or removed body never stays on screen. A change that arrived after a newer one of the
  * same message has the newer one's fields laid back over it, as a page read before a change does.
@@ -447,6 +485,12 @@ export function applyMessageChange(message: TimelineMessage, event: MessageChang
         message.blocks = null;
         message.attachments = null;
         message.metadata = null;
+    }
+    else if (event === "message.preview") {
+        // a preview is what the message says, so it never reaches one withheld for a block
+        if (!message.blocked) {
+            message.metadata = (payload as MessagePreviewEvent).metadata ?? null;
+        }
     }
     else if (event === "message.visibility") {
         const changed = payload as MessageVisibilityEvent;
