@@ -71,7 +71,7 @@
                                     <ItemTemplate>
                                         <div class="form-inline rollover-container margin-b-sm">
                                             <asp:HiddenField ID="hfRowId" runat="server" Value='<%# Eval("Guid") %>' />
-                                            <b><%# Eval("FullName") %></b> <span><%#Eval("RelationshipType") %></span>
+                                            <b><%#: Eval("FullName") %></b> <span><%#: Eval("RelationshipType") %></span>
                                             <div class="rollover-item control-actions pull-right">
                                                 <asp:LinkButton ID="lbDelete" runat="server" CommandName="delete" CommandArgument='<%# Eval("Guid") %>'><i class="ti ti-x"></i></asp:LinkButton>
                                             </div>
@@ -120,7 +120,7 @@
                                     <ItemTemplate>
                                         <button type="button" person-id='<%# Eval("Id") %>' class='<%# "btn btn-default btn-lg btn-checkbox" + ((bool)Eval("Selected") ? " active" : "") %>'>
                                             <i class="ti <%# ((bool)Eval("Selected") ? "ti-circle-check" : "ti-circle") %>"></i>
-                                            <span class="name"><%# Eval("FullName") %></span>
+                                            <span class="name"><%#: Eval("FullName") %></span>
                                         </button>
                                     </ItemTemplate>
                                 </asp:Repeater>
@@ -132,8 +132,8 @@
                                     <ItemTemplate>
                                         <button type="button" person-id='<%# Eval("Id") %>' class='<%# "btn btn-default btn-lg btn-checkbox" + ((bool)Eval("Selected") ? " active" : "") %>'>
                                             <i class="ti <%# ((bool)Eval("Selected") ? "ti-circle-check" : "ti-circle") %>"></i>
-                                            <span class="name"><%# Eval("FullName") %></span>
-                                            <span class="small"><%# Eval("RelationshipType") %></span>
+                                            <span class="name"><%#: Eval("FullName") %></span>
+                                            <span class="small"><%#: Eval("RelationshipType") %></span>
                                         </button>
                                     </ItemTemplate>
                                 </asp:Repeater>
