@@ -1645,7 +1645,7 @@ namespace Rock.WebStartup
             }
 
             // Log the reason that the application end was fired
-#if WEBFORMS
+#if NETFRAMEWORK
             var shutdownReason = System.Web.Hosting.HostingEnvironment.ShutdownReason;
 #else
             var shutdownReason = "None";
@@ -1671,7 +1671,7 @@ namespace Rock.WebStartup
             // Mark any user login stored as 'IsOnline' in the database as offline
             MarkOnlineUsersOffline();
 
-#if WEBFORMS
+#if NETFRAMEWORK
             // Auto-restart appdomain restarts (triggered by web.config changes, new dlls in the bin folder, etc.)
             // These types of restarts don't cause the worker process to restart, but they do cause ASP.NET to unload
             // the current AppDomain and start up a new one. This will launch a web request which will auto-start Rock

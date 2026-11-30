@@ -28,7 +28,7 @@ using Rock.Security;
 using Rock.ViewModels.Rest.Models.Workflows;
 using Rock.Web.Cache;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBody = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;

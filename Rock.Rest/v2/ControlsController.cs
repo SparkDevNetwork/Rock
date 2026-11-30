@@ -72,7 +72,7 @@ using Rock.Workflow;
 
 using Authorization = Rock.Security.Authorization;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using FromUriAttribute = System.Web.Http.FromUriAttribute;
 using HttpGetAttribute = System.Web.Http.HttpGetAttribute;
@@ -1585,7 +1585,7 @@ namespace Rock.Rest.v2
                 return InternalServerError( ex );
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             var result = new System.Net.Http.HttpResponseMessage( System.Net.HttpStatusCode.OK )
             {
                 Content = new System.Net.Http.StreamContent( stream )

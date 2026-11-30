@@ -475,7 +475,7 @@ namespace Rock.Blocks.Cms
                     PageCache.FlushPage( pageCache.Id );
                 }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 Rock.Web.RockRouteHandler.ReregisterRoutes();
 #endif
 

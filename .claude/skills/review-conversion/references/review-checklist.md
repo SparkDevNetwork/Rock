@@ -90,7 +90,7 @@ Work through each category below. Check every item against both the WebForms sou
 - [ ] `int.Parse` / `int.TryParse` used correctly (not swapped, not missing error handling)
 - [ ] Entity lookups handle "not found" case (null check after `.Get()`)
 - [ ] String comparisons use `StringComparison.OrdinalIgnoreCase` where appropriate
-- [ ] No `System.Web` references outside `#if WEBFORMS` blocks
+- [ ] No `System.Web` references outside `#if NETFRAMEWORK` or `#if REVIEW_NETFRAMEWORK` blocks
 - [ ] `RockDateTime` used instead of `DateTime`
 
 ### TypeScript / Vue

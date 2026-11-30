@@ -9,7 +9,7 @@ Pre-commit verification. Run these checks in order and stop at the first failure
 3. **Diff review** — Run `git diff --cached` (or `git diff` if nothing is staged) and scan for:
    - Missing copyright headers on new files
    - `DateTime` usage instead of `RockDateTime`
-   - `System.Web` references outside `#if WEBFORMS` blocks
+   - `System.Web` references outside `#if NETFRAMEWORK` or `#if REVIEW_NETFRAMEWORK` blocks
    - `lock()` statements (flag for review)
    - Public methods that should be internal
    - Missing XML doc comments on public methods

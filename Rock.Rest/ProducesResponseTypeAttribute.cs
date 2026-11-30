@@ -15,7 +15,7 @@
 // </copyright>
 //
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System;
 using System.Net;
 

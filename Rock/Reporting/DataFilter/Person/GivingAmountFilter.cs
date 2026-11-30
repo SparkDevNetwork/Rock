@@ -454,7 +454,7 @@ Date Range: {SlidingDateRangePicker.FormatDelimitedValues( selectionConfig.Slidi
             return extractedFilterExpression;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

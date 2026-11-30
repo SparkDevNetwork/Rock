@@ -81,7 +81,7 @@ namespace Rock.Blocks.Reporting
 
             try
             {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 var currentUrl = HttpContext.Current.Request.Url.AbsoluteUri;
 #else
                 var currentUrl = RequestContext.RequestUri.AbsoluteUri;

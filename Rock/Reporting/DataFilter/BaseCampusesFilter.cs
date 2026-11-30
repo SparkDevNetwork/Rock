@@ -126,7 +126,7 @@ namespace Rock.Reporting.DataFilter
 
         #region Methods
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

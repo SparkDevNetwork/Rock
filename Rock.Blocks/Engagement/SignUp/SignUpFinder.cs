@@ -32,7 +32,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data.Entity;
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
 using System.Data.Entity.Spatial;
 #endif
 using System.Linq;
@@ -1232,7 +1232,7 @@ namespace Rock.Blocks.Engagement.SignUp
             // determine proximity, otherwise we’ll assume they provided a "city, state" which we'll use to get a
             // lat/long for. If they are logged in and have not provided a value we'll use their address that is
             // configured as their mapped location.
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             DbGeography geoPointOrigin = null;
 #else
             NetTopologySuite.Geometries.Point geoPointOrigin = null;
@@ -1272,7 +1272,7 @@ namespace Rock.Blocks.Engagement.SignUp
 
                     if ( mapCoordinate != null )
                     {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                         geoPointOrigin = DbGeography.FromText( $"POINT({mapCoordinate.Longitude} {mapCoordinate.Latitude})" );
 #else
                         geoPointOrigin = new NetTopologySuite.Geometries.Point( mapCoordinate.Longitude.Value, mapCoordinate.Latitude.Value );
@@ -1309,7 +1309,7 @@ namespace Rock.Blocks.Engagement.SignUp
 
             foreach ( var opportunity in opportunities.Where( o => !o.DistanceInMiles.HasValue && o.GeoPoint != null ) )
             {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 double meters = opportunity.GeoPoint.Distance( geoPointOrigin ) ?? 0.0D;
 #else
                 double meters = opportunity.GeoPoint.Distance( geoPointOrigin );
@@ -1914,7 +1914,7 @@ namespace Rock.Blocks.Engagement.SignUp
 
             public int ParticipantCount { get; set; }
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             public DbGeography GeoPoint { get; set; }
 #else
             public NetTopologySuite.Geometries.Point GeoPoint { get; set; }

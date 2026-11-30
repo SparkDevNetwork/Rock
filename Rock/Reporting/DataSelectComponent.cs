@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -291,7 +291,7 @@ namespace Rock.Reporting
             return string.Empty;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>

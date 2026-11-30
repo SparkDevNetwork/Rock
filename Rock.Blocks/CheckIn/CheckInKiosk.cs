@@ -686,7 +686,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
         /// <returns>An instance of <see cref="PrintResponseBag"/> that contains the result of the operation.</returns>
         private PrintResponseBag PrintLegacyLabelsForAttendanceIds( List<int> attendanceIds )
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             var attendanceData = new AttendanceService( RockContext ).Queryable()
                 .AsNoTracking()
                 .Where( a => attendanceIds.Contains( a.Id ) )
@@ -1377,7 +1377,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
             location.IsActive = isOpen;
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             // Clear the old v1 cache to match functionality.
             Rock.CheckIn.KioskDevice.Clear();
 #endif
@@ -1684,7 +1684,7 @@ WHERE [RT].[Guid] = '" + SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER + "
 
             if ( RockContext.SaveChanges() > 0 )
             {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 // Temporary until legacy check-in is removed.
                 KioskDevice.Clear();
 #endif

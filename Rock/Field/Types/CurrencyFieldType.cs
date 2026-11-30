@@ -16,7 +16,7 @@
 //
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI.WebControls;
 using System.Web.UI;
 #endif
@@ -121,7 +121,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Gets the align value that should be used when displaying value

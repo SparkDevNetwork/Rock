@@ -16,7 +16,7 @@
 
 using System;
 using System.IO;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.Hosting;
 #endif
 
@@ -30,7 +30,7 @@ namespace Rock.Update.Helpers
     /// </summary>
     public static class FileManagementHelper
     {
-#if WEBFORMS
+#if NETFRAMEWORK
         /*
             10/26/2026 - CLAUDE
 

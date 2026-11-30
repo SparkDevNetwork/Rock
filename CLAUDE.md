@@ -47,7 +47,11 @@ This does **not** apply to questions already settled by Rock conventions (rules,
 - **Never break backward compatibility** unless explicitly instructed.
 - Use `RockDateTime` instead of `DateTime`. Format as ISO 8601: `RockDateTime.ToString("s")`.
 - Do not add optional parameters that change a public method's signature — add a new overload and keep the original intact. (Plugins are not recompiled as often as core.)
-- `System.Web` is the enemy — wrap any usage in `#if WEBFORMS` blocks. Obsidian blocks and shared code must not reference `System.Web`.
+- `System.Web` is the enemy: wrap any usage in `#if NETFRAMEWORK` (or `#if REVIEW_NETFRAMEWORK`, see below) blocks. Obsidian blocks and shared code must not reference `System.Web`.
+- **Framework conditional compilation:** for .NET Framework vs .NET Core code, the only valid `#if` symbols are `NETFRAMEWORK`, `NET`, `REVIEW_NETFRAMEWORK` and `REVIEW_NET`. Do not use `WEBFORMS`, `REVIEW_WEBFORMS`, or version symbols like `NET472_OR_GREATER` / `NET6_0_OR_GREATER` for this.
+  - `REVIEW_NETFRAMEWORK` compiles exactly like `NETFRAMEWORK`, and `REVIEW_NET` exactly like `NET`. The `REVIEW_` prefix only tells people and AI that the code still needs a look during the .NET Core conversion.
+  - Use `NETFRAMEWORK` for WebForms code that is confirmed abandoned in .NET Core, and `NET` for code confirmed working on the .NET Core build.
+  - Use `REVIEW_NETFRAMEWORK` / `REVIEW_NET` for code that compiles but is not fully tested, or that has no .NET Core variant yet. Change it to the plain symbol once it has been confirmed.
 - Do not use delimiters for persisting configuration — use **JSON**.
 - All page parameters (query string params) must be **PascalCase** (e.g., `AccountId`).
 - Be intentional with `public`. Prefer `internal`, `protected`, or `private` to reduce breaking-change risk.

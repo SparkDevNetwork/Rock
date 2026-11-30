@@ -143,7 +143,7 @@ namespace Rock.Reporting.DataFilter.Person
             }
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

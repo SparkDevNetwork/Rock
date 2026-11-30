@@ -159,7 +159,7 @@ namespace Rock.Reporting.DataSelect.Group
         }
 
         #endregion
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>

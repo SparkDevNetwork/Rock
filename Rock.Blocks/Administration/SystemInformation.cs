@@ -40,7 +40,7 @@ using Rock.ViewModels.Blocks.Administration.SystemInformation;
 using Rock.Web.Cache;
 using Rock.WebFarm;
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Web.Routing;
 #endif
 
@@ -313,7 +313,7 @@ WHERE s.section = 1", CommandType.Text, null );
         {
             var routes = new List<RouteInformationBag>();
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 
@@ -362,7 +362,7 @@ WHERE s.section = 1", CommandType.Text, null );
         /// </summary>
         private void RestartWebApplication()
         {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 
@@ -413,7 +413,7 @@ WHERE s.section = 1", CommandType.Text, null );
             AppendDiagnostic( sb, "Routes", FormatRoutesForFile( diagnostics.Routes ) );
             AppendDiagnostic( sb, "Threads", $"{diagnostics.Threads.ThreadsInUse} out of {diagnostics.Threads.MaxThreads} worker threads in use ({diagnostics.Threads.PercentInUse}%)" );
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             /*
                 6/17/26 - MSE
 

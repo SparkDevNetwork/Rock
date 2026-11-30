@@ -39,7 +39,7 @@ using Rock.Enums.CheckIn;
 
 
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using FromQueryAttribute = System.Web.Http.FromUriAttribute;
 using HttpGetAttribute = System.Web.Http.HttpGetAttribute;

@@ -367,7 +367,7 @@ namespace Rock.Blocks.Cms
             }
 
             bool isBot = false;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             var filterString = GlobalAttributesCache.Value( "EmailExceptionsFilter" );
             var serverVarList = System.Web.HttpContext.Current.Request.ServerVariables;
 

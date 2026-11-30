@@ -17,7 +17,7 @@
 
 using System.Collections.Generic;
 using System.ComponentModel;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Spatial;
 #endif
 using System.Linq;
@@ -463,7 +463,7 @@ namespace Rock.Blocks.Core
                     entity.State = box.Bag.AddressFields.State;
                 } );
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             box.IfValidProperty( nameof( box.Bag.GeoPoint_WellKnownText ),
                 () => entity.GeoPoint = box.Bag.GeoPoint_WellKnownText.IsNullOrWhiteSpace() ? null : DbGeography.FromText( box.Bag.GeoPoint_WellKnownText ) );
 
@@ -753,7 +753,7 @@ namespace Rock.Blocks.Core
                 entity.SaveAttributeValues( RockContext );
             } );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 
@@ -816,7 +816,7 @@ namespace Rock.Blocks.Core
             entityService.Delete( entity );
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 

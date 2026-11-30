@@ -945,7 +945,7 @@ namespace Rock.Blocks.Engagement
             var avgDaysToComplete = 0;
             var avgQuery = completedQuery
                 .Where( s => s.StartDateTime != null && s.CompletedDateTime != null )
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 .Select( s => SqlFunctions.DateDiff( "DAY", s.StartDateTime, s.CompletedDateTime ) )
 #else
                 .Select( s => EF.Functions.DateDiffDay( s.StartDateTime, s.CompletedDateTime ) )

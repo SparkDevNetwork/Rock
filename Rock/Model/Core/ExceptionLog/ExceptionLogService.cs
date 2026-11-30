@@ -465,7 +465,7 @@ namespace Rock.Model
                 }
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             if ( request.Properties["MS_HttpContext"] is System.Web.HttpContextWrapper httpContext )
             {
                 var serverVars = new StringBuilder();
@@ -777,7 +777,7 @@ namespace Rock.Model
                     return RedactedValue;
                 }
 
-#if WEBFORMS
+#if NETFRAMEWORK
                 if ( upperName == "HTTP_REFERER" )
                 {
                     // The referrer can be a page URL with an {rckipid} route segment.

@@ -2340,7 +2340,7 @@ namespace Rock.Blocks.CheckIn.Configuration
         /// </summary>
         private void RefreshConnectedKiosks()
         {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             // Temporary until legacy check-in is removed.
             KioskDevice.Clear();
 #endif

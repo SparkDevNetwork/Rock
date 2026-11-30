@@ -221,7 +221,7 @@ namespace Rock.Blocks.Finance
                 */
                 rockContext.SaveChanges( true );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, System.Data.Entity.EntityState.Modified );
 #else
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );

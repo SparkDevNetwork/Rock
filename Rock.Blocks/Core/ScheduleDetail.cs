@@ -607,7 +607,7 @@ namespace Rock.Blocks.Core
                     entity.SaveAttributeValues( rockContext );
                 } );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 Rock.CheckIn.KioskDevice.Clear();
 #endif
 

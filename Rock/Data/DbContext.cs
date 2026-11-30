@@ -1678,7 +1678,7 @@ namespace Rock.Data
 
         #region WebForms
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// The reflected property that gives access to DbContext.InternalContext.

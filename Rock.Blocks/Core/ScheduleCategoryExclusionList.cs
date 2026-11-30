@@ -208,7 +208,7 @@ namespace Rock.Blocks.Core
             entityService.Delete( entity );
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 
@@ -261,7 +261,7 @@ namespace Rock.Blocks.Core
 
             RockContext.SaveChanges();
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskDevice.Clear();
 #endif
 

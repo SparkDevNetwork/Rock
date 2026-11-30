@@ -2466,7 +2466,7 @@ namespace Rock.Lava
 
                 // Because the SaveChanges( true ) skipped the UpdateCache hook, the in-memory caches
                 // still holds the previous ResultData. Invalidate it now.
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, System.Data.Entity.EntityState.Modified );
 #else
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );

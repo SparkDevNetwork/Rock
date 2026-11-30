@@ -278,7 +278,7 @@ namespace Rock.CheckIn.v2.Labels
             var printerEndpoint = new IPEndPoint( IPAddress.Parse( printerIpAddress ), printerPort );
             var socket = new Socket( AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp );
 
-#if WEBFORMS
+#if NETFRAMEWORK
             // .NET Framework doesn't have a way to cancel a connect request
             // so we need to fake it by closing the socket when the token
             // triggers.

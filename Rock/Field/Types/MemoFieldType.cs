@@ -15,7 +15,7 @@
 // </copyright>
 //
 using System.Collections.Generic;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -137,7 +137,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
 
         /// <summary>

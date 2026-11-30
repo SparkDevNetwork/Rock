@@ -31,7 +31,7 @@ using Rock.ViewModels.Rest.Models;
 
 namespace Rock.Rest.v2.Models
 {
-#if WEBFORMS
+#if NETFRAMEWORK
     using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
     using IActionResult = System.Web.Http.IHttpActionResult;
     using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;

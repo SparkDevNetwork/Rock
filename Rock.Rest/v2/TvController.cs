@@ -24,7 +24,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.ServiceModel.Channels;
 using System.Text;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.Http;
 #endif
@@ -43,7 +43,7 @@ using Rock.Tv.Classes;
 using Rock.Utility;
 using Rock.Web.Cache;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpGetAttribute = System.Web.Http.HttpGetAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;

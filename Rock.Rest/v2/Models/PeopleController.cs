@@ -28,7 +28,7 @@ using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.ViewModels.Rest.Models;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using Rock.Web.Cache;
 
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;

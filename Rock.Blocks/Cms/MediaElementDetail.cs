@@ -19,7 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data.Common;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity;
 using System.Data.Entity.Infrastructure.Interception;
 #endif
@@ -803,7 +803,7 @@ namespace Rock.Blocks.Cms
             List<Interaction> interactions = null;
 
             // Load the next 25 results.
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             DateTimeParameterInterceptor.UseWith( rockContext, () =>
             {
                 interactions = filteredQuery
@@ -1154,7 +1154,7 @@ namespace Rock.Blocks.Cms
             public int LastId { get; set; }
         }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// DateTimeParameterInterceptor fixes the incorrect behavior of
         /// Entity Framework library when for datetime columns it's generating

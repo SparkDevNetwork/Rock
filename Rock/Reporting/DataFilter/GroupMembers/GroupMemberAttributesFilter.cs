@@ -394,7 +394,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
             return selection;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

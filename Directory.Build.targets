@@ -8,6 +8,19 @@
     <LangVersion>12</LangVersion>
   </PropertyGroup>
 
+  <!--
+  REVIEW_NETFRAMEWORK and REVIEW_NET are defined in exactly the builds where the SDK defines
+  NETFRAMEWORK and NET. The REVIEW_ prefix marks code that still needs a look during the
+  .NET Core conversion (not yet tested, or no .NET Core variant yet).
+
+  These live here instead of Directory.Build.props because TargetFramework is not set yet
+  when the props file runs for single-target projects.
+  -->
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
+    <DefineConstants Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">$(DefineConstants);REVIEW_NETFRAMEWORK</DefineConstants>
+    <DefineConstants Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and $([MSBuild]::VersionGreaterThanOrEquals('$(TargetFrameworkVersion.TrimStart(`vV`))', '5.0'))">$(DefineConstants);REVIEW_NET</DefineConstants>
+  </PropertyGroup>
+
   <Target Name="_AddRockWebArtifactsToCustomOutput" BeforeTargets="CoreCompile" Condition="'$(CopyToRockWeb)' == 'True' and '$(RockWebPath)' != '' and '$(TargetFrameworkIdentifier)' == '.NETFramework'">
     <ItemGroup>
       <!--

@@ -16,7 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 using System.Linq;
@@ -184,7 +184,7 @@ namespace Rock.Field.Types
 
         #endregion
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns the field's current value(s)

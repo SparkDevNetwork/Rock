@@ -229,7 +229,7 @@ function() {
             }
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

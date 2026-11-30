@@ -596,7 +596,7 @@ namespace Rock.Blocks.Core
                 entity.SaveAttributeValues( RockContext );
             } );
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
             Rock.CheckIn.KioskLabel.Remove( entity.Guid );
 
             if ( !prevBinaryFileTypeId.Equals( entity.BinaryFileTypeId ) )

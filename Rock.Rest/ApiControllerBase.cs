@@ -37,7 +37,7 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Web.Cache;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.Http.Results;
 
 using IActionResult = System.Web.Http.IHttpActionResult;

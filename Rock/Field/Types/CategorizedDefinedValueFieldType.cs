@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -480,7 +480,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override List<string> ConfigurationKeys()

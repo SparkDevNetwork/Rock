@@ -217,7 +217,7 @@ function() {
             return s;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )
@@ -524,7 +524,7 @@ function() {
 
         #region Private members
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         private void Class_SelectedIndexChanged( object sender, EventArgs e )
         {

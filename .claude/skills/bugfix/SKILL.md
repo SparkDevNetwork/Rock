@@ -116,7 +116,7 @@ Change only what's necessary to resolve the root cause. Follow Rock conventions:
 - Use early returns to keep code flat.
 - Use `RockDateTime` instead of `DateTime`.
 - Don't add optional parameters to public methods — add an overload if needed.
-- Wrap any `System.Web` usage in `#if WEBFORMS`.
+- Wrap any `System.Web` usage in `#if NETFRAMEWORK` or `#if REVIEW_NETFRAMEWORK`.
 - If the fix involves a query change, verify the LINQ pattern follows Rock conventions (avoid `Guid` in `.Where()` when `Id` is available, use service-layer predicates over inline duplication).
 
 ### 2.2 — Add an Engineering Note (If Non-Obvious)

@@ -364,7 +364,7 @@ Rock.settings.initialize({{
                 }
                 else
                 {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                     return GetFormsLoginPage();
 #endif
                 }
@@ -382,7 +382,7 @@ Rock.settings.initialize({{
             }
         }
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
         /// <summary>
         /// This is used on .NET Framework systems to get the Forms Authentication
         /// login page if it wasn't defined on the Site.

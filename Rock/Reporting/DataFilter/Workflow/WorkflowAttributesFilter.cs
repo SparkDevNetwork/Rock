@@ -370,7 +370,7 @@ namespace Rock.Reporting.DataFilter.Workflow
             return selection;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

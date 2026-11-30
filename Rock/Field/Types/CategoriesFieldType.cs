@@ -18,11 +18,11 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using Newtonsoft.Json.Linq;
 #endif
 
@@ -246,7 +246,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns the field's current value(s)

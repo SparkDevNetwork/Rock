@@ -2049,7 +2049,7 @@ namespace Rock.Blocks.Engagement
             var parameters = new Dictionary<string, object>();
 
             // Generate a date range from the SlidingDateRangePicker's value
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             var testRange = new SlidingDateRangePicker
             {
                 SlidingDateRangeMode = ( SlidingDateRangePicker.SlidingDateRangeType ) ( int ) date.RangeType,

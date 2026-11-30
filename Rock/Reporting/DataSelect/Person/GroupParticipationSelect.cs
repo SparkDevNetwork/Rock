@@ -381,7 +381,7 @@ namespace Rock.Reporting.DataSelect.Person
         private const string _CtlRoleType = "ddlRoleType";
         private const string _CtlGroupStatus = "ddlGroupStatus";
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

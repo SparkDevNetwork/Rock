@@ -127,7 +127,7 @@ namespace Rock.Lava.Blocks
                                         // bad import from breaking the entire stylesheet.
                                     }
                                 }
-#if WEBFORMS
+#if NETFRAMEWORK
                                 else if ( page != null )
                                 {
                                     filePath = page.ResolveRockUrl( filePath );

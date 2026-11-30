@@ -33,7 +33,7 @@ using Rock.ViewModels.Crm;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 
 using Rock.Data;
@@ -423,7 +423,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return;
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             /*
                 7/6/26 - MSE
 
@@ -1098,7 +1098,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
 
         #endregion Block Actions
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         #region Custom Settings Providers
 

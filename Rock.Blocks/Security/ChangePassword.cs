@@ -128,7 +128,7 @@ namespace Rock.Blocks.Security
                 IsChangePasswordVisible = true
             };
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             if ( RequestContext.CurrentUser == null || !RequestContext.CurrentUser.IsAuthenticated )
 #else
             throw new System.NotImplementedException();
@@ -224,7 +224,7 @@ namespace Rock.Blocks.Security
                 return ActionBadRequest( "Captcha was not valid." );
             }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             if ( RequestContext.CurrentUser == null || !RequestContext.CurrentUser.IsAuthenticated )
 #else
             throw new System.NotImplementedException();

@@ -30,7 +30,7 @@ using Rock.ViewModels.Core;
 using Rock.ViewModels.Rest.Models;
 using Rock.Core.EntitySearch;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.Http.Results;
 
 using HttpError = System.Web.Http.HttpError;

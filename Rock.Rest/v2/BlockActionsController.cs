@@ -40,7 +40,7 @@ using Rock.Web.Cache;
 using Rock.Security;
 using Rock.Configuration;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using BadRequestErrorMessageResult = System.Web.Http.Results.BadRequestErrorMessageResult;
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
@@ -216,7 +216,7 @@ namespace Rock.Rest.v2
                 // Get the authenticated person and make sure it's cached.
                 //
                 var person = GetPerson( controller, null );
-#if WEBFORMS
+#if NETFRAMEWORK
                 System.Web.HttpContext.Current.AddOrReplaceItem( "CurrentPerson", person );
 #else
 #error Not implemented yet.
@@ -365,7 +365,7 @@ namespace Rock.Rest.v2
                 {
                     try
                     {
-#if WEBFORMS
+#if NETFRAMEWORK
                         var applicationPath = System.Web.HttpContext.Current?.Request?.ApplicationPath;
 #else
 #error Not implemented yet.
@@ -395,7 +395,7 @@ namespace Rock.Rest.v2
             {
                 ExceptionLogService.LogApiException( ex, controller.Request, GetPerson( controller, null )?.PrimaryAlias );
 
-#if WEBFORMS
+#if NETFRAMEWORK
                 return new System.Web.Http.Results.NegotiatedContentResult<System.Web.Http.HttpError>( HttpStatusCode.InternalServerError, new System.Web.Http.HttpError( ex.Message ), controller );
 #else
 #error Not implemented yet.
@@ -582,7 +582,7 @@ namespace Rock.Rest.v2
             }
             else
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 return new System.Web.Http.Results.OkNegotiatedContentResult<object>( result, defaultContentNegotiator, controller.Request, validFormatters );
 #else
 #error Not implemented yet.

@@ -31,11 +31,6 @@
     <None Include="..\Dev Tools\Packaging\LICENSE.md" Pack="true" PackagePath="\" Visible="False" />
   </ItemGroup>
     
-  <PropertyGroup>
-    <DefineConstants Condition="'$(TargetFramework)' == '' or '$(TargetFramework)' == 'net472'">$(DefineConstants);WEBFORMS</DefineConstants>
-    <DefineConstants Condition="'$(TargetFramework)' == '' or '$(TargetFramework)' == 'net472'">$(DefineConstants);REVIEW_WEBFORMS</DefineConstants>
-  </PropertyGroup>
-
   <!-- Package output settings. -->
   <PropertyGroup>
     <PackageOutputPath>$(MSBuildThisFileDirectory)artifacts\</PackageOutputPath>

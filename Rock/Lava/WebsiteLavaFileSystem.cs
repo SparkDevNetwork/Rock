@@ -201,7 +201,7 @@ namespace Rock.Lava
                 return RockApp.Current.MapPath( templatePath );
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             if ( HttpContext.Current != null )
             {
                 if ( templatePath.StartsWith( "~~" ) &&

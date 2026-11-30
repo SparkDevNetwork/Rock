@@ -210,7 +210,7 @@ namespace Rock.Field.Types
 
         #endregion
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         #region WebForms - Edit Controls
 
