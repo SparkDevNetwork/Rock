@@ -124,6 +124,7 @@
     } from "@Obsidian/Enums/Blocks/Group/Scheduling/toolboxScheduleRowConfirmationStatus";
     import { useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { emptyGuid, toGuidOrNull } from "@Obsidian/Utility/guid";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
 
     const invokeBlockAction = useInvokeBlockAction();
 
@@ -217,7 +218,7 @@
         for (let i = 0; i < detailParts.length; i++) {
             const cssClass = detailParts[i][0];
             const delimiter = i > 0 ? " - " : "";
-            const value = detailParts[i][1];
+            const value = escapeHtml(detailParts[i][1]);
             detail += `${delimiter}<span class="schedule-occurrence-${cssClass}">${value}</span>`;
         }
 
