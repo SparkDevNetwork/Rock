@@ -90,7 +90,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// from a screen opened before chat was enabled cannot undo the enabling.
         /// </summary>
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
-        /// <param name="isMissedEmailKept">Whether the stored missed chat email switch is kept rather than taken from <paramref name="configuration"/>.</param>
+        /// <param name="isMissedEmailKept">Whether the stored missed message email switch and chat page are kept rather than taken from <paramref name="configuration"/>.</param>
         public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
@@ -107,11 +107,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.ProfileCardLavaTemplate = source.ProfileCardLavaTemplate;
                 stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
                 stored.AreGifsEnabled = source.AreGifsEnabled;
-                stored.ChatPageGuid = source.ChatPageGuid;
 
+                // The switch and the chat page arrived on the screen together, so a screen without
+                // the one has neither; both stay as stored, or its save would stop every email.
                 if ( !isMissedEmailKept )
                 {
                     stored.IsMissedEmailEnabled = source.IsMissedEmailEnabled;
+                    stored.ChatPageGuid = source.ChatPageGuid;
                 }
 
                 Write( stored );
@@ -252,7 +254,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                         .Distinct()
                         .ToList(),
                     AreGifsEnabled = sent.AreGifsEnabled,
-                    // Not sent reads as on here, and the save then keeps what is stored instead.
+                    // Not sent reads as on here, and the save then keeps the stored switch and page instead.
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
                     ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull()
                 }
@@ -296,7 +298,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             if ( !job.LastRunDateTime.HasValue )
             {
-                return new ChatMissedEmailStatusBag { Message = "The job has not run yet." };
+                return new ChatMissedEmailStatusBag { Message = "The Chat Platform Events job has not run yet." };
             }
 
             var lastRun = job.LastRunDateTime.Value;

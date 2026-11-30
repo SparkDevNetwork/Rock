@@ -32,8 +32,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public ChatPlatformConfiguration Configuration { get; set; }
 
         /// <summary>
-        /// Whether the screen sent no missed chat email switch, so the stored one is kept: a screen
-        /// opened before the switch existed sends none, and must not turn the emails off.
+        /// Whether the screen sent no missed message email switch, so the stored switch and chat page
+        /// are kept: a screen opened before they existed sends neither, and must not turn the emails
+        /// off by clearing either one.
         /// </summary>
         public bool IsMissedEmailKept { get; set; }
     }
