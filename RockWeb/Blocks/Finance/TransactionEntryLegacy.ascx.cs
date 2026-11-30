@@ -2126,7 +2126,7 @@ namespace RockWeb.Blocks.Finance
         {
             if ( person != null )
             {
-                txtCurrentName.Text = person.FullName;
+                txtCurrentName.Text = person.FullName.EncodeHtml();
                 txtEmail.Text = person.Email;
 
                 var rockContext = new RockContext();
@@ -2788,11 +2788,11 @@ namespace RockWeb.Blocks.Finance
 
             if ( givingAsBusiness )
             {
-                tdNameConfirm.Description = paymentInfo.BusinessName.Trim();
+                tdNameConfirm.Description = paymentInfo.BusinessName.Trim().EncodeHtml();
             }
             else
             {
-                tdNameConfirm.Description = paymentInfo.FullName.Trim();
+                tdNameConfirm.Description = paymentInfo.FullName.Trim().EncodeHtml();
             }
 
             tdPhoneConfirm.Description = paymentInfo.Phone;
@@ -3561,7 +3561,7 @@ namespace RockWeb.Blocks.Finance
                 tdScheduleId.Visible = false;
             }
 
-            tdNameReceipt.Description = paymentInfo.FullName;
+            tdNameReceipt.Description = paymentInfo.FullName.EncodeHtml();
             tdPhoneReceipt.Description = paymentInfo.Phone;
             tdEmailReceipt.Description = paymentInfo.Email;
             tdAddressReceipt.Description = string.Format( "{0} {1}, {2} {3}", paymentInfo.Street1, paymentInfo.City, paymentInfo.State, paymentInfo.PostalCode );
