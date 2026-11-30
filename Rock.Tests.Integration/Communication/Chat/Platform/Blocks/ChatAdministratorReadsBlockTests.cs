@@ -153,7 +153,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var administratorBox = scene.LoadChatConfiguration( scene.RockAdministratorId );
                 var staffBox = scene.LoadChatConfiguration( staff );
 
-                StringAssert.EndsWith( administratorBox.AdministratorReadsUrl, "communications/chat-administrator-reads" );
+                // The route where the web server has registered routes, as a running Rock has; this
+                // process has none, so the page's own address.
+                var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() );
+                Assert.IsTrue( administratorBox.AdministratorReadsUrl == "/page/" + page.Id || administratorBox.AdministratorReadsUrl?.EndsWith( "/communications/chat-administrator-reads" ) == true,
+                    "the link leads to the reads page: " + administratorBox.AdministratorReadsUrl );
                 Assert.IsNull( staffBox.AdministratorReadsUrl, "a link to a page that refuses them would only lead to a refusal" );
             }
         }
@@ -438,6 +442,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             private readonly List<int> _authIds = new List<int>();
 
+            // The grant is audited under the person it names, and the audit must go before them.
+            private readonly List<int> _grantedAliasIds = new List<int>();
+
             public ReadsScene( HttpMessageHandler transport = null, bool isPlatformConfigured = true )
             {
                 // Found before anything is changed, so a missing page leaves nothing to put back.
@@ -536,6 +543,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     _authIds.AddRange( new AuthService( rockContext ).Queryable()
                         .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.PersonAliasId.HasValue && aliasIds.Contains( a.PersonAliasId.Value ) )
                         .Select( a => a.Id ) );
+                    _grantedAliasIds.AddRange( aliasIds );
                 }
 
                 Authorization.Clear();
@@ -622,6 +630,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     var service = new AuthService( rockContext );
                     service.DeleteRange( service.Queryable().Where( a => _authIds.Contains( a.Id ) ) );
                     rockContext.SaveChanges();
+
+                    var audits = new AuthAuditLogService( rockContext );
+                    audits.DeleteRange( audits.Queryable().Where( a => a.PersonAliasId.HasValue && _grantedAliasIds.Contains( a.PersonAliasId.Value ) ) );
+                    rockContext.SaveChanges();
                 }
 
                 Authorization.Clear();
@@ -670,7 +682,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 {
                     lock ( _sync )
                     {
-                        ReadRequests.Add( JObject.Parse( request.Content.ReadAsStringAsync().GetAwaiter().GetResult() ) );
+                        // Dates left as sent, so a bound reads back exactly as Rock wrote it.
+                        using ( var reader = new Newtonsoft.Json.JsonTextReader( new System.IO.StringReader( request.Content.ReadAsStringAsync().GetAwaiter().GetResult() ) ) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None } )
+                        {
+                            ReadRequests.Add( JObject.Load( reader ) );
+                        }
+
                         var answer = _answers[Math.Min( _calls, _answers.Length - 1 )];
                         _calls++;
 
