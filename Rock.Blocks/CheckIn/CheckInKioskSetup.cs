@@ -271,11 +271,19 @@ namespace Rock.Blocks.CheckIn
             var urlAreaIds = ( PageParameter( PageParameterKey.GroupTypeIds ) ?? string.Empty ).SplitDelimitedValues().AsIntegerList();
 
             // Get all the data from cache.
+            var kioskTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.DEVICE_TYPE_CHECKIN_KIOSK.AsGuid(), RockContext )?.Id;
             var urlKiosk = urlKioskId.HasValue
                 ? DeviceCache.Get( urlKioskId.Value )
                 : null;
+
+            // Only use the device if it is a check-in kiosk.
+            if ( urlKiosk != null && urlKiosk.DeviceTypeValueId != kioskTypeId )
+            {
+                urlKiosk = null;
+            }
+
             var urlAreas = urlAreaIds.Select( id => GroupTypeCache.Get( id, RockContext ) )
-                .Where( gt => gt != null )
+                .Where( gt => gt != null && gt.TakesAttendance && gt.GetCheckInConfigurationType() != null )
                 .ToList();
             ConfigurationTemplateBag urlTemplate = null;
 
