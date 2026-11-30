@@ -107,6 +107,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.ProfileCardLavaTemplate = source.ProfileCardLavaTemplate;
                 stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
                 stored.AreGifsEnabled = source.AreGifsEnabled;
+                stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
 
                 // The switch and the chat page arrived on the screen together, so a screen without
                 // the one has neither; both stay as stored, or its save would stop every email.
@@ -200,6 +201,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 ChatPage = configuration.ChatPageGuid.HasValue
                     ? new PageRouteValueBag { Page = new ListItemBag { Value = configuration.ChatPageGuid.Value.ToString() } }
                     : null,
+                AreLinkPreviewsEnabled = configuration.AreLinkPreviewsEnabled,
                 ProjectUrl = configuration.ProjectUrl,
                 PublishableKey = configuration.PublishableKey,
                 TenantId = configuration.TenantId?.ToString(),
@@ -256,7 +258,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     AreGifsEnabled = sent.AreGifsEnabled,
                     // Not sent reads as on here, and the save then keeps the stored switch and page instead.
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
-                    ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull()
+                    ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull(),
+                    AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled
                 }
             };
         }

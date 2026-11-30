@@ -1039,6 +1039,13 @@ namespace Rock.Communication.Chat.Platform.Session
                     claims.Add( new Claim( "missed_email", "true", ClaimValueTypes.Boolean ) );
                 }
 
+                // The link preview switch rides the same way: the platform reads a linked page
+                // only for a message sent under a token that says so, and absent means off.
+                if ( config.AreLinkPreviewsEnabled && scope == PersonScope )
+                {
+                    claims.Add( new Claim( "previews", "true", ClaimValueTypes.Boolean ) );
+                }
+
                 var credentials = new SigningCredentials( jwk, SecurityAlgorithms.EcdsaSha256 );
                 var descriptor = new SecurityTokenDescriptor
                 {

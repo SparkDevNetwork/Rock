@@ -68,6 +68,9 @@ export type ChatConfigurationBag = {
     /** Gets or sets what the missed chat email's job last did, or why no email is sent. Read only. */
     missedEmailStatus?: ChatMissedEmailStatusBag | null;
 
+    /** Gets or sets whether a message's first link shows a preview of the page it opens. */
+    areLinkPreviewsEnabled: boolean;
+
     /** Gets or sets the chat project this church talks to. Read only. */
     projectUrl?: string | null;
 

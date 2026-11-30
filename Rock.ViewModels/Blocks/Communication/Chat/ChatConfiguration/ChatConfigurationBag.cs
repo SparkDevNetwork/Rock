@@ -90,6 +90,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public ChatMissedEmailStatusBag MissedEmailStatus { get; set; }
 
         /// <summary>
+        /// Gets or sets whether a message's first link shows a preview of the page it opens.
+        /// </summary>
+        public bool AreLinkPreviewsEnabled { get; set; }
+
+        /// <summary>
         /// Gets or sets the chat project this church talks to. Issued when chat was
         /// enabled and shown here read only.
         /// </summary>

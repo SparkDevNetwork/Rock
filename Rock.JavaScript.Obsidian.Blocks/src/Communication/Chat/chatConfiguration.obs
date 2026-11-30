@@ -34,6 +34,11 @@
                                   help="Whether people may search for GIFs from KLIPY, filtered to a general audience, and send them in chat. A change reaches each person within about five minutes, without a sync. GIFs already sent stay in the conversation when this is turned off."
                                   :disabled="isSaving" />
 
+                        <CheckBox v-model="form.areLinkPreviewsEnabled"
+                                  label="Link Previews Are Enabled"
+                                  help="Whether a message's first https link shows a card with the linked page's site, title and description, read once by the chat service and never by a reader's browser. Page titles are not filtered, including in rooms with minors. The sender can remove their card. A change reaches each person within about five minutes, without a sync; cards already shown stay when this is turned off."
+                                  :disabled="isSaving" />
+
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
                                        label="Minimum Age"

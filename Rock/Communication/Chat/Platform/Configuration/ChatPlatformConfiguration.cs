@@ -88,6 +88,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         public Guid? ChatPageGuid { get; set; }
 
+        /// <summary>
+        /// Whether a message's first link shows a preview of the page it opens: its site, title and
+        /// description, read once by the chat platform and never by a reader's browser. Off until
+        /// the church turns it on.
+        /// </summary>
+        public bool AreLinkPreviewsEnabled { get; set; }
+
         #endregion Church half
 
         #region Platform half
