@@ -36,7 +36,6 @@ import { PushDependencies, PushSound, PushState, SoundAudio } from "./composable
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
-import { AdminReads, createAdminReads } from "./composables/useAdminReads.partial";
 import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, Sender } from "./composables/useSend.partial";
 import { AttachmentTypes, ChatSettings, PlatformLimits, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
@@ -300,9 +299,6 @@ export type ChatShell = {
 
     /** The people the person blocked: the set live events are read through, the list, block and unblock. */
     blocks: Blocks;
-
-    /** The administrators' reads Chat settings lists for a Chat Administrator. */
-    adminReads: AdminReads;
 
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
@@ -589,7 +585,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         members.stop();
         prefs.stop();
         blocks.stop();
-        adminReads.stop();
         presence.stop();
         session.stop();
         // Chat has ended for this tab as a sign-out ends it: her other tabs' reads are no longer
@@ -990,9 +985,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice)
     });
 
-    // The administrators' reads, which Chat settings lists for a Chat Administrator alone.
-    const adminReads = createAdminReads({ call, isChatAdministrator: options.session.isChatAdministrator ?? false });
-
     const attachments = createAttachments({
         call,
         callFunction,
@@ -1284,7 +1276,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pins,
         prefs,
         blocks,
-        adminReads,
         drafts,
         attachments,
         gifs,
@@ -1500,7 +1491,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
             members.stop();
             prefs.stop();
             blocks.stop();
-            adminReads.stop();
             presence.stop();
             drafts.stop();
             attachments.stop();

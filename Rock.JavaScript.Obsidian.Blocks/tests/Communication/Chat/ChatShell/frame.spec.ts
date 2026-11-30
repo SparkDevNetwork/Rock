@@ -327,13 +327,6 @@ function fakeShell(): Record<string, unknown> {
         members: fakeMembers(),
         prefs: fakePrefs(),
         blocks: fakeBlocks(),
-        // the administrators' reads as useAdminReads holds them, none read yet
-        adminReads: {
-            state: reactive({ reads: [] as unknown[], listState: "idle", hasMore: false, isLoadingMore: false, error: null, moreError: null }),
-            load: jest.fn(async () => undefined),
-            loadMore: jest.fn(async () => undefined),
-            stop: jest.fn()
-        },
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
@@ -7409,8 +7402,9 @@ describe("her own status", () => {
 });
 
 // A Chat Administrator's reading of a private channel, wired: Browse hands the preview's gate the
-// shell's preview read and its Read to the shell; Chat settings reads and draws the administrators'
-// reads; and a read room opened in the conversation says how it is read in the composer's place.
+// shell's preview read and its Read to the shell; Chat settings lists no administrators' reads,
+// which a Rock page lists; and a read room opened in the conversation says how it is read in the
+// composer's place.
 describe("a Chat Administrator reading a private channel", () => {
     const elders = "c0000e01-0000-4000-8000-000000000000";
 
@@ -7449,18 +7443,6 @@ describe("a Chat Administrator reading a private channel", () => {
 
         await preview.get("[data-testid='admin-read']").trigger("click");
         expect(mockShell!.readAsAdministrator).toHaveBeenCalledWith(elders);
-    });
-
-    test("Chat settings reads the administrators' reads as it opens, and draws them for an administrator", async () => {
-        const w = await mountBlock(1200);
-        asAdministrator();
-        await settle();
-
-        await w.get("[data-testid='sidebar-me']").trigger("click");
-        await settle();
-
-        expect((mockShell!.adminReads as { load: jest.Mock }).load).toHaveBeenCalledTimes(1);
-        expect(document.querySelector("[data-testid='settings-admin-reads']")).not.toBeNull();
     });
 
     // The administrators' reads are listed on a Rock page of their own, so Chat settings shows an

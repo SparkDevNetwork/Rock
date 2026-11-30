@@ -152,7 +152,6 @@ function build(options: {
     directoryAnswer: { value: unknown },
     adminReadCalls: Array<Record<string, unknown>>,
     adminReadAnswer: { value: { status: number, body: unknown } },
-    adminListCalls: Array<Record<string, unknown>>,
     sendRefusals: { value: Array<{ status: number, body: unknown }> },
     personCalls: Array<Record<string, unknown>>,
     personAnswer: { value: { status: number, body: unknown } },
@@ -231,8 +230,6 @@ function build(options: {
     // Every Read of a private channel asked, and what each answers: by default a first read recorded now.
     const adminReadCalls: Array<Record<string, unknown>> = [];
     const adminReadAnswer: { value: { status: number, body: unknown } } = { value: { status: 200, body: { read_at: "2026-11-28T21:14:00Z" } } };
-    // Every page of the administrators' reads asked; each answers with none.
-    const adminListCalls: Array<Record<string, unknown>> = [];
     // Refusals the next sends answer, in order, before the sends that post.
     const sendRefusals: { value: Array<{ status: number, body: unknown }> } = { value: [] };
     // What chat_get_person answers next, and every call it was asked.
@@ -460,10 +457,6 @@ function build(options: {
                 adminReadCalls.push(body);
                 return fakeResponse(adminReadAnswer.value.status, adminReadAnswer.value.body);
             }
-            if (url.endsWith("/rest/v1/rpc/chat_list_admin_reads")) {
-                adminListCalls.push(body);
-                return fakeResponse(200, { reads: [] });
-            }
             if (url.endsWith("/rest/v1/rpc/chat_set_prefs")) {
                 prefsCalls.push(body);
                 return fakeResponse(prefsAnswer.value.status, prefsAnswer.value.body);
@@ -549,7 +542,7 @@ function build(options: {
 
     return {
         shell, history, saves, joined, removed, stored, topics, counts, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
-        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, adminListCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
+        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
@@ -7572,20 +7565,11 @@ describe("a Chat Administrator's Read of a private channel", () => {
         expect(h.shell.state.preview.channelId).toBeNull();
     });
 
-    test("the administrators' reads are asked through the one call path, a page of 20 first", async () => {
-        const h = await privateListOpen();
-
-        await h.shell.adminReads.load();
-
-        expect(h.adminListCalls).toEqual([{ p_limit: 20 }]);
-    });
-
     // The administrators' reads are listed on a Rock page of their own, so the chat block holds no
-    // list of them and never asks the platform for one.
+    // list of them.
     test("the shell holds no list of the administrators' reads", async () => {
         const h = await privateListOpen();
 
         expect(h.shell).not.toHaveProperty("adminReads");
-        expect(h.adminListCalls).toEqual([]);
     });
 });

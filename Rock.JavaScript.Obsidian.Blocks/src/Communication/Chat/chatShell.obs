@@ -610,10 +610,6 @@
                           :push="shell.state.push"
                           :limits="shell.state.limits"
                           :blocked="shell.blocks.state"
-                          :isChatAdministrator="shell.members.state.isChatAdministrator"
-                          :adminReads="shell.adminReads.state"
-                          @moreAdminReads="shell.adminReads.loadMore"
-                          @retryAdminReads="shell.adminReads.load"
                           @close="closeSettings"
                           @unblock="onSettingsUnblock"
                           @retryBlocked="shell.blocks.load"
@@ -1407,13 +1403,6 @@
     const isActiveAdminRead = computed((): boolean => {
         const facts = activeFacts.value;
         return !!facts && !facts.is_member && !facts.is_public && facts.can_post_code === "authz.not_member";
-    });
-
-    // Chat settings reads the administrators' reads afresh each time it opens, for a Chat Administrator.
-    watch(isSettingsOpen, isOpen => {
-        if (isOpen) {
-            void shell.value.adminReads.load();
-        }
     });
     // The join bar gives way to the composer in the same channel once the join settles, and the
     // composer rises into its place; one opened another way is simply there. Focus in the bar
