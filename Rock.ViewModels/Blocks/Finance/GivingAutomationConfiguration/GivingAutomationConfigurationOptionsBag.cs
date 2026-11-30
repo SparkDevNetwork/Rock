@@ -71,6 +71,12 @@ namespace Rock.ViewModels.Blocks.Finance.GivingAutomationConfiguration
         public bool IsCampusColumnVisible { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether the current person can change the settings
+        /// and alert types. When false, the add, edit, delete, reorder and save controls are hidden.
+        /// </summary>
+        public bool IsEditable { get; set; }
+
+        /// <summary>
         /// Gets or sets the URL of the parent page, used when navigating away on Save or Cancel.
         /// </summary>
         public string ParentPageUrl { get; set; }
