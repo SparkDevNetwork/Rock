@@ -675,6 +675,21 @@ namespace Rock.Blocks.Lms
 
             var binaryFileId = activityCompletionBag.BinaryFile.GetEntityId<BinaryFile>( RockContext );
 
+            /*
+                11/30/2026 - MSE
+
+                Once a facilitator has graded the activity the submitted file
+                is locked, the same as the completion data and points below.
+                Resending the same file (for example when reopening a graded
+                activity and pressing Continue) is still allowed.
+
+                Reason: A grade must stay attached to the file it was given for.
+            */
+            if ( completion.GradedByPersonAliasId.HasValue && binaryFileId != completion.BinaryFileId )
+            {
+                return ActionBadRequest( "This activity has already been graded and can no longer be changed." );
+            }
+
             // Make sure a new file is one the student is allowed to attach.
             if ( !new BinaryFileService( RockContext ).IsUploadedBinaryFileAllowedForPerson( binaryFileId, completion.BinaryFileId, currentPerson ) )
             {
