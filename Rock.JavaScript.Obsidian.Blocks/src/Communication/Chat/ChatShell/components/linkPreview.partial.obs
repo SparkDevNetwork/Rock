@@ -99,9 +99,12 @@
 
 /*
     Remove shows while a pointer rests on the card or it holds the keyboard's focus; where there is
-    no hover it is always shown, its hit area grown to a finger's by the icon button itself.
+    no hover, or the pointer is a finger, it is always shown, its hit area grown to a finger's by
+    the icon button itself.
+    Named through the card, so it outranks the icon button's own placing whatever order the two
+    parts' styles load in.
 */
-.chat-link-card-remove {
+.chat-link-card .chat-link-card-remove {
     position: absolute;
     top: 4px;
     right: 4px;
@@ -110,12 +113,12 @@
 }
 
 .chat-link-card:hover .chat-link-card-remove,
-.chat-link-card-remove:focus-visible {
+.chat-link-card .chat-link-card-remove:focus-visible {
     opacity: 1;
 }
 
-@media (hover: none) {
-    .chat-link-card-remove {
+@media (hover: none), (pointer: coarse) {
+    .chat-link-card .chat-link-card-remove {
         opacity: 1;
     }
 }
