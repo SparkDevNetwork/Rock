@@ -58,9 +58,10 @@
             var $modalPopup = $('#modal-popup');
             var $modalPopupIFrame = $modalPopup.find('iframe');
 
-            // Use the anchor tag's title attribute as the title of the dialog box
+            // Use the anchor tag's title attribute as the title of the dialog box.
+            // The title can hold a record name, so it is set as text, not parsed as HTML.
             if (sender && sender.attr('title') != undefined) {
-                $('#modal-popup_panel h3').html(sender.attr('title') + ' <small></small>');
+                $('#modal-popup_panel h3').text(sender.attr('title') + ' ').append('<small></small>');
             }
 
             $modalPopupIFrame.height('auto');
