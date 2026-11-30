@@ -29,6 +29,7 @@ using Rock.Security;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.CheckIn.AttendanceHistoryList;
 using Rock.ViewModels.Utility;
+using Rock.Web.Cache;
 using Rock.Web.UI;
 
 namespace Rock.Blocks.CheckIn
@@ -203,12 +204,20 @@ namespace Rock.Blocks.CheckIn
                         .Distinct()
                         .ToList();
 
-                    foreach ( var group in new GroupService( rockContext )
-                        .Queryable().AsNoTracking()
-                        .Where( g => groupIdsAttended.Contains( g.Id ) )
-                        .OrderBy( g => g.Name )
-                        .Select( g => new { g.Name, g.Guid } ).ToList() )
+                    var currentPerson = GetCurrentPerson();
+
+                    foreach ( var group in groupIdsAttended
+                        .Where( id => id.HasValue )
+                        .Select( id => GroupCache.Get( id.Value, rockContext ) )
+                        .Where( g => g != null )
+                        .OrderBy( g => g.Name ) )
                     {
+                        // Only list groups the current person may view.
+                        if ( !group.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                        {
+                            continue;
+                        }
+
                         items.Add( new ListItemBag() { Text = group.Name, Value = group.Guid.ToString() } );
                     }
                 }
@@ -254,6 +263,11 @@ namespace Rock.Blocks.CheckIn
                 if ( FilterPerson.HasValue )
                 {
                     queryable = queryable.Where( a => a.PersonAlias.Person.Guid == FilterPerson.Value );
+
+                    if ( _group != null )
+                    {
+                        queryable = queryable.Where( a => a.Occurrence.GroupId == _group.Id );
+                    }
                 }
                 else
                 {
@@ -304,8 +318,9 @@ namespace Rock.Blocks.CheckIn
             var listItems = base.GetListItems( queryable, rockContext );
 
             // Filter out attendance records where the current person does not have View permission for the Group.
+            // A null person is checked against the All Users rules.
             var person = GetCurrentPerson();
-            if ( person != null )
+            if ( listItems.Any() )
             {
                 var authCache = new Dictionary<int, bool>();
 
