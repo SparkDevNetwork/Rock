@@ -171,6 +171,11 @@ namespace Rock.Blocks.Finance
                     return ActionBadRequest( $"Not authorized to delete {FinancialStatementTemplate.FriendlyTypeName}." );
                 }
 
+                if ( !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {FinancialStatementTemplate.FriendlyTypeName}." );
+                }
+
                 if ( !entityService.CanDelete( entity, out var errorMessage ) )
                 {
                     return ActionBadRequest( errorMessage );

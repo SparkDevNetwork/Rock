@@ -341,18 +341,14 @@ namespace RockWeb.Blocks.Finance
                 _ddlMove.DataTextField = "Name";
                 _ddlMove.DataSource = new FinancialBatchService( new RockContext() )
                     .Queryable()
+                    .AsNoTracking()
                     .Where( b =>
                         b.Status == BatchStatus.Open &&
                         b.BatchStartDateTime.HasValue &&
                         b.Id != currentBatchId )
                     .OrderBy( b => b.Id )
-                    .Select( b => new
-                    {
-                        b.Id,
-                        b.Name,
-                        b.BatchStartDateTime
-                    } )
                     .ToList()
+                    .Where( b => b.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson ) )
                     .Select( b => new
                     {
                         b.Id,
@@ -1076,11 +1072,18 @@ namespace RockWeb.Blocks.Finance
                         var newBatch = batchService.Get( moveToBatchId.Value );
                         var oldBatch = batchService.Get( _batch.Id );
 
-                        if ( oldBatch != null && newBatch != null && newBatch.Status == BatchStatus.Open )
+                        if ( oldBatch != null && newBatch != null && newBatch.Status == BatchStatus.Open
+                            && ( !oldBatch.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson ) || !newBatch.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson ) ) )
+                        {
+                            nbResult.Text = "You are not authorized to move transactions between these batches.";
+                            nbResult.NotificationBoxType = NotificationBoxType.Danger;
+                            nbResult.Visible = true;
+                        }
+                        else if ( oldBatch != null && newBatch != null && newBatch.Status == BatchStatus.Open )
                         {
                             var txnService = new FinancialTransactionService( rockContext );
                             var txnsToUpdate = txnService.Queryable( "AuthorizedPersonAlias.Person" )
-                                .Where( t => txnsSelected.Contains( t.Id ) )
+                                .Where( t => txnsSelected.Contains( t.Id ) && t.BatchId == oldBatch.Id )
                                 .ToList();
 
                             var oldBatchControlAmount = oldBatch.ControlAmount;
