@@ -107,6 +107,22 @@ namespace Rock.Workflow.Action
 
             // Save the short link
             var link = service.GetByToken( token, site.Id );
+
+            /*
+                11/30/2026 - MSE
+
+                GetByToken falls back to a link on any site when the configured site has no
+                link with this token. Tokens are unique per site, so only a link on the
+                configured site may be reused or overwritten here. Otherwise a new link is
+                created on the configured site.
+
+                Reason: Keep this action from changing short links that belong to another site.
+            */
+            if ( link != null && link.SiteId != site.Id )
+            {
+                link = null;
+            }
+
             if ( link != null )
             {
                 if ( !GetAttributeValue( action, "Overwrite" ).AsBoolean() )
