@@ -91,6 +91,24 @@ export type PinsPanelWiring = ReturnType<typeof pinsPanelWiring>;
 /** How a search result opens where it lives. */
 export type SearchPanelWiring = ReturnType<typeof searchPanelWiring>;
 
+/** What a search's results need of the frame that holds them. */
+export type SearchColumn = {
+    /** Whether the column holds a conversation's results: Search itself, or a thread opened from it. */
+    isHeld: () => boolean;
+
+    /** The list a reply's thread goes back to: Activity for its search, else Search. */
+    origin: () => ThreadOrigin;
+
+    /** Opens a thread at a reply, keeping the list it was opened from. */
+    landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<void>;
+
+    /** Opens a conversation and lands on a message in it, saying when it is too far back. */
+    landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
+
+    /** Brings the conversation a result opens over the results, where only one pane shows. */
+    showResult: () => void;
+};
+
 /** The lists the column opens on the shell, each by its own kind. */
 export type PanelLists = {
     /**
@@ -338,21 +356,22 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
 /**
  * A search result opens where it lives, as a Mentions row does: a message in its conversation,
  * scrolled to, flashed and focused, with the results beside it, and a reply in its thread with a
- * way back to Search. A room the reader has no sidebar row for, a public room not joined or one an
- * administrator may read, gets its stand-in row from the answer first, so its Join bar or reading
- * footer is drawn from the first frame rather than the composer. A search of the conversation
- * follows the reader to the next one while the results are held.
+ * way back to the list it came from, Search or Activity. A room the reader has no sidebar row for,
+ * a public room not joined or one an administrator may read, gets its stand-in row from the answer
+ * first, so its Join bar or reading footer is drawn from the first frame rather than the composer.
+ * A search of the conversation follows the reader to the next one while the results are held.
+ * Activity's field tells the search its words, and emptied it begins the search afresh, which
+ * brings Activity's tabs back.
  *
  * @param shell The block's shell, read on every use since a birthdate replaces it.
  * @param activeChannelId The open conversation.
- * @param isHeld Whether the column holds the results: Search itself, or a thread opened from it.
- * @param landOnReply Opens a thread at a reply, keeping the list it was opened from.
- * @param landInConversation Opens a conversation and lands on a message in it, saying when it is too far back.
- * @param showResult Brings the conversation a result opens over the results, where only one pane shows.
+ * @param column What the results need of the frame: whether the column holds a conversation's results, Search itself or a thread opened from it; the list a reply's thread goes back to; the landings; and bringing a result's conversation over the results where only one pane shows.
  *
- * @returns The rows' handler.
+ * @returns The rows' handler and Activity's field's.
  */
-export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, isHeld: () => boolean, landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<void>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, showResult: () => void) {
+export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, column: SearchColumn) {
+    const { isHeld, origin, landOnReply, landInConversation, showResult } = column;
+
     function onSearchOpen(messageId: number): void {
         const search = shell.value.search;
         const row = search.state.rows.find(r => r.message.id === messageId);
@@ -370,7 +389,7 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
             if (row.channel_id !== activeChannelId.value) {
                 void shell.value.selectChannel(row.channel_id);
             }
-            void landOnReply({ channelId: row.channel_id, rootId: row.parent_id, messageId }, "search");
+            void landOnReply({ channelId: row.channel_id, rootId: row.parent_id, messageId }, origin());
             return;
         }
 
@@ -385,5 +404,14 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
         }
     });
 
-    return { onSearchOpen };
+    function onActivityQuery(text: string): void {
+        if (text.trim() === "") {
+            void shell.value.search.begin({ scope: "all", channelId: null });
+        }
+        else {
+            shell.value.search.setQuery(text);
+        }
+    }
+
+    return { onSearchOpen, onActivityQuery };
 }

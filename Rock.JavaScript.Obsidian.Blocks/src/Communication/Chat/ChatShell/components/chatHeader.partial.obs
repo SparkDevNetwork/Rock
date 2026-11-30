@@ -799,7 +799,7 @@ button.chat-header-name-row:hover .chat-header-chev {
     /** What the title button opens, said in its tooltip. */
     const detailsWords = computed((): string => props.kind === "channel" ? "Channel details" : "Conversation details");
 
-    /** What the header's Search looks through: this room. */
+    /** What the header's Search looks through, this room alone, the same words on the button and in the phone's More. */
     const searchWords = computed((): string => `Search in ${props.title}`);
 
     /** This room's threads, as Threads names them. */
@@ -827,7 +827,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         const items: MenuItem[] = [];
 
         if (props.isSearchOffered) {
-            items.push({ key: "search", label: "Search", icon: "search" });
+            items.push({ key: "search", label: searchWords.value, icon: "search" });
         }
 
         if (props.isThreadsOffered) {

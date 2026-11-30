@@ -1,0 +1,78 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div>
+        <!-- Enter runs the search: the platform matches whole words, so typing alone asks nothing. -->
+        <Field :modelValue="query"
+               leadingIcon="search"
+               :placeholder="label"
+               clearable
+               clearLabel="Clear search"
+               :invalid="!!note"
+               :helper="note ?? ''"
+               :aria-label="label"
+               :data-autofocus="isAutofocus ? '' : undefined"
+               @keydown="onKeydown"
+               @update:modelValue="text => emit('query', text)" />
+        <span v-if="note" class="chat-sr-only" data-testid="search-field-note">{{ note }}</span>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import { PropType } from "vue";
+    import Field from "../ui/field.partial.obs";
+
+    // The field a message search is typed in, the one both places that search have: the header's
+    // Search over its own results, and Activity's over its tabs or the results that take their
+    // place. Enter runs the words, Down moves into the results under it, and the field says under
+    // itself why words cannot be searched.
+
+    defineProps({
+        /** The words typed. */
+        query: {
+            type: String as PropType<string>,
+            required: true
+        },
+
+        /** What the field says under itself about the words, or null. */
+        note: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Where it searches, as its placeholder and its name for a screen reader. */
+        label: {
+            type: String as PropType<string>,
+            required: true
+        },
+
+        /** Whether the field takes focus as its panel opens. */
+        isAutofocus: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "query", text: string): void;
+        (e: "run"): void;
+    }>();
+
+    // #region Event Handlers
+
+    /** Enter runs the search; Down moves to the first result, which then holds the list's tab stop. */
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            emit("run");
+        }
+        else if (event.key === "ArrowDown") {
+            const first = document.querySelector<HTMLElement>("[data-focus-stop='search-row']");
+            if (first) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    }
+
+    // #endregion Event Handlers
+</script>

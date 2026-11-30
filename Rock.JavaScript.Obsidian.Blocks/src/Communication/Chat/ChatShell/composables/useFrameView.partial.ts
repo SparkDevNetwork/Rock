@@ -48,7 +48,6 @@ import { LandingCheck, Landings, ReplyLanding, useLandings } from "./useLandings
 import { tooFarBackNotice } from "./useMentions.partial";
 import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
-import { SearchEntrance } from "./useSearch.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
 
 // #region Types
@@ -167,8 +166,11 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Activity's shown tab, kept while it is closed, so it opens again where it was. */
     activityTab: Ref<ActivityTab>;
 
-    /** The list the column draws, Activity's by its tab. */
+    /** The list the column draws: Activity's by its tab, or its search's results once a search has run there. */
     shownList: ComputedRef<ShownList | null>;
+
+    /** Whether Activity's results have taken its tabs' place: a search of every conversation has run, and its field is not cleared. */
+    isActivitySearch: ComputedRef<boolean>;
 
     /** Where the sidebar is while a narrow window holds a panel, or null while it has its column. */
     sidebarFold: ComputedRef<SidebarFold | null>;
@@ -212,11 +214,14 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     onListPanel: (kind: ListPanelKind) => Promise<void>;
 
+    /** The header's Search: opens the open conversation's search in the column, or closes it when open. */
+    openSearch: () => Promise<void>;
+
     /**
-     * Opens Search in the column: from the header scoped to the open conversation, where pressing
-     * it again closes it, or from the sidebar's search across every conversation with its words run.
+     * Opens Activity on a search of every conversation with the words given run, from the
+     * sidebar's row or the end of a conversation's results; an open Activity takes the new words.
      */
-    openSearch: (entrance: SearchEntrance, query?: string) => Promise<void>;
+    openActivitySearch: (query: string) => Promise<void>;
 
     /** Activity's Segmented chose its other tab. */
     onActivityTab: (tab: ActivityTab) => void;
@@ -393,10 +398,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** What had focus as the full view opened, which its close and a phone's Back return to. */
     let mainViewOpener: HTMLElement | null = null;
 
-    /** Where the open search was entered: the sidebar's goes over the list on a phone, as Activity does. */
-    let searchEntrance: SearchEntrance = "header";
-
-    /** What had focus as Search opened, which its close returns to: the sidebar's row, or the header's button. */
+    /**
+     * What had focus as a search opened, which its close returns to: the header's button, or the
+     * sidebar's row or the results' last row that opened Activity's search.
+     */
     let searchOpener: HTMLElement | null = null;
 
     let panelClearTimer: number | undefined;
@@ -487,7 +492,13 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const isFaceless = computed((): boolean => !isMembersOffered.value
         && (rooms.activeKind.value === "person" || !!rooms.activeFacts.value));
 
-    const shownList = computed((): ShownList | null => shownPanel.value === "activity" ? activityTab.value : shownPanel.value);
+    /**
+     * Activity's results take its tabs' place once a search of every conversation has run in it,
+     * until its field is cleared; the search is begun afresh as Activity opens, so it is Activity's.
+     */
+    const isActivitySearch = computed((): boolean => shell.value.search.state.scope === "all" && shell.value.search.state.ranQuery !== null);
+
+    const shownList = computed((): ShownList | null => shownPanel.value === "activity" ? (isActivitySearch.value ? "search" : activityTab.value) : shownPanel.value);
 
     const isConversationHidden = computed((): boolean => isPhone.value && pane.value !== "conversation");
 
@@ -580,35 +591,57 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         await openPanel(kind, kind === "activity" && shell.value.mentions.state.hasDot ? "mentions" : activityTab.value);
     }
 
-    async function openSearch(entrance: SearchEntrance, query?: string): Promise<void> {
-        if (entrance === "header" && panelKind.value === "search") {
+    async function openSearch(): Promise<void> {
+        const channelId = activeChannelId.value;
+        if (panelKind.value === "search") {
             closePanel();
             return;
         }
 
-        const active = document.activeElement;
-        searchOpener = active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
-        searchEntrance = entrance;
-        const channelId = activeChannelId.value;
-        // Search open already, as the sidebar's row asks again, keeps its place and takes the new words.
-        const opening = panelKind.value === "search" ? askFocus(["panel-start"], { preventScroll: true }) : openPanel("search", activityTab.value);
+        if (!channelId) {
+            return;
+        }
+
+        const opener = activeOpener();
+        const opening = openPanel("search", activityTab.value);
+        searchOpener = opener;
         // Begun only once the column has let go of what it held, so a search it held is not let go after.
-        void shell.value.search.begin({ scope: entrance === "header" && channelId ? "conversation" : "all", channelId, query, entrance });
+        void shell.value.search.begin({ scope: "conversation", channelId });
         await opening;
     }
 
-    /** Opens a list in the column, Activity on the tab given, with focus on its first control. */
-    async function openPanel(kind: ListPanelKind, tab: ActivityTab): Promise<void> {
-        // Activity and Search span every conversation, so they open with none open.
-        if ((kind !== "activity" && kind !== "search" && !activeChannelId.value) || (kind === "members" && !isMembersOffered.value)) {
+    async function openActivitySearch(query: string): Promise<void> {
+        const opener = activeOpener();
+        if (panelKind.value === "activity") {
+            searchOpener = opener;
+            void shell.value.search.begin({ scope: "all", channelId: null, query });
+            await askFocus(["panel-start"], { preventScroll: true });
+            return;
+        }
+
+        const opening = openPanel("activity", activityTab.value, query);
+        searchOpener = opener;
+        await opening;
+    }
+
+    /**
+     * Opens a list in the column, Activity on the tab given, with focus on its first control.
+     * Activity begins its search afresh, running the words given, so it opens on its tabs unless
+     * it was opened to search.
+     */
+    async function openPanel(kind: ListPanelKind, tab: ActivityTab, query?: string): Promise<void> {
+        // Activity spans every conversation, so it opens with none open.
+        if ((kind !== "activity" && !activeChannelId.value) || (kind === "members" && !isMembersOffered.value)) {
             return;
         }
 
         // The column holds one panel at a time, so the list takes an open thread's or list's place.
         releasePanel();
+        searchOpener = null;
         window.clearTimeout(panelClearTimer);
         if (kind === "activity") {
             activityTab.value = tab;
+            void shell.value.search.begin({ scope: "all", channelId: null, query });
         }
         panelKind.value = kind;
         shownPanel.value = kind;
@@ -972,8 +1005,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         const closed = panelKind.value;
         const isFromMembers = closed === "person" && personOrigin.value === "members";
-        // Search may have been opened from the sidebar, whose row it goes back to.
-        returnTo ??= closed === "search" ? searchOpener : null;
+        // A search goes back to what opened it: the header's button, or a row that opened Activity's.
+        returnTo ??= closed === "search" || closed === "activity" ? searchOpener : null;
         endPanel();
 
         // A thread or a profile is opened from a message or a list, never from a header button of
@@ -1250,6 +1283,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     }
 
+    /** What has focus inside the block, which a search opened from it goes back to. */
+    function activeOpener(): HTMLElement | null {
+        const active = document.activeElement;
+        return active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
+    }
+
     /** The row the list in the column marks as the one opened: the inbox's or Search's. */
     function currentRow(): FocusTarget {
         return { stop: shownList.value === "search" ? "search-row" : "mentions-row", match: "[aria-current='true']" };
@@ -1323,8 +1362,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     });
 
     // The panel's pane follows the column, before anything draws: a closed column takes it away,
-    // Activity, and Search from the sidebar's, is opened over the list, and any other panel goes over the
-    // conversation, taking the place of a panel under it. A thread or profile opened from the
+    // Activity is opened over the list, and any other panel goes over the conversation, taking the
+    // place of a panel under it. A thread or profile opened from the
     // list in front is a step inside its pane.
     watch(panelKind, kind => {
         const without = paneOrder.value.filter(place => place !== "panel");
@@ -1338,7 +1377,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             return;
         }
 
-        if (kind === "activity" || (kind === "search" && searchEntrance === "sidebar")) {
+        if (kind === "activity") {
             movePanes(["list", "panel"]);
             return;
         }
@@ -1481,6 +1520,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shownPanel,
         activityTab,
         shownList,
+        isActivitySearch,
         sidebarFold,
         isMembersOffered,
         panelElement,
@@ -1498,6 +1538,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         onBack,
         onListPanel,
         openSearch,
+        openActivitySearch,
         onActivityTab,
         onPanelLeave,
         onSidebarOver,
@@ -1528,6 +1569,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         ...membersPanelViews(shell, rooms, dependencies.campuses),
         ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
         ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel, dependencies.showNotice),
-        ...searchPanelWiring(shell, activeChannelId, () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"), landOnReply, landings.landInConversation, showResult)
+        ...searchPanelWiring(shell, activeChannelId, {
+            isHeld: () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"),
+            origin: () => panelKind.value === "activity" ? "activity" : "search",
+            landOnReply,
+            landInConversation: landings.landInConversation,
+            showResult
+        })
     };
 }

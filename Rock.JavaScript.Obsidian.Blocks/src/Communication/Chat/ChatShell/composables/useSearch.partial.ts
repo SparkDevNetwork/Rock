@@ -16,6 +16,8 @@
 //
 // Message search: the query typed, where it looks (this conversation or every one the reader may
 // read), the From and Date filters, and the pages of results with the cursor that continues them.
+// Where it looks is set by where it was opened: the conversation's header searches that
+// conversation alone, and Activity, which spans conversations, searches them all.
 //
 // Kept apart from the panel that draws it, since a search has a lifetime of its own: its query and
 // pages outlive a room switch, a result opened and a thread entered from it, as the inbox's do.
@@ -41,9 +43,6 @@ export type SearchScope = "conversation" | "all";
 /** The Date filter's choices: any time, since the local day began, or the last 7, 30 or 365 days. */
 export type SearchDate = "any" | "today" | "week" | "month" | "year";
 
-/** Where the search was opened from, which says what a phone's pane for it goes over. */
-export type SearchEntrance = "header" | "sidebar";
-
 /** What the search holds for the panel. */
 export type SearchState = {
     /** The words as typed, which run only on Enter. */
@@ -53,9 +52,8 @@ export type SearchState = {
     ranQuery: string | null;
     scope: SearchScope;
 
-    /** The conversation "This conversation" names: the one open as the search began or since. */
+    /** The conversation a search of one conversation looks in: the one open as it began or since. */
     channelId: string | null;
-    entrance: SearchEntrance;
     from: PersonRow | null;
     date: SearchDate;
 
@@ -102,18 +100,17 @@ export type Search = {
     state: SearchState;
 
     /** Starts afresh from an entrance, running the words it carried at once. */
-    begin: (options: { scope: SearchScope, channelId: string | null, query?: string, entrance: SearchEntrance }) => Promise<void>;
+    begin: (options: { scope: SearchScope, channelId: string | null, query?: string }) => Promise<void>;
 
     /** The words typed; nothing is asked. */
     setQuery: (text: string) => void;
 
     /** Enter: runs the words typed, or says why they cannot be. */
     run: () => Promise<void>;
-    setScope: (scope: SearchScope) => Promise<void>;
     setFrom: (person: PersonRow | null) => Promise<void>;
     setDate: (date: SearchDate) => Promise<void>;
 
-    /** The conversation on screen changed: a search of "This conversation" follows it. */
+    /** The conversation on screen changed: a search of one conversation follows it. */
     channelShown: (channelId: string | null) => Promise<void>;
     loadMore: () => Promise<void>;
 
@@ -237,7 +234,6 @@ export function createSearch(dependencies: SearchDependencies): Search {
         ranQuery: null,
         scope: "all",
         channelId: null,
-        entrance: "header",
         from: null,
         date: "any",
         rows: [],
@@ -381,7 +377,6 @@ export function createSearch(dependencies: SearchDependencies): Search {
                 ranQuery: null,
                 scope: options.scope,
                 channelId: options.channelId,
-                entrance: options.entrance,
                 from: null,
                 date: "any",
                 rows: [],
@@ -413,15 +408,6 @@ export function createSearch(dependencies: SearchDependencies): Search {
             }
 
             return runQuery(query);
-        },
-
-        setScope: (scope): Promise<void> => {
-            if (scope === state.scope) {
-                return Promise.resolve();
-            }
-
-            state.scope = scope;
-            return rerun();
         },
 
         setFrom: (person): Promise<void> => {

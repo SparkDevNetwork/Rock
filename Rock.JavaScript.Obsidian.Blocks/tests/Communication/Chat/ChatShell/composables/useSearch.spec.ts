@@ -14,11 +14,12 @@
 // limitations under the License.
 // </copyright>
 //
-// Message search: the query typed, the scope (this conversation or all), the From and Date
-// filters, the pages of results and the cursor that continues them.
+// Message search: the query typed, the scope its entrance set (this conversation from its header,
+// or every conversation from Activity), the From and Date filters, the pages of results and the
+// cursor that continues them.
 //
 // Enter runs a search and typing alone does not, since whole words only means a half-typed word
-// finds nothing. A scope, From or Date change runs it again at once when a query has been run. A
+// finds nothing. A From or Date change runs it again at once when a query has been run. A
 // room switch runs it again only while scoped to the conversation. Only the newest ask's answer
 // reaches the screen. Every row is written through the reader's mask; a blocked sender's rows are
 // dropped. The screen draws only the message, the words to mark and the rooms, so a row of a shape
@@ -136,7 +137,7 @@ const annaRow: PersonRow = { person_alias_guid: anna, nick_name: "Anna", last_na
 describe("running a search", () => {
     test("typing alone asks nothing; Enter asks for the words in the conversation it was opened on", async () => {
         const s = setup();
-        s.search.begin({ scope: "conversation", channelId: channel, entrance: "header" });
+        s.search.begin({ scope: "conversation", channelId: channel });
 
         s.search.setQuery("hike");
         await settle();
@@ -150,11 +151,11 @@ describe("running a search", () => {
         expect(s.search.state.ranQuery).toBe("hike");
     });
 
-    test("the sidebar's entrance asks across every conversation, with the query it carried run at once", async () => {
+    test("Activity's entrance asks across every conversation, with the query it carried run at once", async () => {
         const s = setup();
         s.answers.push(answer([row(5)]));
 
-        await s.search.begin({ scope: "all", channelId: channel, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: channel, query: "hike" });
 
         expect(s.calls[0]).toMatchObject({ p_query: "hike", p_channel_id: null });
         expect(s.search.state.query).toBe("hike");
@@ -162,7 +163,7 @@ describe("running a search", () => {
 
     test("under two letters says so under the field and asks nothing", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
         s.search.setQuery(" h ");
 
         await s.search.run();
@@ -176,7 +177,7 @@ describe("running a search", () => {
 
     test("a query of left-out words only is refused by the platform, and the field asks for a word", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
         s.search.setQuery("-hike");
         s.answers.push(refusal("rpc.bad_request"));
 
@@ -192,7 +193,7 @@ describe("running a search", () => {
     // letters, rather than telling a person with nine words to add one.
     test("more than eight words says so under the field and asks nothing", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
         s.search.setQuery("hike plans for the ridge on saturday morning early");
 
         await s.search.run();
@@ -205,7 +206,7 @@ describe("running a search", () => {
     test("the sidebar's carried query of more than eight words says so too, and asks nothing", async () => {
         const s = setup();
 
-        await s.search.begin({ scope: "all", channelId: null, query: "one two three four five six seven eight nine", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "one two three four five six seven eight nine" });
 
         expect(s.calls).toEqual([]);
         expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
@@ -213,7 +214,7 @@ describe("running a search", () => {
 
     test("words are counted as the platform counts them: an excluded word counts, or does not, a hyphenated word counts whole and by its parts", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
 
         // eight words joined by or, one of them excluded: eight
         s.search.setQuery("hike or bike or swim or run walk climb ski -skate");
@@ -230,7 +231,7 @@ describe("running a search", () => {
 
     test("any other failure is the list's error, kept apart from the field", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
         s.search.setQuery("hike");
         s.answers.push(refusal("network.offline", 0));
 
@@ -243,7 +244,7 @@ describe("running a search", () => {
 
     test("an answer to an older ask is dropped, so a slow answer never covers a newer one", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null, entrance: "sidebar" });
+        s.search.begin({ scope: "all", channelId: null });
         const slow = deferred<CallResult>();
         s.answers.push(slow, answer([row(9)]));
 
@@ -263,7 +264,7 @@ describe("paging", () => {
     test("the cursor the answer gave continues it, and the next page is added after the rows", async () => {
         const s = setup();
         s.answers.push(answer([row(30), row(29)], true, "k1.29"), answer([row(28)], false, null));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.hasMore).toBe(true);
         await s.search.loadMore();
@@ -276,7 +277,7 @@ describe("paging", () => {
     test("a short page with more behind it is marked, and continues from the cursor", async () => {
         const s = setup();
         s.answers.push(answer([row(30)], true, "k1.900"), answer([], true, "k1.400"));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.isShortPage).toBe(true);
         await s.search.loadMore();
@@ -289,7 +290,7 @@ describe("paging", () => {
     test("a full page is not short", async () => {
         const s = setup();
         s.answers.push(answer(Array.from({ length: 20 }, (_, i) => row(100 - i)), true, "k1.81"));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.isShortPage).toBe(false);
     });
@@ -297,7 +298,7 @@ describe("paging", () => {
     test("a row already on screen is never drawn twice", async () => {
         const s = setup();
         s.answers.push(answer([row(30), row(29)], true, "k1.29"), answer([row(29), row(28)], false));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
         await s.search.loadMore();
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([30, 29, 28]);
@@ -310,7 +311,7 @@ describe("paging", () => {
             answer([row(100, { channel_id: otherChannel })], true, "k1.100"),
             answer([row(90, { channel_id: otherChannel })], false)
         );
-        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
 
         s.search.setQuery("");
         await s.search.channelShown(otherChannel);
@@ -327,7 +328,7 @@ describe("paging", () => {
     test("after a new search fails, Load more continues the search whose rows are on screen", async () => {
         const s = setup();
         s.answers.push(answer([row(900)], true, "k1.900"), refusal("rpc.transport", 0), answer([row(800)], false));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         s.search.setQuery("bike");
         await s.search.run();
@@ -341,7 +342,7 @@ describe("paging", () => {
     test("a later page asks with the first page's filters, its date window included, though the clock has moved", async () => {
         const s = setup();
         s.answers.push(answer([]), answer([row(900)], true, "k1.900"), answer([row(800)], false));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
         await s.search.setDate("week");
 
         s.clock.now += 3_600_000;
@@ -352,25 +353,23 @@ describe("paging", () => {
 });
 
 describe("filters", () => {
-    test("a scope, From or Date change runs the search again at once", async () => {
+    test("a From or Date change runs the search again at once, in the conversation it searches", async () => {
         const s = setup();
-        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
 
-        await s.search.setScope("all");
         await s.search.setFrom(annaRow);
         await s.search.setDate("week");
 
         expect(s.calls.map(c => [c.p_channel_id, c.p_from, c.p_since])).toEqual([
             [channel, null, null],
-            [null, null, null],
-            [null, anna, null],
-            [null, anna, "2026-11-21T15:00:00.000Z"]
+            [channel, anna, null],
+            [channel, anna, "2026-11-21T15:00:00.000Z"]
         ]);
     });
 
     test("with the field emptied, a filter change runs the search on screen again", async () => {
         const s = setup();
-        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
 
         s.search.setQuery("h");
         await s.search.setFrom(annaRow);
@@ -380,7 +379,7 @@ describe("filters", () => {
 
     test("before any search is run, a filter change asks nothing", async () => {
         const s = setup();
-        s.search.begin({ scope: "conversation", channelId: channel, entrance: "header" });
+        s.search.begin({ scope: "conversation", channelId: channel });
 
         await s.search.setFrom(annaRow);
 
@@ -399,7 +398,7 @@ describe("filters", () => {
 
     test("a room switch runs the search again there while scoped to the conversation", async () => {
         const s = setup();
-        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike", entrance: "header" });
+        await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
 
         await s.search.channelShown(otherChannel);
 
@@ -409,7 +408,7 @@ describe("filters", () => {
 
     test("a room switch leaves a search of every conversation untouched", async () => {
         const s = setup();
-        await s.search.begin({ scope: "all", channelId: channel, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: channel, query: "hike" });
 
         await s.search.channelShown(otherChannel);
 
@@ -423,7 +422,7 @@ describe("rows", () => {
         s.answers.push(answer([row(3), row(9), row(5, { channel_id: otherChannel })], false, null, [
             { channel_id: otherChannel, room_kind: "channel", channel_type: "shared", is_public: true, title: "hikers", people: [], icon_url: null }
         ]));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([3, 9, 5]);
         expect(s.search.state.rooms[otherChannel]?.title).toBe("hikers");
@@ -432,7 +431,7 @@ describe("rows", () => {
     test("a row of a later ranker's shape draws as a keyword row does: its message and words, and nothing it does not know", async () => {
         const s = setup();
         s.answers.push(answer([row(4, { score: 0.42, passage: "a later ranker's passage", highlights: ["hike", 7, null] })]));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.rows).toEqual([{ channel_id: channel, parent_id: null, message: message(4), highlights: ["hike"] }]);
     });
@@ -441,7 +440,7 @@ describe("rows", () => {
         const s = setup();
         s.blocked.add(ben);
         s.answers.push(answer([row(3), row(4, { message: message(4, { person_alias_guid: ben }) })]));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([3]);
     });
@@ -450,7 +449,7 @@ describe("rows", () => {
         const s = setup();
         const quoting = message(5, { quoted: { id: 2, person_alias_guid: ben, sender_nick_name: "Ben", sender_last_name: "Okafor", body: "hike?" } as unknown as TimelineMessage["quoted"] });
         s.answers.push(answer([row(3, { message: message(3, { person_alias_guid: ben }) }), row(5, { message: quoting })]));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         s.blocked.add(ben);
         s.search.remask();
@@ -462,7 +461,7 @@ describe("rows", () => {
     test("the row opened is the current one", async () => {
         const s = setup();
         s.answers.push(answer([row(3)]));
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         s.search.opened(3);
 
@@ -475,14 +474,14 @@ describe("closing and stopping", () => {
         const s = setup();
         const slow = deferred<CallResult>();
         s.answers.push(slow);
-        const running = s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        const running = s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         s.search.close();
         slow.resolve(answer([row(1)]));
         await running;
         expect(s.search.state.rows).toEqual([]);
 
-        s.search.begin({ scope: "conversation", channelId: channel, entrance: "header" });
+        s.search.begin({ scope: "conversation", channelId: channel });
         expect(s.search.state.query).toBe("");
         expect(s.search.state.ranQuery).toBeNull();
     });
@@ -491,7 +490,7 @@ describe("closing and stopping", () => {
         const s = setup();
         s.search.stop();
 
-        await s.search.begin({ scope: "all", channelId: null, query: "hike", entrance: "sidebar" });
+        await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         expect(s.calls).toEqual([]);
     });

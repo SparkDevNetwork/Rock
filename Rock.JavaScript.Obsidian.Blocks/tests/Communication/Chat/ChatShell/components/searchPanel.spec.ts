@@ -14,9 +14,11 @@
 // limitations under the License.
 // </copyright>
 //
-// The search panel: the list panel's frame with the field, the scope and the From and Date chips
-// over it, and the results as the inbox's rows in the answer's order with no day headings, the
-// date carried in each row's time. Each state says its own words.
+// The search panel: the list panel's frame with the field and the From and Date chips over it, and
+// the results as the inbox's rows in the answer's order with no day headings, the date carried in
+// each row's time. Each state says its own words. Opened from a conversation's header it searches
+// that conversation and ends with a way to every conversation; in Activity it is Activity's
+// results, under the field the column draws.
 import { mount, VueWrapper } from "@vue/test-utils";
 import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import { SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
@@ -49,7 +51,7 @@ function result(id: number, at: Date, extra: Partial<SearchResult> = {}, message
 
 function state(extra: Partial<SearchState> = {}): SearchState {
     return {
-        query: "hike", ranQuery: "hike", scope: "conversation", channelId: channel, entrance: "header", from: null, date: "any",
+        query: "hike", ranQuery: "hike", scope: "conversation", channelId: channel, from: null, date: "any",
         rows: [], rooms: {}, hasMore: false, isShortPage: false, cursor: null, isLoading: false, isLoadingMore: false,
         error: null, moreError: null, fieldNote: null, currentId: null,
         ...extra
@@ -60,7 +62,7 @@ let wrapper: VueWrapper | null = null;
 
 function draw(search: SearchState, props: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(SearchPanel, {
-        props: { search, isConversationOpen: true, conversationTitle: "young-adults", isChannel: true, searchPeople: async () => [], ...props },
+        props: { search, conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
         global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" } }) }
     });
@@ -355,7 +357,7 @@ describe("in the production runtime the block ships with", () => {
         // The production runtime logs a render that threw rather than rethrowing it.
         const logged = jest.spyOn(console, "error");
         const w = production.mount(production.panel, {
-            props: { search: state({ isLoading: true }), isConversationOpen: true, conversationTitle: "young-adults", isChannel: true, searchPeople: async () => [] },
+            props: { search: state({ isLoading: true }), conversationTitle: "young-adults", searchPeople: async () => [] },
             attachTo: document.body,
             global: { provide: production.session({ me: { personAliasGuid: me } }) }
         });

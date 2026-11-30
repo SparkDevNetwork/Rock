@@ -56,7 +56,7 @@
                                 @status="onStatusChoice"
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
-                                @searchMessages="openSearch('sidebar', $event)"
+                                @searchMessages="openActivitySearch"
                                 @settings="isSettingsOpen = true"
                                 @retry="shell.channels.retryLoad">
                     <template #veil>
@@ -124,7 +124,7 @@
                                 :isPinsOffered="!!activeChannelId"
                                 :isPinsOpen="panelKind === 'pins'"
                                 :isSidebarFolded="sidebarFold === 'folded'"
-                                @search="openSearch('header')"
+                                @search="openSearch"
                                 @threads="onListPanel('threads')"
                                 @pins="onListPanel('pins')"
                                 @members="onListPanel('members')"
@@ -333,21 +333,32 @@
                    :aria-hidden="isPanelInert ? 'true' : undefined"
                    :inert="isPanelInert || undefined"
                    :style="isPanelGone ? goneStyle : undefined">
-                <div class="chat-frame-panel-inner">
+                <div class="chat-frame-panel-inner" :style="activityHeadHeight > 0 ? { '--chat-activity-top': `${activityHeadHeight}px` } : undefined">
                     <!--
-                        Activity's tabs, Mentions and Threads across conversations, are the column's:
-                        one Segmented under the one head each of its lists draws, Activity, over the
-                        place each keeps for it, so the pill slides from one list to the next and
-                        focus stays on the tab chosen.
+                        Activity's head, its search across conversations and its tabs, Mentions and
+                        Threads, is the column's: one field and one Segmented under the one head each
+                        of its lists draws, Activity, over the place each keeps for it, so the pill
+                        slides from one list to the next, and focus stays on the tab chosen or in the
+                        field as the results take the tabs' place. Its height, which the field's note
+                        and the tabs' going change, is the places' height.
                         Drawn for the column's life and out of reach while Activity is not shown, so
                         the crossfade below is the one place a panel leaves. Drawn first, as where
-                        the keyboard starts.
+                        the keyboard starts: on the tab, or in the field once it holds a search,
+                        except on a phone, where the keyboard it raises would cover the results.
                     -->
-                    <div class="chat-frame-activity"
+                    <div ref="activityHead"
+                         class="chat-frame-activity"
                          :class="{ 'is-shown': shownPanel === 'activity' }"
                          :aria-hidden="shownPanel === 'activity' ? undefined : 'true'"
                          :inert="shownPanel !== 'activity' || undefined">
-                        <Segmented :options="activityTabs" :modelValue="activityTab" optionTestId="activity-tab" hasAutofocus aria-label="Activity" @update:modelValue="onActivityTab($event as ActivityTab)" />
+                        <SearchField data-testid="activity-search-field"
+                                     :query="shell.search.state.scope === 'all' ? shell.search.state.query : ''"
+                                     :note="shell.search.state.scope === 'all' ? shell.search.state.fieldNote : null"
+                                     label="Search all conversations"
+                                     :isAutofocus="isActivitySearch && !isPhone"
+                                     @query="onActivityQuery"
+                                     @run="shell.search.run" />
+                        <Segmented v-if="!isActivitySearch" :options="activityTabs" :modelValue="activityTab" optionTestId="activity-tab" hasAutofocus aria-label="Activity" @update:modelValue="onActivityTab($event as ActivityTab)" />
                     </div>
 
                     <!--
@@ -425,23 +436,25 @@
                                       @close="closePanel" />
 
                         <SearchPanel v-else-if="shownList === 'search'"
+                                     :key="shownPanel ?? undefined"
                                      :search="shell.search.state"
-                                     :isConversationOpen="!!activeChannelId"
                                      :conversationTitle="activeTitle"
-                                     :isChannel="activeKind === 'channel'"
                                      :roomTitles="roomTitles"
                                      :roomKinds="roomKinds"
                                      :searchPeople="shell.directMessages.search"
                                      @query="shell.search.setQuery"
                                      @run="shell.search.run"
-                                     @scope="shell.search.setScope"
                                      @from="shell.search.setFrom"
                                      @date="shell.search.setDate"
                                      @open="onSearchOpen"
                                      @loadMore="shell.search.loadMore"
-                                     @widen="shell.search.setScope('all')"
+                                     @widen="openActivitySearch(shell.search.state.ranQuery ?? '')"
                                      @refresh="shell.search.refresh"
-                                     @close="closePanel" />
+                                     @close="closePanel">
+                            <template v-if="isActivitySearch" #field>
+                                <div class="chat-frame-activity-place" aria-hidden="true"></div>
+                            </template>
+                        </SearchPanel>
 
                         <ThreadDrawer v-else-if="shownList === 'thread' && drawnThread"
                                       :key="drawnThread.rootId"
@@ -736,22 +749,28 @@
 }
 
 /*
-    Activity's tabs under its lists' title, where a list's own tabs sat: laid over the place each
-    list keeps for them, under the panel's 64px header, and over the crossfade, so they stay put
-    as the list under them changes. The place is the Segmented's height with this padding, so the
-    two always agree.
+    Activity's head under its lists' title, its field over its tabs: laid over the place each list
+    keeps for it, under the panel's 64px header, and over the crossfade, so it stays put as the
+    list under it changes.
 */
-.chat-frame-activity,
-.chat-frame-activity-place {
-    box-sizing: content-box;
-    flex: none;
-    height: 38px;
+.chat-frame-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
     padding: 10px 14px 4px;
 }
 
-.chat-shell[data-phone="true"] .chat-frame-activity,
+/*
+    The place is the head's height as measured; until it is, the field and the tabs with the head's
+    padding, a phone's tabs being taller.
+*/
+.chat-frame-activity-place {
+    flex: none;
+    height: var(--chat-activity-top, 98px);
+}
+
 .chat-shell[data-phone="true"] .chat-frame-activity-place {
-    height: 46px;
+    height: var(--chat-activity-top, 106px);
 }
 
 /* Placed by its own sides, and faded in and out over the swap, as the lists under it crossfade. */
@@ -958,6 +977,7 @@
     import PinsPanel from "./ChatShell/components/pinsPanel.partial.obs";
     import { canPinIn } from "./ChatShell/composables/useMessageActions.partial";
     import MembersPanel from "./ChatShell/components/membersPanel.partial.obs";
+    import SearchField from "./ChatShell/components/searchField.partial.obs";
     import SearchPanel from "./ChatShell/components/searchPanel.partial.obs";
     import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
@@ -1068,6 +1088,11 @@
     // supports has no container queries and a narrow zone of a wide window is still narrow.
     let resizeObserver: ResizeObserver | null = null;
 
+    /** Activity's head over its lists, whose height the place each list keeps for it takes. */
+    const activityHead = ref<HTMLElement>();
+    const activityHeadHeight = ref(0);
+    let activityHeadObserver: ResizeObserver | null = null;
+
     /**
      * Whether the open conversation replaced another, so its feed rises into view. The first one
      * the page draws rises only as its first page is drawn, which the feed decides.
@@ -1112,12 +1137,12 @@
 
     const {
         isPhone, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarHidden, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
-        panelKind, shownPanel, shownList, activityTab, sidebarFold, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
+        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation,
-        openSearch, onSearchOpen,
+        openSearch, openActivitySearch, onSearchOpen, onActivityQuery,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
@@ -1522,6 +1547,12 @@
             if (typeof ResizeObserver !== "undefined") {
                 resizeObserver = new ResizeObserver(onResize);
                 resizeObserver.observe(rootElement.value);
+                activityHeadObserver = new ResizeObserver(() => {
+                    activityHeadHeight.value = activityHead.value?.offsetHeight ?? 0;
+                });
+                if (activityHead.value) {
+                    activityHeadObserver.observe(activityHead.value);
+                }
             }
         }
 
@@ -1531,6 +1562,7 @@
 
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
+        activityHeadObserver?.disconnect();
         pushPage.detach();
         void shell.value.stop();
     });
