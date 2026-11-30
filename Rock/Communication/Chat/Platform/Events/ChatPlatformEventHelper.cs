@@ -122,9 +122,10 @@ namespace Rock.Communication.Chat.Platform.Events
         {
             /// <summary>
             /// Reads the absolute address of the chat page the email's links open, or null while
-            /// missed chat emails are off.
+            /// missed chat emails are off. Read before each page's claim; the church's stored switch
+            /// unless a test replaces it.
             /// </summary>
-            public Func<string> ReadChatPageUrl { get; set; } = () => null;
+            public Func<string> ReadChatPageUrl { get; set; } = () => ReadMissedEmailSwitch( ChatPlatformConfigurationService.Read() ).ChatPageUrl;
 
             /// <summary>
             /// The zone times are shown in, the organization's.

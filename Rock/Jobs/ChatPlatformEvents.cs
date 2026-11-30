@@ -71,8 +71,6 @@ namespace Rock.Jobs
                     ChatPlatformSyncHelper.TransportFor( configuration ),
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
-                        // Read again before each page's claim, so an off saved mid-run stops the run.
-                        ReadChatPageUrl = () => ChatPlatformEventHelper.ReadMissedEmailSwitch( ChatPlatformConfigurationService.Read() ).ChatPageUrl,
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );
