@@ -97,7 +97,7 @@ namespace Rock.Blocks.Communication.Chat
         /// administrator owns and cannot reach the rest, whatever the browser sends.
         /// </summary>
         /// <param name="bag">The settings as the screen has them.</param>
-        /// <returns>An empty success, or a refusal.</returns>
+        /// <returns>The missed message email's line as the save left it, or a refusal.</returns>
         [BlockAction]
         public BlockActionResult SaveConfiguration( ChatConfigurationBag bag )
         {
@@ -116,7 +116,9 @@ namespace Rock.Blocks.Communication.Chat
 
             ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
 
-            return ActionOk();
+            // The line depends on what was just saved (the switch, the chat page), so the screen is
+            // given it fresh, read back from storage as the next opening of the screen would read it.
+            return ActionOk( MissedEmailStatus( ChatPlatformConfigurationService.Read() ) );
         }
 
         /// <summary>

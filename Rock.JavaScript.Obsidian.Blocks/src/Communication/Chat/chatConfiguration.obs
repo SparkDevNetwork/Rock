@@ -78,9 +78,9 @@
                                    multiple
                                    :disabled="isSaving" />
 
-                <SectionHeader class="chat-configuration-missed-email"
+                <SectionHeader class="chat-configuration-missed-email margin-t-lg"
                                title="Missed Message Email"
-                               description="An email to a person who was away when they were named or sent a direct message." />
+                               description="An email to a person who was away when they were mentioned or sent a direct message." />
 
                 <div class="row">
                     <div class="col-md-6">
@@ -162,6 +162,7 @@
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
+    import { ChatMissedEmailStatusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatMissedEmailStatusBag";
 
     const config = useConfigurationValues<ChatConfigurationInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -177,8 +178,11 @@
     /** What the screen says when chat cannot run here, which depends on why. */
     const emptyState = toEmptyState(config);
 
-    /** What the missed chat email's job last did, or why no email is sent, as the screen opened; read only. */
-    const missedEmailStatus = config.configuration?.missedEmailStatus ?? null;
+    /**
+     * What the missed message email's job last did, or why no email is sent. Read only: the server
+     * answers it when the screen opens and again with each save, since a save can change it.
+     */
+    const missedEmailStatus = ref<ChatMissedEmailStatusBag | null>(config.configuration?.missedEmailStatus ?? null);
 
     const isSaving = ref(false);
     const message = ref("");
@@ -208,10 +212,11 @@
             isSaving.value = true;
             message.value = "";
 
-            const result = await invokeBlockAction("SaveConfiguration", { bag: toBag(form.value) });
+            const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag: toBag(form.value) });
 
             if (result.isSuccess) {
                 savedForm.value = toFormModel(toBag(form.value));
+                missedEmailStatus.value = result.data ?? null;
                 message.value = "Settings saved.";
                 messageAlertType.value = AlertType.Success;
             }
