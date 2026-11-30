@@ -290,26 +290,6 @@ export type DirectoryRow = {
     admin_read_at?: string | null;
 };
 
-/**
- * One administrator's first read of a private channel they were not in, as chat_list_admin_reads
- * lists them for the church's Chat Administrators: who, as every answer names a person, the room
- * by the name it had then, and when.
- */
-export type AdminRead = {
-    /** The administrator who read it, named from their primary row, so a merge names the survivor. */
-    reader: ChatPerson;
-
-    /**
-     * The alias the read was recorded under, which with the room keys the row and which the
-     * platform orders by, so it is the page cursor's middle key; it differs from the reader's
-     * alias once their aliases were merged.
-     */
-    reader_alias: string;
-    channel_id: string;
-    channel_name: string | null;
-    read_at: string;
-};
-
 /** What chat_list_directory answers: a page of rows, and every room matching, counted past the page. */
 export type DirectoryPage = {
     channels: DirectoryRow[];
