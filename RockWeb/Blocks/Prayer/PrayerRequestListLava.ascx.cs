@@ -64,9 +64,9 @@ namespace RockWeb.Blocks.Prayer
         <ul>
         {% for prayerrequestitem in PrayerRequestItems %}
             {% if LinkUrl != '' %}
-                <li>{{ prayerrequestitem.EnteredDateTime | Date:'M/d/yyyy'}} - <a href='{{ LinkUrl | Replace:'[Id]',prayerrequestitem.Id }}'>{{ prayerrequestitem.Text }}</a></li>
+                <li>{{ prayerrequestitem.EnteredDateTime | Date:'M/d/yyyy'}} - <a href='{{ LinkUrl | Replace:'[Id]',prayerrequestitem.Id }}'>{{ prayerrequestitem.Text | Escape | NewlineToBr }}</a></li>
             {% else %}
-                <li>{{ prayerrequestitem.EnteredDateTime | Date:'M/d/yyyy'}} - {{ prayerrequestitem.Text }}</li>
+                <li>{{ prayerrequestitem.EnteredDateTime | Date:'M/d/yyyy'}} - {{ prayerrequestitem.Text | Escape | NewlineToBr }}</li>
             {% endif %}
         {% endfor %}
         </ul>
