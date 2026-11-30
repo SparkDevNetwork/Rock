@@ -310,6 +310,8 @@ namespace Rock.Blocks.Finance
             options.BenevolenceRequestTypes = BenevolenceTypeService
                 .Queryable()
                 .OrderBy( type => type.Id )
+                .ToList()
+                .Where( type => type.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 .Select( type => new BenevolenceTypeBag
                 {
                     Id = type.Id,
@@ -2059,15 +2061,15 @@ namespace Rock.Blocks.Finance
                 return ActionBadRequest( "Invalid data." );
             }
 
-            // The edit panel only offers active benevolence types, so a
-            // changed type must be one of those. An unchanged type is left
-            // alone so existing requests on inactive types can still be saved.
+            // The edit panel only offers active benevolence types the person
+            // can view, so a changed type must be one of those. An unchanged
+            // type is left alone so existing requests on inactive types can
+            // still be saved.
             var isBenevolenceTypeChanged = entity.BenevolenceTypeId != originalBenevolenceTypeId;
             if ( isBenevolenceTypeChanged )
             {
-                var isBenevolenceTypeOffered = new BenevolenceTypeService( RockContext )
-                    .Queryable()
-                    .Any( type => type.Id == entity.BenevolenceTypeId && type.IsActive );
+                var postedType = new BenevolenceTypeService( RockContext ).Get( entity.BenevolenceTypeId );
+                var isBenevolenceTypeOffered = postedType != null && postedType.IsActive && postedType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
 
                 if ( !isBenevolenceTypeOffered )
                 {
