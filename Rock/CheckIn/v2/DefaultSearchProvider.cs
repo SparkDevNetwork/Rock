@@ -411,6 +411,12 @@ namespace Rock.CheckIn.v2
                 numericSearchTerm = match.Groups[1].Value;
             }
 
+            // An empty search term would match every phone number.
+            if ( numericSearchTerm.IsNullOrWhiteSpace() )
+            {
+                throw new CheckInMessageException( "Search term must contain at least one digit." );
+            }
+
             var phoneQry = new PhoneNumberService( Session.RockContext )
                 .Queryable()
                 .AsNoTracking();
