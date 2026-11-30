@@ -492,10 +492,22 @@ namespace Rock.Blocks.Finance
                 return actionError;
             }
 
+            var originalParentAccountId = entity.ParentAccountId;
+
             // Update the entity instance from the information in the bag.
             if ( !UpdateEntityFromBox( entity, box ) )
             {
                 return ActionBadRequest( "Invalid data." );
+            }
+
+            // Require EDIT on a newly selected parent account.
+            if ( entity.ParentAccountId.HasValue && entity.ParentAccountId != originalParentAccountId )
+            {
+                var newParent = entityService.Get( entity.ParentAccountId.Value );
+                if ( newParent == null || !newParent.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Not authorized to use the selected parent account." );
+                }
             }
 
             // Ensure everything is valid before saving.
