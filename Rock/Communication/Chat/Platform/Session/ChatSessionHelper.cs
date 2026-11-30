@@ -1031,7 +1031,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 // Whether this church's missed chat emails go out rides the same way, from the one
                 // answer the job sends by, so a person's own switch is greyed whenever the job would
                 // send nothing. It only greys: the job and the platform decide what is sent.
-                if ( scope == PersonScope && ChatPlatformEventHelper.IsMissedEmailOn( config ) )
+                if ( scope == PersonScope && IsMissedEmailClaimed( config ) )
                 {
                     claims.Add( new Claim( "missed_email", "true", ClaimValueTypes.Boolean ) );
                 }
@@ -1063,6 +1063,27 @@ namespace Rock.Communication.Chat.Platform.Session
             catch
             {
                 return Fail( ChatMintGate.InvalidKey );
+            }
+        }
+
+        /// <summary>
+        /// Whether a person token says the church's missed message emails go out. A read that fails
+        /// says no: her switch then shows greyed, which errs toward no email, and the sign-in this
+        /// runs inside goes on, since a claim that only greys a switch is never worth a person's
+        /// way into chat.
+        /// </summary>
+        /// <param name="config">The church's chat settings.</param>
+        /// <returns><c>true</c> only when the switch was read and the emails go out.</returns>
+        private static bool IsMissedEmailClaimed( ChatPlatformConfiguration config )
+        {
+            try
+            {
+                return ChatPlatformEventHelper.IsMissedEmailOn( config );
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
+                return false;
             }
         }
 
