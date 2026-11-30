@@ -55,7 +55,7 @@ describe("the card", () => {
     test("draws the stored address's host, then the page's name, title and description as text", () => {
         const wrapper = draw({ preview: preview() });
 
-        expect(wrapper.get("[data-testid='link-preview-site']").text()).toBe("www.sunvalley.church · Sun Valley Church");
+        expect(wrapper.get("[data-testid='link-preview-site']").text()).toBe("sunvalley.church · Sun Valley Church");
         expect(wrapper.get("[data-testid='link-preview-title']").text()).toBe("Fall Retreat 2026, October 16 to 18 at Pine Lake Camp");
         expect(wrapper.get("[data-testid='link-preview-description']").text()).toBe("Three days of worship, rest and time together.");
     });
@@ -71,6 +71,21 @@ describe("the card", () => {
 
         expect(wrapper.get("[data-testid='link-preview-site']").text()).toBe("maps.example.org");
         expect(wrapper.find("[data-testid='link-preview-description']").exists()).toBe(false);
+    });
+
+    test("folds a leading www. as a link's host in the message's words does, and names a site that only repeats the host no more", () => {
+        expect(draw({ preview: preview({ url: "https://www.example.com/a", site: "example.com" }) }).get("[data-testid='link-preview-site']").text()).toBe("example.com");
+        expect(draw({ preview: preview({ url: "https://example.com/a", site: "www.example.com" }) }).get("[data-testid='link-preview-site']").text()).toBe("example.com");
+        expect(draw({ preview: preview({ url: "https://www.com/a", site: null }) }).get("[data-testid='link-preview-site']").text()).toBe("www.com");
+    });
+
+    test("draws a host too long for its line whole, in its own part, apart from the site's name that alone may be cut", () => {
+        const host = `paypal.com.${"account-security-verify-login-".repeat(3)}session.evil.net`;
+        const wrapper = draw({ preview: preview({ url: `https://${host}/`, site: "PayPal" }) });
+
+        expect(host.length).toBeGreaterThan(100);
+        expect(wrapper.get("[data-testid='link-preview-host']").text()).toBe(host);
+        expect(wrapper.get("[data-testid='link-preview-site']").text()).toBe(`${host} · PayPal`);
     });
 
     test("the title is the one link, to the stored address, in a new tab with no referrer or opener", () => {
@@ -128,6 +143,15 @@ describe("Remove", () => {
         await wrapper.get("[data-testid='link-preview-remove']").trigger("click");
 
         expect(wrapper.emitted("remove")).toHaveLength(1);
+    });
+
+    test("pressed, says to a screen reader, politely, that the preview was removed", async () => {
+        const wrapper = draw({ preview: preview(), isRemovable: true });
+
+        await wrapper.get("[data-testid='link-preview-remove']").trigger("click");
+
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toBe("Preview removed");
+        wrapper.unmount();
     });
 
     test("the card goes once the preview is gone", async () => {

@@ -360,6 +360,37 @@ describe("a reader at the newest reply", () => {
     });
 });
 
+// A link's preview lands on a reply after it was drawn. On the newest reply it changes the tail's
+// height, so the tail is told, as the conversation's feed tells its own; a preview on an older
+// reply is not the tail's.
+describe("a link's preview, as the drawer hands it to its tail", () => {
+    test("the tail's state moves when the newest reply's preview lands, and not for an older one's", () => {
+        const tails = jest.requireActual<typeof import("../../../../../src/Communication/Chat/ChatShell/composables/useFeedTail.partial")>("../../../../../src/Communication/Chat/ChatShell/composables/useFeedTail.partial");
+        const handed: { drawn: () => unknown }[] = [];
+        const real = tails.useFeedTail;
+        const spy = jest.spyOn(tails, "useFeedTail").mockImplementation(options => {
+            handed.push(options);
+            return real(options);
+        });
+        try {
+            const thread = replies(2);
+            draw({ replies: thread });
+            const tail = handed[handed.length - 1];
+            const metadata = { v: 1, preview: { url: "https://www.sunvalley.church/", host: "www.sunvalley.church", site: null, title: "Sun Valley", description: null } };
+            const before = JSON.stringify(tail.drawn());
+
+            thread[0].metadata = metadata;
+            expect(JSON.stringify(tail.drawn())).toBe(before);
+
+            thread[1].metadata = metadata;
+            expect(JSON.stringify(tail.drawn())).not.toBe(before);
+        }
+        finally {
+            spy.mockRestore();
+        }
+    });
+});
+
 describe("the header", () => {
     test("titles the thread and names its conversation, labelled by its title", () => {
         const w = draw();

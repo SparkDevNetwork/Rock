@@ -31,6 +31,7 @@ import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partia
 import BlockCard from "../../../../../src/Communication/Chat/ChatShell/components/blockCard.partial.obs";
 import MessageQuote from "../../../../../src/Communication/Chat/ChatShell/components/messageQuote.partial.obs";
 import MessageReactions from "../../../../../src/Communication/Chat/ChatShell/components/messageReactions.partial.obs";
+import LinkPreview from "../../../../../src/Communication/Chat/ChatShell/components/linkPreview.partial.obs";
 import { ActionBarDock, useActionBar } from "../../../../../src/Communication/Chat/ChatShell/composables/useActionBar.partial";
 import { PendingMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { problemReportKey } from "../../../../../src/Communication/Chat/ChatShell/problemReport.partial";
@@ -3038,6 +3039,35 @@ describe("a link's preview", () => {
 
         expect(others.find("[data-testid='link-preview-remove']").exists()).toBe(false);
         expect(own.find("[data-testid='link-preview-remove']").exists()).toBe(true);
+    });
+
+    test.each([false, true])("a row that has never had a card mounts no card part, so a long feed pays for cards only where they are (Community: %s)", isChannel => {
+        for (const row of [message({ body: "see you at the meeting tonight" }), linked({ metadata: { v: 1, removed: true } }), linked({ metadata: null })]) {
+            expect(draw({ message: row, isChannel, position: "single" }).findComponent(LinkPreview).exists()).toBe(false);
+        }
+    });
+
+    test.each([false, true])("a card drawn with its row does not fade in, and one that lands on a row already drawn does (Community: %s)", async isChannel => {
+        const drawnWith = draw({ message: linked(), isChannel, position: "single" });
+        expect(drawnWith.getComponent(LinkPreview).props("isArriving")).toBe(false);
+
+        const row = reactive(linked({ metadata: null }));
+        const landed = draw({ message: row, isChannel, position: "single" });
+        row.metadata = stamped;
+        await nextTick();
+
+        expect(landed.getComponent(LinkPreview).props("isArriving")).toBe(true);
+        expect(landed.find("[data-testid='link-preview']").exists()).toBe(true);
+    });
+
+    test.each([false, true])("a card that goes keeps its part mounted, so it leaves through its own collapse (Community: %s)", async isChannel => {
+        const row = reactive(linked());
+        const wrapper = draw({ message: row, isChannel, position: "single" });
+        row.metadata = { v: 1, removed: true };
+        await nextTick();
+
+        expect(wrapper.findComponent(LinkPreview).exists()).toBe(true);
+        expect(wrapper.find("[data-testid='link-preview-title']").exists()).toBe(false);
     });
 
     test.each([false, true])("Remove asks for its message's preview to go and hands focus to the row (Community: %s)", async isChannel => {
