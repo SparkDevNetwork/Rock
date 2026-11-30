@@ -481,7 +481,7 @@ tryGeoLocation();
             if ( !error.IsNullOrWhiteSpace() )
             {
                 nbGeoMessage.NotificationBoxType = NotificationBoxType.Danger;
-                nbGeoMessage.Text = error;
+                nbGeoMessage.Text = error.EncodeHtml();
 
                 return;
             }
