@@ -147,7 +147,7 @@ namespace Rock.Jobs
                         var name = dataView.Name;
                         try
                         {
-                            this.UpdateLastStatusMessage( $"Updating \"{dataView.Name}\"" );
+                            this.UpdateLastStatusMessage( $"Updating \"{dataView.Name.EncodeHtml()}\"" );
                             dataView.PersistResult( sqlCommandTimeout );
 
                             /*
@@ -204,7 +204,7 @@ namespace Rock.Jobs
                 var topTwenty = failedDataViews.Take( 20 ).ToList();
                 results.Append( $"<i class='ti ti-circle-filled text-warning'></i> Skipped: {failedDataViews.Count} dataviews due to encountered errors:" );
                 results.Append( "<ul>" );
-                topTwenty.ForEach( e => results.Append( $"<li>{e}</li>" ) );
+                topTwenty.ForEach( e => results.Append( $"<li>{e.EncodeHtml()}</li>" ) );
                 results.Append( "</ul>" );
                 results.AppendLine( "Enable \"Warning\" and \"Jobs\" domain under Rock Logs to view details" );
             }
