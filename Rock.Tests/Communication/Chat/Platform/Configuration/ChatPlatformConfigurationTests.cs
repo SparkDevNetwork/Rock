@@ -227,22 +227,24 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void SaveChurchSettings_WhenTheScreenSentNoSwitch_KeepsTheStoredOne()
+        public void SaveChurchSettings_WhenTheScreenSentNoMissedEmailSection_KeepsTheStoredSwitchAndChatPage()
         {
-            // A screen opened before the upgrade sends no switch; its save must not turn emails off,
-            // nor back on once the church turned them off.
+            // A screen opened before the upgrade has neither the switch nor the chat page; its save
+            // must not turn emails off, nor back on once the church turned them off, nor take away
+            // the page, which would stop every email as surely as the switch.
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
-                SeedStored( new ChatPlatformConfiguration { IsMissedEmailEnabled = false } );
-                var chatPage = Guid.NewGuid();
+                var storedPage = Guid.NewGuid();
+                SeedStored( new ChatPlatformConfiguration { IsMissedEmailEnabled = false, ChatPageGuid = storedPage } );
 
-                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = chatPage }, isMissedEmailKept: true );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = null, MinimumAge = 16 }, isMissedEmailKept: true );
                 RockCache.ClearAllCachedItems( false );
 
                 var read = ChatPlatformConfigurationService.Read();
                 Assert.IsFalse( read.IsMissedEmailEnabled, "the stored switch was overwritten" );
-                Assert.AreEqual( chatPage, read.ChatPageGuid, "the rest of the church half was still saved" );
+                Assert.AreEqual( storedPage, read.ChatPageGuid, "the stored chat page was cleared" );
+                Assert.AreEqual( 16, read.MinimumAge, "the rest of the church half was still saved" );
             }
         }
 

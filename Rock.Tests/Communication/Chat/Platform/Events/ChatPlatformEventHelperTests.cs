@@ -629,8 +629,31 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 2, report.Dropped );
             Assert.AreEqual( 0, report.NotSent, "an event dropped unread is not one Rock read and refused" );
             Assert.IsFalse( report.IsFailure, "a church that turned emails off needs nobody's attention" );
-            Assert.AreEqual( "Missed chat emails are off; 2 were dropped unsent.", report.Describe() );
+            Assert.AreEqual( "Missed message emails are off; 2 were dropped unsent.", report.Describe() );
             Assert.AreEqual( 0, ( ( RecordingLogger ) world.Logger ).Lines.Count, "the drain logged something" );
+        }
+
+        /// <summary>
+        /// The switch is the missed email's alone, so an event of any other kind the job claims is
+        /// handled as it would be with the emails on, never acknowledged unsent by this switch.
+        /// </summary>
+        [TestMethod]
+        public void Run_WhileOff_DropsOnlyMissedEmailEvents()
+        {
+            var world = new World { ReadChatPageUrl = () => null };
+            var missed = Guid.NewGuid();
+            var other = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim(
+                Event( missed, Payload( Pair( messages: 1 ) ) ),
+                Event( other, new JObject(), kind: "chat.message" ) ) );
+
+            var report = world.Run();
+
+            CollectionAssert.AreEqual( new[] { missed.ToString() }, world.Platform.AckedIds(), "only the missed email's event is acknowledged unsent" );
+            Assert.AreEqual( 1, report.Dropped );
+            Assert.AreEqual( 1, report.Unhandled, "the other kind went where it goes with the emails on" );
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( "2 claimed: 0 sent, 0 not sent, 0 repeated, 1 of an unhandled kind, 0 failed. Missed message emails are off; 1 was dropped unsent.", report.Describe() );
         }
 
         [TestMethod]
@@ -666,7 +689,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( PlatformClient.MaximumClaim, world.Sent.Count, "the first page, claimed while on, is sent" );
             Assert.AreEqual( 1, report.Dropped, "the second page, claimed after the switch went off, is not" );
             CollectionAssert.Contains( world.Platform.AckedIds(), late.ToString() );
-            StringAssert.EndsWith( report.Describe(), "Then missed chat emails were turned off; 1 was dropped unsent." );
+            StringAssert.EndsWith( report.Describe(), "Then missed message emails were turned off; 1 was dropped unsent." );
         }
 
         /// <summary>
@@ -687,7 +710,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             CollectionAssert.AreEqual( new[] { eventId.ToString() }, world.Platform.AckedIds() );
             Assert.AreEqual( 1, report.Dropped );
             Assert.IsTrue( report.IsFailure );
-            Assert.AreEqual( "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 1 was dropped unsent.", report.Describe() );
+            Assert.AreEqual( "The Chat Missed Messages system communication is inactive. Missed message emails are off; 1 was dropped unsent.", report.Describe() );
         }
 
         [TestMethod]

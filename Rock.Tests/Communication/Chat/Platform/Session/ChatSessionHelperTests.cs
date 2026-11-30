@@ -19,7 +19,10 @@ using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Moq;
 
 using Newtonsoft.Json.Linq;
 
@@ -580,6 +583,28 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 var result = ChatSessionHelper.TryMintSyncToken( config );
 
                 Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "missed_email" ), "a sync token is no person's, so it never carries a person's switch" );
+            }
+        }
+
+        [TestMethod]
+        public void TryMintChurchToken_MissedEmailSwitchUnreadable_SignsInWithNoMissedEmail()
+        {
+            // The switch is read from Rock's caches at every sign-in. A read that fails costs the
+            // person the claim alone, which greys her switch and so fails closed for the email,
+            // and never the sign-in.
+            var unreachable = new Mock<IRockContextFactory>();
+            unreachable.Setup( f => f.CreateRockContext() ).Throws( new InvalidOperationException( "The database cannot be reached." ) );
+
+            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( unreachable.Object ) ) )
+            {
+                var config = SigningConfig();
+                config.Configuration.IsMissedEmailEnabled = true;
+                config.Configuration.ChatPageGuid = Guid.NewGuid();
+
+                var result = ChatSessionHelper.TryMintChurchToken( Adult(), config, _rockContext );
+
+                Assert.IsNotNull( result.ChurchToken, $"sign-in failed: {result.Gate}" );
+                Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "missed_email" ), "a switch that could not be read is not on" );
             }
         }
 

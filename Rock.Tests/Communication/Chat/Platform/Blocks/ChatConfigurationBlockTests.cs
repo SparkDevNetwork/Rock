@@ -349,27 +349,27 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         public void MissedEmailStatus_OnOrOff_SaysWhatTheLastRunDid()
         {
             var ranToday = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed." );
-            var ranBefore = Job( lastRun: new DateTime( 2026, 11, 28, 16, 5, 0 ), lastStatus: "Success", lastMessage: "Missed chat emails are off; 2 were dropped unsent." );
-            var warned = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Warning", lastMessage: "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 0 were dropped unsent." );
+            var ranBefore = Job( lastRun: new DateTime( 2026, 11, 28, 16, 5, 0 ), lastStatus: "Success", lastMessage: "Missed message emails are off; 2 were dropped unsent." );
+            var warned = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Warning", lastMessage: "The Chat Missed Messages system communication is inactive. Missed message emails are off; 0 were dropped unsent." );
 
             AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, ranToday, Now ),
                 "Last run 9:41 AM:", "3 claimed: 3 sent, 0 not sent, 0 repeated, 0 of an unhandled kind, 0 failed.", isWarning: false );
             AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ranBefore, Now ),
-                "Last run Nov 28 at 4:05 PM:", "Missed chat emails are off; 2 were dropped unsent.", isWarning: false );
+                "Last run Nov 28 at 4:05 PM:", "Missed message emails are off; 2 were dropped unsent.", isWarning: false );
             AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, warned, Now ),
-                "Last run 9:41 AM:", "The Chat Missed Messages system communication is inactive. Missed chat emails are off; 0 were dropped unsent.", isWarning: true );
+                "Last run 9:41 AM:", "The Chat Missed Messages system communication is inactive. Missed message emails are off; 0 were dropped unsent.", isWarning: true );
             AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.On, Job(), Now ),
-                null, "The job has not run yet.", isWarning: false );
+                null, "The Chat Platform Events job has not run yet.", isWarning: false );
         }
 
         [TestMethod]
         public void MissedEmailStatus_SwitchedOffWithNoPage_SaysWhatTheLastRunDid()
         {
             // Off is the church's choice, so the missing page it would also need is not asked for.
-            var ran = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "Missed chat emails are off; 0 were dropped unsent." );
+            var ran = Job( lastRun: new DateTime( 2026, 11, 30, 9, 41, 0 ), lastStatus: "Success", lastMessage: "Missed message emails are off; 0 were dropped unsent." );
 
             AssertStatus( ChatPlatformConfigurationService.ToMissedEmailStatus( MissedEmailState.SwitchedOff, ran, Now ),
-                "Last run 9:41 AM:", "Missed chat emails are off; 0 were dropped unsent.", isWarning: false );
+                "Last run 9:41 AM:", "Missed message emails are off; 0 were dropped unsent.", isWarning: false );
         }
 
         #endregion The missed chat email

@@ -60,6 +60,8 @@ function mountSettings(props: Record<string, unknown> = {}, isPhone = false): Vu
             push: "offered",
             // the platform's word limits, as its token exchange answers them
             limits: { highlight_words_max: 20, highlight_word_min_length: 2, highlight_word_max_length: 40 },
+            // the church's missed message emails on, as the exchange answers for most churches
+            isChurchEmailOn: true,
             ...props
         },
         attachTo: document.body
@@ -1056,6 +1058,15 @@ describe("the Notifications group", () => {
             expect(sw.attributes("aria-checked")).toBe("true");
             expect(emailLine(w)).toBe(line);
             expect(w.get("[data-testid='switch-missed_email']").classes()).toContain("is-disabled");
+        });
+
+        // A caller that says nothing of the church's switch gets it off, as the shell starts before
+        // its first token exchange answers: greyed is the safe guess, live is not.
+        test("with no word of the church's switch, it reads as off", () => {
+            const w = mountSettings({ notify, isChurchEmailOn: undefined });
+
+            expect(switchOf(w, "missed_email").attributes("aria-disabled")).toBe("true");
+            expect(emailLine(w)).toBe("Chat emails are off for your church");
         });
 
         test("still shows her choice when it is off", () => {
