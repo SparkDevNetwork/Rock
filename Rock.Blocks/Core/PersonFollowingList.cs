@@ -149,7 +149,7 @@ namespace Rock.Blocks.Core
         private string GetCellPhone( Person person )
         {
             var cellPhoneGuid = Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid();
-            return person.PhoneNumbers.Where( n => n.NumberTypeValue.Guid.Equals( cellPhoneGuid ) )
+            return person.PhoneNumbers.Where( n => n.NumberTypeValue.Guid.Equals( cellPhoneGuid ) && !n.IsUnlisted )
                 .Select( n => n.NumberFormatted )
                 .FirstOrDefault();
         }
@@ -162,7 +162,7 @@ namespace Rock.Blocks.Core
         private string GetHomePhone( Person person )
         {
             var homePhoneGuid = Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_HOME.AsGuid();
-            return person.PhoneNumbers.Where( n => n.NumberTypeValue.Guid.Equals( homePhoneGuid ) )
+            return person.PhoneNumbers.Where( n => n.NumberTypeValue.Guid.Equals( homePhoneGuid ) && !n.IsUnlisted )
                 .Select( n => n.NumberFormatted )
                 .FirstOrDefault();
         }
