@@ -327,7 +327,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 scene.Fixture.EnsureChatPeopleGroup();
                 var lobby = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Lobby" );
-                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Elders", g => g.IsPublic = false );
+                // The fixture's type pins every room and makes it public, so only the chat overrides
+                // make one a private room an administrator reads; the group's own IsPublic is not chat's.
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Elders", g =>
+                {
+                    g.IsChatChannelPublicOverride = false;
+                    g.IsChatChannelAlwaysShownOverride = false;
+                } );
                 var reader = scene.AddChatAdministrator( "Reader" );
                 var member = scene.Fixture.AddPerson( "Member" );
                 scene.Fixture.AddMember( lobby, reader );
