@@ -442,7 +442,7 @@ namespace Rock.Blocks.Group
             // needs no geocoding. The settings panel already probed geocoding before this mode could be
             // saved, so the block trusts the mode here and lets a typed address degrade gracefully if the
             // key has since gone missing.
-            var isLocationSearchEnabled = distanceCalculation >= DistanceCalculationMode.StraightLineAddress;
+            var isLocationSearchEnabled = IsAddressSearchEnabled();
 
             // With no group types selected the finder has nothing to search, so the block shows only the
             // configuration message and hides the rest (IsUnconfigured drives that on the client).
@@ -524,6 +524,16 @@ namespace Rock.Blocks.Group
         {
             return GetAttributeValue( AttributeKey.DistanceCalculation )
                 .ConvertToEnumOrNull<DistanceCalculationMode>() ?? DistanceCalculationMode.StraightLineCurrentLocation;
+        }
+
+        /// <summary>
+        /// Determines whether the configured distance calculation offers the visitor the address box
+        /// (Straight-Line (Address or Zip Code) and up), so a typed address, ZIP, or city may be looked up.
+        /// </summary>
+        /// <returns><c>true</c> when the address box is offered; otherwise <c>false</c>.</returns>
+        private bool IsAddressSearchEnabled()
+        {
+            return GetDistanceCalculation() >= DistanceCalculationMode.StraightLineAddress;
         }
 
         /// <summary>
@@ -863,7 +873,7 @@ namespace Rock.Blocks.Group
 
                 Reason: A typed ZIP resolved to no origin, and a geocode failure must not break the search.
             */
-            if ( GeographyPoint.TryParse( origin, out var point ) )
+            if ( TryParseCoordinateOrigin( origin, out var point ) )
             {
                 return (point, null);
             }
@@ -1009,6 +1019,40 @@ namespace Rock.Blocks.Group
             }
 
             return results;
+        }
+
+        /// <summary>
+        /// Parses a "latitude,longitude" origin (current location or a searched map area) as sent by the client.
+        /// </summary>
+        /// <remarks>
+        /// The client always formats the coordinates with a '.' decimal separator, so they are parsed with the
+        /// invariant culture rather than the server's culture.
+        /// </remarks>
+        /// <param name="origin">The visitor's origin.</param>
+        /// <param name="point">The parsed point, or <c>null</c> when the origin is not a valid coordinate pair.</param>
+        /// <returns><c>true</c> when the origin is a valid coordinate pair; otherwise <c>false</c>.</returns>
+        private static bool TryParseCoordinateOrigin( string origin, out GeographyPoint point )
+        {
+            point = null;
+
+            var parts = origin?.Split( ',' );
+            if ( parts == null || parts.Length != 2 )
+            {
+                return false;
+            }
+
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            var style = System.Globalization.NumberStyles.Float;
+            if ( !double.TryParse( parts[0].Trim(), style, culture, out var latitude )
+                || !double.TryParse( parts[1].Trim(), style, culture, out var longitude )
+                || latitude < -90 || latitude > 90
+                || longitude < -180 || longitude > 180 )
+            {
+                return false;
+            }
+
+            point = new GeographyPoint( latitude, longitude );
+            return true;
         }
 
         /// <summary>
@@ -1800,7 +1844,7 @@ namespace Rock.Blocks.Group
             // Gate behind a distance calculation that offers the address box, and a minimum length, so a
             // public page cannot drive the paid Places Autocomplete API with empty or one-character queries. The page rate limit and a Google
             // daily quota cap are the outer guards against abuse (see the spec's cost/abuse note).
-            if ( GetDistanceCalculation() == DistanceCalculationMode.None
+            if ( !IsAddressSearchEnabled()
                 || text.IsNullOrWhiteSpace()
                 || text.Trim().Length < 3 )
             {
@@ -1827,6 +1871,20 @@ namespace Rock.Blocks.Group
                     Cards = new List<GroupFinderCardBag>(),
                     Markers = new List<GroupFinderMapMarkerBag>()
                 };
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                A typed address, ZIP, or city is honored only when the block offers the address box.
+                Otherwise only a coordinate origin (current location or a searched map area) is used,
+                and any other origin is ignored, so it is never sent to the geocoder.
+
+                Reason: Typed locations are looked up only when the block is configured to offer them.
+            */
+            if ( !IsAddressSearchEnabled() && !TryParseCoordinateOrigin( query.Origin, out _ ) )
+            {
+                query.Origin = null;
             }
 
             var helper = new GroupFinderHelper( RockContext );
