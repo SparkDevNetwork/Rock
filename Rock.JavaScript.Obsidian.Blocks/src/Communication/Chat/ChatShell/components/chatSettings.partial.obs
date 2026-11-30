@@ -442,11 +442,12 @@
 
         /**
          * Whether the church's missed chat emails go out, as the platform last answered Rock's
-         * signed switch. While off her switch is greyed and says so.
+         * signed switch. While off her switch is greyed and says so. Off unless told, as the shell
+         * starts before its first exchange: a greyed switch is the safe guess, a live one is not.
          */
         isChurchEmailOn: {
             type: Boolean,
-            default: true
+            default: false
         },
 
         /** Whether the church's online status is on, which the email's away rule reads. */
