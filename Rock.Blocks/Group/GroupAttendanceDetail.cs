@@ -244,8 +244,8 @@ namespace Rock.Blocks.Group
         {% assign activeGroupMembershipCount = GroupMembers | Where:'GroupMemberStatus','Active' | Size %}
         {% if activeGroupMembershipCount == 0 %}<span class=""label label-info align-self-end"">{{ GroupMembers | Select:'GroupMemberStatus' | Distinct | Join:', ' }}</span>{% endif %}
         <div>
-        <strong>{{ Person.LastName }}, {{ Person.NickName }}</strong>
-        {% if Roles %}<div class=""text-sm text-muted"">{{ Roles }}</div>{% endif %}
+        <strong>{{ Person.LastName | Escape }}, {{ Person.NickName | Escape }}</strong>
+        {% if Roles %}<div class=""text-sm text-muted"">{{ Roles | Escape }}</div>{% endif %}
         </div>
         {% if activeGroupMembershipCount == 0 %}<span class=""label label-info invisible"">&nbsp;</span>{% endif %}
     </div>
@@ -1593,7 +1593,7 @@ namespace Rock.Blocks.Group
                 {
                     box.ScheduleGuid = occurrence.Schedule.Guid;
                     box.ScheduleSelectionMode = GroupAttendanceDetailScheduleSelectionMode.Readonly;
-                    box.ScheduleLabel = occurrence.Schedule.ToString();
+                    box.ScheduleLabel = GetScheduleLabelHtml( occurrence.Schedule );
                 }
                 else
                 {
@@ -1675,7 +1675,7 @@ namespace Rock.Blocks.Group
                 if ( occurrence.Schedule != null )
                 {
                     box.ScheduleGuid = occurrence.Schedule.Guid;
-                    box.ScheduleLabel = occurrence.Schedule.ToString();
+                    box.ScheduleLabel = GetScheduleLabelHtml( occurrence.Schedule );
 
                     // If the occurrence has a schedule and there are no schedules to choose from, then fallback to a readonly schedule.
                     if ( !groupLocationSchedules.Value.Any() )
@@ -2040,6 +2040,31 @@ namespace Rock.Blocks.Group
         private int? GetAttendanceCampusId( int? occurrenceLocationCampusId, int? groupLocationCampusId )
         {
             return occurrenceLocationCampusId ?? groupLocationCampusId;
+        }
+
+        /// <summary>
+        /// Gets the HTML label for the schedule, which the client renders as HTML.
+        /// </summary>
+        /// <param name="schedule">The schedule.</param>
+        /// <returns>The encoded schedule name, or the friendly schedule text if the schedule has no name.</returns>
+        private static string GetScheduleLabelHtml( Schedule schedule )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The client renders this label with v-html because the friendly schedule
+                text can contain list markup (an unnamed schedule with specific dates).
+                The schedule name is user-entered text, so it is encoded here. This
+                matches Schedule.ToString(): the name when set, else the friendly text.
+
+                Reason: Prevent script injection through the schedule name.
+            */
+            if ( schedule.Name.IsNotNullOrWhiteSpace() )
+            {
+                return schedule.Name.EncodeHtml();
+            }
+
+            return schedule.ToFriendlyScheduleText();
         }
 
         #endregion
