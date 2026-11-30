@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Rock.Communication.Chat.Platform.Events;
@@ -23,6 +24,7 @@ using Rock.Model;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 using Rock.Web;
 
@@ -105,6 +107,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.ProfileCardLavaTemplate = source.ProfileCardLavaTemplate;
                 stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
                 stored.AreGifsEnabled = source.AreGifsEnabled;
+                stored.ChatPageGuid = source.ChatPageGuid;
+
+                if ( !isMissedEmailSwitchKept )
+                {
+                    stored.IsMissedEmailEnabled = source.IsMissedEmailEnabled;
+                }
 
                 Write( stored );
             }
@@ -186,6 +194,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     .Select( command => new ListItemBag { Value = command, Text = command } )
                     .ToList(),
                 AreGifsEnabled = configuration.AreGifsEnabled,
+                IsMissedEmailEnabled = configuration.IsMissedEmailEnabled,
+                ChatPage = configuration.ChatPageGuid.HasValue
+                    ? new PageRouteValueBag { Page = new ListItemBag { Value = configuration.ChatPageGuid.Value.ToString() } }
+                    : null,
                 ProjectUrl = configuration.ProjectUrl,
                 PublishableKey = configuration.PublishableKey,
                 TenantId = configuration.TenantId?.ToString(),
@@ -217,6 +229,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
             return new ChatConfigurationSaveResult
             {
                 IsSaved = true,
+                IsMissedEmailSwitchKept = !sent.IsMissedEmailEnabled.HasValue,
                 Configuration = new ChatPlatformConfiguration
                 {
                     AreChatProfilesVisible = sent.AreChatProfilesVisible,
@@ -238,7 +251,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
                         .Where( command => command.IsNotNullOrWhiteSpace() )
                         .Distinct()
                         .ToList(),
-                    AreGifsEnabled = sent.AreGifsEnabled
+                    AreGifsEnabled = sent.AreGifsEnabled,
+                    // Not sent reads as on here, and the save then keeps what is stored instead.
+                    IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
+                    ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull()
                 }
             };
         }
@@ -253,7 +269,49 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <returns>The line.</returns>
         public static ChatMissedEmailStatusBag ToMissedEmailStatus( ChatPlatformEventHelper.MissedEmailState state, ServiceJob job, DateTime now )
         {
-            return null;
+            const string noEmail = "No email is sent.";
+
+            // The job does the sending, so a job that cannot run outranks everything else.
+            if ( job == null )
+            {
+                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "The Chat Platform Events job is missing.", IsWarning = true };
+            }
+
+            if ( job.IsActive != true )
+            {
+                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "The Chat Platform Events job is inactive.", IsWarning = true };
+            }
+
+            // Asked for only while the switch is on: off is the church's choice, and the job's own
+            // last line already says what became of the events.
+            if ( state == ChatPlatformEventHelper.MissedEmailState.NoChatPage )
+            {
+                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "Choose a chat page to send these emails.", IsWarning = true };
+            }
+
+            if ( state == ChatPlatformEventHelper.MissedEmailState.NoPublicAddress )
+            {
+                return new ChatMissedEmailStatusBag { Heading = noEmail, Message = "Set the Public Application Root global attribute to send these emails.", IsWarning = true };
+            }
+
+            if ( !job.LastRunDateTime.HasValue )
+            {
+                return new ChatMissedEmailStatusBag { Message = "The job has not run yet." };
+            }
+
+            var lastRun = job.LastRunDateTime.Value;
+            var when = lastRun.Date == now.Date
+                ? lastRun.ToString( "h:mm tt", CultureInfo.InvariantCulture )
+                : lastRun.ToString( "MMM d 'at' h:mm tt", CultureInfo.InvariantCulture );
+
+            return new ChatMissedEmailStatusBag
+            {
+                Heading = $"Last run {when}:",
+                Message = job.LastStatusMessage,
+                // The job warns only where someone must act, such as a template that is missing or
+                // inactive; a run under way says Running and is no warning.
+                IsWarning = job.LastStatus == "Warning" || job.LastStatus == "Exception"
+            };
         }
 
         /// <summary>

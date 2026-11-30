@@ -19,7 +19,9 @@ using System.ComponentModel;
 using System.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Sync;
+using Rock.Model;
 using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.Web.Cache;
@@ -34,7 +36,7 @@ namespace Rock.Blocks.Communication.Chat
 
     [DisplayName( "Chat Configuration" )]
     [Category( "Communication > Chat" )]
-    [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, and the badges members carry." )]
+    [Description( "Settings for chat: who is visible to whom, who may be messaged, the youngest age that may take part, the badges members carry, and the missed chat email." )]
     [SupportedSiteTypes( Model.SiteType.Web )]
 
     [Rock.SystemGuid.EntityTypeGuid( "4E1EF8E8-8984-47EA-A6FC-31125C3B6153" )]
@@ -76,7 +78,10 @@ namespace Rock.Blocks.Communication.Chat
 
             if ( configuration.IsConfigured )
             {
-                box.Configuration = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
+                var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
+                bag = WithChatPageName( bag );
+                bag.MissedEmailStatus = MissedEmailStatus( configuration );
+                box.Configuration = bag;
             }
 
             return box;
@@ -109,7 +114,7 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailSwitchKept );
 
             return ActionOk();
         }
@@ -161,6 +166,42 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             return bag;
+        }
+
+        /// <summary>
+        /// Fills in the name of the chat page the missed chat email links to, which the stored
+        /// value names by its identifier alone.
+        /// </summary>
+        /// <param name="bag">The settings, carrying the page's identifier.</param>
+        /// <returns>The same settings, with the page's name where it still exists.</returns>
+        private static ChatConfigurationBag WithChatPageName( ChatConfigurationBag bag )
+        {
+            var page = bag.ChatPage?.Page;
+            var guid = page?.Value.AsGuidOrNull();
+
+            if ( guid.HasValue )
+            {
+                page.Text = PageCache.Get( guid.Value )?.InternalName ?? string.Empty;
+            }
+
+            return bag;
+        }
+
+        /// <summary>
+        /// The line under the missed chat email's settings, from the switch as stored and the
+        /// job that sends the emails, so the administrator sees why none go out.
+        /// </summary>
+        /// <param name="configuration">The settings as stored.</param>
+        /// <returns>The line.</returns>
+        private ChatMissedEmailStatusBag MissedEmailStatus( ChatPlatformConfiguration configuration )
+        {
+            var jobGuid = Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid();
+            var job = new ServiceJobService( RockContext ).Get( jobGuid );
+
+            return ChatPlatformConfigurationService.ToMissedEmailStatus(
+                ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration ).State,
+                job,
+                RockDateTime.Now );
         }
 
         /// <summary>

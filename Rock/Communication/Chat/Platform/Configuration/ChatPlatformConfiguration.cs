@@ -77,8 +77,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
         /// <summary>
         /// Whether a person away from chat is emailed the mentions and direct messages they missed.
+        /// On unless the church turns it off: settings stored before it existed carry no value, and
+        /// reading them leaves this one as it starts.
         /// </summary>
-        public bool IsMissedEmailEnabled { get; set; }
+        public bool IsMissedEmailEnabled { get; set; } = true;
 
         /// <summary>
         /// The page that holds the chat block, which every link in a missed chat email opens, or
