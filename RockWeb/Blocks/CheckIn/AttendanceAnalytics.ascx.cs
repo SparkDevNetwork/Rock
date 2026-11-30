@@ -1220,6 +1220,48 @@ var headerText = dp.label;
         }
 
         /// <summary>
+        /// Gets the identifier of the selected data view when it is a person data view the
+        /// current person may view.
+        /// </summary>
+        /// <param name="isDenied">Set to <c>true</c> when a data view is selected but may not be used.</param>
+        /// <returns>The data view identifier, or <c>null</c> when none is selected or it was denied.</returns>
+        private int? GetAuthorizedDataViewId( out bool isDenied )
+        {
+            isDenied = false;
+
+            var dataViewId = dvpDataView.SelectedValueAsInt();
+            if ( !dataViewId.HasValue )
+            {
+                return null;
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                The selected data view can come from the URL, the saved preference or the posted
+                picker value, so it is checked here before it filters the chart or the attendee list.
+
+                The entity is loaded (not DataViewCache) so VIEW is also checked against the data
+                view's category.
+
+                Reason: Only filter by a person data view the current person may view.
+            */
+            using ( var rockContext = new RockContext() )
+            {
+                var dataView = new DataViewService( rockContext ).Get( dataViewId.Value );
+                if ( dataView == null
+                    || dataView.EntityTypeId != EntityTypeCache.GetId<Rock.Model.Person>()
+                    || !dataView.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+                {
+                    isDenied = true;
+                    return null;
+                }
+            }
+
+            return dataViewId;
+        }
+
+        /// <summary>
         /// Gets the chart data.
         /// </summary>
         /// <returns></returns>
@@ -1263,8 +1305,13 @@ var headerText = dp.label;
                 return new List<Rock.Chart.IChartData>();
             }
 
+            var dataView = GetAuthorizedDataViewId( out var isDataViewDenied );
+            if ( isDataViewDenied )
+            {
+                return new List<Rock.Chart.IChartData>();
+            }
+
             string campusIds = GetAttributeValue( AttributeKeys.ShowCampusFilter ).AsBoolean() ? clbCampuses.SelectedValues.AsDelimited( "," ) : string.Empty;
-            var dataView = dvpDataView.SelectedValueAsInt();
             var scheduleIds = GetAttributeValue( AttributeKeys.ShowScheduleFilter ).AsBoolean() ? spSchedules.SelectedValues.ToList().AsDelimited( "," ) : string.Empty;
 
             var rockContextAnalytics = new RockContextAnalytics();
@@ -1280,6 +1327,8 @@ var headerText = dp.label;
         /// </summary>
         private void BindAttendeesGrid( bool isExporting = false )
         {
+            nbAttendeesError.Visible = false;
+
             // Get Group Type filter
             var groupTypeIdList = new List<int>();
             if ( !_isGroupSpecific )
@@ -1335,6 +1384,18 @@ var headerText = dp.label;
             */
             if ( !groupIdList.Any() )
             {
+                gAttendeesAttendance.DataSource = new List<AttendeeResult>();
+                gAttendeesAttendance.DataBind();
+                return;
+            }
+
+            // Read the data view here on the request thread; the people query below runs in a Task.
+            var dataViewId = GetAuthorizedDataViewId( out var isDataViewDenied );
+            if ( isDataViewDenied )
+            {
+                nbAttendeesError.Text = "You are not authorized to use the selected data view.";
+                nbAttendeesError.Details = string.Empty;
+                nbAttendeesError.Visible = true;
                 gAttendeesAttendance.DataSource = new List<AttendeeResult>();
                 gAttendeesAttendance.DataBind();
                 return;
@@ -1654,7 +1715,6 @@ var headerText = dp.label;
                 var ti = new TaskInfo { name = "Get DataView People", start = RockDateTime.Now };
                 taskInfos.Add( ti );
 
-                var dataViewId = dvpDataView.SelectedValueAsInt();
                 if ( dataViewId.HasValue )
                 {
                     var threadRockContextAnalytics = new RockContextAnalytics();
