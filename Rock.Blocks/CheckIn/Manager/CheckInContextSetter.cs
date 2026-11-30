@@ -517,6 +517,15 @@ namespace Rock.Blocks.CheckIn.Manager
         [BlockAction]
         public BlockActionResult GetSchedulesByLocation( Guid locationGuid )
         {
+            // The location picker is scoped to the selected campus, so only
+            // return schedules for locations that belong to a campus.
+            var location = NamedLocationCache.Get( locationGuid, RockContext );
+
+            if ( location == null || !location.CampusId.HasValue )
+            {
+                return ActionOk( new List<ListItemBag>() );
+            }
+
             return ActionOk( GetScheduleBagsByLocation( locationGuid ) );
         }
 
