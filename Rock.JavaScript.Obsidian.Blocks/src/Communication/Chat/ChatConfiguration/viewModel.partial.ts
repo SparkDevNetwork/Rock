@@ -15,6 +15,7 @@
 // </copyright>
 //
 import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
+import { PageRouteValueBag } from "@Obsidian/ViewModels/Rest/Controls/pageRouteValueBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
 /**
@@ -63,6 +64,8 @@ export type ChatConfigurationFormModel = {
     profileCardLavaTemplate: string;
     profileCardEnabledLavaCommands: ListItemBag[];
     areGifsEnabled: boolean;
+    isMissedEmailEnabled: boolean;
+    chatPage: PageRouteValueBag | null;
 };
 
 /** Reads the settings the form may edit out of what the block sent. */
@@ -75,7 +78,10 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         chatBadgeDataViews: bag?.chatBadgeDataViews ?? [],
         profileCardLavaTemplate: bag?.profileCardLavaTemplate ?? "",
         profileCardEnabledLavaCommands: bag?.profileCardEnabledLavaCommands ?? [],
-        areGifsEnabled: bag?.areGifsEnabled ?? false
+        areGifsEnabled: bag?.areGifsEnabled ?? false,
+        // on unless the church turned it off, as the server reads settings stored before it existed
+        isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? true,
+        chatPage: bag?.chatPage ?? null
     };
 }
 
@@ -99,7 +105,9 @@ export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatC
         chatBadgeDataViews: value.chatBadgeDataViews.map(item => item.value ?? null),
         profileCardLavaTemplate: value.profileCardLavaTemplate,
         profileCardEnabledLavaCommands: value.profileCardEnabledLavaCommands.map(item => item.value ?? null),
-        areGifsEnabled: value.areGifsEnabled
+        areGifsEnabled: value.areGifsEnabled,
+        isMissedEmailEnabled: value.isMissedEmailEnabled,
+        chatPage: value.chatPage?.page?.value ?? null
     });
 
     return stored(form) !== stored(saved);
@@ -115,6 +123,8 @@ export function toBag(form: ChatConfigurationFormModel): Partial<ChatConfigurati
         chatBadgeDataViews: form.chatBadgeDataViews,
         profileCardLavaTemplate: form.profileCardLavaTemplate,
         profileCardEnabledLavaCommands: form.profileCardEnabledLavaCommands,
-        areGifsEnabled: form.areGifsEnabled
+        areGifsEnabled: form.areGifsEnabled,
+        isMissedEmailEnabled: form.isMissedEmailEnabled,
+        chatPage: form.chatPage
     };
 }

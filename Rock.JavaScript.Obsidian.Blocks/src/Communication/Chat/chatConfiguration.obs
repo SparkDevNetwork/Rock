@@ -78,6 +78,33 @@
                                    multiple
                                    :disabled="isSaving" />
 
+                <SectionHeader class="chat-configuration-missed-email"
+                               title="Missed Message Email"
+                               description="An email to a person who was away when they were named or sent a direct message." />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <CheckBox v-model="form.isMissedEmailEnabled"
+                                  label="Missed Message Emails Are Enabled"
+                                  help="Each person can still turn their own off in Chat settings. When this is off, their switch shows greyed and nothing is sent. A change reaches each person within about five minutes."
+                                  :disabled="isSaving" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <PagePicker v-model="form.chatPage"
+                                    label="Chat Page"
+                                    help="The page that holds the chat block. Every link in a missed message email opens it, at the message or at Chat settings."
+                                    :disabled="isSaving" />
+                    </div>
+                </div>
+
+                <NotificationBox v-if="missedEmailStatus"
+                                 class="chat-configuration-missed-email-status"
+                                 :alertType="missedEmailStatus.isWarning ? AlertType.Warning : AlertType.Info">
+                    <strong v-if="missedEmailStatus.heading">{{ missedEmailStatus.heading }}</strong>
+                    {{ missedEmailStatus.message }}
+                </NotificationBox>
+
                 <div class="actions">
                     <RockButton :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
                     <RockButton :btnType="BtnType.Link" :disabled="isSaving" @click="onCancel">Cancel</RockButton>
@@ -124,9 +151,11 @@
     import LavaCommandPicker from "@Obsidian/Controls/lavaCommandPicker.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import NumberBox from "@Obsidian/Controls/numberBox.obs";
+    import PagePicker from "@Obsidian/Controls/pagePicker.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import RockForm from "@Obsidian/Controls/rockForm.obs";
+    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { BtnType } from "@Obsidian/Enums/Controls/btnType";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
@@ -147,6 +176,9 @@
 
     /** What the screen says when chat cannot run here, which depends on why. */
     const emptyState = toEmptyState(config);
+
+    /** What the missed chat email's job last did, or why no email is sent, as the screen opened; read only. */
+    const missedEmailStatus = config.configuration?.missedEmailStatus ?? null;
 
     const isSaving = ref(false);
     const message = ref("");
