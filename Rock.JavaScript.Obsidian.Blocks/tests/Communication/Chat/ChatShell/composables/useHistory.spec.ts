@@ -648,6 +648,31 @@ describe("what the server adds later", () => {
         expect(messageDisplay(two)).toEqual({ kind: "message", text: "m2" });
     });
 
+    test("a link's preview heard live reaches the message held, and its clearing takes it away", async () => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => page([1, 2]) });
+        await timelines.loadNewest(channel);
+        const metadata = { v: 1, preview: { url: "https://www.sunvalley.church/", host: "www.sunvalley.church", site: null, title: "Sun Valley", description: null } };
+
+        timelines.applyEvent(channel, "message.preview", { id: 2, channel_id: channel, metadata, rev: 3 });
+        expect(timelines.state(channel).messages[1].metadata).toEqual(metadata);
+
+        timelines.applyEvent(channel, "message.preview", { id: 2, channel_id: channel, metadata: null, rev: 4 });
+        expect(timelines.state(channel).messages[1].metadata).toBeNull();
+    });
+
+    test("a link's preview that lands after the message's delete leaves it deleted", async () => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async () => page([1, 2]) });
+        await timelines.loadNewest(channel);
+        const metadata = { v: 1, preview: { url: "https://www.sunvalley.church/", host: "www.sunvalley.church", site: null, title: "Sun Valley", description: null } };
+
+        timelines.applyEvent(channel, "message.deleted", { id: 2, channel_id: channel, deleted_at: "2026-09-23T10:06:00Z", rev: 5 });
+        timelines.applyEvent(channel, "message.preview", { id: 2, channel_id: channel, metadata, rev: 4 });
+
+        const two = timelines.state(channel).messages[1];
+        expect(two.metadata).toBeNull();
+        expect(messageDisplay(two).kind).toBe("deleted");
+    });
+
     test("a message history returns as removed shows the server's sentence, and one shown again shows its body", async () => {
         const removed = { ...message(1), body: null, visibility: "removed", visibility_notice: "Removed by a moderator." } as TimelineMessage;
         const answers = [

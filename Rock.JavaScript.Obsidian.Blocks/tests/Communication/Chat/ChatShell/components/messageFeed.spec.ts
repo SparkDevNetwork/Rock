@@ -3193,6 +3193,37 @@ describe("the open's first read, as the feed hands it to its tail", () => {
     });
 });
 
+// A link's preview lands on a message after it was drawn. On the newest message it changes the
+// tail's height, so the tail is told, as it is of a send's row, and a reader at the newest end
+// stays there as the card grows in; a preview on an older message is not the tail's.
+describe("a link's preview, as the feed hands it to its tail", () => {
+    test("the tail's state moves when the newest message's preview lands, and not for an older one's", () => {
+        const tails = jest.requireActual<typeof import("../../../../../src/Communication/Chat/ChatShell/composables/useFeedTail.partial")>("../../../../../src/Communication/Chat/ChatShell/composables/useFeedTail.partial");
+        const handed: { drawn: () => unknown }[] = [];
+        const real = tails.useFeedTail;
+        const spy = jest.spyOn(tails, "useFeedTail").mockImplementation(options => {
+            handed.push(options);
+            return real(options);
+        });
+        try {
+            const state = timeline([message(1, anna, at(14, 50)), message(2, anna, at(14, 51))]);
+            draw({ timeline: state });
+            const tail = handed[handed.length - 1];
+            const metadata = { v: 1, preview: { url: "https://www.sunvalley.church/", host: "www.sunvalley.church", site: null, title: "Sun Valley", description: null } };
+            const before = JSON.stringify(tail.drawn());
+
+            state.messages[0].metadata = metadata;
+            expect(JSON.stringify(tail.drawn())).toBe(before);
+
+            state.messages[1].metadata = metadata;
+            expect(JSON.stringify(tail.drawn())).not.toBe(before);
+        }
+        finally {
+            spy.mockRestore();
+        }
+    });
+});
+
 // The messages are one Tab stop. The stop is held by the message last focused while it is drawn,
 // else by the newest; Up and Down move between every message drawn, other people's mid-run ones
 // included, and keys pressed inside a message stay with what is inside it.

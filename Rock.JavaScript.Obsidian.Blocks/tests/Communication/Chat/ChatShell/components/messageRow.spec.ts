@@ -3001,6 +3001,59 @@ describe("a row's requests, in both looks", () => {
     });
 });
 
+describe("a link's preview", () => {
+    const stamped = { v: 1, preview: { url: "https://www.sunvalley.church/retreat", host: "www.sunvalley.church", site: "Sun Valley Church", title: "Fall Retreat 2026", description: "Rooms are limited." } };
+    const linked = (extra: Partial<TimelineMessage> = {}): TimelineMessage => message({ body: "Sign-ups are open: https://www.sunvalley.church/retreat", metadata: stamped, ...extra });
+    const photo = { id: "d0000000-0000-4000-8000-000000000001", key: "t/d0000000-0000-4000-8000-000000000001", kind: "image" as const, name: "p.jpg", size: 900, type: "image/jpeg", width: 400, height: 300 };
+
+    test("in a direct message, draws inside the bubble under the words", () => {
+        const wrapper = draw({ message: linked(), position: "single" });
+
+        const bubble = wrapper.get(".chat-bubble");
+        expect(bubble.find("[data-testid='link-preview']").exists()).toBe(true);
+        expect(bubble.get("[data-testid='link-preview-title']").text()).toBe("Fall Retreat 2026");
+    });
+
+    test("in a channel, draws on the text column under the text", () => {
+        const wrapper = draw({ message: linked(), isChannel: true, position: "single" });
+
+        const card = wrapper.get(".chat-cm-main [data-testid='link-preview']");
+        expect(wrapper.get(".chat-cm-text").element.compareDocumentPosition(card.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test.each([false, true])("draws nothing for a message with files, removed, deleted or hidden (Community: %s)", isChannel => {
+        for (const row of [
+            linked({ attachments: [photo] }),
+            linked({ metadata: { v: 1, removed: true } }),
+            linked({ deleted_at: nineOhTwo, body: null }),
+            linked({ visibility: "hidden", visibility_notice: "Hidden.", body: null })
+        ]) {
+            expect(draw({ message: row, isChannel, position: "single" }).find("[data-testid='link-preview']").exists()).toBe(false);
+        }
+    });
+
+    test.each([false, true])("offers Remove on the reader's own message only (Community: %s)", isChannel => {
+        const others = draw({ message: linked(), isChannel, position: "single" });
+        const own = draw({ message: linked({ person_alias_guid: me }), isOwn: true, isChannel, position: "single" });
+
+        expect(others.find("[data-testid='link-preview-remove']").exists()).toBe(false);
+        expect(own.find("[data-testid='link-preview-remove']").exists()).toBe(true);
+    });
+
+    test.each([false, true])("Remove asks for its message's preview to go and hands focus to the row (Community: %s)", async isChannel => {
+        const target = linked({ person_alias_guid: me });
+        const wrapper = mount(MessageRow, inSession({ props: { personAliasGuid: me, message: target, isOwn: true, isChannel, position: "single" }, attachTo: document.body }));
+
+        const remove = wrapper.get("[data-testid='link-preview-remove']");
+        (remove.element as HTMLElement).focus();
+        await remove.trigger("click");
+
+        expect(wrapper.emitted("messageAction")).toEqual([[{ kind: "removePreview", message: target }]]);
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='message-row']").element);
+        wrapper.unmount();
+    });
+});
+
 describe("a message by someone the reader blocked", () => {
     const blocked = (extra: Partial<TimelineMessage> = {}): TimelineMessage => message({
         sender_nick_name: null, sender_last_name: null, sender_avatar_url: null, body: null, pieces: null, actions: null, blocked: true, ...extra

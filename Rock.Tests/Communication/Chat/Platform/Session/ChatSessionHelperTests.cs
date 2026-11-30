@@ -608,6 +608,54 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             }
         }
 
+        [TestMethod]
+        public void TryMintChurchToken_LinkPreviewsEnabled_CarriesPreviewsAsAJsonBoolean()
+        {
+            // The platform reads the page a person's link names only for the JSON value true, so
+            // the test reads the signed bytes rather than a parsed claim that would hide the type.
+            var config = SigningConfig();
+            config.Configuration.AreLinkPreviewsEnabled = true;
+
+            var result = ChatSessionHelper.TryMintChurchToken( Adult(), config, _rockContext );
+
+            var payload = SignedPayload( result.ChurchToken );
+            Assert.AreEqual( JTokenType.Boolean, payload["previews"]?.Type, "a person token of a church with link previews on says so as a JSON boolean" );
+            Assert.IsTrue( payload["previews"].Value<bool>() );
+        }
+
+        [TestMethod]
+        public void MintToken_LinkPreviewsEnabled_CarriesPreviewsForTheWebAndMobileMint()
+        {
+            var config = SigningConfig();
+            config.Configuration.AreLinkPreviewsEnabled = true;
+
+            var bag = ChatSessionHelper.MintToken( Adult(), config, _rockContext );
+
+            var payload = SignedPayload( bag.ChurchToken );
+            Assert.AreEqual( JTokenType.Boolean, payload["previews"]?.Type );
+            Assert.IsTrue( payload["previews"].Value<bool>() );
+        }
+
+        [TestMethod]
+        public void TryMintChurchToken_LinkPreviewsOff_CarriesNoPreviews()
+        {
+            // Absent is off, which is also how a Rock too old to know the setting reads.
+            var result = ChatSessionHelper.TryMintChurchToken( Adult(), SigningConfig(), _rockContext );
+
+            Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "previews" ), "a church with link previews off signs no previews claim at all" );
+        }
+
+        [TestMethod]
+        public void TryMintSyncToken_LinkPreviewsEnabled_CarriesNoPreviews()
+        {
+            var config = SigningConfig();
+            config.Configuration.AreLinkPreviewsEnabled = true;
+
+            var result = ChatSessionHelper.TryMintSyncToken( config );
+
+            Assert.IsNull( SignedPayload( result.ChurchToken ).Property( "previews" ), "no person sends with a sync token, so it never carries the link preview switch" );
+        }
+
         #endregion
 
         #region Enrolment

@@ -42,11 +42,12 @@ afterEach(() => {
     host = null;
 });
 
-function setUp(activeChannelId: string | null, thread: { channelId: string, rootId: number } | null = null, child: Component | null = null): { view: OverlaysView, actions: { startQuote: jest.Mock, askDelete: jest.Mock }, openCard: jest.Mock, openReactionPicker: jest.Mock, shell: ShallowRef<ChatShell> } {
+function setUp(activeChannelId: string | null, thread: { channelId: string, rootId: number } | null = null, child: Component | null = null): { view: OverlaysView, actions: { startQuote: jest.Mock, askDelete: jest.Mock, removePreview: jest.Mock }, openCard: jest.Mock, openReactionPicker: jest.Mock, shell: ShallowRef<ChatShell> } {
     const state = reactive({ quotes: {} as Record<string, TimelineMessage>, editing: null, confirmingDelete: null as { channelId: string, message: TimelineMessage } | null });
     const actions = {
         state,
         startQuote: jest.fn(),
+        removePreview: jest.fn(async () => true),
         askDelete: jest.fn((channelId: string, m: TimelineMessage) => {
             state.confirmingDelete = { channelId, message: m };
         })
@@ -142,6 +143,20 @@ test("the delete confirm names a channel by its title, and anything else as this
     const direct = setUp(pair);
     direct.view.onMessageAction({ kind: "delete", message } as MessageActionRequest, null);
     expect(direct.view.deleteBody.value).toBe("It will be removed for everyone in this conversation. You can't undo this.");
+});
+
+test("Remove on a link's preview goes to the room it was pressed in, and nowhere once that place is gone", () => {
+    const { view, actions } = setUp(null, { channelId: pair, rootId: 7 });
+
+    view.onMessageAction({ kind: "removePreview", message } as MessageActionRequest, null);
+    expect(actions.removePreview).not.toHaveBeenCalled();
+
+    view.onMessageAction({ kind: "removePreview", message } as MessageActionRequest, 7);
+    expect(actions.removePreview).toHaveBeenCalledWith(pair, message);
+
+    const conversation = setUp(team);
+    conversation.view.onMessageAction({ kind: "removePreview", message } as MessageActionRequest, null);
+    expect(conversation.actions.removePreview).toHaveBeenCalledWith(team, message);
 });
 
 // An editor is drawn deep in a row, and the words of an edit left unfinished are the message

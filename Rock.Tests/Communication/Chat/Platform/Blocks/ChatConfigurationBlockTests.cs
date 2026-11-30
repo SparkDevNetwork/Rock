@@ -263,6 +263,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             Assert.IsTrue( result.Configuration.AreGifsEnabled );
         }
 
+        [TestMethod]
+        public void ToConfigurationBag_CarriesWhetherLinkPreviewsAreEnabled()
+        {
+            var stored = Stored();
+            stored.AreLinkPreviewsEnabled = true;
+
+            Assert.IsTrue( ChatPlatformConfigurationService.ToConfigurationBag( stored ).AreLinkPreviewsEnabled );
+        }
+
+        [TestMethod]
+        public void SaveConfiguration_TakesWhetherLinkPreviewsAreEnabled()
+        {
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
+            bag.AreLinkPreviewsEnabled = true;
+
+            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+
+            Assert.IsTrue( result.Configuration.AreLinkPreviewsEnabled );
+        }
+
         #endregion Pins
 
         #region The missed chat email

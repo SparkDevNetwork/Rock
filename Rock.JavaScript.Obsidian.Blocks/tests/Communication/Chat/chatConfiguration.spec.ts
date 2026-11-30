@@ -35,6 +35,7 @@ function bag(): Record<string, unknown> {
         isMissedEmailEnabled: true,
         chatPage: { page: { value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", text: "Chat" } },
         missedEmailStatus: { heading: "Last run 9:41 AM:", message: "3 claimed: 3 sent.", isWarning: false },
+        areLinkPreviewsEnabled: true,
         projectUrl: "https://example.supabase.co",
         publishableKey: "sb_publishable_test",
         tenantId: "11111111-1111-4111-8111-111111111111",
@@ -98,6 +99,20 @@ describe("chatConfiguration view model", () => {
         expect(toBag(form).areGifsEnabled).toBe(false);
     });
 
+    it("shows the link preview switch the box carried, and starts a church that never chose with it off", () => {
+        expect(toFormModel(bag()).areLinkPreviewsEnabled).toBe(true);
+        expect(toFormModel({ ...bag(), areLinkPreviewsEnabled: undefined }).areLinkPreviewsEnabled).toBe(false);
+    });
+
+    it("saves the link preview switch as it was toggled, and counts the toggle as an unsaved edit", () => {
+        const saved = toFormModel(bag());
+        const form = toFormModel(bag());
+        form.areLinkPreviewsEnabled = false;
+
+        expect(hasUnsavedChanges(form, saved)).toBe(true);
+        expect(toBag(form).areLinkPreviewsEnabled).toBe(false);
+    });
+
     it("starts a church with no profile card template on a blank one with no commands", () => {
         const form = toFormModel({ ...bag(), profileCardLavaTemplate: null, profileCardEnabledLavaCommands: null });
 
@@ -139,6 +154,7 @@ describe("chatConfiguration view model", () => {
         expect(Object.keys(sent).sort()).toEqual([
             "areChatProfilesVisible",
             "areGifsEnabled",
+            "areLinkPreviewsEnabled",
             "chatBadgeDataViews",
             "chatPage",
             "directMessageAccessDataView",

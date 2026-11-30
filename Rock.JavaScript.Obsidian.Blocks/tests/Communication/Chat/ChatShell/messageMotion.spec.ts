@@ -68,6 +68,14 @@ describe("the record", () => {
         expect(motion.of("k:3")?.content?.isEdit).toBe(true);
     });
 
+    test("a link's preview arriving or going replaces no words, so its row plays no swap of them", () => {
+        const motion = createMessageMotion();
+
+        motion.changed(annas, "message.preview");
+
+        expect(motion.of("k:3")?.content).toBeUndefined();
+    });
+
     test("a send's mark is kept until its live copy is heard, then let go as a view goes like any other", () => {
         const motion = createMessageMotion();
         const feed = motion.scope();

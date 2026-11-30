@@ -248,6 +248,30 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             }
         }
 
+        [TestMethod]
+        public void SaveChurchSettings_WithLinkPreviewsEnabled_ReadsBackEnabled()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+
+                SaveChurchSettings( new ChatPlatformConfiguration { AreLinkPreviewsEnabled = true } );
+
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().AreLinkPreviewsEnabled );
+            }
+        }
+
+        [TestMethod]
+        public void Read_WhenNothingWasEverSaved_HasLinkPreviewsOff()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().AreLinkPreviewsEnabled, "link previews are off until a church turns them on" );
+            }
+        }
+
         #endregion Round trip
 
         #region Who owns which field

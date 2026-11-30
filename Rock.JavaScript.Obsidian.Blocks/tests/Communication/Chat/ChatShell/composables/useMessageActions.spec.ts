@@ -460,6 +460,55 @@ describe("deleting the person's own message", () => {
     });
 });
 
+describe("removing a link's preview from the person's own message", () => {
+    const stamped = { v: 1, preview: { url: "https://serve.example.org/foodbank", host: "serve.example.org", site: null, title: "Volunteer shifts", description: null } };
+
+    test("takes the card away at once and calls chat_remove_preview with the message", async () => {
+        const answer = deferred<CallResult>();
+        const { actions, timelines, calls } = await setup([own(42, { metadata: stamped })], [answer]);
+
+        const removing = actions.removePreview(channel, held(timelines, 42));
+
+        expect(held(timelines, 42).metadata).toEqual({ v: 1, removed: true });
+        expect(calls).toEqual([{ name: "chat_remove_preview", args: { p_message_id: 42 } }]);
+        answer.resolve(ok({}));
+        expect(await removing).toBe(true);
+        expect(held(timelines, 42).metadata).toEqual({ v: 1, removed: true });
+    });
+
+    test("a refusal puts the card back and says why with the shared toast", async () => {
+        const { actions, timelines, notices } = await setup([own(42, { metadata: stamped })], [refused("rpc.message_hidden", "This message is hidden.")]);
+
+        expect(await actions.removePreview(channel, held(timelines, 42))).toBe(false);
+
+        expect(held(timelines, 42).metadata).toEqual(stamped);
+        expect(noticeTexts(notices)).toEqual(["This message is hidden."]);
+    });
+
+    test("a refusal puts back nothing over a change that landed while it was out", async () => {
+        const answer = deferred<CallResult>();
+        const { actions, timelines } = await setup([own(42, { metadata: stamped })], [answer]);
+
+        const removing = actions.removePreview(channel, held(timelines, 42));
+        // an edit to another link cleared the card on the platform meanwhile
+        timelines.applyEvent(channel, "message.preview", { id: 42, channel_id: channel, metadata: null, rev: 9 });
+        answer.resolve(refused("rpc.message_hidden", "This message is hidden."));
+        await removing;
+
+        expect(held(timelines, 42).metadata).toBeNull();
+    });
+
+    test("once stopped, nothing is called", async () => {
+        const { actions, timelines, calls } = await setup([own(42, { metadata: stamped })]);
+        actions.stop();
+
+        expect(await actions.removePreview(channel, held(timelines, 42))).toBe(false);
+
+        expect(calls).toEqual([]);
+        expect(held(timelines, 42).metadata).toEqual(stamped);
+    });
+});
+
 describe("a server-listed action", () => {
     const approve = { id: "approve", label: "Approve", call: "chat_action_approve" };
 
