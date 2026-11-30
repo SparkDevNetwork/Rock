@@ -169,6 +169,20 @@ namespace Rock.Rest.Controllers
                 HttpResponseMessage result = new HttpResponseMessage( HttpStatusCode.OK );
                 result.Content = new StreamContent( new FileStream( fullPath, FileMode.Open, FileAccess.Read ) );
                 result.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue( contentType );
+
+                /*
+                    11/30/2026 - MSE
+
+                    The SVG is sent as is, so script inside it would run if the thumbnail URL
+                    were opened directly as a page on the Rock domain. These headers match
+                    GetImage.ashx and keep the file inert. Image tags ignore them, so
+                    thumbnails display the same.
+
+                    Reason: Stop an uploaded SVG from running script on the Rock domain.
+                */
+                result.Headers.Add( "Content-Security-Policy", "default-src 'none'; sandbox" );
+                result.Headers.Add( "X-Content-Type-Options", "nosniff" );
+
                 return result;
             }
             else
