@@ -1015,6 +1015,11 @@ namespace RockWeb.Blocks.Crm
 
                     foreach ( var attributeCache in gm.Attributes.Select( a => a.Value ) )
                     {
+                        if ( Authorization.AuthorizedForEntity( attributeCache, Authorization.EDIT, CurrentPerson ) == false )
+                        {
+                            continue;
+                        }
+
                         Control attributeControl = phAttributes.FindControl( string.Format( "attribute_field_{0}", attributeCache.Id ) );
                         if ( attributeControl != null && ( action == "Add" || SelectedFields.Contains( attributeControl.ClientID ) ) )
                         {
@@ -1303,6 +1308,21 @@ namespace RockWeb.Blocks.Crm
 
                 foreach ( var attributeCache in groupMember.Attributes.Select( a => a.Value ) )
                 {
+                    /*
+                        11/30/2026 - MSE
+
+                        Group member and step attributes are checked only against their own explicit
+                        security rules (no parent fallback). An attribute with no rules stays editable by
+                        anyone who may manage the group or edit the step type, but an explicit Edit denial
+                        on the attribute keeps it out of Bulk Update, both when rendering and when saving.
+
+                        Reason: Respect attribute-level Edit security in Bulk Update.
+                    */
+                    if ( Authorization.AuthorizedForEntity( attributeCache, Authorization.EDIT, CurrentPerson ) == false )
+                    {
+                        continue;
+                    }
+
                     string labelText = attributeCache.Name;
                     bool controlEnabled = true;
                     if ( action == "Update" )
@@ -1444,7 +1464,8 @@ namespace RockWeb.Blocks.Crm
                 .Where( a =>
                     a.Key == "Order" ||
                     a.Key == "Active" ||
-                    !a.ShowOnBulk )
+                    !a.ShowOnBulk ||
+                    Authorization.AuthorizedForEntity( a, Authorization.EDIT, CurrentPerson ) == false )
                 .ToArray();
 
             var stepTypeId = stpStepTypePicker.SelectedValueAsId();
@@ -2583,7 +2604,8 @@ namespace RockWeb.Blocks.Crm
                             {
                                 foreach ( var attributeCache in gm.Attributes.Select( a => a.Value ) )
                                 {
-                                    if ( UpdateGroupAttributeValues.ContainsKey( attributeCache.Key ) )
+                                    if ( UpdateGroupAttributeValues.ContainsKey( attributeCache.Key )
+                                         && Authorization.AuthorizedForEntity( attributeCache, Authorization.EDIT, _currentPerson ) != false )
                                     {
                                         selectedGroupAttributes.Add( attributeCache );
                                     }
@@ -3215,7 +3237,8 @@ namespace RockWeb.Blocks.Crm
 
                             foreach ( var attributeCache in groupMember.Attributes.Select( a => a.Value ) )
                             {
-                                if ( this.UpdateGroupAttributeValues.ContainsKey( attributeCache.Key ) )
+                                if ( this.UpdateGroupAttributeValues.ContainsKey( attributeCache.Key )
+                                     && Authorization.AuthorizedForEntity( attributeCache, Authorization.EDIT, _currentPerson ) != false )
                                 {
                                     var newValue = this.UpdateGroupAttributeValues[attributeCache.Key];
 
