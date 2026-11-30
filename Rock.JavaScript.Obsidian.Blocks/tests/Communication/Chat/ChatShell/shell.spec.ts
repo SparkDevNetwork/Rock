@@ -7579,4 +7579,13 @@ describe("a Chat Administrator's Read of a private channel", () => {
 
         expect(h.adminListCalls).toEqual([{ p_limit: 20 }]);
     });
+
+    // The administrators' reads are listed on a Rock page of their own, so the chat block holds no
+    // list of them and never asks the platform for one.
+    test("the shell holds no list of the administrators' reads", async () => {
+        const h = await privateListOpen();
+
+        expect(h.shell).not.toHaveProperty("adminReads");
+        expect(h.adminListCalls).toEqual([]);
+    });
 });

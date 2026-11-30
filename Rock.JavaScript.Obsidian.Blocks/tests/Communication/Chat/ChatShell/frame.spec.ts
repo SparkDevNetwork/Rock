@@ -7463,6 +7463,23 @@ describe("a Chat Administrator reading a private channel", () => {
         expect(document.querySelector("[data-testid='settings-admin-reads']")).not.toBeNull();
     });
 
+    // The administrators' reads are listed on a Rock page of their own, so Chat settings shows an
+    // administrator the same groups as anyone, Notifications straight under Privacy.
+    test("Chat settings lists no administrators' reads for an administrator, Notifications straight under Privacy", async () => {
+        const w = await mountBlock(1200);
+        asAdministrator();
+        await settle();
+
+        await w.get("[data-testid='sidebar-me']").trigger("click");
+        await settle();
+
+        const privacy = document.querySelector("[data-testid='settings-privacy']");
+        expect(privacy).not.toBeNull();
+        expect(document.querySelector("[data-testid='settings-admin-reads']")).toBeNull();
+        expect(document.querySelector("[data-testid='admin-reads-note']")).toBeNull();
+        expect(privacy!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-notifications']"));
+    });
+
     test("a private room open in the conversation, which the person is not in, says it is read as an administrator, with no Join", async () => {
         const w = await mountBlock(1200);
         const room = sidebarRow({ channel_id: elders, name: "elders", is_public: false, is_member: false });
