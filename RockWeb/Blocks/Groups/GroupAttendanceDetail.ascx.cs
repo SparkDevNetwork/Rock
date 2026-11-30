@@ -641,7 +641,9 @@ namespace RockWeb.Blocks.Groups
                     displayName = data.NickName + " " + data.LastName;
                 }
 
-                checkBox.Text = string.Format( "{0} {1}", data.MergedTemplate, displayName );
+                // The check box renders its Text as HTML. The Lava template output is
+                // intended markup, but the person's name is plain text and must be encoded.
+                checkBox.Text = string.Format( "{0} {1}", data.MergedTemplate, displayName.EncodeHtml() );
             }
         }
 
@@ -1013,7 +1015,15 @@ namespace RockWeb.Blocks.Groups
                     .Select( m => new
                     {
                         Id = m.PersonId,
-                        FullName = m.Person.NickName + " " + m.Person.LastName
+                        m.Person.NickName,
+                        m.Person.LastName
+                    } )
+                    .ToList()
+                    .Select( m => new
+                    {
+                        m.Id,
+                        // The pending members label renders its text as HTML, so encode the name.
+                        FullName = ( m.NickName + " " + m.LastName ).EncodeHtml()
                     } )
                     .ToList();
 
