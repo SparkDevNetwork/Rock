@@ -432,6 +432,8 @@ namespace RockWeb.Blocks.WorkFlow
                 var errorMessages = new List<string>();
                 service.Process( Workflow, out errorMessages );
 
+                RemoveUnauthorizedWorkflowAttributes( Workflow );
+
             }
 
             ShowReadonlyDetails();
@@ -633,6 +635,8 @@ namespace RockWeb.Blocks.WorkFlow
                     var activity = WorkflowActivity.Activate( activityType, Workflow );
                     if ( activity != null )
                     {
+                        RemoveUnauthorizedAttributes( activity );
+
                         activity.Guid = Guid.NewGuid();
 
                         foreach ( var action in activity.Actions )
@@ -717,6 +721,8 @@ namespace RockWeb.Blocks.WorkFlow
             {
                 activity.LoadAttributes();
             }
+
+            RemoveUnauthorizedWorkflowAttributes( Workflow );
 
 
             lReadOnlyTitle.Text = Workflow.Name.FormatAsHtmlTitle();
@@ -890,6 +896,59 @@ namespace RockWeb.Blocks.WorkFlow
             BuildControls( true );
 
             HideSecondaryBlocks( true );
+        }
+
+        /// <summary>
+        /// Removes the attributes the current person is not authorized to view from
+        /// the workflow and each of its activities.
+        /// </summary>
+        /// <param name="workflow">The workflow.</param>
+        private void RemoveUnauthorizedWorkflowAttributes( Workflow workflow )
+        {
+            if ( workflow == null )
+            {
+                return;
+            }
+
+            RemoveUnauthorizedAttributes( workflow );
+
+            foreach ( var activity in workflow.Activities )
+            {
+                RemoveUnauthorizedAttributes( activity );
+            }
+        }
+
+        /// <summary>
+        /// Removes the attributes the current person is not authorized to view from the entity.
+        /// </summary>
+        /// <param name="entity">The entity.</param>
+        private void RemoveUnauthorizedAttributes( IHasAttributes entity )
+        {
+            /*
+                11/30/2026 - MSE
+
+                Attributes the person may not view are removed from the in-memory entity so
+                they are never displayed, edited or kept in view state. Saving only writes the
+                keys that remain onto entities freshly loaded from the database, so the stored
+                values of the removed attributes are left unchanged.
+
+                Reason: Honor attribute VIEW security on workflow and activity attributes.
+            */
+            if ( entity?.Attributes == null )
+            {
+                return;
+            }
+
+            var unauthorizedKeys = entity.Attributes
+                .Where( a => !a.Value.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                .Select( a => a.Key )
+                .ToList();
+
+            foreach ( var key in unauthorizedKeys )
+            {
+                entity.Attributes.Remove( key );
+                entity.AttributeValues?.Remove( key );
+            }
         }
 
         private void ShowAttributeValues()
