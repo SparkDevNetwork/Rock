@@ -75,6 +75,15 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             internal const int MaximumAck = 200;
 
+            private const string AdministratorReadsPath = "/rest/v1/rpc/chat_rock_admin_reads";
+
+            // The platform refuses a larger page.
+            internal const int AdministratorReadsPage = 500;
+
+            // The most reads one list shows, newest first. An estimate: well past the reads a
+            // church's administrators make in a year, and a list a browser still sorts at once.
+            internal const int MaximumAdministratorReads = 5000;
+
             // Estimates, revisited when the platform is measured at full scale.
             internal const int TransportAttempts = 3;
 
@@ -786,6 +795,17 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Lists the church's Chat Administrator reads under its sync credential, newest first.
+            /// </summary>
+            /// <param name="query">The filters, each open where it is null.</param>
+            /// <param name="cancellationToken">Ends the list when its time is up.</param>
+            /// <returns>The reads, or why there are none. Never an exception.</returns>
+            public Task<AdministratorReads> ReadAdministratorReadsAsync( AdministratorReadsQuery query, CancellationToken cancellationToken )
+            {
+                throw new NotImplementedException();
+            }
+
+            /// <summary>
             /// A response body as JSON, read without blocking, or null where it is not JSON. Dates are
             /// left as written, because Json.NET would turn an instant with an offset into a local time.
             /// </summary>
@@ -1091,6 +1111,75 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Why the claim failed, or null where it did not.
+            /// </summary>
+            public string Failure { get; set; }
+        }
+
+        /// <summary>
+        /// What a list of Chat Administrator reads asks for. Each filter is open where it is null.
+        /// </summary>
+        internal sealed class AdministratorReadsQuery
+        {
+            /// <summary>
+            /// The aliases a read may be recorded under, every alias of one person, or null for anyone.
+            /// </summary>
+            public IReadOnlyCollection<Guid> ReaderAliases { get; set; }
+
+            /// <summary>
+            /// The channel, which is the chat group's Guid, or null for any.
+            /// </summary>
+            public Guid? ChannelId { get; set; }
+
+            /// <summary>
+            /// The earliest read listed, or null for no earliest.
+            /// </summary>
+            public DateTimeOffset? From { get; set; }
+
+            /// <summary>
+            /// The instant the list ends before, or null for no end.
+            /// </summary>
+            public DateTimeOffset? To { get; set; }
+        }
+
+        /// <summary>
+        /// One Chat Administrator's first read of a private channel they were not in, in the
+        /// platform's ids: the names are Rock's to give.
+        /// </summary>
+        internal sealed class AdministratorRead
+        {
+            /// <summary>
+            /// The alias the read was recorded under, which a merge may since have moved to another person.
+            /// </summary>
+            public Guid ReaderAlias { get; set; }
+
+            /// <summary>
+            /// The channel, which is the chat group's Guid.
+            /// </summary>
+            public Guid ChannelId { get; set; }
+
+            /// <summary>
+            /// The channel's name when it was read, kept by the platform for a channel since deleted.
+            /// </summary>
+            public string ChannelName { get; set; }
+
+            /// <summary>
+            /// When it was read.
+            /// </summary>
+            public DateTimeOffset ReadAt { get; set; }
+        }
+
+        /// <summary>
+        /// What a list of Chat Administrator reads returned: every read it asked for, or why there are none.
+        /// </summary>
+        internal sealed class AdministratorReads
+        {
+            /// <summary>
+            /// The reads, newest first; null where the list failed.
+            /// </summary>
+            public List<AdministratorRead> Reads { get; set; }
+
+            /// <summary>
+            /// Why the list failed, or null where it did not.
             /// </summary>
             public string Failure { get; set; }
         }

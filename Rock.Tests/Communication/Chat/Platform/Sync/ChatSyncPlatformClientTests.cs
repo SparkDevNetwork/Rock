@@ -920,7 +920,242 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         #endregion Events
 
+        #region Administrator reads
+
+        /// <summary>
+        /// The reads list asks under the church's platform token with each filter it was given, as
+        /// the instants Rock means with their offset, and reads each row by the platform's ids.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_AsksUnderThePlatformTokenWithTheFiltersSet()
+        {
+            var first = new Guid( "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" );
+            var second = new Guid( "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" );
+            var channel = new Guid( "cccccccc-cccc-4ccc-8ccc-cccccccccccc" );
+            var handler = StubHandler.Returning( HttpStatusCode.OK,
+                "{\"reads\":[{\"reader_alias\":\"" + second + "\",\"channel_id\":\"" + channel + "\",\"channel_name\":\"Elders\",\"read_at\":\"2026-11-30T16:05:09.123456+00:00\"}]}" );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery
+                {
+                    ReaderAliases = new[] { first, second },
+                    ChannelId = channel,
+                    From = new DateTimeOffset( 2025, 12, 1, 0, 0, 0, TimeSpan.FromHours( -6 ) ),
+                    To = new DateTimeOffset( 2026, 12, 1, 0, 0, 0, TimeSpan.FromHours( -6 ) )
+                }, CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Failure, reads.Failure );
+            var only = reads.Reads.Single();
+            Assert.AreEqual( second, only.ReaderAlias );
+            Assert.AreEqual( channel, only.ChannelId );
+            Assert.AreEqual( "Elders", only.ChannelName );
+            Assert.AreEqual( new DateTimeOffset( 2026, 11, 30, 16, 5, 9, TimeSpan.Zero ).AddTicks( 1234560 ), only.ReadAt, "the instant is kept to the microsecond" );
+
+            var request = handler.Requests.Single();
+            Assert.AreEqual( ProjectUrl + "/rest/v1/rpc/chat_rock_admin_reads", request.Url );
+            Assert.AreEqual( "Bearer " + Token, request.Header( "Authorization" ) );
+            Assert.AreEqual( PublishableKey, request.Header( "apikey" ) );
+            Assert.AreEqual( "{\"p_reader_aliases\":[\"" + first + "\",\"" + second + "\"],\"p_channel_id\":\"" + channel + "\","
+                + "\"p_from\":\"2025-12-01T00:00:00.0000000-06:00\",\"p_to\":\"2026-12-01T00:00:00.0000000-06:00\",\"p_limit\":500}", request.Body );
+        }
+
+        /// <summary>
+        /// A filter left open is not sent, so the platform reads it as open rather than as a filter
+        /// that matches nothing.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_WithNoFilters_SendsOnlyThePageSize()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "{\"reads\":[]}" );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Failure, reads.Failure );
+            Assert.AreEqual( 0, reads.Reads.Count );
+            Assert.AreEqual( "{\"p_limit\":500}", handler.Requests.Single().Body );
+        }
+
+        /// <summary>
+        /// A full page asks for the next one after the last row's whole cursor, its time passed back
+        /// exactly as the platform wrote it: a time parsed and written again could lose the
+        /// microseconds and repeat or skip a row.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_AfterAFullPage_AsksAfterTheLastRowsCursorAsWritten()
+        {
+            var handler = StubHandler.ReturningInTurn( ReadsPage( 0, 500 ), ReadsPage( 500, 3 ) );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Failure, reads.Failure );
+            Assert.AreEqual( 503, reads.Reads.Count, "both pages, in the order the platform sent them" );
+            Assert.AreEqual( ReadsRowReader( 502 ), reads.Reads.Last().ReaderAlias );
+            Assert.AreEqual( 2, handler.Requests.Count, "a short page is the last" );
+
+            Assert.AreEqual( "{\"p_before_at\":\"" + ReadsRowTime( 499 ) + "\",\"p_before_reader\":\"" + ReadsRowReader( 499 ) + "\","
+                + "\"p_before_channel\":\"" + ReadsRowChannel( 499 ) + "\",\"p_limit\":500}", handler.Requests[1].Body );
+        }
+
+        [TestMethod]
+        public void ReadAdministratorReads_AShortPageIsTheLast()
+        {
+            var handler = StubHandler.ReturningInTurn( ReadsPage( 0, 499 ), ReadsPage( 499, 1 ) );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.AreEqual( 499, reads.Reads.Count );
+            Assert.AreEqual( 1, handler.Requests.Count );
+        }
+
+        /// <summary>
+        /// The list stops at the newest 5,000 reads however many more the platform holds.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_StopsAtTheCap()
+        {
+            var calls = 0;
+            var handler = StubHandler.AnsweringInTurn( () => StubHandler.Response( HttpStatusCode.OK, ReadsPage( 500 * calls++, 500 ) ) );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Failure, reads.Failure );
+            Assert.AreEqual( 5000, PlatformClient.MaximumAdministratorReads );
+            Assert.AreEqual( 5000, reads.Reads.Count );
+            Assert.AreEqual( 10, handler.Requests.Count, "no page is asked for past the cap" );
+        }
+
+        /// <summary>
+        /// A refusal is returned by its code alone: the platform's sentence for a person is not this
+        /// screen's to show.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_WhenRefused_GivesTheCodeAndNoReads()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.BadRequest,
+                "{\"code\":\"PT400\",\"message\":\"rpc.bad_request\",\"hint\":\"the platform's own sentence\",\"details\":\"the platform's own details\"}" );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Reads );
+            StringAssert.Contains( reads.Failure, "rpc.bad_request" );
+            Assert.IsFalse( reads.Failure.Contains( "own sentence" ) || reads.Failure.Contains( "own details" ), "neither the hint nor the details are carried" );
+        }
+
+        /// <summary>
+        /// A page refused after others were read fails the whole list: part of an audit shown as
+        /// all of it would read as nobody having read the rest.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_WhenALaterPageFails_GivesNoReadsAtAll()
+        {
+            var handler = StubHandler.AnsweringInTurn(
+                () => StubHandler.Response( HttpStatusCode.OK, ReadsPage( 0, 500 ) ),
+                () => StubHandler.Response( HttpStatusCode.InternalServerError, "{\"message\":\"canceling statement due to statement timeout\"}" ) );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Reads );
+            Assert.IsNotNull( reads.Failure );
+            Assert.AreEqual( 2, handler.Requests.Count );
+        }
+
+        /// <summary>
+        /// A row the list cannot read fails it, rather than leaving that read out unseen.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_ARowItCannotReadFailsTheList()
+        {
+            foreach ( var body in new[]
+            {
+                "{\"reads\":null}",
+                "[]",
+                "{\"reads\":[{\"reader_alias\":\"" + Guid.NewGuid() + "\",\"channel_id\":\"" + Guid.NewGuid() + "\",\"channel_name\":\"Elders\"}]}",
+                "{\"reads\":[{\"reader_alias\":\"not a guid\",\"channel_id\":\"" + Guid.NewGuid() + "\",\"channel_name\":\"Elders\",\"read_at\":\"2026-11-30T16:05:09+00:00\"}]}"
+            } )
+            {
+                ChatPlatformSyncHelper.AdministratorReads reads;
+                using ( var client = Client( StubHandler.Returning( HttpStatusCode.OK, body ) ) )
+                {
+                    reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+                }
+
+                Assert.IsNull( reads.Reads, body );
+                Assert.IsNotNull( reads.Failure, body );
+            }
+        }
+
+        /// <summary>
+        /// A read lost on the way is not sent again: the person waiting asks again with the reload.
+        /// </summary>
+        [TestMethod]
+        public void ReadAdministratorReads_WhenUnreached_IsNotRetried()
+        {
+            var handler = StubHandler.ThrowingThenReturning( 1, HttpStatusCode.OK, "{\"reads\":[]}" );
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+            using ( var client = Client( handler ) )
+            {
+                reads = client.ReadAdministratorReadsAsync( new ChatPlatformSyncHelper.AdministratorReadsQuery(), CancellationToken.None ).GetAwaiter().GetResult();
+            }
+
+            Assert.IsNull( reads.Reads );
+            StringAssert.Contains( reads.Failure, "could not be reached" );
+            Assert.AreEqual( 1, handler.Requests.Count );
+        }
+
+        #endregion Administrator reads
+
         #region Support
+
+        /// <summary>
+        /// A page of reads as the platform writes it, rows <paramref name="start"/> onwards, newest
+        /// first, each time to the microsecond.
+        /// </summary>
+        private static string ReadsPage( int start, int count )
+        {
+            var rows = Enumerable.Range( start, count ).Select( i => "{\"reader_alias\":\"" + ReadsRowReader( i ) + "\",\"channel_id\":\"" + ReadsRowChannel( i )
+                + "\",\"channel_name\":\"Room " + i + "\",\"read_at\":\"" + ReadsRowTime( i ) + "\"}" );
+
+            return "{\"reads\":[" + string.Join( ",", rows ) + "]}";
+        }
+
+        private static Guid ReadsRowReader( int index ) => new Guid( index, 0x1111, 0x4111, 0x81, 0x11, 0, 0, 0, 0, 0, 1 );
+
+        private static Guid ReadsRowChannel( int index ) => new Guid( index, 0x2222, 0x4222, 0x82, 0x22, 0, 0, 0, 0, 0, 2 );
+
+        private static string ReadsRowTime( int index )
+        {
+            var at = new DateTime( 2026, 11, 30, 18, 0, 0, DateTimeKind.Utc ).AddTicks( -( index * 10_000_000L + 1230 ) );
+
+            return at.ToString( "yyyy-MM-dd'T'HH:mm:ss.ffffff'+00:00'", System.Globalization.CultureInfo.InvariantCulture );
+        }
 
         private static ChatPlatformConfiguration Configuration( string projectUrl )
         {
