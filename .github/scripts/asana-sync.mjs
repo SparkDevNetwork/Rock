@@ -20,7 +20,8 @@
 //                        "pipelineProject" (Core Pipeline), "devField" (the DEV
 //                        custom field), "sections": { "toDo", "inProgress",
 //                        "uxReview", "peerReview", "mergeReady", "risQa",
-//                        "completed" } }
+//                        "completed" }, "stylingProject" (optional, Rock Core
+//                        Styling Issues; defaults to STYLING_PROJECT) }
 //   GITHUB_API, ASANA_API  Overridable for tests.
 //   REPORT_FILE        Where to write the PR comment (markdown).
 
@@ -36,6 +37,12 @@ const PR = env.PR;
 // Core Pipeline sections in the order a task moves through them. A task in
 // any other section (QA Kickback, Needs Attention) is left alone.
 const PIPELINE_ORDER = ["toDo", "inProgress", "uxReview", "peerReview", "mergeReady", "risQa", "completed"];
+
+// Rock Core Styling Issues, the UX/UI team's project. Its styling fixes don't
+// go through Core Pipeline and it has its own sections, so a shipped task there
+// only gets the commit links as a comment. "stylingProject" in ASANA_CONFIG
+// overrides it.
+const STYLING_PROJECT = "1210907116494375";
 
 const COMMIT_LINK_SUBTASK = "Final GitHub Commit Link";
 const ISSUE_SUBTASK = "Update GitHub Issue";
@@ -223,6 +230,11 @@ function pipelineStage(config, task) {
     return { onPipeline: true, stage, rank: stage ? PIPELINE_ORDER.indexOf(stage) : -1 };
 }
 
+function isStylingTask(config, task) {
+    const project = config.stylingProject || STYLING_PROJECT;
+    return task.memberships.some(m => m.project?.gid === project);
+}
+
 async function moveTo(config, gid, stage) {
     await asana("POST", `/sections/${config.sections[stage]}/addTask`, { data: { task: gid } });
 }
@@ -267,15 +279,21 @@ function commitLinksText(base, commits) {
     return lines.join("\n");
 }
 
-// One part of work split across several PRs: record the commit on the task as
-// a comment, and leave its section alone until the last part ships.
-async function recordPartial(gid, label, base, commits) {
+// Adds the commit links to the task as a comment, unless an earlier run
+// already did.
+async function commentCommitLinks(gid, intro, base, commits) {
     const stories = await asana("GET", `/tasks/${gid}/stories?opt_fields=text`);
     if (!stories.some(story => (story.text || "").includes(commits.fix))) {
         await asana("POST", `/tasks/${gid}/stories`, {
-            data: { text: `Shipped part of this task from Rock-Mirror PR #${PR} (https://github.com/${MIRROR}/pull/${PR}).\n\n${commitLinksText(base, commits)}` },
+            data: { text: `${intro} from Rock-Mirror PR #${PR} (https://github.com/${MIRROR}/pull/${PR}).\n\n${commitLinksText(base, commits)}` },
         });
     }
+}
+
+// One part of work split across several PRs: record the commit on the task as
+// a comment, and leave its section alone until the last part ships.
+async function recordPartial(gid, label, base, commits) {
+    await commentCommitLinks(gid, "Shipped part of this task", base, commits);
     note(`- ${label}: [task](${taskLink(gid)}) marked \`(partial)\`, so it stays where it is. The commit links were added as a comment.`);
 }
 
@@ -284,6 +302,11 @@ async function updateTask(config, gid, label, base, commits, labelResults) {
     const link = `[task](${taskLink(gid)})`;
     const stage = pipelineStage(config, task);
 
+    if (!stage.onPipeline && isStylingTask(config, task)) {
+        await commentCommitLinks(gid, "Shipped", base, commits);
+        note(`- ${label}: the ${link} is on Rock Core Styling Issues, not Core Pipeline, so it wasn't moved. The commit links were added as a comment.`);
+        return;
+    }
     if (!stage.onPipeline) {
         problem(`${label}: the ${link} isn't on Core Pipeline, so it was left alone. Move it through the pipeline by hand.`);
         return;
