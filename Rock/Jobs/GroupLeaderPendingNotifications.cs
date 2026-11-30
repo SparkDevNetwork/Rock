@@ -148,7 +148,7 @@ namespace Rock.Jobs
 
                     if ( !groupLeaders.Any() )
                     {
-                        errorList.Add( "Unable to send emails to members in group " + group.Name + " because there is no group leader" );
+                        errorList.Add( "Unable to send emails to members in group " + group.Name.EncodeHtml() + " because there is no group leader" );
                         continue;
                     }
 
