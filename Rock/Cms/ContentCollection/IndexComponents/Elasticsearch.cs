@@ -287,7 +287,15 @@ namespace Rock.Cms.ContentCollection.IndexComponents
             {
                 var indexModelType = Type.GetType( $"{( string ) hit.Source["IndexModelType"]}, {( string ) hit.Source["IndexModelAssembly"]}" );
 
-                if ( indexModelType != null )
+                /*
+                    11/30/2026 - MSE
+
+                    The type name comes from the stored document, so only use it when
+                    it is an index document type.
+
+                    Reason: Never construct a type named by index data.
+                */
+                if ( indexModelType != null && typeof( IndexDocumentBase ).IsAssignableFrom( indexModelType ) )
                 {
                     // Return the source document as the derived type.
                     return ( IndexDocumentBase ) source.ToObject( indexModelType );
