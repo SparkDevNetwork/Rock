@@ -1246,7 +1246,7 @@ namespace Rock.Rest.Controllers
                 .Select( p => new PersonSearchPhoneNumber
                 {
                     Type = DefinedValueCache.Get( p.NumberTypeValueId ?? 0 )?.Value ?? string.Empty,
-                    Number = p.NumberFormatted,
+                    Number = p.IsUnlisted ? string.Empty : p.NumberFormatted,
                     IsUnlisted = p.IsUnlisted
                 } )
                 .ToList();
