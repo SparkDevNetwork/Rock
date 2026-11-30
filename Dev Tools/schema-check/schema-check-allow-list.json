@@ -9,12 +9,6 @@
     {
       "Check": "mapping",
       "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFamilyHeadOfHousehold.BirthDateDim_DateKey",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): BirthDateDim has no HasForeignKey( t => t.BirthDateKey ) in this view's configuration, so EF6 maps its convention column. A model bug, not fixed yet; remove this entry when the configuration is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
       "Object": "dbo.AnalyticsDimFinancialAccount.ForeignGuid",
       "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
     },
@@ -71,18 +65,6 @@
       "Code": "MissingColumn",
       "Object": "dbo.AnalyticsDimFinancialBatch.Id",
       "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimPersonCurrent.BirthDateDim_DateKey",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): BirthDateDim has no HasForeignKey( t => t.BirthDateKey ) in this view's configuration, so EF6 maps its convention column. A model bug, not fixed yet; remove this entry when the configuration is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimPersonHistorical.BirthDateDim_DateKey",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): BirthDateDim has no HasForeignKey( t => t.BirthDateKey ) in this view's configuration, so EF6 maps its convention column. A model bug, not fixed yet; remove this entry when the configuration is fixed."
     },
     {
       "Check": "mapping",

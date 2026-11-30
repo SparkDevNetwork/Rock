@@ -49,7 +49,8 @@ namespace Rock.Model
         /// </summary>
         public AnalyticsDimPersonCurrentConfiguration()
         {
-            // Empty constructor. This is required to tell EF that this model exists.
+            // This is a view, so it has no foreign key constraints; this only tells EF to join on BirthDateKey.
+            this.HasOptional( t => t.BirthDateDim ).WithMany().HasForeignKey( t => t.BirthDateKey ).WillCascadeOnDelete( false );
         }
     }
 
