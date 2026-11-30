@@ -2266,7 +2266,7 @@ mission. We are so grateful for your commitment.</p>
             pnlLoggedInNameDisplay.Visible = targetPerson != null;
             if ( targetPerson != null )
             {
-                lCurrentPersonFullName.Text = targetPerson.FullName;
+                lCurrentPersonFullName.Text = targetPerson.FullName.EncodeHtml();
                 tbFirstName.Text = targetPerson.FirstName;
                 tbLastName.Text = targetPerson.LastName;
                 tbEmailIndividual.Text = targetPerson.Email;
