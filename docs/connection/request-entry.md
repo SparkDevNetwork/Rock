@@ -1,13 +1,14 @@
 ---
 title: Connection Request Entry
-last_updated: 2026-07-07
+last_updated: 2026-12-01
 related_specs:
   - specs/completed/connection/260622-connection-request-entry.md
+  - specs/completed/core/261027-sql-migrations-on-net-framework.md
 related_files:
   - Rock.Blocks/Connection/ConnectionRequestEntry.cs
   - Rock.JavaScript.Obsidian.Blocks/src/Connection/connectionRequestEntry.obs
   - Rock/Model/CRM/Person/Person.cs
-  - Rock.Migrations/Migrations/202607062123251_AddConnectionRequestEntryBlock.cs
+  - Rock.Data.Migrations/Migrations/Version 20.0/20260706212325_AddConnectionRequestEntryBlock.cs
 ---
 
 # Connection Request Entry
@@ -64,7 +65,7 @@ The guiding principle throughout the server code is "do not trust the client." V
 
 - **Preferred Service Time as a first-class Person FK.** Rather than a person attribute or transient workflow context, the visitor's chosen service time is stored as `Person.PreferredServiceTimeScheduleId`, a real nullable FK to `Schedule`. This was a PO decision so the value is queryable and reportable. It uses `ON DELETE SET NULL` so deleting a schedule clears the reference without deleting people.
 
-- **Single EF migration, no plugin hotfix.** This is a net-new v20 feature on `develop`, so the schema change (the Person FK) and the block/page seeding live together in one EF migration. Because Obsidian entity types register at app startup (after migrations run), the migration calls `RockMigrationHelper.UpdateEntityType(...)` to insert the block's entity type before `AddOrUpdateEntityBlockType(...)`, the standard core pattern for seeding an Obsidian block from an EF migration.
+- **Single migration, no plugin hotfix.** This is a net-new v20 feature on `develop`, so the schema change (the Person FK) and the block/page seeding live together in one migration. It was written as an EF6 migration and converted to a SQL migration, keeping its original ID, when develop replaced EF6 migrations. Because Obsidian entity types register at app startup (after migrations run), the migration calls `RockMigrationHelper.UpdateEntityType(...)` to insert the block's entity type before `AddOrUpdateEntityBlockType(...)`, the standard core pattern for seeding an Obsidian block from a migration.
 
 - **Conditional, structural page seeding.** The Get Connected page is only seeded when the stock pieces it slots into exist (the Connect parent page, the Left Sidebar layout, and the Page Menu block type). If the external site has diverged from stock, seeding is skipped and the block type stays registered for manual placement, avoiding a page inconsistent with the church's site.
 
@@ -74,7 +75,7 @@ The guiding principle throughout the server code is "do not trust the client." V
 
 - **Hardcoding the new-person defaults.** Considered dropping the three defined-value settings and baking in Prospect / Pending / Serving Connection. Rejected by the PO (2026-07-07): keep them configurable, matching the sibling blocks.
 
-- **A plugin hotfix for the block/page seeding.** Considered during development. Rejected because this is unreleased v20 work; hotfixes are for patching released versions, and the entity-type timing issue is solved by `UpdateEntityType` in the EF migration.
+- **A plugin hotfix for the block/page seeding.** Considered during development. Rejected because this is unreleased v20 work; hotfixes are for patching released versions, and the entity-type timing issue is solved by `UpdateEntityType` in the migration.
 
 ## Technical Reference
 
@@ -127,8 +128,9 @@ When `Enable Captcha` is on (and not globally disabled), the captcha widget stan
 - Bags: `Rock.ViewModels/Blocks/Connection/ConnectionRequestEntry/`
 - Field-visibility enum: `Rock.Enums/Blocks/Connection/ConnectionRequestEntry/ConnectionRequestEntryFieldVisibility.cs`
 - Person FK: `Rock/Model/CRM/Person/Person.cs`
-- Migration: `Rock.Migrations/Migrations/202607062123251_AddConnectionRequestEntryBlock.cs`
+- Migration: `Rock.Data.Migrations/Migrations/Version 20.0/20260706212325_AddConnectionRequestEntryBlock.cs`
 
 ## Related Specs
 
 - [Connection Request Entry](../../specs/completed/connection/260622-connection-request-entry.md) — 2026-06-22 (Joshua Henninger)
+- [SQL Migrations on .NET Framework](../../specs/completed/core/261027-sql-migrations-on-net-framework.md), 2026-10-27 (Daniel Hazelbaker)
