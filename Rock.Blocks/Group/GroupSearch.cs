@@ -345,7 +345,7 @@ namespace Rock.Blocks.Group
             }
 
             var url = GetCachedGroupUrl( group, commonMergeFields, urlCache );
-            return $"{prefix}<a href='{url}'>{group.Name}</a>";
+            return $"{prefix}<a href='{url.EncodeHtml()}'>{group.Name.EncodeHtml()}</a>";
         }
 
         /// <summary>
