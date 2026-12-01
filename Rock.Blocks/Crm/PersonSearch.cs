@@ -364,7 +364,7 @@ namespace Rock.Blocks.Crm
                     .Where( gl => gl.GroupLocationTypeValueId == homeAddressTypeId )
                     .Select( gl => gl.Location ),
                 PhoneNumbers = p.PhoneNumbers
-                    .Where( n => n.NumberTypeValueId.HasValue )
+                    .Where( n => n.NumberTypeValueId.HasValue && !n.IsUnlisted )
                     .Select( n => new PersonSearchResultPhone
                     {
                         NumberTypeValueId = n.NumberTypeValueId.Value,
