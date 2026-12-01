@@ -425,13 +425,20 @@ namespace Rock.CheckIn.v2
 
                 return saveResult;
             }
+            catch ( CheckInMessageException ex )
+            {
+                return new FamilyRegistrationSaveResult
+                {
+                    ErrorMessage = ex.Message
+                };
+            }
             catch ( Exception ex )
             {
                 ExceptionLogService.LogException( ex );
 
                 return new FamilyRegistrationSaveResult
                 {
-                    ErrorMessage = ex.Message
+                    ErrorMessage = "An error occurred while adding the individual."
                 };
             }
         }
