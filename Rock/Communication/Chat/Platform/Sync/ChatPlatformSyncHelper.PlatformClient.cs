@@ -888,60 +888,6 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Posts one data call under the platform token, signing in first where it is needed,
-            /// and reads its answer as any JSON, since a list comes back as an array.
-            /// </summary>
-            /// <returns>The answer's body, or why there is no answer to read.</returns>
-            private async Task<(JToken Body, string Failure)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
-            {
-                try
-                {
-                    if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
-                    {
-                        return (null, "this church could not sign in to the chat platform");
-                    }
-
-                    var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
-
-                    using ( var message = BuildDataRequest( path, content ) )
-                    using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
-                    {
-                        var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
-                        JToken body = null;
-
-                        if ( text.IsNotNullOrWhiteSpace() )
-                        {
-                            try
-                            {
-                                using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
-                                {
-                                    body = JToken.Load( reader );
-                                }
-                            }
-                            catch ( JsonException )
-                            {
-                                // A gateway that answered in its own words rather than the project's.
-                            }
-                        }
-
-                        if ( response.IsSuccessStatusCode )
-                        {
-                            return (body, null);
-                        }
-
-                        // A refusal names its code in the message, as the data API reports a raise.
-                        var code = ( string ) ( body as JObject )?["message"] ?? "HTTP " + ( int ) response.StatusCode;
-
-                        return (null, "the chat platform refused the call: " + code);
-                    }
-                }
-                catch ( Exception exception )
-                {
-                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message);
-                }
-            }
-
-            /// <summary>
             /// One row of a list of reads, or null where it is not a whole read.
             /// </summary>
             private static AdministratorRead ReadAdministratorRead( JObject row )
