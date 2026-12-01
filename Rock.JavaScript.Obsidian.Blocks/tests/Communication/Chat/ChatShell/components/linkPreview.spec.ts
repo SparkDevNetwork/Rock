@@ -119,6 +119,23 @@ describe("the card", () => {
         expect(wrapper.find("a").exists()).toBe(false);
     });
 
+    // A link is drawn as a sent file is: a tinted mark holding its glyph, then the words beside it,
+    // so the two read as one family. The mark is drawn only; the title already names the link.
+    test("leads with the link's mark, drawn only, and sets the host, title and description beside it", () => {
+        const wrapper = draw({ preview: preview() });
+        const card = wrapper.get("[data-testid='link-preview']").element.firstElementChild!;
+        const mark = wrapper.get("[data-testid='link-preview-mark']");
+
+        expect(card.firstElementChild).toBe(mark.element);
+        expect(mark.attributes("aria-hidden")).toBe("true");
+        expect(mark.findAll("svg path").length).toBeGreaterThan(0);
+        expect(mark.text()).toBe("");
+        for (const line of ["link-preview-site", "link-preview-title", "link-preview-description"]) {
+            expect(mark.element.contains(wrapper.get(`[data-testid='${line}']`).element)).toBe(false);
+            expect(card.contains(wrapper.get(`[data-testid='${line}']`).element)).toBe(true);
+        }
+    });
+
     test("no preview draws nothing", () => {
         const wrapper = draw({ preview: null });
 

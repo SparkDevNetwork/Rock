@@ -60,6 +60,16 @@ describe("the notify mode icons", () => {
     });
 });
 
+// A link preview's mark: two links of a chain, apart from the paperclip a file is attached with.
+describe("the link icon", () => {
+    test("is two links of a chain, drawn apart from the paperclip", () => {
+        const link = drawn("link");
+
+        expect(link).toHaveLength(2);
+        expect(link.some(shape => drawn("paperclip").includes(shape))).toBe(false);
+    });
+});
+
 describe("the quote icon", () => {
     test("is its own quotation mark, drawn apart from the reply arrow and the thread glyph", () => {
         const quote = drawn("quote");
