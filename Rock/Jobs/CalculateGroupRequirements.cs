@@ -126,7 +126,7 @@ namespace Rock.Jobs
 
                 foreach ( var groupIdName in groupIdNameList )
                 {
-                    this.UpdateLastStatusMessage( $"Calculating group requirement '{groupRequirement.GroupRequirementType.Name}' for {groupIdName.Name} (Id:{groupIdName.Id})" );
+                    this.UpdateLastStatusMessage( $"Calculating group requirement '{groupRequirement.GroupRequirementType.Name.EncodeHtml()}' for {groupIdName.Name.EncodeHtml()} (Id:{groupIdName.Id})" );
                     try
                     {
                         List<int> applicablePersonIds = new List<int>();
@@ -484,7 +484,7 @@ namespace Rock.Jobs
                     sb.Append( WARNING_ICON );
                     foreach ( var warning in Warnings )
                     {
-                        sb.AppendLine( warning );
+                        sb.AppendLine( warning.EncodeHtml() );
                     }
                 }
 
