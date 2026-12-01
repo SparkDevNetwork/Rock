@@ -320,8 +320,9 @@ namespace RockWeb.Blocks.Engagement.SignUp
             var scheduleId = PageParameter( PageParameterKey.ScheduleId ).ToIntSafe();
 
             string opportunityName = null;
+            var hasRequiredIds = groupId > 0 && locationId > 0 && scheduleId > 0;
 
-            if ( groupId > 0 && locationId > 0 && scheduleId > 0 )
+            if ( hasRequiredIds )
             {
                 using ( var rockContext = new RockContext() )
                 {
@@ -334,7 +335,29 @@ namespace RockWeb.Blocks.Engagement.SignUp
 
                     var config = groupLocation?.GroupLocationScheduleConfigs?.FirstOrDefault( c => c.ScheduleId == scheduleId );
 
-                    if ( config != null )
+                    /*
+                        12/01/2026 - MSE
+
+                        The breadcrumb is built before the block body runs its sign-up type and VIEW
+                        checks, so it must apply the same checks before showing the project's or
+                        opportunity's name. The VIEW check runs inside this context because it may
+                        lazy-load the parent group.
+
+                        Reason: Don't reveal the names of groups the person may not view.
+                    */
+                    var group = groupLocation?.Group;
+                    var canShowName = false;
+
+                    if ( config != null && group != null )
+                    {
+                        var groupType = GroupTypeCache.Get( group.GroupTypeId );
+                        var isSignUpType = groupType != null
+                            && ( groupType.Id == this.SignUpGroupTypeId || groupType.InheritedGroupTypeId.GetValueOrDefault() == this.SignUpGroupTypeId );
+
+                        canShowName = isSignUpType && group.IsAuthorized( Authorization.VIEW, this.CurrentPerson );
+                    }
+
+                    if ( canShowName )
                     {
                         // Prefer the name provided at the opportunity level.
                         opportunityName = config.ConfigurationName;
@@ -342,7 +365,7 @@ namespace RockWeb.Blocks.Engagement.SignUp
                         if ( opportunityName.IsNullOrWhiteSpace() )
                         {
                             // Fall back to the name provided at the group/project level.
-                            opportunityName = groupLocation.Group.Name;
+                            opportunityName = group.Name;
                         }
                     }
                 }
@@ -362,9 +385,14 @@ namespace RockWeb.Blocks.Engagement.SignUp
                 var breadCrumbName = $"{opportunityName.EncodeHtml()} Attendee List";
                 breadCrumbs.Add( new BreadCrumb( breadCrumbName, pageReference ) );
             }
+            else if ( hasRequiredIds )
+            {
+                // Not found or not allowed: show a generic label that doesn't tell the two apart.
+                breadCrumbs.Add( new BreadCrumb( "Attendee List", pageReference ) );
+            }
             else
             {
-                // Don't show a breadcrumb if we couldn't find an opportunity.
+                // Don't show a breadcrumb if no opportunity was requested.
             }
 
             return breadCrumbs;
