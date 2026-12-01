@@ -3212,7 +3212,7 @@ namespace Rock.Rest.v2
 
                 foreach ( var item in definedType.DefinedValues )
                 {
-                    if ( item.GetAttributeValue( "TemplateBlock" ).AsGuid() == blockTemplateDefinedValue.Guid )
+                    if ( item.GetAttributeValue( "TemplateBlock" ).AsGuid() == blockTemplateDefinedValue.Guid && item.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) )
                     {
                         var iconGuid = item.GetAttributeValue( "Icon" ).AsGuid();
                         var imageUrl = FileUrlHelper.GetImageUrl( iconGuid );
@@ -5113,6 +5113,7 @@ namespace Rock.Rest.v2
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( EmailEditorAttendanceOccurrenceBag ) )]
         [ProducesResponse( HttpStatusCode.NotFound )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "C8450C3D-4DD9-45D3-8020-8980D0E7CA02" )]
         public IActionResult EmailEditorGetAttendanceOccurrence( [FromBody] EmailEditorGetAttendanceOccurrenceOptionsBag options )
         {
@@ -5130,12 +5131,17 @@ namespace Rock.Rest.v2
             {
                 var attendanceOccurrence = new AttendanceOccurrenceService( rockContext ).Get( options.OccurrenceId );
 
-                if ( attendanceOccurrence == null )
+                if ( attendanceOccurrence?.Group == null )
                 {
                     return NotFound();
                 }
                 else
                 {
+                    if ( !IsGroupAllowedForRsvp( attendanceOccurrence.Group, GetPerson() ) )
+                    {
+                        return Unauthorized();
+                    }
+
                     return Ok( OccurrenceAsBag( attendanceOccurrence ) );
                 }
             }
@@ -6744,6 +6750,8 @@ namespace Rock.Rest.v2
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( GroupMemberRequirementCardGetConfigResultsBag ) )]
         [ProducesResponse( HttpStatusCode.NotFound )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
         [Rock.SystemGuid.RestActionGuid( "E3981034-6A58-48CB-85ED-F9900AA99934" )]
         public IActionResult GroupMemberRequirementCardGetConfig( [FromBody] GroupMemberRequirementCardGetConfigOptionsBag options )
         {
@@ -6755,12 +6763,30 @@ namespace Rock.Rest.v2
             using ( var rockContext = new RockContext() )
             {
                 var currentPerson = RockRequestContext.CurrentPerson;
-                var groupRequirement = new GroupRequirementService( rockContext ).Get( options.GroupRequirementGuid );
-                var groupMemberRequirement = new GroupMemberRequirementService( rockContext ).Get( options.GroupMemberRequirementGuid );
+                if ( currentPerson == null )
+                {
+                    return Unauthorized();
+                }
 
-                if ( groupMemberRequirement == null || groupRequirement == null )
+                var groupRequirement = new GroupRequirementService( rockContext ).Get( options.GroupRequirementGuid );
+                if ( groupRequirement == null )
                 {
                     return NotFound();
+                }
+
+                var (groupMember, groupMemberRequirement) = GroupMemberRequirementCardGetGroupMemberAndRequirement( options.GroupMemberRequirementGuid, Guid.Empty, groupRequirement, rockContext );
+                if ( groupMember == null || groupMemberRequirement == null )
+                {
+                    return NotFound();
+                }
+
+                var canViewMember = groupMember.PersonId == currentPerson.Id
+                    || groupMember.Group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || groupMember.Group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson );
+
+                if ( !canViewMember || !groupRequirement.GroupRequirementType.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    return StatusCode( HttpStatusCode.Forbidden );
                 }
 
                 var labelKey = new
@@ -10958,7 +10984,7 @@ namespace Rock.Rest.v2
             using ( var rockContext = new RockContext() )
             {
                 var registrationInstance = new Rock.Model.RegistrationInstanceService( rockContext ).Get( options.RegistrationInstanceGuid );
-                if ( registrationInstance == null )
+                if ( registrationInstance == null || !registrationInstance.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) )
                 {
                     return NotFound();
                 }
@@ -12057,7 +12083,7 @@ namespace Rock.Rest.v2
             if ( options.StructuredContentToolsValueGuid.HasValue )
             {
                 var structuredContentToolsValue = DefinedValueCache.Get( options.StructuredContentToolsValueGuid.Value );
-                if ( structuredContentToolsValue != null )
+                if ( structuredContentToolsValue != null && structuredContentToolsValue.DefinedType?.Guid == SystemGuid.DefinedType.STRUCTURED_CONTENT_EDITOR_TOOLS.AsGuid() && structuredContentToolsValue.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) )
                 {
                     structuredContentToolsConfiguration = structuredContentToolsValue.Description;
                 }
