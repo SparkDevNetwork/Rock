@@ -16,10 +16,12 @@ name: Ship to Public
 #   4. Merges the change up every branch it must reach, following the
 #      MERGE_CHAIN variable. Every step is a real merge commit, never a squash.
 #      A conflicting step is finished automatically only when EVERY conflicted
-#      file is covered by one of the two safe automatic resolutions (version
-#      lines, or a recorded resolution from an earlier merge or an approved AI
-#      proposal). See .github/scripts/merge-up-lib.sh, which the merge-up check
-#      (private-merge-up-check.yml) shares, so it predicts exactly this.
+#      file is covered by one of the safe automatic resolutions (version
+#      lines, a recorded resolution from an earlier merge or an approved AI
+#      proposal, a kept deletion, or a new HotFix converted to a SQL migration
+#      in a merge into develop). See .github/scripts/merge-up-lib.sh, which the
+#      merge-up check (private-merge-up-check.yml) shares, so it predicts
+#      exactly this.
 #   5. Pushes the target branch and every merged-up branch in ONE atomic push:
 #      either all of them update or none do. Git rejects the push if public
 #      moved, so nothing on public can ever be overwritten.
