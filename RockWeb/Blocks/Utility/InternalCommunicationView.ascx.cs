@@ -25,6 +25,7 @@ using System.Web.UI.WebControls;
 using Rock;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 using Rock.Attribute;
@@ -404,6 +405,36 @@ namespace RockWeb.Blocks.Utility
                     RockCache.AddOrUpdate( cacheKey, string.Empty, cachedData.ToJson(), expiration, cacheTags );
                 }
             }
+
+            /*
+                12/1/26 - MSE
+
+                The item and metrics come from block settings and a cache shared by every viewer,
+                so check VIEW for the current person after the cache read. The item is reloaded
+                because the cached copy has no ContentChannel, which would skip the channel's rules.
+
+                Reason: Only show a communication and metrics the person is allowed to view.
+            */
+            var authorizedItem = new ContentChannelItemService( rockContext ).Get( contentChannelItem.Id );
+            if ( authorizedItem == null || !authorizedItem.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                lBlockTitleIcon.Text = string.Empty;
+                lBlockTitle.Text = string.Empty;
+                lBlockBody.Text = string.Empty;
+                nbMessages.Text = "It appears that there are no active communications to display for this content channel.";
+                nbMessages.NotificationBoxType = NotificationBoxType.Info;
+                btnPrevious.Visible = showPrev;
+                btnNext.Visible = ( _currentPage > 0 );
+                hfCurrentPage.Value = _currentPage.ToString();
+                return;
+            }
+
+            var metricAuthService = new MetricService( rockContext );
+            metrics = metrics?
+                .Where( m => m != null && metricAuthService.Get( m.Id )?.IsAuthorized( Authorization.VIEW, CurrentPerson ) == true )
+                .ToList();
+
+            nbMessages.Text = string.Empty;
 
             mergeFields.Add( "Item", contentChannelItem );
             mergeFields.Add( "Metrics", metrics );
