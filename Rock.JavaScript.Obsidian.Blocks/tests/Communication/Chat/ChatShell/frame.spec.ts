@@ -1080,6 +1080,19 @@ describe("the switch to phone panes", () => {
     });
 });
 
+describe("the compact header on a tablet", () => {
+    // A 768px tablet held upright is two columns, not a phone, yet too narrow for the header's
+    // full row; the shell hands the frame's compact width to the header, not the phone's.
+    test("folds Search into More while the block is not a phone", async () => {
+        const w = await mountBlock(768);
+        await openRow(w, team.channel_id);
+
+        expect(shellRoot(w).getAttribute("data-phone")).toBe("false");
+        expect(w.find("[data-testid='frame-main'] [data-testid='header-more']").exists()).toBe(true);
+        expect(w.find("[data-testid='frame-main'] [data-testid='header-search']").exists()).toBe(false);
+    });
+});
+
 describe("the phone panes", () => {
     // Reduced motion takes the shared distances to nothing, so panes moved by them are left a
     // fade, as the folded sidebar and a sheet's pages are; a pane waiting aside is faded out too.
