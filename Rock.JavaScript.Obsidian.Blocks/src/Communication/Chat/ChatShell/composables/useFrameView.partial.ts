@@ -540,7 +540,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         if (width !== undefined) {
             isPhone.value = width < phoneWidth();
             isNarrow.value = width < foldWidth();
-            isCompact.value = width < compactWidth();
+            // A phone's header leads with Back and folds its panels into More whatever the sheet's
+            // widths add up to, so a phone is compact by rule; a tablet is compact by width.
+            isCompact.value = isPhone.value || width < compactWidth();
         }
     }
 
@@ -1031,8 +1033,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * Closes the panel column. Focus returns to the header button that opened it, or on a phone
-     * to the overflow button it was chosen from, else the conversation's title.
+     * Closes the panel column. Focus returns to the header button that opened it, or in a
+     * compact header, a tablet's or a phone's, to the More button it was chosen from, else the
+     * conversation's title.
      */
     function closePanel(returnTo: HTMLElement | null = null): void {
         if (!panelKind.value) {
