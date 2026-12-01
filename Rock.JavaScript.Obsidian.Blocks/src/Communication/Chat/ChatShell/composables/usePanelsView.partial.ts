@@ -109,57 +109,90 @@ export type SearchColumn = {
     showResult: () => void;
 };
 
-/** The lists the column opens on the shell, each by its own kind. */
+/**
+ * A list the column holds on the shell: the open conversation's threads, every thread followed
+ * (Activity's Threads), the mentions inbox, the roster, the pinned list, or a search's results.
+ */
+export type ColumnList = "threads" | "followed" | "mentions" | "members" | "pins" | "search";
+
+/** The lists the column opens on the shell, each by what it shows. */
 export type PanelLists = {
     /**
-     * Asks the shell for a list the column now shows: Activity's by its tab, else the open
-     * conversation's. Resolves once its first page is in, or with nothing to ask for at once; the
-     * shell says a failure itself.
+     * Asks the shell for a list the column now shows. Resolves once its first page is in, or with
+     * nothing to ask for at once; the shell says a failure itself.
      */
-    openList: (kind: ListPanelKind) => Promise<void>;
+    openList: (list: ColumnList) => Promise<void>;
 
-    /** Lets go of the list a panel held on the shell, Activity's by its tab; none lets go of nothing. */
-    closeList: (kind: ListPanelKind | null) => void;
+    /** Lets go of a list the column showed; none lets go of nothing. */
+    closeList: (list: ColumnList | null) => void;
+
+    /**
+     * Holds the list now shown in place of the one held, when they differ, for a panel whose list
+     * changes while it stays open.
+     */
+    showList: (list: ColumnList) => Promise<void>;
 };
 
 // #endregion Types
 
 /**
- * The lists the column opens and lets go of on the shell, each by its own kind, so a new list is
- * one kind more here.
+ * The list Activity's tab shows.
+ *
+ * @param tab Activity's tab.
+ *
+ * @returns The mentions inbox, or every thread followed.
+ */
+export function tabList(tab: ActivityTab): ColumnList {
+    return tab === "mentions" ? "mentions" : "followed";
+}
+
+/**
+ * The lists the column opens and lets go of on the shell, each by what it shows, so a new list is
+ * one more here. Opening the mentions inbox is the visit that marks mentions seen, so the column
+ * asks for a list only while it is shown.
  *
  * @param shell The block's shell, read on every use since a birthdate replaces it.
  * @param activeChannelId The open conversation, whose threads and roster the column lists.
- * @param activityTab Activity's shown tab, which says which of its two lists it holds.
  *
  * @returns How the column opens and lets go of each list.
  */
-export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, activityTab: Readonly<Ref<ActivityTab>>): PanelLists {
-    function openList(kind: ListPanelKind): Promise<void> {
+export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>): PanelLists {
+    /** The list the column holds on the shell, so a list shown again is not asked for twice. */
+    let held: ColumnList | null = null;
+
+    function openList(list: ColumnList): Promise<void> {
         const channelId = activeChannelId.value;
-        if (kind === "activity") {
-            return activityTab.value === "mentions" ? shell.value.mentions.openInbox() : shell.value.threads.openList(channelId ?? "", "all");
+        held = list;
+        if (list === "mentions") {
+            return shell.value.mentions.openInbox();
+        }
+
+        if (list === "followed") {
+            return shell.value.threads.openList(channelId ?? "", "all");
         }
 
         // A search is begun by what opened it, with its scope and words, so the column asks nothing.
-        if (kind === "search") {
+        if (list === "search") {
             return Promise.resolve();
         }
 
         if (channelId) {
-            if (kind === "pins") {
+            if (list === "pins") {
                 return shell.value.pins.open(channelId);
             }
 
-            return kind === "threads" ? shell.value.threads.openList(channelId, "channel") : shell.value.members.open(channelId);
+            return list === "threads" ? shell.value.threads.openList(channelId, "channel") : shell.value.members.open(channelId);
         }
 
         return Promise.resolve();
     }
 
-    function closeList(kind: ListPanelKind | null): void {
-        const list = kind === "activity" ? activityTab.value : kind;
-        if (list === "threads") {
+    function closeList(list: ColumnList | null): void {
+        if (list === held) {
+            held = null;
+        }
+
+        if (list === "threads" || list === "followed") {
             shell.value.threads.closeList();
         }
         else if (list === "mentions") {
@@ -176,7 +209,16 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         }
     }
 
-    return { openList, closeList };
+    function showList(list: ColumnList): Promise<void> {
+        if (list === held) {
+            return Promise.resolve();
+        }
+
+        closeList(held);
+        return openList(list);
+    }
+
+    return { openList, closeList, showList };
 }
 
 /**

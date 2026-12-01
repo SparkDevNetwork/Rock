@@ -46,7 +46,7 @@ import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
 import { LandingCheck, Landings, ReplyLanding, useLandings } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
-import { ActivityTab, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
+import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
 
@@ -377,8 +377,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     const activityTab = ref<ActivityTab>("mentions");
 
-    /** The lists the column opens and lets go of on the shell, by their kind. */
-    const { openList, closeList } = panelLists(shell, activeChannelId, activityTab);
+    /** The lists the column opens and lets go of on the shell, by what each shows. */
+    const { openList, closeList, showList } = panelLists(shell, activeChannelId);
 
     const panelElement = ref<HTMLElement>();
 
@@ -499,6 +499,18 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const isActivitySearch = computed((): boolean => shell.value.search.state.scope === "all" && shell.value.search.state.ranQuery !== null);
 
     const shownList = computed((): ShownList | null => shownPanel.value === "activity" ? (isActivitySearch.value ? "search" : activityTab.value) : shownPanel.value);
+
+    /**
+     * The list a panel shows on the shell: Activity's results while they take its tabs' place,
+     * else its tab's list; any other list panel its own.
+     */
+    function listOf(kind: ListPanelKind): ColumnList {
+        if (kind !== "activity") {
+            return kind;
+        }
+
+        return isActivitySearch.value ? "search" : tabList(activityTab.value);
+    }
 
     const isConversationHidden = computed((): boolean => isPhone.value && pane.value !== "conversation");
 
@@ -645,7 +657,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
         panelKind.value = kind;
         shownPanel.value = kind;
-        const opened = openList(kind);
+        const opened = openList(listOf(kind));
         // The column may still be 0px wide, so a focus that scrolled would drag the content in
         // from its edge; a back chevron or X takes focus without its tooltip, as nobody reached for it.
         await askFocus(["panel-start"], { preventScroll: true, isQuiet: true });
@@ -672,7 +684,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         releasePanel();
         activityTab.value = tab;
-        void openList("activity");
+        void openList(tabList(tab));
     }
 
     /** The panel fading out is out of reach and unread while the next fades in over its place. */
@@ -975,7 +987,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
         isSidebarOver.value = false;
         leaveThread();
-        closeList(kind);
+        closeList(kind ? listOf(kind) : null);
     }
 
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
@@ -1471,6 +1483,15 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     watch(() => panelKind.value === "members" && !!activeChannelId.value && rooms.activeKind.value !== "person" && isFaceless.value, isWithdrawn => {
         if (isWithdrawn) {
             closeFollowedPanel();
+        }
+    });
+
+    // Activity's results take its tabs' place and give it back while Activity stays open, so the
+    // tab's list is let go as they show and opened again as the field is cleared, the same visit a
+    // tab chosen makes. Activity opened or returned to already holds what it shows.
+    watch(() => panelKind.value === "activity" ? listOf("activity") : null, list => {
+        if (list) {
+            void showList(list);
         }
     });
 

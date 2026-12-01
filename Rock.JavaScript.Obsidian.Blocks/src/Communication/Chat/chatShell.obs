@@ -349,6 +349,7 @@
                     <div ref="activityHead"
                          class="chat-frame-activity"
                          :class="{ 'is-shown': shownPanel === 'activity' }"
+                         @keydown="onActivityKeydown"
                          :aria-hidden="shownPanel === 'activity' ? undefined : 'true'"
                          :inert="shownPanel !== 'activity' || undefined">
                         <SearchField data-testid="activity-search-field"
@@ -1346,6 +1347,17 @@
     function onFrameFocusIn(event: FocusEvent): void {
         isFocusOwed = false;
         onFocusIn(event);
+    }
+
+    /**
+     * Escape in Activity's field or on its tabs closes Activity, as it closes any panel from
+     * inside it: the head sits outside each list's panel, so the panel never hears the key.
+     */
+    function onActivityKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            closePanel();
+        }
     }
 
     /** Says the outage is over, once, however many times the connection came and went. */

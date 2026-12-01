@@ -754,8 +754,9 @@ describe("Search", () => {
 
         frame.onActivityQuery("");
         await settle();
-        // The tabs shown again open their list, the same visit a tab chosen makes.
-        expect(calls.slice(-2)).toEqual(["search.begin:all::", "mentions.openInbox"]);
+        // The results gone let go of the search, and the tabs shown again open their list, the same
+        // visit a tab chosen makes.
+        expect(calls.slice(-3)).toEqual(["search.begin:all::", "search.close", "mentions.openInbox"]);
         expect(frame.shownList.value).toBe("mentions");
     });
 
