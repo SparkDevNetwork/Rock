@@ -5586,6 +5586,35 @@ describe("message search", () => {
         expect(w.get("[data-testid='sidebar-activity']").attributes("aria-expanded")).toBe("true");
     });
 
+    test("Escape in Activity's field or on its tabs closes Activity, as it closes the header's search, focus back on what opened it", async () => {
+        const w = await mountBlock(1200);
+        await w.get("[data-testid='sidebar-search']").setValue("hike");
+        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
+        await settle();
+        const field = w.get("[data-testid='activity-search-field'] input");
+        expect(document.activeElement).toBe(field.element);
+
+        field.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        await settle();
+
+        const activity = w.get("[data-testid='sidebar-activity']");
+        expect(activity.attributes("aria-expanded")).toBe("false");
+        expect(searchOf().close).toHaveBeenCalled();
+        expect(w.get("[data-testid='frame-panel']").element.contains(document.activeElement)).toBe(false);
+        expect(document.activeElement).not.toBe(document.body);
+
+        await activity.trigger("click");
+        await settle();
+        const tab = w.get("[data-testid='activity-tab'][data-value='mentions']").element;
+        expect(document.activeElement).toBe(tab);
+
+        tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        await settle();
+
+        expect(activity.attributes("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(activity.element);
+    });
+
     test("the header's results end with a way to search every conversation, which opens Activity's search with the same words", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);

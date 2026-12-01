@@ -702,19 +702,33 @@ describe("Search", () => {
 
         expect(frame.panelKind.value).toBe("activity");
         expect(frame.shownList.value).toBe("search");
-        expect(calls).toEqual(["search.begin:all::hike", "mentions.openInbox"]);
+        // Only the results are shown, so Mentions is not opened behind them: opening the inbox is
+        // the visit, which would put its dot out and move its New line though nobody saw it.
+        expect(calls).toEqual(["search.begin:all::hike"]);
     });
 
-    test("Activity's search asked again while Activity is open keeps its place and takes the new words", async () => {
+    test("Activity's search asked again while Activity is open keeps its place and takes the new words, the tab's list let go as the results take its place", async () => {
         mounted = mountFrame();
         const { frame, calls } = mounted;
         await frame.onListPanel("activity");
 
         await frame.openActivitySearch("hike");
+        await settle();
 
         expect(frame.panelKind.value).toBe("activity");
         expect(frame.shownList.value).toBe("search");
-        expect(calls).toEqual(["search.begin:all::", "mentions.openInbox", "search.begin:all::hike"]);
+        // The inbox no longer shown is let go, so it does not go on reading as though it were seen.
+        expect(calls).toEqual(["search.begin:all::", "mentions.openInbox", "search.begin:all::hike", "mentions.closeInbox"]);
+    });
+
+    test("Activity's results closing let go of the search, with no list behind them to let go of", async () => {
+        mounted = mountFrame();
+        const { frame, calls } = mounted;
+        await frame.openActivitySearch("hike");
+
+        frame.closePanel();
+
+        expect(calls).toEqual(["search.begin:all::hike", "search.close"]);
     });
 
     test("Activity opened from its button starts with no search, on its tabs", async () => {
@@ -740,7 +754,8 @@ describe("Search", () => {
 
         frame.onActivityQuery("");
         await settle();
-        expect(calls[calls.length - 1]).toBe("search.begin:all::");
+        // The tabs shown again open their list, the same visit a tab chosen makes.
+        expect(calls.slice(-2)).toEqual(["search.begin:all::", "mentions.openInbox"]);
         expect(frame.shownList.value).toBe("mentions");
     });
 
