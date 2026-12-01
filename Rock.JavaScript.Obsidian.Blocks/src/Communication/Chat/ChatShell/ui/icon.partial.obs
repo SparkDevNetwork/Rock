@@ -140,6 +140,8 @@
         "refresh": [{ d: "M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" }],
         "paperclip": [{ d: "m15 7-6.5 6.5a1.5 1.5 0 0 0 3 3L18 10a3 3 0 0 0-6-6l-6.5 6.5a4.5 4.5 0 0 0 9 9L21 13" }],
         "file": [{ d: "M14 3v4a1 1 0 0 0 1 1h4" }, { d: "M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM9 13h6M9 17h4" }],
+        // Two links of a chain, a link preview's mark, apart from the paperclip a file is attached with.
+        "link": [{ d: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" }, { d: "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" }],
         "download": [{ d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12" }],
         "history": [{ d: "M3 12a9 9 0 1 0 2.64-6.36L3 8.3" }, { d: "M3 3v5.3h5.3M12 7v5l3.5 2" }],
         "user-plus": [{ cx: 9, cy: 7, r: 4 }, { d: "M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M19 8v6M16 11h6" }],

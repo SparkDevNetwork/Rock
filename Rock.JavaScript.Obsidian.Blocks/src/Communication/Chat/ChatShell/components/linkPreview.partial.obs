@@ -3,11 +3,14 @@
     <Transition name="chat-link-slot" :appear="isArriving">
         <div v-if="link" class="chat-link-slot" data-testid="link-preview">
             <div class="chat-link-card" :class="{ 'is-removable': isRemovable }">
-                <div class="chat-link-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
-                <div class="chat-link-card-title" dir="auto">
-                    <a :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
+                <span class="chat-link-card-mark" data-testid="link-preview-mark" aria-hidden="true"><Icon name="link" /></span>
+                <div class="chat-link-card-words">
+                    <div class="chat-link-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
+                    <div class="chat-link-card-title" dir="auto">
+                        <a :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
+                    </div>
+                    <div v-if="link.description" class="chat-link-card-description" dir="auto" data-testid="link-preview-description">{{ link.description }}</div>
                 </div>
-                <div v-if="link.description" class="chat-link-card-description" dir="auto" data-testid="link-preview-description">{{ link.description }}</div>
                 <IconButton v-if="isRemovable"
                             class="chat-link-card-remove"
                             icon="x"
@@ -22,14 +25,16 @@
 
 <style scoped>
 /*
-    A link's preview under a message's words: the block quote's left bar on the raised fill with a
-    hairline ring, at the control's corners, so it reads as quoted from elsewhere and never as a
-    message of its own. Its cap is a fixed width, never a percentage: in a bubble sized by its
-    content a percentage cannot be resolved, so the cap would be dropped and the bubble grow to the
-    card's longest line; a block still fills a column narrower than the cap. The holder is one
-    grid row, so the card gives its height back as it leaves; that is a row collapse, timed by the
-    token the sheet takes to nothing under reduced motion. It arrives by a fade alone: the rows around it step for its
-    height through the feed's tail on the newest message and its growth follow on an older one.
+    A link's preview under a message's words, drawn as a sent file's tile is: the raised fill inside
+    a line edge at the surface's corners, a tinted mark holding the link's glyph, then the host, the
+    title and the description beside it. A link and a file so read as one family, and the mark,
+    not a quote's bar, says the card came from elsewhere. Its cap is a fixed width, never a
+    percentage: in a bubble sized by its content a percentage cannot be resolved, so the cap would
+    be dropped and the bubble grow to the card's longest line; a block still fills a column
+    narrower than the cap. The holder is one grid row, so the card gives its height back as it
+    leaves; that is a row collapse, timed by the token the sheet takes to nothing under reduced
+    motion. It arrives by a fade alone: the rows around it step for its height through the feed's
+    tail on the newest message and its growth follow on an older one.
 */
 .chat-link-slot {
     display: grid;
@@ -40,9 +45,12 @@
 
 .chat-link-card {
     position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
     min-width: 0;
     min-height: 0;
-    padding: 8px 10px;
+    padding: 10px 12px 10px 10px;
     font-size: var(--chat-fs-ui);
     font-style: normal;
     line-height: 1.4;
@@ -50,14 +58,45 @@
     text-align: start;
     overflow-wrap: anywhere;
     background: var(--chat-raised);
-    border-left: 3px solid var(--chat-quote-bar);
-    border-radius: var(--chat-r-control);
-    box-shadow: inset 0 0 0 1px var(--chat-line);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-surface);
+    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
 }
 
-/* Room at the top right for Remove, so the host line never runs under it. */
-.chat-link-card.is-removable {
-    padding-right: 30px;
+/* The hover wash laid over the raised fill, so the card darkens as the file tile does and stays opaque in a bubble. */
+.chat-link-card:hover {
+    background: linear-gradient(var(--chat-hover), var(--chat-hover)), var(--chat-raised);
+}
+
+/* The whole card holds the title's one link, so the ring is the card's, at its own corners. */
+.chat-link-card:has(.chat-link-card-title a:focus-visible) {
+    outline: var(--chat-focus-ring);
+    outline-offset: 1px;
+}
+
+/* The file tile's mark: its size, tint and corners, the link's glyph in place of the file's. */
+.chat-link-card-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-control);
+}
+
+.chat-link-card-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+/* Room at the top right for Remove, so the host line never runs under it; the lines below it pass under its corner. */
+.chat-link-card.is-removable .chat-link-card-site {
+    padding-right: 24px;
 }
 
 /*
@@ -68,7 +107,7 @@
 */
 .chat-link-card-site {
     font-size: var(--chat-fs-small);
-    color: var(--chat-text-2);
+    color: var(--chat-muted);
 }
 
 .chat-link-card-host {
@@ -101,13 +140,20 @@
     text-decoration: none;
 }
 
-.chat-link-card-title a:hover {
+/* The title's link reaches over the whole card, as a file's tile is pressed anywhere. */
+.chat-link-card-title a::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    border-radius: inherit;
+}
+
+.chat-link-card:hover .chat-link-card-title a {
     text-decoration: underline;
 }
 
 .chat-link-card-title a:focus-visible {
-    outline: var(--chat-focus-ring);
-    outline-offset: 1px;
+    outline: none;
 }
 
 .chat-link-card-description {
@@ -123,8 +169,9 @@
 */
 .chat-link-card .chat-link-card-remove {
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: 5px;
+    right: 5px;
+    z-index: var(--chat-z-raised);
     opacity: 0;
     transition: opacity var(--chat-t-fast) var(--chat-ease-state);
 }
@@ -158,6 +205,7 @@
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
+    import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { plainAddress } from "../heldMessage.partial";
