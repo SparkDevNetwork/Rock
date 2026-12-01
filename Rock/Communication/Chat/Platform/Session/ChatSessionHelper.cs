@@ -932,7 +932,10 @@ namespace Rock.Communication.Chat.Platform.Session
         /// when the Ban List group itself is absent. Reading an absent list as an empty one
         /// would clear the ban gate for every person in that church at once.
         /// </summary>
-        private static bool? IsOnBanList( Person person, RockContext rockContext )
+        /// <param name="person">The person.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>Whether they are banned from chat, or null where Rock cannot say.</returns>
+        internal static bool? IsOnBanList( Person person, RockContext rockContext )
         {
             var banGuid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST );
             var banGroup = rockContext.Set<Group>().FirstOrDefault( g => g.Guid == banGuid );

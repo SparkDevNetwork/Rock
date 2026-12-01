@@ -80,6 +80,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             // The platform refuses a larger page.
             internal const int AdministratorReadsPage = 500;
 
+            // The platform refuses a reads list filtered by more aliases than this.
+            internal const int MaximumAdministratorReaderAliases = 100;
+
             // The most reads one list shows, newest first. An estimate: well past the reads a
             // church's administrators make in a year, and a list a browser still sorts at once.
             internal const int MaximumAdministratorReads = 5000;

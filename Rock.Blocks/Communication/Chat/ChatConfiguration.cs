@@ -159,7 +159,7 @@ namespace Rock.Blocks.Communication.Chat
         {
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() );
 
-            if ( page == null || !page.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+            if ( page == null || !ChatAdministratorReads.MayRead( page, GetCurrentPerson(), RockContext ) )
             {
                 return null;
             }

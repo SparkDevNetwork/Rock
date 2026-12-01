@@ -23,6 +23,7 @@ using System.Threading;
 
 using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Enums.Controls;
@@ -47,6 +48,8 @@ namespace Rock.Blocks.Communication.Chat
     /// Rock's block action endpoint lets a person through with the block's Edit or Administrate in
     /// place of its View, and Edit can be granted on the block itself where the page's rules never
     /// reach. So every action here asks for View itself, and the page's View is the only way in.
+    /// Only the block on the reads page answers: anyone with Administrate on a page may add a block
+    /// there, and its View would then follow that page.
     /// </remarks>
 
     [DisplayName( "Chat Administrator Reads" )]
@@ -78,7 +81,9 @@ namespace Rock.Blocks.Communication.Chat
 
         private const string NotConfiguredMessage = "Chat is not set up for this organization, so there are no reads to list.";
 
-        // Said for any failure, so nothing the platform says reaches the screen.
+        private static readonly string TooManyAliasesMessage = $"The person in the Person filter has more than {ChatPlatformSyncHelper.PlatformClient.MaximumAdministratorReaderAliases} aliases from merged records, more than the list can filter by. Clear the Person filter and narrow the list by channel or date range instead.";
+
+        // Said for any failed call, so nothing the platform says reaches the screen.
         private const string LoadFailedMessage = "The reads could not be loaded from chat. Try again in a few minutes.";
 
         // Every page of the list together. An estimate: ten pages, each well under a second.
@@ -92,6 +97,8 @@ namespace Rock.Blocks.Communication.Chat
         };
 
         private PersonPreferenceCollection _personPreferences;
+
+        private bool? _isViewer;
 
         #endregion Fields
 
@@ -118,13 +125,33 @@ namespace Rock.Blocks.Communication.Chat
             .ToSlidingDateRangeBagOrNull();
 
         /// <summary>
-        /// Whether the person asking may view this block, which is the only way in.
+        /// Whether the person asking may read the list here: this is the block on the reads page,
+        /// and they may read it through that block, never through the page a request names, which
+        /// the block action endpoint takes as any page they may view.
         /// </summary>
-        private bool IsViewer => BlockCache.IsAuthorized( Authorization.VIEW, GetCurrentPerson() );
+        private bool IsViewer => _isViewer ?? ( _isViewer = BlockCache.PageId.HasValue
+            && BlockCache.PageId == PageCache.GetId( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() )
+            && MayRead( BlockCache, GetCurrentPerson(), RockContext ) ).Value;
 
         #endregion Properties
 
         #region Methods
+
+        /// <summary>
+        /// Whether a person may read the list through the reads page or its block. Chat refuses
+        /// anyone on the Chat Ban List, Chat Administrators included, so the list of what Chat
+        /// Administrators read does too; where Rock cannot say whether they are banned, it refuses.
+        /// </summary>
+        /// <param name="entry">The reads page, or the block on it.</param>
+        /// <param name="person">The person, or null for nobody signed in.</param>
+        /// <param name="rockContext">The context the ban is read in.</param>
+        /// <returns>Whether they may read it.</returns>
+        internal static bool MayRead( ISecured entry, Person person, RockContext rockContext )
+        {
+            return person != null
+                && entry.IsAuthorized( Authorization.VIEW, person )
+                && ChatSessionHelper.IsOnBanList( person, rockContext ) == false;
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()
@@ -134,6 +161,13 @@ namespace Rock.Blocks.Communication.Chat
             if ( !IsViewer )
             {
                 box.ErrorMessage = NotAuthorizedMessage;
+                return box;
+            }
+
+            // Said in place of the grid, which could only load to the same sentence.
+            if ( !ChatPlatformConfigurationService.Read().IsConfigured )
+            {
+                box.ErrorMessage = NotConfiguredMessage;
                 return box;
             }
 
@@ -187,39 +221,6 @@ namespace Rock.Blocks.Communication.Chat
         protected override bool IsAllowedToCreateCommunication( GridCommunicationBag communicationBag )
         {
             return false;
-        }
-
-        /// <summary>
-        /// The reads the filters ask for, named, or why there are none.
-        /// </summary>
-        /// <param name="rockContext">The context the names are read in.</param>
-        /// <returns>The rows newest first, or the sentence to show instead.</returns>
-        private (List<ReadRow> Rows, string Error) LoadRows( RockContext rockContext )
-        {
-            var configuration = ChatPlatformConfigurationService.Read();
-            if ( !configuration.IsConfigured )
-            {
-                return (null, NotConfiguredMessage);
-            }
-
-            var query = BuildQuery( rockContext );
-            ChatPlatformSyncHelper.AdministratorReads reads;
-
-            // The grid asks synchronously, so the list is waited on here, without capturing the
-            // request's context, as the token exchange is.
-            using ( var timeout = new CancellationTokenSource( ReadTimeout ) )
-            {
-                reads = ChatPlatformSyncHelper.ReadAdministratorReadsAsync( configuration, query, timeout.Token ).ConfigureAwait( false ).GetAwaiter().GetResult();
-            }
-
-            if ( reads.Failure != null )
-            {
-                // The failure names a code or a transport error, never the platform's sentence.
-                ExceptionLogService.LogException( new InvalidOperationException( "Chat Administrator Reads could not be listed: " + reads.Failure ) );
-                return (null, LoadFailedMessage);
-            }
-
-            return (ToRows( reads.Reads, rockContext ), null);
         }
 
         /// <summary>
@@ -339,6 +340,10 @@ namespace Rock.Blocks.Communication.Chat
         /// empty audit would read as nobody having read anything.
         /// </summary>
         /// <returns>The grid's rows, or a refusal or error.</returns>
+        /// <remarks>
+        /// Chat not set up and a filter the platform would refuse are told as they are, a bad
+        /// request, since asking again changes nothing; only a call that failed is a server error.
+        /// </remarks>
         public override BlockActionResult GetGridData()
         {
             if ( !IsViewer )
@@ -346,13 +351,35 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( NotAuthorizedMessage );
             }
 
-            var loaded = LoadRows( RockContext );
-            if ( loaded.Error != null )
+            var configuration = ChatPlatformConfigurationService.Read();
+            if ( !configuration.IsConfigured )
             {
-                return ActionInternalServerError( loaded.Error );
+                return ActionBadRequest( NotConfiguredMessage );
             }
 
-            return ActionOk( GetGridBuilder().Build( loaded.Rows ) );
+            var query = BuildQuery( RockContext );
+            if ( query.ReaderAliases?.Count > ChatPlatformSyncHelper.PlatformClient.MaximumAdministratorReaderAliases )
+            {
+                return ActionBadRequest( TooManyAliasesMessage );
+            }
+
+            ChatPlatformSyncHelper.AdministratorReads reads;
+
+            // The grid asks synchronously, so the list is waited on here, without capturing the
+            // request's context, as the token exchange is.
+            using ( var timeout = new CancellationTokenSource( ReadTimeout ) )
+            {
+                reads = ChatPlatformSyncHelper.ReadAdministratorReadsAsync( configuration, query, timeout.Token ).ConfigureAwait( false ).GetAwaiter().GetResult();
+            }
+
+            if ( reads.Failure != null )
+            {
+                // The failure names a code or a transport error, never the platform's sentence.
+                ExceptionLogService.LogException( new InvalidOperationException( "Chat Administrator Reads could not be listed: " + reads.Failure ) );
+                return ActionInternalServerError( LoadFailedMessage );
+            }
+
+            return ActionOk( GetGridBuilder().Build( ToRows( reads.Reads, RockContext ) ) );
         }
 
         /// <inheritdoc/>
