@@ -207,6 +207,62 @@ public class SchemaChecksTests
     }
 
     [TestMethod]
+    public void Names_FilteredIndexWithSuffix_Passes()
+    {
+        var catalog = new SchemaCatalog();
+        var table = catalog.AddTable( new SchemaCatalogTable { Name = "UserLogin" } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_UserLoginId", KeyColumns = new List<string> { "UserLoginId" } } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_UserLoginId_ActiveApiKey", KeyColumns = new List<string> { "UserLoginId" }, FilterDefinition = "([IsActive]=(1))" } );
+
+        var findings = Rock.Data.SchemaChecks.CheckNames( catalog );
+
+        CollectionAssert.AreEqual( new string[0], SchemaFindings.Describe( findings ) );
+    }
+
+    [TestMethod]
+    public void Names_FilteredIndexWithExactEfName_Passes()
+    {
+        var catalog = new SchemaCatalog();
+        var table = catalog.AddTable( new SchemaCatalogTable { Name = "UserLogin" } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_UserLoginId", KeyColumns = new List<string> { "UserLoginId" }, FilterDefinition = "([IsActive]=(1))" } );
+
+        var findings = Rock.Data.SchemaChecks.CheckNames( catalog );
+
+        CollectionAssert.AreEqual( new string[0], SchemaFindings.Describe( findings ) );
+    }
+
+    [TestMethod]
+    public void Names_FilteredIndexWithWrongColumnPrefix_Fails()
+    {
+        var catalog = new SchemaCatalog();
+        var table = catalog.AddTable( new SchemaCatalogTable { Name = "UserLogin" } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_PersonId_ActiveApiKey", KeyColumns = new List<string> { "UserLoginId" }, FilterDefinition = "([IsActive]=(1))" } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_UserLoginIdActiveApiKey", KeyColumns = new List<string> { "UserLoginId" }, FilterDefinition = "([IsActive]=(1))" } );
+
+        var findings = Rock.Data.SchemaChecks.CheckNames( catalog );
+
+        CollectionAssert.AreEqual( new[]
+        {
+            "FAIL names IndexName dbo.UserLogin/IX_PersonId_ActiveApiKey",
+            "FAIL names IndexName dbo.UserLogin/IX_UserLoginIdActiveApiKey"
+        }, SchemaFindings.Describe( findings ) );
+        Assert.AreEqual( "Expected the EF6 name 'IX_UserLoginId' or 'IX_UserLoginId_' followed by a suffix for a filtered index.", findings[0].Message );
+    }
+
+    [TestMethod]
+    public void Names_UnfilteredIndexWithSuffix_Fails()
+    {
+        var catalog = new SchemaCatalog();
+        var table = catalog.AddTable( new SchemaCatalogTable { Name = "UserLogin" } );
+        table.Indexes.Add( new SchemaCatalogIndex { Name = "IX_UserLoginId_ActiveApiKey", KeyColumns = new List<string> { "UserLoginId" } } );
+
+        var findings = Rock.Data.SchemaChecks.CheckNames( catalog );
+
+        CollectionAssert.AreEqual( new[] { "FAIL names IndexName dbo.UserLogin/IX_UserLoginId_ActiveApiKey" }, SchemaFindings.Describe( findings ) );
+        Assert.AreEqual( "Expected the EF6 name 'IX_UserLoginId'.", findings.Single().Message );
+    }
+
+    [TestMethod]
     public void Names_AllowListedNonconformingName_IsAllowed()
     {
         var catalog = new SchemaCatalog();

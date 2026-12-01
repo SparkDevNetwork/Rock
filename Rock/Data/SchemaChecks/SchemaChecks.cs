@@ -203,8 +203,9 @@ internal static class SchemaChecks
     /// Checks that every primary key, foreign key, index and unique
     /// constraint follows EF6 naming: <c>PK_dbo.Table</c>,
     /// <c>FK_dbo.Table_dbo.Target_Column</c> and <c>IX_Column</c> (key
-    /// columns joined by <c>_</c>). Default and check constraints are not
-    /// checked, since EF6 let SQL Server name them.
+    /// columns joined by <c>_</c>). A filtered index may also add a
+    /// suffix after <c>_</c>, as in <c>IX_Column_Suffix</c>. Default and
+    /// check constraints are not checked, since EF6 let SQL Server name them.
     /// </summary>
     /// <param name="catalog">The database's catalog.</param>
     /// <returns>The findings, one per nonconforming name.</returns>
@@ -227,8 +228,30 @@ internal static class SchemaChecks
             foreach ( var index in table.Indexes )
             {
                 var keyColumnNames = index.KeyColumns.Select( c => c.EndsWith( " DESC" ) ? c.Substring( 0, c.Length - 5 ) : c );
+                var expectedName = $"IX_{string.Join( "_", keyColumnNames )}";
 
-                CheckName( findings, "IndexName", table, index.Name, $"IX_{string.Join( "_", keyColumnNames )}" );
+                /*
+                    11/30/26 - CLAUDE
+
+                    EF6 cannot create a filtered index (IndexAttribute and
+                    CreateIndex have no filter option), so every filtered
+                    index was written in raw SQL and never had an EF6
+                    default name. A filtered index can also sit beside a
+                    plain index on the same columns, and both cannot have
+                    the same name. So a filtered index may add a suffix
+                    after the key columns, separated by "_", such as
+                    IX_UserLoginId_ActiveApiKey.
+
+                    Reason: Filtered indexes have no EF6 name to match.
+                */
+                if ( index.FilterDefinition != null )
+                {
+                    CheckFilteredIndexName( findings, table, index.Name, expectedName );
+                }
+                else
+                {
+                    CheckName( findings, "IndexName", table, index.Name, expectedName );
+                }
             }
         }
 
@@ -240,6 +263,37 @@ internal static class SchemaChecks
     /// </summary>
     private static void CheckName( List<SchemaFinding> findings, string code, SchemaCatalogTable table, string actualName, string expectedName )
     {
+        expectedName = TruncateName( expectedName );
+
+        if ( !string.Equals( actualName, expectedName, StringComparison.Ordinal ) )
+        {
+            findings.Add( SchemaFinding.Failure( NamesCheck, code, $"{table.Key}/{actualName}", $"Expected the EF6 name '{expectedName}'." ) );
+        }
+    }
+
+    /// <summary>
+    /// Adds a finding when a filtered index name is neither the EF6 name
+    /// for its key columns nor that name followed by <c>_</c> and a suffix.
+    /// </summary>
+    private static void CheckFilteredIndexName( List<SchemaFinding> findings, SchemaCatalogTable table, string actualName, string expectedPrefix )
+    {
+        expectedPrefix = TruncateName( expectedPrefix );
+
+        var isExactName = string.Equals( actualName, expectedPrefix, StringComparison.Ordinal );
+        var hasSuffix = actualName.Length > expectedPrefix.Length + 1
+            && actualName.StartsWith( $"{expectedPrefix}_", StringComparison.Ordinal );
+
+        if ( !isExactName && !hasSuffix )
+        {
+            findings.Add( SchemaFinding.Failure( NamesCheck, "IndexName", $"{table.Key}/{actualName}", $"Expected the EF6 name '{expectedPrefix}' or '{expectedPrefix}_' followed by a suffix for a filtered index." ) );
+        }
+    }
+
+    /// <summary>
+    /// Cuts a name to the length EF6 used for default names.
+    /// </summary>
+    private static string TruncateName( string name )
+    {
         /*
             11/30/26 - CLAUDE
 
@@ -250,15 +304,12 @@ internal static class SchemaChecks
 
             Reason: Long EF6 names are truncated, not wrong.
         */
-        if ( expectedName.Length > MaximumNameLength )
+        if ( name.Length > MaximumNameLength )
         {
-            expectedName = expectedName.Substring( 0, MaximumNameLength );
+            return name.Substring( 0, MaximumNameLength );
         }
 
-        if ( !string.Equals( actualName, expectedName, StringComparison.Ordinal ) )
-        {
-            findings.Add( SchemaFinding.Failure( NamesCheck, code, $"{table.Key}/{actualName}", $"Expected the EF6 name '{expectedName}'." ) );
-        }
+        return name;
     }
 
     #endregion Name Ratchet

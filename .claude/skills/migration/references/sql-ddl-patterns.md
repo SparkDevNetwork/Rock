@@ -31,6 +31,7 @@ Every name in Rock's schema came from EF6, and later migrations drop and alter o
 | Index | `IX_{Column}` | `IX_PhotoId` |
 | Index on several columns | `IX_{Column1}_{Column2}` | `IX_EntityTypeId_EntityId` |
 | Unique index on `Guid` | `IX_Guid` (unique) | `CREATE UNIQUE INDEX [IX_Guid] ...` |
+| Filtered index | `IX_{Columns}_{Suffix}` | `IX_UserLoginId_ActiveApiKey` |
 | Default constraint | Leave unnamed; SQL Server names it | `... NOT NULL DEFAULT 0` |
 
 Index names are unique per table, not per database, so `IX_CategoryId` exists on many tables.
