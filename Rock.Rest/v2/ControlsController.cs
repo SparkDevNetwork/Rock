@@ -7020,6 +7020,8 @@ namespace Rock.Rest.v2
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( GroupMemberRequirementCardGetConfigResultsBag ) )]
         [ProducesResponse( HttpStatusCode.NotFound )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
         [Rock.SystemGuid.RestActionGuid( "E3981034-6A58-48CB-85ED-F9900AA99934" )]
         public IActionResult GroupMemberRequirementCardGetConfig( [FromBody] GroupMemberRequirementCardGetConfigOptionsBag options )
         {
@@ -7031,12 +7033,35 @@ namespace Rock.Rest.v2
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 var currentPerson = RockRequestContext.CurrentPerson;
+
+                if ( currentPerson == null )
+                {
+                    return Unauthorized();
+                }
+
                 var groupRequirement = new GroupRequirementService( rockContext ).Get( options.GroupRequirementGuid );
-                var groupMemberRequirement = new GroupMemberRequirementService( rockContext ).Get( options.GroupMemberRequirementGuid );
 
                 if ( groupRequirement == null )
                 {
                     return NotFound();
+                }
+
+                var (groupMember, groupMemberRequirement) = GroupMemberRequirementCardGetGroupMemberAndRequirement( options.GroupMemberRequirementGuid, options.GroupMemberGuid, groupRequirement, rockContext );
+
+                if ( groupMember == null )
+                {
+                    return NotFound();
+                }
+
+                // The card is shown to the member, to someone who can manage the group's members, or to viewers a block has granted access to the person.
+                var canViewMember = groupMember.PersonId == currentPerson.Id
+                    || groupMember.Group.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || groupMember.Group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson )
+                    || SecurityGrant.FromToken( options.SecurityGrantToken )?.IsAccessGranted( groupMember.Person, Authorization.VIEW ) == true;
+
+                if ( !canViewMember || !groupRequirement.GroupRequirementType.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    return StatusCode( HttpStatusCode.Forbidden );
                 }
 
                 var labelKey = new
