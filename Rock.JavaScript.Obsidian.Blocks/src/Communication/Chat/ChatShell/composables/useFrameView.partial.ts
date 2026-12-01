@@ -1589,7 +1589,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         ...landings,
         ...membersPanelViews(shell, rooms, dependencies.campuses),
         ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
-        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel, dependencies.showNotice),
+        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel),
         ...searchPanelWiring(shell, activeChannelId, {
             isHeld: () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"),
             origin: () => panelKind.value === "activity" ? "activity" : "search",

@@ -28,7 +28,6 @@ import { searchStatus, shownMembers, successorChoices } from "./useMembers.parti
 import { useRoomsView } from "./useRoomsView.partial";
 import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
 import type { LandingCheck, ReplyLanding } from "./useLandings.partial";
-import { tooFarBackNotice } from "./useMentions.partial";
 
 // #region Types
 
@@ -362,17 +361,17 @@ export function threadsPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChanne
 /**
  * The pinned list's rows: a press lands on the message in the conversation, scrolled to, flashed
  * and focused, as a Mentions row does; the panel stays beside it on a wide screen and gives way to
- * it on a phone. A message further back than a landing fetches says so. Unpin asks the list.
+ * it on a phone. A message further back than a landing fetches is said by the landing itself.
+ * Unpin asks the list.
  *
  * @param shell The block's shell, read on every use since a birthdate replaces it.
  * @param isPhone Whether the chat shows one pane at a time.
  * @param landInConversation Opens the conversation and lands on a message in it.
  * @param endPanel Closes the column without moving focus, which the landing takes.
- * @param showNotice Shows a toast that is not a failure, one per code.
  *
  * @returns The rows' handlers.
  */
-export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readonly<Ref<boolean>>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, endPanel: () => void, showNotice: (notice: ToastNotice) => void) {
+export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readonly<Ref<boolean>>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, endPanel: () => void) {
     async function onPinOpen(messageId: number): Promise<void> {
         const channelId = shell.value.pins.state.channelId;
         if (!channelId) {
@@ -383,9 +382,7 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
             endPanel();
         }
 
-        if (await landInConversation(channelId, messageId) === "more") {
-            showNotice(tooFarBackNotice);
-        }
+        await landInConversation(channelId, messageId);
     }
 
     function onPinUnpin(messageId: number): void {
