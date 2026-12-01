@@ -32,6 +32,9 @@ export type GroupMemberRequirementCardGetConfigOptionsBag = {
     /** Whether or not the current user is able to override the requirement */
     canOverride: boolean;
 
+    /** Identifier for the GroupMember */
+    groupMemberGuid: Guid;
+
     /** Identifier for the GroupRequirement */
     groupMemberRequirementGuid: Guid;
 
@@ -40,4 +43,10 @@ export type GroupMemberRequirementCardGetConfigOptionsBag = {
 
     /** Requirement status: met, not met, met but has a warning, etc. */
     meetsGroupRequirement: MeetsGroupRequirement;
+
+    /**
+     * Gets or sets the security grant token to use when performing
+     * authorization checks.
+     */
+    securityGrantToken?: string | null;
 };
