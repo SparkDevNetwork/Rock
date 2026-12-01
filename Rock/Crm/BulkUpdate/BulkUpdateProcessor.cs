@@ -1101,7 +1101,7 @@ namespace Rock.Crm.BulkUpdate
                 return;
             }
 
-            var stepStatus = ResolveStepStatus( _bag.StepUpdate.StepStatus?.Value, rockContext );
+            var stepStatus = ResolveStepStatus( _bag.StepUpdate.StepStatus?.Value, stepType.StepProgramId, rockContext );
             var stepStatusId = stepStatus?.Id;
             var isCompleteStatus = stepStatus?.IsCompleteStatus ?? false;
             var campusId = ResolveCampusId( _bag.StepUpdate.Campus?.Value );
@@ -1207,7 +1207,13 @@ namespace Rock.Crm.BulkUpdate
             }
 
             // Resolve the scalar values once; they are constant across the batch.
-            var submittedStatusId = ResolveStepStatus( _bag.StepUpdate.StepStatus?.Value, rockContext )?.Id;
+            var stepType = StepTypeCache.Get( stepTypeId );
+            if ( stepType == null )
+            {
+                return;
+            }
+
+            var submittedStatusId = ResolveStepStatus( _bag.StepUpdate.StepStatus?.Value, stepType.StepProgramId, rockContext )?.Id;
             var campusId = ResolveCampusId( _bag.StepUpdate.Campus?.Value );
             var note = _bag.StepUpdate.Note;
             var startDate = _bag.StepUpdate.StartDate;
@@ -1637,10 +1643,10 @@ namespace Rock.Crm.BulkUpdate
         /// <summary>
         /// Resolves a submitted step-status GUID string to its <see cref="StepStatus"/>
         /// entity (for the Id and the <c>IsCompleteStatus</c> flag), or <c>null</c> when the
-        /// string is null/blank or not a GUID. There is no StepStatusCache, so this is a
-        /// service lookup.
+        /// string is null/blank, not a GUID, or not an active status of the supplied step
+        /// program. There is no StepStatusCache, so this is a service lookup.
         /// </summary>
-        private static StepStatus ResolveStepStatus( string statusGuidString, RockContext rockContext )
+        private static StepStatus ResolveStepStatus( string statusGuidString, int stepProgramId, RockContext rockContext )
         {
             var statusGuid = statusGuidString.AsGuidOrNull();
             if ( !statusGuid.HasValue )
@@ -1648,7 +1654,18 @@ namespace Rock.Crm.BulkUpdate
                 return null;
             }
 
-            return new StepStatusService( rockContext ).Get( statusGuid.Value );
+            /*
+                12/1/2026 - MSE
+
+                Statuses belong to a step program. Only accept an active status of the step
+                type's own program, the same set the block offers in its status picker.
+
+                Reason: A status from another program must not be stamped on these steps.
+            */
+            return new StepStatusService( rockContext ).Queryable()
+                .FirstOrDefault( s => s.Guid == statusGuid.Value
+                    && s.StepProgramId == stepProgramId
+                    && s.IsActive );
         }
 
         /// <summary>
