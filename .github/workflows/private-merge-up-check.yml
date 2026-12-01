@@ -23,8 +23,9 @@ name: Merge-up Check
 #      explanation (who deleted it, and that the change has to be made again
 #      in whatever replaced it), because it can't be resolved automatically or
 #      by AI: git can only record conflicting lines.
-#   2. Resolved automatically when that's safe: version lines, and conflicts
-#      people already resolved the same way before (recorded resolutions). See
+#   2. Resolved automatically when that's safe: version lines, conflicts
+#      people already resolved the same way before (recorded resolutions), and
+#      new HotFixes in a merge into develop, converted to SQL migrations. See
 #      the helpers file. Each one is shown in the comment, and again by Ship it.
 #   3. Proposed by AI (`propose`), automatically, when step 1 finds a conflict
 #      between lines that nothing resolves. Claude resolves the conflicting
