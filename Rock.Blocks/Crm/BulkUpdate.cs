@@ -215,7 +215,7 @@ namespace Rock.Blocks.Crm
                 return authorized;
             }
 
-            foreach ( var attribute in AttributeCache.All() )
+            foreach ( var attribute in AttributeCache.AllForEntityType<Person>() )
             {
                 if ( !attribute.IsActive )
                 {
@@ -374,7 +374,7 @@ namespace Rock.Blocks.Crm
         /// <c>ShowOnBulk</c> member attributes eligible for the authorized group, keyed by
         /// attribute <c>Key</c>. Returns an empty dictionary when no group is authorized.
         /// The group-level authorization behind <paramref name="authorizedGroupId"/> is the
-        /// gate; member attributes carry no separate per-attribute authorization.
+        /// gate; attributes that explicitly deny the current person EDIT are excluded.
         /// </summary>
         private Dictionary<string, AttributeCache> ResolveAuthorizedGroupMemberAttributes( int? authorizedGroupId )
         {
@@ -391,7 +391,8 @@ namespace Rock.Blocks.Crm
 
         /// <summary>
         /// Resolves the group-member attributes eligible for bulk update on the supplied
-        /// group, restricted to those flagged <c>ShowOnBulk</c>. Uses
+        /// group, restricted to those flagged <c>ShowOnBulk</c> that do not explicitly deny
+        /// the current person EDIT. Uses
         /// <c>GroupMember.LoadAttributes</c> so the set includes unqualified,
         /// <c>GroupId</c>-qualified, group-type, and inherited group-type member attributes,
         /// not just attributes qualified by the group's own <c>GroupTypeId</c>. Both the
@@ -426,8 +427,19 @@ namespace Rock.Blocks.Crm
             };
             groupMember.LoadAttributes( RockContext );
 
+            /*
+                12/1/2026 - MSE
+
+                The group gate (EDIT or MANAGE_MEMBERS) decides who may bulk update members,
+                but an attribute can still carry its own explicit EDIT deny. Honor that rule
+                only: a full IsAuthorized( EDIT ) check would fall through to the global
+                default and hide every attribute from ordinary staff.
+
+                Reason: Staff denied EDIT on a member attribute must not see or write it.
+            */
             return groupMember.Attributes.Values
-                .Where( a => a.ShowOnBulk )
+                .Where( a => a.ShowOnBulk
+                    && Authorization.AuthorizedForEntity( a, Authorization.EDIT, RequestContext.CurrentPerson ) != false )
                 .ToList();
         }
 
@@ -525,7 +537,7 @@ namespace Rock.Blocks.Crm
         /// <c>ShowOnBulk</c> step attributes eligible for the authorized step type, keyed by
         /// attribute <c>Key</c>. Returns an empty dictionary when no step type is authorized.
         /// Resolution matches the <see cref="GetStepAttributes"/> picker so the fence and the
-        /// attributes carry no separate per-attribute authorization.
+        /// picker agree; attributes that explicitly deny the current person EDIT are excluded.
         /// </summary>
         private Dictionary<string, AttributeCache> ResolveAuthorizedStepAttributes( int? authorizedStepTypeId )
         {
@@ -542,13 +554,24 @@ namespace Rock.Blocks.Crm
         /// Resolves the Step attributes eligible for bulk update against the supplied step
         /// type: those flagged <c>ShowOnBulk</c> that are either global (no entity-type
         /// qualifier) or qualified to this <c>StepTypeId</c>, excluding the system
-        /// <c>Order</c> / <c>Active</c> attributes. The qualifier rule also surfaces
+        /// <c>Order</c> / <c>Active</c> attributes and any attribute that explicitly denies
+        /// the current person EDIT. The qualifier rule also surfaces
         /// unqualified (global) Step attributes. Both the <see cref="GetStepAttributes"/>
         /// picker and the <see cref="ResolveAuthorizedStepAttributes"/> write fence resolve
         /// through this one method.
         /// </summary>
-        private static List<AttributeCache> GetBulkStepAttributes( int stepTypeId )
+        private List<AttributeCache> GetBulkStepAttributes( int stepTypeId )
         {
+            /*
+                12/1/2026 - MSE
+
+                The step type gate (EDIT or MANAGE_STEPS) decides who may bulk update steps,
+                but an attribute can still carry its own explicit EDIT deny. Honor that rule
+                only: a full IsAuthorized( EDIT ) check would fall through to the global
+                default and hide every attribute from ordinary staff.
+
+                Reason: Staff denied EDIT on a step attribute must not see or write it.
+            */
             return AttributeCache.AllForEntityType<Step>()
                 .Where( a =>
                     ( string.IsNullOrEmpty( a.EntityTypeQualifierColumn )
@@ -557,7 +580,8 @@ namespace Rock.Blocks.Crm
                                 || a.EntityTypeQualifierValue.Equals( stepTypeId.ToString() ) ) ) )
                     && a.Key != "Order"
                     && a.Key != "Active"
-                    && a.ShowOnBulk )
+                    && a.ShowOnBulk
+                    && Authorization.AuthorizedForEntity( a, Authorization.EDIT, RequestContext.CurrentPerson ) != false )
                 .ToList();
         }
 
