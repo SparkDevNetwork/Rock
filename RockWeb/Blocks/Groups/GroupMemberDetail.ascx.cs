@@ -977,12 +977,12 @@ namespace RockWeb.Blocks.Groups
                     if ( lastSent.HasValue )
                     {
                         lbResendDocumentRequest.Text = "Resend Signature Request";
-                        lRequiredSignatureDocumentMessage.Text = string.Format( "A signed {0} document has not yet been received for {1}. The last request was sent {2}.", group.RequiredSignatureDocumentTemplate.Name, groupMember.Person.NickName, lastSent.Value.ToElapsedString() );
+                        lRequiredSignatureDocumentMessage.Text = string.Format( "A signed {0} document has not yet been received for {1}. The last request was sent {2}.", group.RequiredSignatureDocumentTemplate.Name.EncodeHtml(), groupMember.Person.NickName.EncodeHtml(), lastSent.Value.ToElapsedString() );
                     }
                     else
                     {
                         lbResendDocumentRequest.Text = "Send Signature Request";
-                        lRequiredSignatureDocumentMessage.Text = string.Format( "The required {0} document has not yet been sent to {1} for signing.", group.RequiredSignatureDocumentTemplate.Name, groupMember.Person.NickName );
+                        lRequiredSignatureDocumentMessage.Text = string.Format( "The required {0} document has not yet been sent to {1} for signing.", group.RequiredSignatureDocumentTemplate.Name.EncodeHtml(), groupMember.Person.NickName.EncodeHtml() );
                     }
                 }
                 else
@@ -2577,7 +2577,7 @@ namespace RockWeb.Blocks.Groups
             var groupMember = new GroupMemberService( rockContext ).Get( hfGroupMemberId.Value.AsInteger() );
             if ( groupMember != null && CanViewGroup( groupMember.Group ) )
             {
-                lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName );
+                lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName.EncodeHtml() );
                 bool enableSMS = this.GetAttributeValue( AttributeKey.EnableSMS ).AsBooleanOrNull() ?? true;
                 tglCommunicationPreference.Visible = enableSMS;
                 mdQuickCommunication.Visible = true;
@@ -2605,14 +2605,14 @@ namespace RockWeb.Blocks.Groups
                         pnlSMSControls.Visible = false;
                         tbCommunicationMessage.Visible = false;
                         nbSendGroupMemberCommunication.Visible = true;
-                        nbSendGroupMemberCommunication.Text = string.Format( "No SMS enabled phone number exists for {0}.", groupMember.Person.FullName );
+                        nbSendGroupMemberCommunication.Text = string.Format( "No SMS enabled phone number exists for {0}.", groupMember.Person.FullName.EncodeHtml() );
 
                         return;
                     }
 
                     tbCommunicationMessage.Visible = true;
                     nbSendGroupMemberCommunication.Visible = false;
-                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0} | {1}", groupMember.Person.FullName, smsAvailablePhoneNumbers.First().ToString() );
+                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0} | {1}", groupMember.Person.FullName.EncodeHtml(), smsAvailablePhoneNumbers.First().ToString() );
                     hfToSMSNumber.Value = smsAvailablePhoneNumbers.First().ToSmsNumber();
                 }
                 else
@@ -2627,13 +2627,13 @@ namespace RockWeb.Blocks.Groups
                         pnlEmailControls.Visible = false;
                         tbCommunicationMessage.Visible = false;
                         nbSendGroupMemberCommunication.Visible = true;
-                        nbSendGroupMemberCommunication.Text = string.Format( "No email address is available for {0}.", groupMember.Person.FullName );
+                        nbSendGroupMemberCommunication.Text = string.Format( "No email address is available for {0}.", groupMember.Person.FullName.EncodeHtml() );
                         return;
                     }
 
                     tbCommunicationMessage.Visible = true;
                     nbSendGroupMemberCommunication.Visible = false;
-                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName );
+                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName.EncodeHtml() );
                 }
             }
         }
