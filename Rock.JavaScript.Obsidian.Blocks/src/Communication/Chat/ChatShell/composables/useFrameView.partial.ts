@@ -224,8 +224,8 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     openSearch: () => Promise<void>;
 
     /**
-     * Opens Activity on a search of every conversation with the words given run, from the
-     * sidebar's row or the end of a conversation's results; an open Activity takes the new words.
+     * Opens Activity on a search of every conversation with the words given run, from the end of
+     * a conversation's results, which hold the panel column in Activity's place.
      */
     openActivitySearch: (query: string) => Promise<void>;
 
@@ -409,7 +409,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * What had focus as a search opened, which its close returns to: the header's button, or the
-     * sidebar's row or the results' last row that opened Activity's search.
+     * results' last row that opened Activity's search.
      */
     let searchOpener: HTMLElement | null = null;
 
@@ -636,13 +636,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     async function openActivitySearch(query: string): Promise<void> {
         const opener = activeOpener();
-        if (panelKind.value === "activity") {
-            searchOpener = opener;
-            void shell.value.search.begin({ scope: "all", channelId: null, query });
-            await askFocus(["panel-start"], { preventScroll: true });
-            return;
-        }
-
         const opening = openPanel("activity", activityTab.value, query);
         searchOpener = opener;
         await opening;

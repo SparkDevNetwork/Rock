@@ -707,20 +707,6 @@ describe("Search", () => {
         expect(calls).toEqual(["search.begin:all::hike"]);
     });
 
-    test("Activity's search asked again while Activity is open keeps its place and takes the new words, the tab's list let go as the results take its place", async () => {
-        mounted = mountFrame();
-        const { frame, calls } = mounted;
-        await frame.onListPanel("activity");
-
-        await frame.openActivitySearch("hike");
-        await settle();
-
-        expect(frame.panelKind.value).toBe("activity");
-        expect(frame.shownList.value).toBe("search");
-        // The inbox no longer shown is let go, so it does not go on reading as though it were seen.
-        expect(calls).toEqual(["search.begin:all::", "mentions.openInbox", "search.begin:all::hike", "mentions.closeInbox"]);
-    });
-
     test("Activity's results closing let go of the search, with no list behind them to let go of", async () => {
         mounted = mountFrame();
         const { frame, calls } = mounted;

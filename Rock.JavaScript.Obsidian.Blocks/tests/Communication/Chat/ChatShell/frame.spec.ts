@@ -5496,7 +5496,7 @@ describe("a channel the person has not joined", () => {
 
 // Message search, split by where it is opened: the header's Search in the panel column searches
 // the open conversation alone, and Activity's field searches every conversation over its tabs,
-// opened from the sidebar's row and from the end of the header's results with their words.
+// opened from Activity's button and from the end of the header's results with their words.
 describe("message search", () => {
     const hikers: SidebarRow = sidebarRow({ channel_id: "c0000012-0000-4000-8000-000000000000", name: "Hikers", is_public: true, is_member: false });
 
@@ -5509,6 +5509,17 @@ describe("message search", () => {
     }
 
     const hikersRoom = { channel_id: hikers.channel_id, room_kind: "channel", channel_type: "shared", is_public: true, title: "Hikers", people: [], icon_url: null };
+
+    /** Opens Activity from its button and runs the words in its field, as a person searches every conversation. */
+    async function searchFromActivity(w: VueWrapper, words: string): Promise<void> {
+        await w.get("[data-testid='sidebar-activity']").trigger("click");
+        await settle();
+        const field = w.get("[data-testid='activity-search-field'] input");
+        (field.element as HTMLInputElement).focus();
+        await field.setValue(words);
+        await field.trigger("keydown", { key: "Enter" });
+        await settle();
+    }
 
     test("the header's Search opens the panel on the conversation alone, with no scope to choose and its field focused", async () => {
         const w = await mountBlock(1200);
@@ -5584,26 +5595,9 @@ describe("message search", () => {
         expect(panel.find("[data-testid='activity-tab']").exists()).toBe(true);
     });
 
-    test("the sidebar's row opens Activity's search with its words run, no conversation open", async () => {
-        const w = await mountBlock(1200);
-
-        await w.get("[data-testid='sidebar-search']").setValue("hike");
-        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
-        await settle();
-
-        expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null, query: "hike" });
-        const panel = w.get("[data-testid='frame-panel']");
-        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
-        expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
-        expect((panel.get("[data-testid='activity-search-field'] input").element as HTMLInputElement).value).toBe("hike");
-        expect(w.get("[data-testid='sidebar-activity']").attributes("aria-expanded")).toBe("true");
-    });
-
     test("Escape in Activity's field or on its tabs closes Activity, as it closes the header's search, focus back on what opened it", async () => {
         const w = await mountBlock(1200);
-        await w.get("[data-testid='sidebar-search']").setValue("hike");
-        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
-        await settle();
+        await searchFromActivity(w, "hike");
         const field = w.get("[data-testid='activity-search-field'] input");
         expect(document.activeElement).toBe(field.element);
 
@@ -5648,9 +5642,7 @@ describe("message search", () => {
 
     test("a result in a public room with no sidebar row opens with its Join bar, before the room's facts land", async () => {
         const w = await mountBlock(1200);
-        await w.get("[data-testid='sidebar-search']").setValue("hike");
-        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
-        await settle();
+        await searchFromActivity(w, "hike");
         Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(hikers.channel_id, 2)], rooms: { [hikers.channel_id]: hikersRoom } });
         await settle();
 
@@ -5669,9 +5661,7 @@ describe("message search", () => {
     test("a result in a private room an administrator has Read, with no sidebar row, opens with the reading footer, before the room's facts land", async () => {
         const elders = "c0000e02-0000-4000-8000-000000000000";
         const w = await mountBlock(1200);
-        await w.get("[data-testid='sidebar-search']").setValue("hike");
-        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
-        await settle();
+        await searchFromActivity(w, "hike");
         Object.assign(searchOf().state, {
             ranQuery: "hike",
             rows: [found(elders, 3)],
@@ -5713,9 +5703,7 @@ describe("message search", () => {
 
     test("a reply found by Activity's search opens in its thread with a way back to Activity, on its results", async () => {
         const w = await mountBlock(1200);
-        await w.get("[data-testid='sidebar-search']").setValue("hike");
-        await w.get("[data-testid='sidebar-search-messages']").trigger("click");
-        await settle();
+        await searchFromActivity(w, "hike");
         Object.assign(searchOf().state, { rows: [found(team.channel_id, 41, 40)] });
         await settle();
 

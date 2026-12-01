@@ -56,7 +56,6 @@
                                 @status="onStatusChoice"
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
-                                @searchMessages="openActivitySearch"
                                 @settings="isSettingsOpen = true"
                                 @retry="shell.channels.retryLoad">
                     <template #veil>
