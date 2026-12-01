@@ -436,6 +436,43 @@ namespace RockWeb
                 return false;
             }
 
+            /*
+                12/1/26 - CLAUDE
+
+                Bots and vulnerability scanners request /trace.axd. Rock turns
+                tracing off in web.config, so the TraceHandler throws an
+                HttpException for every one of these requests. This is matched
+                on the stack trace, not the message, because the message can be
+                localized.
+
+                This is kept separate from IsIgnoredException because it must
+                not get the 200 that other ignored noise gets. Churches run PCI
+                and audit scanners against their sites, and those scanners can
+                report a 200 on /trace.axd as "trace.axd is exposed". That is a
+                false alarm, but it still costs the church time to dispute. A
+                404 tells the scanner the same thing as any missing page.
+
+                Reason: Stop logging trace.axd scanner hits, and answer them with a 404 instead of a 200.
+            */
+            bool IsDisabledTraceRequest( Exception ex )
+            {
+                while ( ex != null )
+                {
+                    // Scanner traffic against a feature Rock turns off.
+                    var isTraceHandlerException = ex is HttpException
+                        && ( ex.StackTrace ?? string.Empty ).Contains( "System.Web.Handlers.TraceHandler" );
+
+                    if ( isTraceHandlerException )
+                    {
+                        return true;
+                    }
+
+                    ex = ex.InnerException;
+                }
+
+                return false;
+            }
+
             try
             {
                 // Save information before IIS redirects to Error.aspx on an unhandled 500 error (configured in Web.Config).
@@ -458,6 +495,14 @@ namespace RockWeb
                             }
                         }
 
+                        // Answer trace.axd scanner hits like any missing page.
+                        if ( IsDisabledTraceRequest( ex ) )
+                        {
+                            context.ClearError();
+                            context.Response.StatusCode = 404;
+                            return;
+                        }
+
                         // Evaluate the ignore list against the raw exception (not
                         // just HttpExceptions) so bot signatures such as the
                         // postback ArgumentException are covered as well.
@@ -471,7 +516,7 @@ namespace RockWeb
                     catch
                     {
                         // Check again, but don't access the context.
-                        if ( IsIgnoredException( ex ) )
+                        if ( IsDisabledTraceRequest( ex ) || IsIgnoredException( ex ) )
                         {
                             return;
                         }
