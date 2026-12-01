@@ -89,7 +89,7 @@
 
 			{% if member.GroupRole.IsLeader and member.GroupMemberStatus == 'Active' %}
 			<li>
-			{{ member.Person.FullName }} <small>({{ member.GroupRole.Name }})</small>
+			{{ member.Person.FullName | Escape }} <small>({{ member.GroupRole.Name }})</small>
 			</li>
 			{% endif %}
 			{% endfor %}
@@ -147,7 +147,7 @@
 						{% endif %}
 						<img src="{{ member.Person.PhotoUrl }}&height=60&width=60&mode=crop&scale=both" height="60" class="pull-left margin-r-sm" alt="">
 						<div class="pull-left">
-							<strong>{{ member.Person.FullName }}</strong>
+							<strong>{{ member.Person.FullName | Escape }}</strong>
 							<small>({{ member.GroupRole.Name }})</small>
 
 							{% for phone in member.Person.PhoneNumbers %}
@@ -214,7 +214,7 @@
 						{% endif %}
 						<img src="{{ member.Person.PhotoUrl }}&height=60&width=60&mode=crop&scale=both" height="60" class="pull-left margin-r-sm" alt="">
 						<div class="pull-left">
-							<strong>{{ member.Person.FullName }}</strong>
+							<strong>{{ member.Person.FullName | Escape }}</strong>
 							<small>({{ member.GroupRole.Name }})</small>
 
 							{% for phone in member.Person.PhoneNumbers %}
@@ -281,7 +281,7 @@
 						{% endif %}
 						<img src="{{ member.Person.PhotoUrl }}&height=60&width=60&mode=crop&scale=both" height="60" class="pull-left margin-r-sm" alt="">
 						<div class="pull-left">
-							<strong>{{ member.Person.FullName }}</strong>
+							<strong>{{ member.Person.FullName | Escape }}</strong>
 							<small>({{ member.GroupRole.Name }})</small>
 
 							{% for phone in member.Person.PhoneNumbers %}

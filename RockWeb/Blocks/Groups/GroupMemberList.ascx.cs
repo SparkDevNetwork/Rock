@@ -316,11 +316,11 @@ namespace RockWeb.Blocks.Groups
 
                 if ( !string.IsNullOrWhiteSpace( dataViewDetailPage ) )
                 {
-                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><a href='{0}'>{1}</a> as {2}</small>", LinkedPageUrl( "DataViewDetailPage", new Dictionary<string, string>() { { "DataViewId", s.SyncDataViewId.ToString() } } ), s.SyncDataView.Name, s.GroupTypeRole.Name ) ).ToArray() );
+                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><a href='{0}'>{1}</a> as {2}</small>", LinkedPageUrl( "DataViewDetailPage", new Dictionary<string, string>() { { "DataViewId", s.SyncDataViewId.ToString() } } ), s.SyncDataView.Name.EncodeHtml(), s.GroupTypeRole.Name.EncodeHtml() ) ).ToArray() );
                 }
                 else
                 {
-                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><i>{0}</i> as {1}</small>", s.SyncDataView.Name, s.GroupTypeRole.Name ) ).ToArray() );
+                    syncedRolesHtml = string.Join( "<br>", _group.GroupSyncs.Select( s => string.Format( "<small><i>{0}</i> as {1}</small>", s.SyncDataView.Name.EncodeHtml(), s.GroupTypeRole.Name.EncodeHtml() ) ).ToArray() );
                 }
 
                 spanSyncLink.Attributes.Add( "data-content", syncedRolesHtml );
@@ -480,7 +480,7 @@ namespace RockWeb.Blocks.Groups
                             string.Format(
                                 "<a href='{0}'>{1}</a>",
                                 LinkedPageUrl( "RegistrationPage", new Dictionary<string, string> { { "RegistrationId", reg.RegistrationId.ToString() } } ),
-                                reg.RegistrationName ) );
+                                reg.RegistrationName.EncodeHtml() ) );
                     }
 
                     lRegistration.Text = regLinks.AsDelimited( "<br/>" );
@@ -543,7 +543,7 @@ namespace RockWeb.Blocks.Groups
             {
                 StringBuilder sbNameHtml = new StringBuilder();
                 sbNameHtml.AppendFormat( _photoFormat, groupMember.PersonId, groupMember.Person.PhotoUrl, ResolveUrl( "~/Assets/Images/person-no-photo-unknown.svg" ) );
-                sbNameHtml.Append( groupMember.Person.FullName );
+                sbNameHtml.Append( groupMember.Person.FullName.EncodeHtml() );
                 if ( groupMember.Person.TopSignalColor.IsNotNullOrWhiteSpace() )
                 {
                     sbNameHtml.Append( " " + groupMember.Person.GetSignalMarkup() );
@@ -923,7 +923,7 @@ namespace RockWeb.Blocks.Groups
             {
                 StringBuilder sbNameHtml = new StringBuilder();
                 sbNameHtml.AppendFormat( _photoFormat, groupMember.PersonId, groupMember.Person.PhotoUrl, ResolveUrl( "~/Assets/Images/person-no-photo-unknown.svg" ) );
-                sbNameHtml.Append( groupMember.Person.FullName );
+                sbNameHtml.Append( groupMember.Person.FullName.EncodeHtml() );
                 if ( groupMember.Person.TopSignalColor.IsNotNullOrWhiteSpace() )
                 {
                     sbNameHtml.Append( " " + groupMember.Person.GetSignalMarkup() );
@@ -962,7 +962,7 @@ namespace RockWeb.Blocks.Groups
 
                 foreach ( var requirementStatus in _memberRequirements.Where( k => k.Key == groupMember.Id ).SelectMany( v => v.Value ) )
                 {
-                    sbRequirements.Append( "<span class='label label-" + RequirementStatusClass( requirementStatus.MeetsGroupRequirement ) + "'>" + requirementStatus.GroupRequirement.GroupRequirementType.Name + "</span> " );
+                    sbRequirements.Append( "<span class='label label-" + RequirementStatusClass( requirementStatus.MeetsGroupRequirement ) + "'>" + requirementStatus.GroupRequirement.GroupRequirementType.Name.EncodeHtml() + "</span> " );
                 }
 
                 lRequirementStates.Text = sbRequirements.ToString();
@@ -1637,7 +1637,7 @@ namespace RockWeb.Blocks.Groups
             if ( groupMemberPerson != null )
             {
                 hfPlaceElsewhereGroupMemberId.Value = e.RowKeyId.ToString();
-                lPlaceElsewhereGroupMemberName.Text = groupMemberPerson.ToString();
+                lPlaceElsewhereGroupMemberName.Text = groupMemberPerson.ToString().EncodeHtml();
                 BindPlaceElsewhereTriggerButtons( true );
 
                 mdPlaceElsewhere.Visible = true;
