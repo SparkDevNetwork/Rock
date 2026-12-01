@@ -601,7 +601,20 @@ namespace Rock.Blocks.Finance
                             ? $"{box.Bag.Requester.WorkPhoneNumber.CountryCode} {box.Bag.Requester.WorkPhoneNumber.NumberFormatted}"
                             : box.Bag.Requester.WorkPhoneNumber.NumberFormatted )
                         : string.Empty;
-                    entity.GovernmentId = box.Bag.Requester.GovernmentId;
+
+                    /*
+                        12/1/26 - MSE
+
+                        The government id is only sent to the client when the Display Government Id
+                        setting is on. When it is off the client never had the stored value, so keep it.
+
+                        Reason: Respect the Display Government Id block setting on save.
+                    */
+                    if ( GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean() )
+                    {
+                        entity.GovernmentId = box.Bag.Requester.GovernmentId;
+                    }
+
                     entity.ConnectionStatusValueId = box.Bag.Requester.ConnectionStatus.ConnectionStatusValueId;
 
                     entity.LocationId = null;
@@ -1012,6 +1025,16 @@ namespace Rock.Blocks.Finance
                 throw new ArgumentNullException( nameof( entity ) );
             }
 
+            /*
+                12/1/26 - MSE
+
+                Only send the government id when the Display Government Id setting is on.
+                Hiding the field on the client is not enough, the value would still be in the response.
+
+                Reason: Respect the Display Government Id block setting.
+            */
+            var isGovernmentIdShown = GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean();
+
             var homePhoneTypeId = DefinedValueCache.Get( _homePhoneGuid ).Id;
             var cellPhoneTypeId = DefinedValueCache.Get( _cellPhoneGuid ).Id;
             var workPhoneTypeId = DefinedValueCache.Get( _workPhoneGuid ).Id;
@@ -1056,7 +1079,7 @@ namespace Rock.Blocks.Finance
                         CellPhoneNumber = GetPhoneNumberBag( phoneNumbers, cellPhoneTypeId, isRequester ? entity.CellPhoneNumber : "" ),
                         WorkPhoneNumber = GetPhoneNumberBag( phoneNumbers, workPhoneTypeId, isRequester ? entity.WorkPhoneNumber : "" ),
                         Email = !string.IsNullOrEmpty( person.Email ) ? person.Email : ( isRequester ? entity.Email ?? "" : "" ),
-                        GovernmentId = governmentId ?? "",
+                        GovernmentId = isGovernmentIdShown ? governmentId ?? "" : "",
                         RaceGuid = person.RaceValue?.Guid ?? Guid.Empty,
                         EthnicityGuid = person.EthnicityValue?.Guid ?? Guid.Empty,
                         RecordSource = GetRecordSourceListItemBag( person.RecordSourceValueId ),
@@ -1091,7 +1114,7 @@ namespace Rock.Blocks.Finance
                 CellPhoneNumber = GetPhoneNumberBag( new List<PhoneNumber>(), 0, entity.CellPhoneNumber ),
                 WorkPhoneNumber = GetPhoneNumberBag( new List<PhoneNumber>(), 0, entity.WorkPhoneNumber ),
                 Email = entity.Email ?? "",
-                GovernmentId = entity.GovernmentId ?? "",
+                GovernmentId = isGovernmentIdShown ? entity.GovernmentId ?? "" : "",
                 RaceGuid = Guid.Empty,
                 EthnicityGuid = Guid.Empty,
                 RecordSource = GetRecordSourceListItemBag( GetRecordSourceValueId() ),
