@@ -401,7 +401,7 @@ namespace Rock.Tests.Integration.Core.Model
                 .Select( x => x.Id )
                 .FirstOrDefault();
 
-            var args = GetCalendarEventFeedArgumentsForTest( "Public", "Main Campus" );
+            var args = GetCalendarEventFeedArgumentsForTest( "Public", "Phoenix" );
             args.AudienceIds = new List<int> { audienceTypeId };
 
             var calendarString1 = calendarService.CreateICalendar( args );

@@ -44,12 +44,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\Documentation\sampledata_1_14_1.xml">
-      <Link>TestFramework\sampledata_1_14_1.xml</Link>
-    </EmbeddedResource>
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- Scripts and JSON data files for the SqlResource and BulkResource tests, embedded by the SqlScript targets in Directory.Build.targets. -->
     <None Remove="Data\SqlMigrations\Scripts\*.sql;Data\SqlMigrations\Scripts\*.json" />
     <SqlScript Include="Data\SqlMigrations\Scripts\*.sql;Data\SqlMigrations\Scripts\*.json" />
@@ -63,6 +57,8 @@
     <PackageReference Include="Moq" Version="4.20.72" />
     <PackageReference Include="MSTest" Version="4.0.2" />
     <PackageReference Include="SmtpServer" Version="10.0.1" />
+    <!-- Keep the same version as Rock.Blocks, so tests load sample data with the loader Rock ships. -->
+    <PackageReference Include="SparkDevNetwork.Rock.SampleData.Loader" Version="0.1.0-alpha.19" />
     <PackageReference Include="Testcontainers.MsSql" Version="4.9.0" />
   </ItemGroup>
 

@@ -56,8 +56,9 @@ namespace Rock.Tests.Integration.Core.Lava.Engine
 
                 What this test turns on is the Id of the merge object, not its
                 name. The object is named after Ted Decker but carries Id 1,
-                which belongs to Admin, and the script looks the person up by
-                that Id. So the output is "Admin Admin" rather than the name on
+                which belongs to Alisha Marble (the sample data turns Rock's Admin
+                person into her), and the script looks the person up by
+                that Id. So the output is "Alisha Marble" rather than the name on
                 the object, which is what the test is asserting.
 
                 The stand-in is built here rather than fetched, because a real
@@ -66,7 +67,7 @@ namespace Rock.Tests.Integration.Core.Lava.Engine
 
                 Reason: The Id on the merge object is the point of the test.
             */
-            var expectedOutput = "\nAdmin Admin\n";
+            var expectedOutput = "\nAlisha Marble\n";
 
             var standInPerson = new LavaDataObject
             {

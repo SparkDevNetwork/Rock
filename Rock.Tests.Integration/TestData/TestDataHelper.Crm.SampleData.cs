@@ -137,7 +137,7 @@ namespace Rock.Tests.Integration.TestData
                     true );
 
                 TestDataHelper.Crm.SetPersonConnectionStatus( TestGuids.TestPeople.MaddieLowe,
-                    "Visitor" );
+                    Rock.SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_VISITOR );
 
                 TestHelper.Log( "Sample data created." );
             }

@@ -38,11 +38,16 @@ namespace Rock.Tests.Integration.Core.Lava.Blocks
     /// <summary>
     /// Tests for the Personalize Lava block.
     /// </summary>
+    /// <remarks>
+    /// The test data is added once for the class. Tests that change a person's
+    /// segments (Bill Marble and Alisha Marble) set the segments they depend
+    /// on before asserting, so they give the same result in any order.
+    /// </remarks>
     [TestClass]
     public class PersonalizationTests : LavaIntegrationTestBase
     {
-        [TestInitialize]
-        public void TestInitialize()
+        [ClassInitialize]
+        public static void ClassInitialize( TestContext context )
         {
             PersonalizationDataManager.Instance.AddDataForTestPersonalization();
         }

@@ -28,6 +28,7 @@ using Rock;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Tests.Integration.TestFramework.Database.Initializer;
 using Rock.Tests.Shared;
 using Rock.Tests.Shared.Utility;
 using Rock.Web.Cache;
@@ -401,7 +402,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
             LogHelper.Log( $"Restoring local database from archive..." );
             LogHelper.Log( $"Target database is \"{targetDbName}\"." );
-            LogHelper.Log( $"Migrations are \"{DatabaseContainerImageBuilder.GetMigrationTag()}\"." );
+            LogHelper.Log( $"Database identity is \"{GetDatabaseIdentity()}\"." );
 
             // If this is a URL, download it.
             if ( archivePath.ToUpper().StartsWith( "HTTP" ) )
@@ -655,24 +656,29 @@ DROP DATABASE [{name}];";
         }
 
         /// <summary>
-        /// Get the full path of the database archive file.
+        /// Gets the identity of the database this manager builds: the newest
+        /// migration Id and a hash of every migration and the initializer's
+        /// dataset, named by the same rule as the Docker images.
         /// </summary>
-        /// <param name="migrationName">The name of the current database migration. If not specified, the most recent migration is used.</param>
-        /// <param name="datasetName">A name to identify the set of data stored in the database image.</param>
-        /// <returns></returns>
-        private string GetArchiveFileName()
+        /// <returns>The database identity.</returns>
+        private string GetDatabaseIdentity()
         {
-            var migrationName = DatabaseContainerImageBuilder.GetMigrationTag();
-
-            var datasetName = this.DatabaseInitializer?.DatasetIdentifier;
-            if ( string.IsNullOrWhiteSpace( datasetName ) )
+            var datasetIdentifier = this.DatabaseInitializer?.DatasetIdentifier;
+            if ( string.IsNullOrWhiteSpace( datasetIdentifier ) )
             {
-                datasetName = "basic";
+                datasetIdentifier = BasicDataset.Identifier;
             }
 
-            var archivePath = Path.Combine( GetTempPath(), $"Snapshot-{migrationName}-{datasetName}.zip" );
+            return DatabaseContainerImageBuilder.GetDatabaseIdentity( datasetIdentifier );
+        }
 
-            return archivePath;
+        /// <summary>
+        /// Get the full path of the database archive file.
+        /// </summary>
+        /// <returns>The path of the archive for the current migrations and dataset.</returns>
+        private string GetArchiveFileName()
+        {
+            return Path.Combine( GetTempPath(), $"Snapshot-{GetDatabaseIdentity()}.zip" );
         }
 
         /// <summary>
@@ -754,6 +760,8 @@ SELECT DB_ID('{dbName}') AS [DatabaseId]
             }
 
             MigrateDatabase( csbTarget.ConnectionString );
+
+            DatabaseContainerImageBuilder.PrepareMigratedDatabase();
 
             // Initialize the new database with data specific to the requested snapshot.
             if ( this.DatabaseInitializer != null )

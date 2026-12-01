@@ -47,8 +47,8 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
 
         #region Personal Device Test Data
 
-        private const string DeviceTedDeckerTv = "DA828F8E-447D-4135-AF37-68F6CBA9FCD3";
-        private const string DeviceTedDeckerComputer = "18509100-B765-49CF-A305-CBE8B93A71F2";
+        private const string DeviceCindyDeckerTv = "DA828F8E-447D-4135-AF37-68F6CBA9FCD3";
+        private const string DeviceCindyDeckerComputer = "18509100-B765-49CF-A305-CBE8B93A71F2";
         private const string DeviceBillMarbleMobile = "58B14DF2-0343-41D3-BD98-7E4D4424CCC1";
         private const string DeviceAlishaMarbleMobile = "54567D8E-778A-477C-9B54-6981DD7645CD";
         private const string DeviceAlishaMarbleTv = "E5987856-2B67-4659-95B5-B9C14F3B5297";
@@ -58,18 +58,19 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
         {
             var rockContext = RockApp.Current.CreateRockContext();
 
-            // Add Personal Devices for Ted Decker
+            // Add Personal Devices for Cindy Decker. (Ted Decker already has the church
+            // app on a phone in the sample data, so Cindy, who has no devices, is used.)
             // Sites: Internal, External
             AddPersonalDevice( rockContext,
-                DeviceTedDeckerComputer,
-                TestGuids.TestPeople.TedDecker,
+                DeviceCindyDeckerComputer,
+                TestGuids.TestPeople.CindyDecker,
                 SystemGuid.Site.SITE_ROCK_INTERNAL,
                 SystemGuid.DefinedValue.PERSONAL_DEVICE_TYPE_COMPUTER,
                 SystemGuid.DefinedValue.PERSONAL_DEVICE_PLATFORM_OTHER,
                 notificationsEnabled: true );
             AddPersonalDevice( rockContext,
-                DeviceTedDeckerTv,
-                TestGuids.TestPeople.TedDecker,
+                DeviceCindyDeckerTv,
+                TestGuids.TestPeople.CindyDecker,
                 SystemGuid.Site.EXTERNAL_SITE,
                 SystemGuid.DefinedValue.PERSONAL_DEVICE_TYPE_TV,
                 SystemGuid.DefinedValue.PERSONAL_DEVICE_PLATFORM_IOS,
@@ -150,8 +151,8 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
             var personQuery = GetPersonQueryWithPersonalDevicesFilter( settings );
             var results = personQuery.ToList();
 
-            // Verify Ted Decker found - Internal site only.
-            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.TedDecker.AsGuid() ) );
+            // Verify Cindy Decker found - Internal site only.
+            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.CindyDecker.AsGuid() ) );
             // Verify Alisha Marble found - Internal and External Sites.
             Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.AlishaMarble.AsGuid() ) );
             // Verify Bill Marble not found - External Site only.
@@ -172,8 +173,8 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
             Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.AlishaMarble.AsGuid() ) );
             // Verify Bill Marble found - has Mobile.
             Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.BillMarble.AsGuid() ) );
-            // Verify Ted Decker not found - no Mobile.
-            Assert.IsFalse( results.Any( x => x.Guid == TestGuids.TestPeople.TedDecker.AsGuid() ) );
+            // Verify Cindy Decker not found - no Mobile.
+            Assert.IsFalse( results.Any( x => x.Guid == TestGuids.TestPeople.CindyDecker.AsGuid() ) );
         }
 
         [TestMethod]
@@ -186,8 +187,8 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
             var personQuery = GetPersonQueryWithPersonalDevicesFilter( settings );
             var results = personQuery.ToList();
 
-            // Verify Ted Decker found - iOS and Other platforms.
-            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.TedDecker.AsGuid() ) );
+            // Verify Cindy Decker found - iOS and Other platforms.
+            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.CindyDecker.AsGuid() ) );
             // Verify Alisha Marble found - iOS, Android and Other platforms.
             Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.AlishaMarble.AsGuid() ) );
             // Verify Bill Marble not found - Android platform only.
@@ -204,8 +205,8 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Person
             var personQuery = GetPersonQueryWithPersonalDevicesFilter( settings );
             var results = personQuery.ToList();
 
-            // Verify Ted Decker found - some devices with Notifications enabled.
-            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.TedDecker.AsGuid() ) );
+            // Verify Cindy Decker found - some devices with Notifications enabled.
+            Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.CindyDecker.AsGuid() ) );
             // Verify Alisha Marble found - all devices with Notifications enabled.
             Assert.IsTrue( results.Any( x => x.Guid == TestGuids.TestPeople.AlishaMarble.AsGuid() ) );
             // Verify Bill Marble not found - no devices with Notifications enabled.

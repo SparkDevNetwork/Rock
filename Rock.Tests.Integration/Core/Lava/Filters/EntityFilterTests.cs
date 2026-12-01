@@ -47,8 +47,9 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void IsInDataView_WithEntityInDataView_ReturnsTrue()
         {
-            // Ted Decker exists in the Data View because he is an adult member.
-            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.TedDecker}'", DataViewNameAdultMembersAndAttendees, "true" );
+            // Sam Hanks exists in the Data View because he is an adult member. (Ted Decker
+            // has the Leading status in the sample data, which the Data View does not include.)
+            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.SamHanks}'", DataViewNameAdultMembersAndAttendees, "true" );
         }
 
         [TestMethod]
@@ -61,7 +62,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void IsInDataView_WithInputAsEntityObject_CorrectlyIdentifiesTargetEntity()
         {
-            var values = AddTestPersonToMergeDictionary( TestGuids.TestPeople.TedDecker.AsGuid() );
+            var values = AddTestPersonToMergeDictionary( TestGuids.TestPeople.SamHanks.AsGuid() );
             var options = new LavaRenderOptions { MergeFields = values };
 
             var template = @"
@@ -87,7 +88,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void IsInDataView_WithInputAsEntityId_CorrectlyIdentifiesTargetEntity()
         {
-            var values = AddTestPersonToMergeDictionary( TestGuids.TestPeople.TedDecker.AsGuid() );
+            var values = AddTestPersonToMergeDictionary( TestGuids.TestPeople.SamHanks.AsGuid() );
             var person = ( Person ) values["CurrentPerson"];
 
             // Verify input as integer.
@@ -101,8 +102,8 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void IsInDataView_WithInputAsEntityGuid_CorrectlyIdentifiesTargetEntity()
         {
-            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.TedDecker}'", DataViewNameAdultMembersAndAttendees, "true" );
-            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.TedDecker}'", DataViewNameAdultMembersAndAttendeesFemales, "false" );
+            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.SamHanks}'", DataViewNameAdultMembersAndAttendees, "true" );
+            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.SamHanks}'", DataViewNameAdultMembersAndAttendeesFemales, "false" );
         }
 
         [TestMethod]
@@ -115,14 +116,14 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         public void IsInDataView_WithParameterDataViewAsGuid_CorrectlyIdentifiesTargetDataView()
         {
             var dataView = IsInDataView_GetTestDataView();
-            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.TedDecker}'", dataView.Guid.ToString(), "true" );
+            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.SamHanks}'", dataView.Guid.ToString(), "true" );
         }
 
         [TestMethod]
         public void IsInDataView_WithParameterDataViewAsId_CorrectlyIdentifiesTargetDataView()
         {
             var dataView = IsInDataView_GetTestDataView();
-            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.TedDecker}'", dataView.Id.ToString(), "true" );
+            IsInDataView_AssertResult( $"'{TestGuids.TestPeople.SamHanks}'", dataView.Id.ToString(), "true" );
         }
 
         [TestMethod]
@@ -185,7 +186,9 @@ Ted Decker's record can be identified by Guid '{{ tedDeckerGuid }}' or Id '{{ te
 
             // Each of the three assign tags leaves behind the newline that
             // followed it, which is where the blank lines come from.
-            var expectedOutput = "Ted Decker's record can be identified by Guid '8fedc6ee-8630-41ed-9fc5-c7157fd1eaa4' or Id '6'.\n";
+            // Ted's Id depends on the order the sample data loads people, so it
+            // is read from the database rather than written into the test.
+            var expectedOutput = $"Ted Decker's record can be identified by Guid '8fedc6ee-8630-41ed-9fc5-c7157fd1eaa4' or Id '{tedDecker.Id}'.\n";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {

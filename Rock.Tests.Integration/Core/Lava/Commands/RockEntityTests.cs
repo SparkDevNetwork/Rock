@@ -285,7 +285,7 @@ Occurrence Collection Type = {{ occurrence | TypeName }}
         public void EntityCommandBlock_BusinessAlias_ReturnsPersonEntities()
         {
             var template = @"
-{%- business where:'LastName == ""Ace Hardware""' iterator:'items' -%}
+{%- business where:'LastName == ""Cholla Creek Hardware""' iterator:'items' -%}
 <ul>
   {%- for item in items -%}
     <li>{{ item.LastName }}</li>
@@ -303,7 +303,7 @@ Occurrence Collection Type = {{ occurrence | TypeName }}
 
                 var output = LavaRenderTestHelper.Render( engine, template, options );
 
-                Assert.Contains( "Ace Hardware", output );
+                Assert.Contains( "Cholla Creek Hardware", output );
             } );
         }
 

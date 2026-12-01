@@ -38,7 +38,7 @@ namespace Rock.Tests.Integration.Reporting.DataFilter
         {
             var settings = new LocationFilter.FilterSettings
             {
-                Street1 = "11624 N 31st Dr"
+                Street1 = "11622 N 31st Dr"
             };
 
             var personQuery = GetPersonQueryWithLocationFilter( settings );

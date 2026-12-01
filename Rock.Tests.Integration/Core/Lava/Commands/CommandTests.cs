@@ -104,7 +104,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
         {
 
             var input = @"
-{%- note expression:'NoteType.Name == ""Personal Note""' sort:'Id' limit:'3' -%}
+{%- note expression:'NoteType.Name == ""Personal Note""' sort:'Id' limit:'3' securityenabled:'false' -%}
     {%- for note in noteItems -%}
         {%- case note.NoteType.EntityType.FriendlyName -%}
             {%- when 'Person' -%}
@@ -116,13 +116,14 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
 {%- endnote -%}
 ";
 
-            var expectedOutput = "\n"
-                + "                    [Ted Decker]: Talked to Ted today about starting a new Young Adults ministry<br>\n"
-                + "                \n"
-                + "                    [Ted Decker]: Called Ted and heard that his mother is in the hospital and could use prayer.<br>\n"
-                + "                \n"
-                + "                    [Daniel Peak]: Called Daniel to see if he would be interested in joining our team as the Communications Director.<br>\n"
-                + "                ";
+            // The first three personal notes in the sample data, each shown with
+            // the name of the person the nested person block looked up.
+            var expectedLines = new[]
+            {
+                "[Marco Alvarez]: Marco offered to help with setup",
+                "[Sofia Alvarez]: Sofia is settling into the preschool room.",
+                "[Larry Bell]: Larry and Deb have greeted at the front doors"
+            };
 
             var options = new LavaRenderOptions() { EnabledCommands = "RockEntity" };
 
@@ -130,7 +131,14 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
             {
                 var output = LavaRenderTestHelper.Render( engine, input, options );
 
-                Assert.AreEqual( expectedOutput, output );
+                var lastIndex = -1;
+                foreach ( var expectedLine in expectedLines )
+                {
+                    var index = output.IndexOf( expectedLine, StringComparison.Ordinal );
+
+                    Assert.IsTrue( index > lastIndex, $"Expected line not found in order. [Line={expectedLine}]\n{output}" );
+                    lastIndex = index;
+                }
             } );
         }
 

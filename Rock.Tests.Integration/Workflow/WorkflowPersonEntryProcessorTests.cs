@@ -80,24 +80,24 @@ namespace Rock.Tests.Integration.Workflow
                 {
                     Person = new PersonBasicEditorBag
                     {
-                        FirstName = "Ted",
-                        LastName = "Decker",
-                        Email = "ted@rocksolidchurchdemo.com"
+                        FirstName = "Craig",
+                        LastName = "Lowe",
+                        Email = "craig.lowe@example.org"
                     },
                     Spouse = new PersonBasicEditorBag
                     {
-                        FirstName = "Cynthia",
-                        LastName = "Decker",
-                        Email = "cindy@fakeinbox.com"
+                        FirstName = "Tricia",
+                        LastName = "Lowe",
+                        Email = "trish@fakeinbox.com"
                     }
                 };
 
                 var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
 
-                var tedDecker = personService.Get( TestGuids.TestPeople.TedDecker );
-                var cindyDecker = personService.Get( TestGuids.TestPeople.CindyDecker );
+                var craigLowe = personService.Get( TestGuids.TestPeople.CraigLowe );
+                var trishLowe = personService.GetSpouse( craigLowe );
 
-                processor.SetFormPersonEntryValues( config.Form, tedDecker.Id, personEntryValues, null, null );
+                processor.SetFormPersonEntryValues( config.Form, craigLowe.Id, personEntryValues, null, null );
 
                 var personAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.PersonAttribute.Key ).AsGuid();
                 var spouseAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.SpouseAttribute.Key ).AsGuid();
@@ -105,12 +105,14 @@ namespace Rock.Tests.Integration.Workflow
                 var formSpouse = personAliasService.GetPerson( spouseAliasGuid );
 
                 // The specific test, nobody is logged in. In the UI we fill out
-                // information for Ted and Cindy Decker. Ted and Cindy should be
-                // matched and used.
-                Assert.AreEqual( tedDecker.Id, formPerson.Id );
-                Assert.AreEqual( cindyDecker.Id, formSpouse.Id );
-                Assert.AreEqual( tedDecker.PrimaryFamilyId.Value, formPerson.PrimaryFamilyId.Value );
-                Assert.AreEqual( tedDecker.PrimaryFamilyId.Value, formSpouse.PrimaryFamilyId.Value );
+                // information for Craig and Trish Lowe. Craig and Trish should be
+                // matched and used. (Ted Decker cannot be used: person matching
+                // never considers people with a High or Extreme protection
+                // profile, and Ted has Extreme in the sample data.)
+                Assert.AreEqual( craigLowe.Id, formPerson.Id );
+                Assert.AreEqual( trishLowe.Id, formSpouse.Id );
+                Assert.AreEqual( craigLowe.PrimaryFamilyId.Value, formPerson.PrimaryFamilyId.Value );
+                Assert.AreEqual( craigLowe.PrimaryFamilyId.Value, formSpouse.PrimaryFamilyId.Value );
             }
         }
 
@@ -235,9 +237,9 @@ namespace Rock.Tests.Integration.Workflow
                 {
                     Person = new PersonBasicEditorBag
                     {
-                        FirstName = "Bill",
-                        LastName = "Marble",
-                        Email = "bill.marble@fakeinbox.com"
+                        FirstName = "Craig",
+                        LastName = "Lowe",
+                        Email = "craig.lowe@example.org"
                     },
                     Spouse = new PersonBasicEditorBag
                     {
@@ -251,8 +253,8 @@ namespace Rock.Tests.Integration.Workflow
 
                 var tedDecker = personService.Get( TestGuids.TestPeople.TedDecker );
                 var cindyDecker = personService.Get( TestGuids.TestPeople.CindyDecker );
-                var billMarble = personService.Get( TestGuids.TestPeople.BillMarble );
-                var alishaMarble = personService.Get( TestGuids.TestPeople.AlishaMarble );
+                var craigLowe = personService.Get( TestGuids.TestPeople.CraigLowe );
+                var trishLowe = personService.GetSpouse( craigLowe );
 
                 processor.SetFormPersonEntryValues( config.Form, tedDecker.Id, personEntryValues, tedDecker, cindyDecker );
 
@@ -262,19 +264,22 @@ namespace Rock.Tests.Integration.Workflow
                 var formSpouse = personAliasService.GetPerson( spouseAliasGuid );
 
                 // The specific test, is that Ted Decker is logged in. In the UI
-                // we change his name to Bill Marble, but leave the spouse alone.
-                // We expect that Ted and Cindy are not modified. Bill is matched
-                // to the existing Bill, and then a new spouse is created for him.
-                // This results in 3 adults in the Marble family.
+                // we change his name to Craig Lowe, but leave the spouse alone.
+                // We expect that Ted and Cindy are not modified. Craig is matched
+                // to the existing Craig, and then a new spouse is created for him.
+                // This results in 3 adults in the Lowe family. (Craig is used
+                // because person matching never considers people with a High or
+                // Extreme protection profile, and Bill Marble has High in the
+                // sample data.)
                 //
                 // NOTE: We kno wthis might not be the ideal behavior, but it is
                 // the best we could come up with and mirrors the legacy behavior.
                 // Any change to this behavior should be reviewed carefully.
-                Assert.AreEqual( billMarble.Id, formPerson.Id );
+                Assert.AreEqual( craigLowe.Id, formPerson.Id );
                 Assert.AreNotEqual( cindyDecker.Id, formSpouse.Id );
-                Assert.AreNotEqual( alishaMarble.Id, formSpouse.Id );
-                Assert.AreEqual( billMarble.PrimaryFamilyId.Value, formPerson.PrimaryFamilyId.Value );
-                Assert.AreEqual( billMarble.PrimaryFamilyId.Value, formSpouse.PrimaryFamilyId.Value );
+                Assert.AreNotEqual( trishLowe.Id, formSpouse.Id );
+                Assert.AreEqual( craigLowe.PrimaryFamilyId.Value, formPerson.PrimaryFamilyId.Value );
+                Assert.AreEqual( craigLowe.PrimaryFamilyId.Value, formSpouse.PrimaryFamilyId.Value );
             }
         }
 

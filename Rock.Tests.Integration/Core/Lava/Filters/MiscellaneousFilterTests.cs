@@ -202,7 +202,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
 
             var template = @"
 <p>Entity Command Example</p>
-{%- person where:'LastName == ""Decker""' limit:'2' iterator:'People' -%}
+{%- person where:'LastName == ""Decker""' sort:'Id' limit:'2' iterator:'People' -%}
   {%- assign followedItems = People | AppendFollowing -%}
 <ul>
   {%- for item in followedItems -%}

@@ -54,7 +54,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
 
             var template = "Home Address: {{ CurrentPerson | Address:'Home' }}";
             // The formatted address puts the city line on its own line.
-            var outputExpected = "Home Address: 11624 N 31st Dr\nPhoenix, AZ 85029-3202";
+            var outputExpected = "Home Address: 11622 N 31st Dr\nPhoenix, AZ 85029";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
@@ -163,7 +163,7 @@ Ted's Nearest Campus: {{ campus.Name }}
 {%- endperson -%}";
             // The person block and the assign tag each leave behind the newline
             // that followed them.
-            var outputExpected = "Ted's Nearest Campus: Main Campus\n";
+            var outputExpected = "Ted's Nearest Campus: Phoenix\n";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
@@ -194,8 +194,8 @@ The two nearest campuses to {{ person.NickName }} are: {{ campusList | Select:'N
 {%- endperson -%}
 ";
             // Join writes no space after the delimiter it is given.
-            var outputExpected = "The nearest campus to Ted is: Main Campus.\n"
-                + "<hr>The two nearest campuses to Ted are: Main Campus,North Campus.\n";
+            var outputExpected = "The nearest campus to Ted is: Phoenix.\n"
+                + "<hr>The two nearest campuses to Ted are: Phoenix,North Campus.\n";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
@@ -224,7 +224,7 @@ Ted's Nearest Campuses: {{ campusList | Select:'Name' | Join:',' }}
 
             // Join writes no space after the delimiter it is given. The Online
             // campus is absent because it has no GeoCode, which is the point.
-            var outputExpected = "Ted's Nearest Campuses: Main Campus,North Campus,South Campus\n";
+            var outputExpected = "Ted's Nearest Campuses: Phoenix,North Campus,Peoria,South Campus,Gilbert\n";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
@@ -409,7 +409,7 @@ Ted's Nearest Campuses: {{ campusList | Select:'Name' | Join:',' }}
 ";
 
             var outputExpected = "<p>Called Ted and heard that his mother is in the hospital and could use prayer.</p>"
-                + "<p>Talked to Ted today about starting a new Young Adults ministry</p>";
+                + "<p>Talked to Ted today about starting a new young adults ministry.</p>";
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {

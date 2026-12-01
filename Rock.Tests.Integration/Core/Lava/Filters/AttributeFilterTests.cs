@@ -51,7 +51,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
             {
                 var output = LavaRenderTestHelper.Render( engine, "{{ Person | Attribute:'BaptismDate' | Date:'yyyy-MM-dd' }}", options );
 
-                Assert.AreEqual( "2001-09-13", output );
+                Assert.AreEqual( "2004-09-13", output );
             } );
         }
 

@@ -628,7 +628,7 @@ namespace Rock.Tests.Integration.Crm
         [IsolatedTestDatabase]
         public void Campus_SetsFamilyCampus()
         {
-            var southCampusId = CampusCache.Get( TestGuids.Crm.CampusSouth.AsGuid() ).Id;
+            var peoriaCampusId = CampusCache.Get( TestGuids.Crm.CampusPeoria.AsGuid() ).Id;
 
             var rockContext = RockApp.Current.CreateRockContext();
             var personId = GetPersonId( rockContext, TestGuids.TestPeople.TedDecker );
@@ -637,14 +637,14 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
 
             AssertAllSucceeded( result, 1 );
             var family = GetPrimaryFamily( RockApp.Current.CreateRockContext(), personId );
-            Assert.AreEqual( southCampusId, family.CampusId );
+            Assert.AreEqual( peoriaCampusId, family.CampusId );
         }
 
         [TestMethod]
@@ -685,7 +685,7 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { personId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
@@ -704,7 +704,7 @@ namespace Rock.Tests.Integration.Crm
         [IsolatedTestDatabase]
         public void Campus_TwoPersonsSharingFamily_BothSucceed()
         {
-            var southCampusId = CampusCache.Get( TestGuids.Crm.CampusSouth.AsGuid() ).Id;
+            var peoriaCampusId = CampusCache.Get( TestGuids.Crm.CampusPeoria.AsGuid() ).Id;
 
             var rockContext = RockApp.Current.CreateRockContext();
             var tedId = GetPersonId( rockContext, TestGuids.TestPeople.TedDecker );
@@ -721,14 +721,14 @@ namespace Rock.Tests.Integration.Crm
             {
                 UpdatePersons = PersonBagsForIds( rockContext, new[] { tedId, cindyId } ),
                 UpdatedFields = Toggle( FieldKey.Campus ),
-                CampusGuid = TestGuids.Crm.CampusSouth.AsGuid()
+                CampusGuid = TestGuids.Crm.CampusPeoria.AsGuid()
             };
 
             var result = new BulkUpdateProcessor( NewSettings( bag ) ).Process();
 
             AssertAllSucceeded( result, 2 );
-            Assert.AreEqual( southCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), tedId ).CampusId );
-            Assert.AreEqual( southCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), cindyId ).CampusId );
+            Assert.AreEqual( peoriaCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), tedId ).CampusId );
+            Assert.AreEqual( peoriaCampusId, GetPrimaryFamily( RockApp.Current.CreateRockContext(), cindyId ).CampusId );
         }
 
         #endregion Family Campus
