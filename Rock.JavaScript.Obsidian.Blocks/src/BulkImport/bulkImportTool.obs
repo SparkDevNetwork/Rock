@@ -144,6 +144,7 @@
     import { getTopic } from "@Obsidian/Utility/realTime";
     import { TaskActivityProgressStatusBag } from "@Obsidian/ViewModels/Utility/taskActivityProgressStatusBag";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
 
     const config = useConfigurationValues<BulkImportToolBox>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -309,11 +310,11 @@ order by Gt.Id, Gt.Name, g.Name
 
             if (foreignSystemKey.value) {
                 if (result.data.hasBeenUsed) {
-                    message = `Foreign System Key <strong>${foreignSystemKey.value}</strong> has already been used. Import again to insert any new records that are detected, and update any person records that have changed.`;
+                    message = `Foreign System Key <strong>${escapeHtml(foreignSystemKey.value)}</strong> has already been used. Import again to insert any new records that are detected, and update any person records that have changed.`;
                     alertType = "info";
                 }
                 else {
-                    message = `OK. Foreign System Key <strong>${foreignSystemKey.value}</strong> has not been used to import data.`;
+                    message = `OK. Foreign System Key <strong>${escapeHtml(foreignSystemKey.value)}</strong> has not been used to import data.`;
                     alertType = "success";
                 }
             }
@@ -322,7 +323,7 @@ order by Gt.Id, Gt.Name, g.Name
                 if (message) {
                     message += "<br /><br />";
                 }
-                message += "The following ForeignSystemKeys have been used from previous imports:<br /><br />" + result.data.usedKeys.join("<br />");
+                message += "The following ForeignSystemKeys have been used from previous imports:<br /><br />" + result.data.usedKeys.map(k => escapeHtml(k)).join("<br />");
             }
             else {
                 if (message) {
