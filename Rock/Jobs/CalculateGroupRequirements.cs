@@ -308,7 +308,7 @@ namespace Rock.Jobs
 
                         var groupMemberRequirements = groupMemberRequirementsQry.ToList();
 
-                        this.UpdateLastStatusMessage( $"Launching {groupMemberRequirements.Count:N0} group requirement '{groupRequirement.GroupRequirementType.Name}' {"workflow".PluralizeIf( groupMemberRequirements.Count != 1 )} for {groupIdName.Name} (Id:{groupIdName.Id})" );
+                        this.UpdateLastStatusMessage( $"Launching {groupMemberRequirements.Count:N0} group requirement '{groupRequirement.GroupRequirementType.Name.EncodeHtml()}' {"workflow".PluralizeIf( groupMemberRequirements.Count != 1 )} for {groupIdName.Name.EncodeHtml()} (Id:{groupIdName.Id})" );
 
                         // Loop over the group member requirements that need workflows auto-initiated.
                         foreach ( GroupMemberRequirement groupMemberRequirement in groupMemberRequirements )
