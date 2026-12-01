@@ -4877,6 +4877,8 @@ namespace Rock.Rest.v2
         [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( ListItemBag ) )]
+        [ProducesResponse( HttpStatusCode.NotFound )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "F5BD307A-FC9B-4BC2-ABDA-F338D30264B3" )]
         public IActionResult EmailEditorGetGroup( [FromBody] EmailEditorGetGroupOptionsBag options )
         {
@@ -4890,16 +4892,21 @@ namespace Rock.Rest.v2
                 return Unauthorized();
             }
 
-            var group = GroupCache.Get( options.GroupGuid );
-            var groupBag = group?.ToListItemBag();
+            using ( var rockContext = new RockContext() )
+            {
+                var group = new GroupService( rockContext ).Get( options.GroupGuid );
 
-            if ( groupBag != null )
-            {
-                return Ok( groupBag );
-            }
-            else
-            {
-                return NotFound();
+                if ( group == null )
+                {
+                    return NotFound();
+                }
+
+                if ( !IsGroupAllowedForRsvp( group, GetPerson() ) )
+                {
+                    return Unauthorized();
+                }
+
+                return Ok( group.ToListItemBag() );
             }
         }
 
@@ -8283,7 +8290,7 @@ namespace Rock.Rest.v2
                 var definedType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.ICON_LIBRARIES );
                 var grant = SecurityGrant.FromToken( options.SecurityGrantToken );
 
-                if ( definedType == null || ( !definedType.IsAuthorized( Rock.Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) && grant?.IsAccessGranted( definedType, Security.Authorization.VIEW ) == false ) )
+                if ( definedType == null || ( !definedType.IsAuthorized( Rock.Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) && grant?.IsAccessGranted( definedType, Security.Authorization.VIEW ) != true ) )
                 {
                     return NotFound();
                 }
