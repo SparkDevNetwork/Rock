@@ -1350,7 +1350,7 @@ describe("private channels, for a Chat Administrator", () => {
 
         const gate = preview.get("[data-testid='admin-read-gate']");
         expect(gate.text()).toContain("Read elders as a Chat Administrator?");
-        expect(gate.text()).toContain("You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told.");
+        expect(gate.text()).toContain("You're not in this private channel. Your first read is recorded with your name and the time, and Chat Administrators and Rock administrators can see it. Its members aren't told.");
         expect(gate.get("[data-testid='admin-read']").text()).toBe("Read channel");
 
         const bar = preview.getComponent(JoinBar);
