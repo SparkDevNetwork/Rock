@@ -42,7 +42,7 @@ namespace Rock.Workflow.Action
     [KeyValueListField( "Parameters", "The parameters to send with request. <span class='tip tip-lava'></span>", false, "", "Parameters", "", order: 2, AllowLava = true )]
     [KeyValueListField( "Headers", "The key value pairs to add in the http header. <span class='tip tip-lava'></span>", false, "", "Headers", "", order: 3, AllowLava = true )]
     [TextField( "Basic Auth UserName", "The user name for basic http authentication.", false, "", "", 4 )]
-    [TextField( "Basic Auth Password", "The password for basic http authentication.", false, "", "", 5, isPassword: true )]
+    [EncryptedTextField( "Basic Auth Password", "The password for basic http authentication.", false, "", "", 5, IsPassword = true )]
     [EnumField( "Request Content Type", "", typeof( RequestContentType ), true, "0", order: 6 )]
     [EnumField( "Response Content Type", "", typeof( ResponseContentType ), true, "0", order: 7 )]
     [CodeEditorField( "Body", "The body to send with the request. <span class='tip tip-lava'></span>", Web.UI.Controls.CodeEditorMode.Lava, Web.UI.Controls.CodeEditorTheme.Rock, 200, false, "", "", 8 )]
@@ -99,7 +99,14 @@ namespace Rock.Workflow.Action
             }
 
             string basicAuthUserName = GetAttributeValue( action, BASIC_AUTH_USERNAME );
-            string basicAuthPassword = GetAttributeValue( action, BASIC_AUTH_PASSWORD );
+            string storedPassword = GetAttributeValue( action, BASIC_AUTH_PASSWORD );
+            string basicAuthPassword = Rock.Security.Encryption.DecryptString( storedPassword );
+
+            // DecryptString returns null when the stored password is not encrypted, so use it as is.
+            if ( basicAuthPassword == null )
+            {
+                basicAuthPassword = storedPassword;
+            }
 
 
             string body = GetAttributeValue( action, BODY ).ResolveMergeFields( mergeFields );
@@ -166,7 +173,7 @@ namespace Rock.Workflow.Action
                 var attribute = SetWorkflowAttributeValue( action, RESPONSE_ATTRIBUTE, responseString );
                 if ( attribute != null )
                 {
-                    action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, responseString ) );
+                    action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, responseString ) ) );
                 }
 
             }
