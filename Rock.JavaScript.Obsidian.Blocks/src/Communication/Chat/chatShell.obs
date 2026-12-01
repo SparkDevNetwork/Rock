@@ -684,6 +684,12 @@
     flex: 1;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: var(--chat-w-side) minmax(0, 1fr) 0px;
+    /*
+        Each pane is placed in its own column by name, never by the order the panes are drawn in:
+        the folded sidebar below is laid out off the grid, and placed by order the conversation
+        would then take the sidebar's closed column and the panel the conversation's.
+    */
+    grid-template-areas: "side main panel";
     min-height: 0;
     overflow: hidden;
     background: var(--chat-surface);
@@ -697,8 +703,10 @@
     }
 }
 
+/* Folded and laid out off the grid, it is still placed against its own closed column, at the frame's left edge. */
 .chat-frame-side {
     display: grid;
+    grid-area: side;
     grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
@@ -707,6 +715,7 @@
 .chat-frame-main {
     position: relative;
     display: flex;
+    grid-area: main;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -805,6 +814,7 @@
 }
 
 .chat-frame-panel {
+    grid-area: panel;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
