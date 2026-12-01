@@ -671,6 +671,13 @@
       }
     }
 
+    // Obsidian panels always render a .panel-header-actions container, even when no action buttons are visible. When it
+    // is empty, nothing else supplies the right-side spacing, so the labels would sit flush against the panel edge.
+    // Add spacing to match the title inset. :has() can't be nested inside another :has(), so it is applied to the header.
+    &:has(> .panel-header-actions):not(:has(> .panel-header-actions > *)) > .panel-labels {
+      margin-right:   var(--spacing-large);
+    }
+
     > .description {
       display:          block;
     }
