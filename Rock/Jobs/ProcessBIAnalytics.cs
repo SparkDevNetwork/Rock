@@ -86,14 +86,6 @@ namespace Rock.Jobs
         Order = 5 )]
 
     [BooleanField(
-        "Refresh Power BI Account Tokens",
-        Key = AttributeKey.RefreshPowerBIAccountTokens,
-        Description = "Refresh any Power BI Account Tokens to prevent them from expiring.",
-        DefaultBooleanValue = true,
-        Category = "",
-        Order = 6 )]
-
-    [BooleanField(
         "Process Giving Unit BI Analytics",
         Key = AttributeKey.ProcessGivingUnitBIAnalytics,
         Description = "Do the BI Analytics tasks related to Giving Units",
@@ -132,7 +124,6 @@ namespace Rock.Jobs
             public const string ProcessCampusBIAnalytics = "ProcessCampusBIAnalytics";
             public const string ProcessFinancialTransactionBIAnalytics = "ProcessFinancialTransactionBIAnalytics";
             public const string ProcessAttendanceBIAnalytics = "ProcessAttendanceBIAnalytics";
-            public const string RefreshPowerBIAccountTokens = "RefreshPowerBIAccountTokens";
             public const string CommandTimeout = "CommandTimeout";
             public const string SaveSQLForDebug = "SaveSQLForDebug";
             public const string ProcessGivingUnitBIAnalytics = "ProcessGivingUnitBIAnalytics";
@@ -269,28 +260,6 @@ namespace Rock.Jobs
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( ex, context2 );
                     throw;
-                }
-            }
-
-            // "Refresh Power BI Account Tokens"
-            if ( GetAttributeValue( AttributeKey.RefreshPowerBIAccountTokens ).AsBoolean() )
-            {
-                var powerBiAccountsDefinedType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.POWERBI_ACCOUNTS.AsGuid() );
-                if ( powerBiAccountsDefinedType?.DefinedValues?.Any() == true )
-                {
-                    foreach ( var powerBiAccount in powerBiAccountsDefinedType.DefinedValues )
-                    {
-                        string message;
-                        var token = PowerBiUtilities.GetAccessToken( powerBiAccount.Guid, out message );
-                        if ( token.IsNullOrWhiteSpace() )
-                        {
-                            results.AppendLine( $"Unable to refresh Power BI Access token for {powerBiAccount.Value}: {message}." );
-                        }
-                        else
-                        {
-                            results.AppendLine( $"Refreshed Power BI Access token for {powerBiAccount.Value}." );
-                        }
-                    }
                 }
             }
 

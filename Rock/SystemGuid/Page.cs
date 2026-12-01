@@ -1610,6 +1610,8 @@ namespace Rock.SystemGuid
         /// <summary>
         /// The PowerBI Account Registration Page
         /// </summary>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Power BI support has been removed from Rock." )]
         public const string POWERBI_ACCOUNT_REGISTRATION = "BB65848A-3EBD-D181-4150-956A39FFE57E";
 
         /// <summary>

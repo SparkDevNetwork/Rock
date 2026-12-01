@@ -351,6 +351,8 @@ namespace Rock.SystemGuid
         /// <summary>
         /// The PowerBI Accounts Defined Type guid
         /// </summary>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Power BI support has been removed from Rock." )]
         public const string POWERBI_ACCOUNTS = "497DE3E6-66BD-D4A1-4A41-78A2FED2D0DF";
 
         /// <summary>

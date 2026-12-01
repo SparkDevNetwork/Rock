@@ -105,6 +105,8 @@ namespace Rock.SystemGuid
         /// <summary>
         /// The PowerBI Account Registration Block Type Guid
         /// </summary>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Power BI support has been removed from Rock." )]
         public const string POWERBI_ACCOUNT_REGISTRATION = "EA20D87E-ED46-3DAA-4C4D-4156C399B1C2";
 
         #region Event Block Types
