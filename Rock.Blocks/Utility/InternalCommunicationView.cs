@@ -28,6 +28,7 @@ using Rock.Data;
 using Rock.Enums.Cms;
 using Rock.Lava;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Utility.InternalCommunicationView;
 using Rock.Web.Cache;
@@ -369,6 +370,35 @@ namespace Rock.Blocks.Utility
                     RockCache.AddOrUpdate( GetCacheKey(), string.Empty, cachedData.ToJson(), expiration, cacheTags );
                 }
             }
+
+            /*
+                12/1/26 - MSE
+
+                The item and metrics come from block settings and a cache shared by every viewer,
+                so check VIEW for the current person after the cache read. The item is reloaded
+                because the cached copy has no ContentChannel, which would skip the channel's rules.
+
+                Reason: Only show a communication and metrics the person is allowed to view.
+            */
+            var currentPerson = RequestContext.CurrentPerson;
+            var authorizedItem = new ContentChannelItemService( RockContext ).Get( contentChannelItem.Id );
+            if ( authorizedItem == null || !authorizedItem.IsAuthorized( Authorization.VIEW, currentPerson ) )
+            {
+                // Keep the paging controls so the person can move past this item to ones they may view.
+                return new InternalCommunicationViewContentBag
+                {
+                    Message = "It appears that there are no active communications to display for this content channel.",
+                    MessageType = MessageType.Info,
+                    ShowPrevious = showPrevious,
+                    ShowNext = currentPage > 0,
+                    PageIndex = currentPage
+                };
+            }
+
+            var metricAuthService = new MetricService( RockContext );
+            metrics = metrics?
+                .Where( m => m != null && metricAuthService.Get( m.Id )?.IsAuthorized( Authorization.VIEW, currentPerson ) == true )
+                .ToList();
 
             var mergeFields = RequestContext.GetCommonMergeFields();
             mergeFields["Item"] = contentChannelItem;

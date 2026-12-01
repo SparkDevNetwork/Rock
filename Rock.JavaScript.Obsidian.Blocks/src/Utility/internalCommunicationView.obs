@@ -10,26 +10,24 @@
                 <span v-html="content.message"></span>
             </NotificationBox>
 
-            <template v-else>
-                <div v-html="content?.bodyHtml"></div>
+            <div v-else v-html="content?.bodyHtml"></div>
 
-                <div class="actions">
-                    <button v-if="content?.showPrevious"
-                            type="button"
-                            class="btn btn-xs btn-default"
-                            :disabled="isLoading"
-                            @click="onPreviousClick">
-                        <i class="ti ti-chevron-left"></i> Prev
-                    </button>
-                    <button v-if="content?.showNext"
-                            type="button"
-                            class="btn btn-xs btn-default pull-right"
-                            :disabled="isLoading"
-                            @click="onNextClick">
-                        Next <i class="ti ti-chevron-right"></i>
-                    </button>
-                </div>
-            </template>
+            <div v-if="!content?.message || content.showPrevious || content.showNext" class="actions">
+                <button v-if="content?.showPrevious"
+                        type="button"
+                        class="btn btn-xs btn-default"
+                        :disabled="isLoading"
+                        @click="onPreviousClick">
+                    <i class="ti ti-chevron-left"></i> Prev
+                </button>
+                <button v-if="content?.showNext"
+                        type="button"
+                        class="btn btn-xs btn-default pull-right"
+                        :disabled="isLoading"
+                        @click="onNextClick">
+                    Next <i class="ti ti-chevron-right"></i>
+                </button>
+            </div>
 
         </div>
     </div>
