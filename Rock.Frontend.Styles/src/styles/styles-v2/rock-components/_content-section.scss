@@ -394,6 +394,45 @@
     width: 100%;
 }
 
+/*
+    12/1/26 - CLAUDE
+
+    Content sections laid out side by side (for example a main column and a
+    right rail in a detail block) used Bootstrap columns, which have no gap
+    once they wrap. This is the horizontal counterpart of .contentsection-list:
+    sections stack with the large gap below the medium breakpoint, and sit in
+    columns at or above it. The breakpoint matches Bootstrap's col-md-*.
+
+    Reason: Keep 24px between side by side content sections when they stack.
+*/
+.contentsection-columns {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-large);
+    width: 100%;
+
+    @media (min-width: $screen-medium) {
+        flex-direction: row;
+        align-items: flex-start;
+    }
+}
+
+.contentsection-column {
+    min-width: 0;
+    width: 100%;
+
+    @media (min-width: $screen-medium) {
+        flex: 1 1 0;
+        width: auto;
+    }
+}
+
+.contentsection-column-wide {
+    @media (min-width: $screen-medium) {
+        flex-grow: 2;
+    }
+}
+
 .contentsection-container.contentsection-nav-left {
     flex-direction: row-reverse;
 }
