@@ -15,7 +15,9 @@
 // </copyright>
 //
 using System;
+using System.Reflection;
 using System.Web.Http;
+using System.Web.Http.Controllers;
 
 using Rock.Configuration;
 using Rock.Data;
@@ -23,6 +25,7 @@ using Rock.Model;
 using Rock.Pbx;
 using Rock.Rest.Filters;
 using Rock.Security;
+using Rock.Web.Cache;
 
 namespace Rock.Rest.Controllers
 {
@@ -62,6 +65,14 @@ namespace Rock.Rest.Controllers
             {
                 response.Success = false;
                 response.Message = "An active PBX component supporting call origination is secured to allow access.";
+                return response;
+            }
+
+            // A typed source number can't be tied to the caller, so other callers use the person version.
+            if ( !CanAdministrateAction( currentPerson ) )
+            {
+                response.Success = false;
+                response.Message = "You are not allowed to place a call from that number.";
                 return response;
             }
 
@@ -106,14 +117,57 @@ namespace Rock.Rest.Controllers
                 return response;
             }
 
+            if ( sourcePersonGuid != currentPerson.Guid && !CanAdministrateAction( currentPerson ) )
+            {
+                response.Success = false;
+                response.Message = "You are not allowed to place a call for another person.";
+                return response;
+            }
+
             // get the source person object ( the source could be different from the current person)
             var sourcePerson = new PersonService( RockApp.Current.CreateRockContext() ).Get( sourcePersonGuid );
+
+            if ( sourcePerson == null )
+            {
+                response.Success = false;
+                response.Message = "The source person was not found.";
+                return response;
+            }
 
             string message = null;
             response.Success = pbxComponent.Originate( sourcePerson, destinationPhone, callerId, out message );
             response.Message = message;
 
             return response;
+        }
+
+        /// <summary>
+        /// Determines whether the person may administrate the REST action being executed.
+        /// </summary>
+        /// <param name="person">The person making the request, including one identified by an API key.</param>
+        /// <returns><c>true</c> if the person has ADMINISTRATE on the REST action; otherwise, <c>false</c>.</returns>
+        private bool CanAdministrateAction( Person person )
+        {
+            /*
+                12/01/26 - JMH
+
+                IsCurrentPersonAuthorized reads the person from the request context, which is empty
+                for a caller that signs in with an API key. Checking the person this controller
+                already resolved keeps API key integrations with ADMINISTRATE working.
+
+                Reason: Allow API key callers with ADMINISTRATE to place calls for other people.
+            */
+            if ( ActionContext.ActionDescriptor is ReflectedHttpActionDescriptor actionDescriptor )
+            {
+                var restGuid = actionDescriptor.MethodInfo.GetCustomAttribute<Rock.SystemGuid.RestActionGuidAttribute>()?.Guid;
+
+                if ( restGuid.HasValue )
+                {
+                    return RestActionCache.Get( restGuid.Value )?.IsAuthorized( Authorization.ADMINISTRATE, person ) ?? false;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
