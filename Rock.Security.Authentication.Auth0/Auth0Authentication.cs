@@ -571,7 +571,7 @@ namespace Rock.Security.Authentication.Auth0
             var audience = $"https://{authDomain}/userinfo";
             var clientId = this.GetAttributeValue( AttributeKey.ClientID );
 
-            var authorizeUrl = $"https://{requestDomain}/authorize?response_type=code&scope={scope}&audience={audience}&client_id={clientId}&redirect_uri={externalProviderReturnUrl}&state={successfulAuthenticationRedirectUrl}";
+            var authorizeUrl = $"https://{requestDomain}/authorize?response_type=code&scope={scope}&audience={audience}&client_id={clientId}&redirect_uri={externalProviderReturnUrl}&state={HttpUtility.UrlEncode( successfulAuthenticationRedirectUrl )}";
 
             return new Uri( authorizeUrl );
         }
