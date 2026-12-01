@@ -915,6 +915,20 @@ describe("the compact header", () => {
         resize(frame, 1400);
         expect(frame.isCompact.value).toBe(false);
     });
+
+    // A phone's header leads with Back and holds its panels in More whatever a sheet sets the
+    // panel and the conversation's least widths to, so a phone is compact by rule, not by sums.
+    test("is compact on a phone even when the sheet's panel and least widths add up to less than a phone's", () => {
+        mounted = mountFrame();
+        const { frame, wrapper } = mounted;
+        const root = wrapper.element as HTMLElement;
+        root.style.setProperty("--chat-w-panel", "100px");
+        root.style.setProperty("--chat-w-main-min", "100px");
+
+        resize(frame, 390);
+        expect(frame.isPhone.value).toBe(true);
+        expect(frame.isCompact.value).toBe(true);
+    });
 });
 
 // In a window too narrow for the sidebar, the conversation and a panel side by side (narrower
