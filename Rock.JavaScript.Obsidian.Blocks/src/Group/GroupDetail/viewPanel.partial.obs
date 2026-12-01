@@ -9,8 +9,8 @@
                          alertType="warning"
                          v-html="roleLimitWarningMessage" />
 
-        <div class="row">
-            <div :class="isRightRailVisible ? 'col-md-8' : 'col-md-12'">
+        <div class="contentsection-columns">
+            <div :class="isRightRailVisible ? 'contentsection-column contentsection-column-wide' : 'contentsection-column'">
                 <ContentSection title="Overview" icon="ti ti-list-details" :disableCollapse="true">
                     <img v-if="modelValue?.photoUrl"
                          class="detail-photo"
@@ -128,8 +128,8 @@
                 </ContentSection>
             </div>
 
-            <div v-if="isRightRailVisible" class="col-md-4">
-                <div class="d-flex flex-column" style="gap: 30px;">
+            <div v-if="isRightRailVisible" class="contentsection-column">
+                <div class="contentsection-list">
                     <ContentSection v-if="hasGroupTools"
                                     title="Group Tools"
                                     icon="ti ti-tool"
