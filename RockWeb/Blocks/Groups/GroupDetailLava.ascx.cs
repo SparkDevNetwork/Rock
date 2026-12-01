@@ -688,7 +688,7 @@ namespace RockWeb.Blocks.Groups
                     nbGroupMemberErrorMessage.Title = "Person Already In Group";
                     nbGroupMemberErrorMessage.Text = string.Format(
                         "{0} already belongs to the {1} role for this {2}, and cannot be added again with the same role.",
-                        person.FullName,
+                        person.FullName.EncodeHtml(),
                         ddlGroupRole.SelectedItem.Text,
                         role.GroupType.GroupTerm,
                         RockPage.PageId,
@@ -1495,7 +1495,7 @@ namespace RockWeb.Blocks.Groups
                 // persist the group member id for use in partial postbacks
                 this.CurrentGroupMemberId = groupMember.Id;
 
-                lConfirmDeleteMsg.Text = string.Format( "Are you sure you want to delete (remove) {0} from {1}?", groupMember.Person.FullName, groupMember.Group.Name );
+                lConfirmDeleteMsg.Text = string.Format( "Are you sure you want to delete (remove) {0} from {1}?", groupMember.Person.FullName.EncodeHtml(), groupMember.Group.Name.EncodeHtml() );
 
                 mdConfirmDelete.Show();
                 //mdConfirmDelete.Header.Visible = false;
