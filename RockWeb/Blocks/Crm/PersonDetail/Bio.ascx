@@ -1,4 +1,5 @@
 ﻿<%@ Control Language="C#" AutoEventWireup="true" CodeFile="Bio.ascx.cs" Inherits="RockWeb.Blocks.Crm.PersonDetail.Bio" %>
+<%@ Import Namespace="Rock" %>
 
 <asp:UpdatePanel ID="pnlContent" runat="server">
     <ContentTemplate>
@@ -86,7 +87,7 @@
                         <div class="d-flex flex-wrap justify-content-center">
                 </HeaderTemplate>
                 <ItemTemplate>
-                    <a href='<%# Eval("url") %>' class='text-link p-2' target="_blank" rel="noopener noreferrer">
+                    <a href='<%# ( Eval( "url" ) as string ).EncodeHtml() %>' class='text-link p-2' target="_blank" rel="noopener noreferrer">
                         <i class='<%# Eval("icon") %>'></i>
                     </a>
                 </ItemTemplate>

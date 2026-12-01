@@ -1,4 +1,5 @@
 ﻿<%@ Control Language="C#" AutoEventWireup="true" CodeFile="BioV1.ascx.cs" Inherits="RockWeb.Blocks.Crm.PersonDetail.Bio" %>
+<%@ Import Namespace="Rock" %>
 
 <Rock:NotificationBox ID="nbInvalidPerson" runat="server" NotificationBoxType="Warning" Title="Person Not Found" Text="The requested person profile does not exist." Visible="false" />
 <asp:UpdatePanel ID="pnlContent" runat="server">
@@ -40,7 +41,7 @@
                     <div class="social-icons margin-t-sm">
                         <asp:Repeater ID="rptSocial" runat="server">
                             <ItemTemplate>
-                                <a href='<%# Eval("url") %>' class='btn btn-<%# Eval("name").ToString().ToLower() %> btn-sm btn-square' <%# !string.IsNullOrEmpty( Eval("color").ToString())? "style='background-color:"+Eval("color").ToString()+"'":"" %> target="_blank" rel="noopener noreferrer"><i class='<%# Eval("icon") %>'></i></a>
+                                <a href='<%# ( Eval( "url" ) as string ).EncodeHtml() %>' class='btn btn-<%# Eval("name").ToString().ToLower() %> btn-sm btn-square' <%# !string.IsNullOrEmpty( Eval("color").ToString())? "style='background-color:"+Eval("color").ToString()+"'":"" %> target="_blank" rel="noopener noreferrer"><i class='<%# Eval("icon") %>'></i></a>
                             </ItemTemplate>
                         </asp:Repeater>
                     </div>
