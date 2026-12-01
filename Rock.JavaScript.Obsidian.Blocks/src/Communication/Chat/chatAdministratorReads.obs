@@ -4,38 +4,45 @@
         {{ config.errorMessage }}
     </NotificationBox>
 
-    <Grid v-else
-          :definition="config.gridDefinition ?? undefined"
-          :data="gridDataSource"
-          keyField="key"
-          itemTerm="Read"
-          title="Chat Administrator Reads"
-          stickyHeader
-          gridSettings
-          :gridSettingsActive="hasSettingsFilters"
-          @gridSettingsClick="onGridSettingsClick">
+    <template v-else>
+        <!-- A list cut at the cap would otherwise read as the whole audit. -->
+        <NotificationBox v-if="isCapped" alertType="info">
+            The list shows the newest {{ maximumReadsText }} reads in this range, so any older ones are not listed.
+            Narrow the date range, or filter by person or channel, to see them.
+        </NotificationBox>
 
-        <PersonColumn name="person"
-                      title="Person"
-                      field="person"
-                      :filter="pickExistingValueFilter"
-                      visiblePriority="xs"
-                      showAsLink />
+        <Grid :definition="config.gridDefinition ?? undefined"
+              :data="gridDataSource"
+              keyField="key"
+              itemTerm="Read"
+              title="Chat Administrator Reads"
+              stickyHeader
+              gridSettings
+              :gridSettingsActive="hasSettingsFilters"
+              @gridSettingsClick="onGridSettingsClick">
 
-        <TextColumn name="channel"
-                    title="Channel"
-                    field="channel"
-                    :filter="textValueFilter"
-                    visiblePriority="xs" />
+            <PersonColumn name="person"
+                          title="Person"
+                          field="person"
+                          :filter="pickExistingValueFilter"
+                          visiblePriority="xs"
+                          showAsLink />
 
-        <DateTimeColumn name="readAt"
-                        title="Read"
-                        field="readAt"
-                        :filter="dateValueFilter"
-                        headerClass="text-right"
-                        itemClass="justify-content-end text-right"
+            <TextColumn name="channel"
+                        title="Channel"
+                        field="channel"
+                        :filter="textValueFilter"
                         visiblePriority="xs" />
-    </Grid>
+
+            <DateTimeColumn name="readAt"
+                            title="Read"
+                            field="readAt"
+                            :filter="dateValueFilter"
+                            headerClass="text-right"
+                            itemClass="justify-content-end text-right"
+                            visiblePriority="xs" />
+        </Grid>
+    </template>
 
     <GridSettingsModal v-model="gridSettings"
                        v-model:visible="isGridSettingsVisible"
@@ -64,6 +71,9 @@
     const gridDataSource = ref<Promise<GridDataBag>>();
     let gridData: GridDataBag | undefined;
 
+    /** Whether the last load stopped at the most reads the list shows. */
+    const isCapped = ref(false);
+
     const isGridSettingsVisible = ref(false);
     const gridSettings = ref<GridSettingsOptions>({
         person: parseListItem(preferences.getValue(PreferenceKey.FilterPerson)),
@@ -75,8 +85,13 @@
 
     // #region Computed Values
 
-    /** Whether the settings narrow the list past its default range. */
+    /**
+     * Whether the settings gear shows filters in use. The date range always holds a value, so it
+     * always does, as Audit List's gear does.
+     */
     const hasSettingsFilters = computed((): boolean => !!gridSettings.value.person || !!gridSettings.value.channel || !!gridSettings.value.readDateRange);
+
+    const maximumReadsText = computed((): string => (config.options?.maximumReads ?? 0).toLocaleString());
 
     // #endregion Computed Values
 
@@ -103,9 +118,12 @@
      * rows: an empty grid would read as an audit with nothing in it.
      */
     async function loadGridData(): Promise<GridDataBag> {
+        isCapped.value = false;
         const result = await invokeBlockAction<GridDataBag>("GetGridData");
 
         if (result.isSuccess && result.data) {
+            const maximumReads = config.options?.maximumReads ?? 0;
+            isCapped.value = maximumReads > 0 && (result.data.rows?.length ?? 0) >= maximumReads;
             gridData = reactive(result.data);
             return gridData;
         }

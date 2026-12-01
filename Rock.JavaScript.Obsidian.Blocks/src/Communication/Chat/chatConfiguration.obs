@@ -136,14 +136,15 @@
                 <ChatSyncNowButton class="chat-configuration-sync-now"
                                    :disabled="hasUnsavedEdits || isSaving"
                                    :disabledReason="hasUnsavedEdits ? 'Save your changes first. Sync Now sends what is saved.' : ''" />
-            </div>
 
-            <div v-if="config.administratorReadsUrl" class="chat-configuration-administrator-reads">
-                <h5>Chat Administrator Reads</h5>
-                <p class="text-muted">
-                    Each time a Chat Administrator opened a private channel they were not in.
-                </p>
-                <a :href="config.administratorReadsUrl">View Chat Administrator Reads</a>
+                <!-- Inside the platform's well, so the panel ends in one box rather than a loose line under it. -->
+                <div v-if="config.administratorReadsUrl" class="chat-configuration-administrator-reads mt-3">
+                    <h5>Chat Administrator Reads</h5>
+                    <p class="text-muted">
+                        Each time a Chat Administrator opened a private channel they were not in.
+                    </p>
+                    <a :href="config.administratorReadsUrl">View Chat Administrator Reads</a>
+                </div>
             </div>
         </template>
     </Panel>
