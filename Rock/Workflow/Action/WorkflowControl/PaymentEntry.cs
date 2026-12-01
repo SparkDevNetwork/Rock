@@ -557,7 +557,19 @@ namespace Rock.Workflow.Action
 
             var savedAccountClientService = new FinancialPersonSavedAccountClientService( rockContext, person );
 
-            var accountOptions = new SavedFinancialAccountOptions
+            return savedAccountClientService.GetSavedFinancialAccountsForPersonAsAccountListItems( person.Id, GetSavedAccountOptions( configuration ) );
+        }
+
+        /// <summary>
+        /// Gets the options that limit saved accounts to the ones valid for
+        /// the current configuration: the action's gateway and the allowed
+        /// currency types.
+        /// </summary>
+        /// <param name="configuration">The workflow action configuration.</param>
+        /// <returns>The <see cref="SavedFinancialAccountOptions"/> that filter the saved accounts.</returns>
+        private static SavedFinancialAccountOptions GetSavedAccountOptions( PaymentConfiguration configuration )
+        {
+            return new SavedFinancialAccountOptions
             {
                 FinancialGatewayGuids = new List<Guid>
                 {
@@ -565,8 +577,6 @@ namespace Rock.Workflow.Action
                 },
                 CurrencyTypeGuids = GetSavedAccountAllowedCurrencyTypes( configuration )
             };
-
-            return savedAccountClientService.GetSavedFinancialAccountsForPersonAsAccountListItems( person.Id, accountOptions );
         }
 
         /// <summary>
@@ -716,10 +726,24 @@ namespace Rock.Workflow.Action
             // token when using a new payment method.
             if ( paymentData.SavedAccountGuid.HasValue && configuration.EnabledSavedAccounts )
             {
+                /*
+                    12/01/26 - MSE
+
+                    The accepted saved account must be one the form offers:
+                    the same person, the action's gateway, one of the allowed
+                    payment types when any are configured, and not a system
+                    account. This uses the same filter as GetSavedAccounts so
+                    the accepted list matches the offered one.
+
+                    Reason: The posted saved account decides what gets charged.
+                */
+                var queryOptions = GetSavedAccountOptions( configuration ).ToQueryOptions();
+                queryOptions.PersonIds = new List<int> { configuration.AuthorizedPersonAlias.PersonId };
+
+                var savedAccountGuid = paymentData.SavedAccountGuid.Value;
                 var savedAccount = new FinancialPersonSavedAccountService( rockContext )
-                    .Queryable()
-                    .Where( a => a.Guid == paymentData.SavedAccountGuid.Value
-                        && a.PersonAlias.PersonId == configuration.AuthorizedPersonAlias.PersonId )
+                    .GetFinancialPersonSavedAccountsQuery( queryOptions )
+                    .Where( a => a.Guid == savedAccountGuid )
                     .AsNoTracking()
                     .FirstOrDefault();
 
