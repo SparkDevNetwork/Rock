@@ -15,6 +15,7 @@
 // </copyright>
 //
 
+using System;
 using System.ComponentModel;
 using System.Linq;
 
@@ -22,6 +23,7 @@ using Rock;
 using Rock.Attribute;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Tv.RemoteAuthentication;
+using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
 namespace Rock.Blocks.Tv
@@ -135,14 +137,37 @@ namespace Rock.Blocks.Tv
             options.HeaderHtml = GetAttributeValue( AttributeKey.HeaderContent ).ResolveMergeFields( mergeFields );
             options.FooterHtml = GetAttributeValue( AttributeKey.FooterContent ).ResolveMergeFields( mergeFields );
 
-            var authCode = PageParameter( PageParameterKey.AuthCode );
+            /*
+                12/1/26 - MSE
+
+                An AuthCode page parameter only prefills the code and shows which TV app asked and
+                when. Nothing is written here: the person must click Confirm, and the Authenticate
+                action requires the confirmation token issued below to this person for this request.
+
+                Reason: Opening a link must not approve a TV sign-in.
+            */
+            int? pendingSessionId = null;
+            var authCode = PageParameter( PageParameterKey.AuthCode )?.Trim().ToUpperInvariant();
+
             if ( authCode.IsNotNullOrWhiteSpace() )
             {
-                var result = AttemptAuthentication( authCode );
-                options.IsSuccess = result.IsSuccess;
-                options.SuccessHtml = result.SuccessHtml;
-                options.ErrorMessage = result.ErrorMessage;
+                options.PrefilledCode = authCode;
+
+                var authSession = FindPendingSession( authCode, out var errorMessage );
+
+                if ( authSession == null )
+                {
+                    options.ErrorMessage = errorMessage;
+                }
+                else
+                {
+                    pendingSessionId = authSession.Id;
+                    options.RequestingApplicationName = SiteCache.Get( authSession.SiteId ?? 0 )?.Name ?? "your TV application";
+                    options.RequestedDateTime = authSession.SessionStartDateTime;
+                }
             }
+
+            options.ConfirmationToken = CreateConfirmationToken( pendingSessionId );
 
             return options;
         }
@@ -152,34 +177,46 @@ namespace Rock.Blocks.Tv
         /// session for the supplied security code.
         /// </summary>
         /// <param name="authCode">The security code entered by the person or supplied via page parameter.</param>
+        /// <param name="confirmationToken">The confirmation token issued to the person when the page loaded.</param>
         /// <returns>A bag describing success or failure of the attempt.</returns>
         [BlockAction]
-        public BlockActionResult Authenticate( string authCode )
+        public BlockActionResult Authenticate( string authCode, string confirmationToken = null )
         {
             if ( RequestContext.CurrentPerson == null )
             {
                 return ActionUnauthorized( "This page requires that a person be authenticated to use." );
             }
 
-            var result = AttemptAuthentication( authCode );
+            if ( RequestContext.HttpMethod != "POST" )
+            {
+                return ActionBadRequest( "This action must be submitted from the page." );
+            }
+
+            var token = TryDecryptConfirmationToken( confirmationToken );
+
+            if ( token == null )
+            {
+                return ActionBadRequest( "This page has expired. Please reload the page and try again." );
+            }
+
+            var result = AttemptAuthentication( authCode, token.RemoteAuthenticationSessionId );
             return ActionOk( result );
         }
 
         /// <summary>
-        /// Attempts to match and complete a remote authentication session for the
-        /// current person using the given security code.
+        /// Finds the pending remote authentication session for the code. This does not
+        /// make any changes to the session.
         /// </summary>
-        /// <param name="authCode">The security code to validate.</param>
-        /// <returns>The authentication result bag.</returns>
-        private RemoteAuthenticationAuthenticateResultBag AttemptAuthentication( string authCode )
+        /// <param name="authCode">The security code to look up.</param>
+        /// <param name="errorMessage">The message to display if no valid session was found.</param>
+        /// <returns>The pending session or <c>null</c> if the code is not valid or has expired.</returns>
+        private RemoteAuthenticationSession FindPendingSession( string authCode, out string errorMessage )
         {
-            var result = new RemoteAuthenticationAuthenticateResultBag();
-
             var normalizedCode = authCode?.Trim().ToUpperInvariant() ?? string.Empty;
             if ( normalizedCode.IsNullOrWhiteSpace() )
             {
-                result.ErrorMessage = "The code provided is not valid. Please confirm that you have correctly entered the code.";
-                return result;
+                errorMessage = "The code provided is not valid. Please confirm that you have correctly entered the code.";
+                return null;
             }
 
             var codeExpirationDuration = GetAttributeValue( AttributeKey.CodeExpirationDuration ).AsInteger();
@@ -202,13 +239,42 @@ namespace Rock.Blocks.Tv
 
             if ( authSession == null )
             {
-                result.ErrorMessage = "The code provided is not valid. Please confirm that you have correctly entered the code.";
-                return result;
+                errorMessage = "The code provided is not valid. Please confirm that you have correctly entered the code.";
+                return null;
             }
 
             if ( authSession.SessionStartDateTime < codeExpirationDateTime )
             {
-                result.ErrorMessage = "The code you provided has expired. Please create a new code and try again.";
+                errorMessage = "The code you provided has expired. Please create a new code and try again.";
+                return null;
+            }
+
+            errorMessage = null;
+            return authSession;
+        }
+
+        /// <summary>
+        /// Attempts to match and complete a remote authentication session for the
+        /// current person using the given security code.
+        /// </summary>
+        /// <param name="authCode">The security code to validate.</param>
+        /// <param name="expectedSessionId">The identifier of the session that was shown to the person when the page loaded, if any.</param>
+        /// <returns>The authentication result bag.</returns>
+        private RemoteAuthenticationAuthenticateResultBag AttemptAuthentication( string authCode, int? expectedSessionId )
+        {
+            var result = new RemoteAuthenticationAuthenticateResultBag();
+
+            var authSession = FindPendingSession( authCode, out var errorMessage );
+
+            if ( authSession == null )
+            {
+                result.ErrorMessage = errorMessage;
+                return result;
+            }
+
+            if ( expectedSessionId.HasValue && authSession.Id != expectedSessionId.Value )
+            {
+                result.ErrorMessage = "This code does not match the sign-in request shown on this page. Please reload the page and try again.";
                 return result;
             }
 
@@ -243,6 +309,84 @@ namespace Rock.Blocks.Tv
             return GetAttributeValue( AttributeKey.Site ).AsIntegerOrNull();
         }
 
+        /// <summary>
+        /// Creates the encrypted confirmation token that must be sent back
+        /// with the request to authenticate a session.
+        /// </summary>
+        /// <param name="pendingSessionId">The identifier of the session shown to the person, if any.</param>
+        /// <returns>The encrypted token.</returns>
+        private string CreateConfirmationToken( int? pendingSessionId )
+        {
+            var payload = new ConfirmationTokenPayload
+            {
+                BlockId = BlockCache.Id,
+                PersonAliasId = RequestContext.CurrentPerson.PrimaryAliasId.Value,
+                RemoteAuthenticationSessionId = pendingSessionId,
+                ExpiresAt = RockDateTime.Now.Add( ConfirmationTokenLifetime )
+            };
+
+            return Rock.Security.Encryption.EncryptString( payload.ToJson() );
+        }
+
+        /// <summary>
+        /// Decrypts and validates the confirmation token. The token must have been
+        /// issued by this block to the current person and must not have expired.
+        /// </summary>
+        /// <param name="token">The encrypted token.</param>
+        /// <returns>The token payload or <c>null</c> if the token is not valid.</returns>
+        private ConfirmationTokenPayload TryDecryptConfirmationToken( string token )
+        {
+            if ( token.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            ConfirmationTokenPayload payload;
+
+            try
+            {
+                payload = Rock.Security.Encryption.DecryptString( token ).FromJsonOrNull<ConfirmationTokenPayload>();
+            }
+            catch
+            {
+                // A token that cannot be decrypted or parsed was not issued by this block, so treat it as invalid.
+                return null;
+            }
+
+            if ( payload == null
+                || payload.BlockId != BlockCache.Id
+                || payload.PersonAliasId != RequestContext.CurrentPerson?.PrimaryAliasId
+                || payload.ExpiresAt < RockDateTime.Now )
+            {
+                return null;
+            }
+
+            return payload;
+        }
+
         #endregion Methods
+
+        #region Support Classes
+
+        /// <summary>
+        /// How long a confirmation token is valid after the page is loaded.
+        /// </summary>
+        private static readonly TimeSpan ConfirmationTokenLifetime = TimeSpan.FromMinutes( 30 );
+
+        /// <summary>
+        /// The data stored in the encrypted confirmation token.
+        /// </summary>
+        private class ConfirmationTokenPayload
+        {
+            public int BlockId { get; set; }
+
+            public int PersonAliasId { get; set; }
+
+            public int? RemoteAuthenticationSessionId { get; set; }
+
+            public DateTime ExpiresAt { get; set; }
+        }
+
+        #endregion Support Classes
     }
 }
