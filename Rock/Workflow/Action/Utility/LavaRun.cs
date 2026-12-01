@@ -69,7 +69,7 @@ namespace Rock.Workflow.Action
             {
                 string value = GetAttributeValue( action, "Value" ).ResolveMergeFields( GetMergeFields( action ), GetAttributeValue( action, "EnabledLavaCommands" ) ).Trim();
                 SetWorkflowAttributeValue( action, attribute.Guid, value );
-                action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, value ) );
+                action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, value ) ) );
             }
 
             return true;
