@@ -930,6 +930,20 @@ describe("the search", () => {
         expect(w.find("[data-testid='sidebar-browse']").exists()).toBe(true);
     });
 
+    // The sidebar's field finds rooms only. Messages are searched from the header's Search, in the
+    // open conversation, and from Activity's field, across every conversation.
+    test("offers no message search for its words: no row under the rooms, and Enter asks for none", async () => {
+        const w = mountSidebar();
+        const field = w.get("[data-testid='sidebar-search']");
+
+        await field.setValue("hike");
+        await field.trigger("keydown", { key: "Enter" });
+
+        expect(w.find("[data-testid='sidebar-search-messages']").exists()).toBe(false);
+        expect(w.findAll("button.chat-row").some(row => row.text().includes("Search messages"))).toBe(false);
+        expect(w.emitted("searchMessages")).toBeUndefined();
+    });
+
     test("ends the list with a way to search messages for the words, while there are words", async () => {
         const w = mountSidebar();
         expect(w.find("[data-testid='sidebar-search-messages']").exists()).toBe(false);
