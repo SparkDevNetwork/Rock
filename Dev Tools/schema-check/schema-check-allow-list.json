@@ -1,12 +1,6 @@
 {
   "Entries": [
     {
-      "Check": "mapping",
-      "Code": "LengthMismatch",
-      "Object": "dbo.PhoneNumber.NumberReversed",
-      "Reason": "Computed column ([DatabaseGenerated( Computed )]) that EF only reads; the model leaves the length unset, so EF maps nvarchar(max)."
-    },
-    {
       "Check": "names",
       "Code": "IndexName",
       "Object": "dbo.CommunicationRecipient/IX_CommunicationId",
