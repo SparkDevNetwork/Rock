@@ -888,6 +888,35 @@ describe("Search", () => {
     });
 });
 
+// The header's full row needs the conversation's least width, which a block keeps beside a panel
+// only from the panel's and that width together; narrower, a tablet's or a phone's, it is compact.
+describe("the compact header", () => {
+    test("is compact below a panel and the conversation's least width together, a phone included, and full from there", () => {
+        mounted = mountFrame();
+        const { frame } = mounted;
+
+        resize(frame, 872);
+        expect(frame.isCompact.value).toBe(false);
+        expect(frame.isPhone.value).toBe(false);
+
+        resize(frame, 871);
+        expect(frame.isCompact.value).toBe(true);
+        expect(frame.isPhone.value).toBe(false);
+
+        // a tablet held upright, inside a Rock page's own rail
+        resize(frame, 680);
+        expect(frame.isCompact.value).toBe(true);
+        expect(frame.isPhone.value).toBe(false);
+
+        resize(frame, 390);
+        expect(frame.isCompact.value).toBe(true);
+        expect(frame.isPhone.value).toBe(true);
+
+        resize(frame, 1400);
+        expect(frame.isCompact.value).toBe(false);
+    });
+});
+
 // In a window too narrow for the sidebar, the conversation and a panel side by side (narrower
 // than the sidebar, the panel and the conversation's least width, as the sheet names them), an
 // open panel folds the sidebar away; closing the panel brings it back. While folded, the header's

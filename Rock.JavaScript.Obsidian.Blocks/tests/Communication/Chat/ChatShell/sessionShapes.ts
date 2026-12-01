@@ -24,6 +24,10 @@ import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.p
 /** What a spec sets of the session; the rest reads as a wide window with no one signed in. */
 export type SessionShape = {
     isPhone?: boolean;
+
+    /** Whether the header is compact, a tablet's width or narrower; a phone's always is. */
+    isCompact?: boolean;
+
     me?: Partial<ChatMe>;
     churchName?: string;
     backStack?: BackStack;
@@ -52,6 +56,7 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
     return {
         [chatSessionKey as symbol]: {
             isPhone: ref(shape.isPhone ?? false),
+            isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),
             me: computed(() => me),
             church: { name: shape.churchName ?? "" },
             emojiSource: shape.emoji

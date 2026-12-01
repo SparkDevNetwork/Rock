@@ -36,11 +36,11 @@ const lostConnection: ChatError = { code: "rt.disconnected", severity: "degraded
 let wrapper: VueWrapper | null = null;
 
 function mountHeader(given: Record<string, unknown> = {}): VueWrapper {
-    // the phone flag is the session's, which the header reads for itself
-    const { isPhone = false, ...props } = given;
+    // the phone and compact flags are the session's, which the header reads for itself
+    const { isPhone = false, isCompact = isPhone, ...props } = given;
     wrapper = mount(ChatHeader, {
         props: { title: "worship-team", ...props },
-        global: { provide: providedSession({ isPhone: isPhone as boolean }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, isCompact: isCompact as boolean }) },
         attachTo: document.body
     });
     return wrapper;
@@ -418,6 +418,94 @@ describe("the header on a phone", () => {
         const w = mountHeader({ isPhone: true, isPushOffered: false });
 
         expect(w.find("[data-testid='header-more']").exists()).toBe(false);
+    });
+});
+
+// A tablet's block is too narrow for the header's full row, so Search, Threads, Pinned and the
+// push offer move into the same More a phone has, and the room's title keeps its place; the faces,
+// the bell and the star stay in the header, with no Back, since the list is still beside it.
+describe("the header at a tablet's width", () => {
+    const tom = { person_alias_guid: "a0000001-0000-4000-8000-000000000000", nick_name: "Tom", last_name: "Hale", avatar_url: null };
+    const tabletRoom = {
+        isCompact: true,
+        kind: "channel",
+        isSearchOffered: true,
+        isThreadsOffered: true,
+        isPinsOffered: true,
+        isMembersOffered: true,
+        isPrefsOffered: true,
+        notifyMode: "all",
+        facts: roomFacts({ faces: [tom] })
+    };
+
+    async function moreItems(w: VueWrapper): Promise<HTMLElement[]> {
+        await w.get("[data-testid='header-more'] button").trigger("click");
+        await settle();
+        return Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
+    }
+
+    test("draws the title, the faces, the bell, the star and More, and no Search, Threads, Pinned or Back", () => {
+        const w = mountHeader(tabletRoom);
+
+        expect(w.find("[data-testid='header-search']").exists()).toBe(false);
+        expect(w.find("[data-testid='header-threads']").exists()).toBe(false);
+        expect(w.find("[data-testid='header-pins']").exists()).toBe(false);
+        expect(w.find("[data-testid='header-back']").exists()).toBe(false);
+        expect(w.get("[data-testid='header-title']").text()).toBe("worship-team");
+
+        const order = w.findAll(".chat-header-actions > [data-testid]").map(b => b.attributes("data-testid"));
+        expect(order).toEqual(["header-members", "header-notify", "header-star", "header-more"]);
+        expect(w.get("[data-testid='header-more']").attributes("data-focus-stop")).toBe("more");
+        expect(w.get("[data-testid='header-more'] button").attributes("aria-label")).toBe("More");
+    });
+
+    test("More holds Search, Threads and Pinned, named as on a phone, then the room's details", async () => {
+        const w = mountHeader(tabletRoom);
+
+        const items = await moreItems(w);
+        expect(items.map(i => i.querySelector(".chat-menu-label")?.textContent?.trim())).toEqual(["Search in worship-team", "Threads in worship-team", "Pinned messages", "Channel details"]);
+    });
+
+    test.each([
+        [0, "search"],
+        [1, "threads"],
+        [2, "pins"],
+        [3, "details"]
+    ])("More's item %i asks for %s", async (index, event) => {
+        const w = mountHeader(tabletRoom);
+
+        const items = await moreItems(w);
+        items[index].click();
+        await settle();
+        expect(w.emitted(event)).toHaveLength(1);
+    });
+
+    test("moves the push offer into More, after Pinned", async () => {
+        const w = mountHeader({ ...tabletRoom, isPushOffered: true });
+
+        expect(w.find("[data-testid='push-offer']").exists()).toBe(false);
+        const items = await moreItems(w);
+        expect(items.map(i => i.querySelector(".chat-menu-label")?.textContent?.trim())).toEqual(["Search in worship-team", "Threads in worship-team", "Pinned messages", "Turn on notifications", "Channel details"]);
+
+        items[3].click();
+        await settle();
+        expect(w.emitted("turnOnPush")).toHaveLength(1);
+    });
+
+    // Members stays the faces' button, so More holds no Members and its opening reaches for nothing.
+    test("opening More, which holds no Members beside the faces, says nothing of Members", async () => {
+        const w = mountHeader(tabletRoom);
+
+        const items = await moreItems(w);
+        expect(items.map(i => i.querySelector(".chat-menu-label")?.textContent?.trim())).not.toContain("Members");
+        expect(w.emitted("membersIntent")).toBeUndefined();
+    });
+
+    test("a wide block keeps Search, Threads and Pinned as buttons, with no More", () => {
+        const w = mountHeader({ ...tabletRoom, isCompact: false });
+
+        const order = w.findAll(".chat-header-actions > [data-testid]").map(b => b.attributes("data-testid"));
+        expect(order).toEqual(["header-members", "header-search", "header-threads", "header-pins", "header-notify", "header-star"]);
     });
 });
 
