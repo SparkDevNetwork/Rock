@@ -1,4 +1,5 @@
 ﻿<%@ Control Language="C#" AutoEventWireup="true" CodeFile="GroupScheduleToolbox.ascx.cs" Inherits="RockWeb.Blocks.GroupScheduling.GroupScheduleToolbox" %>
+<%@ Import Namespace="Rock" %>
 
 <asp:UpdatePanel ID="upnlContent" runat="server">
     <ContentTemplate>
@@ -196,8 +197,8 @@
                                         <Rock:RockTemplateField>
                                             <ItemTemplate>
                                                 <asp:Literal ID="litExclusionDateRange" runat="server" Text='<%# Eval("DateRange")%>'></asp:Literal><span> - </span>
-                                                <asp:Literal ID="litExclusionFullName" runat="server" Text='<%# Eval("FullName") %>'></asp:Literal><span> - </span>
-                                                <asp:Literal ID="litExclusionGroupName" runat="server" Text='<%# Eval("GroupName") %>'></asp:Literal>
+                                                <asp:Literal ID="litExclusionFullName" runat="server" Text='<%# ( Eval( "FullName" ) as string ).EncodeHtml() %>'></asp:Literal><span> - </span>
+                                                <asp:Literal ID="litExclusionGroupName" runat="server" Text='<%# ( Eval( "GroupName" ) as string ).EncodeHtml() %>'></asp:Literal>
                                             </ItemTemplate>
                                         </Rock:RockTemplateField>
                                         <Rock:DeleteField ID="gBlackoutDatesDelete" runat="server" OnClick="gBlackoutDatesDelete_Click"></Rock:DeleteField>

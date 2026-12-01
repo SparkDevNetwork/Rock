@@ -70,7 +70,7 @@ namespace RockWeb.Blocks.GroupScheduling
         {%- if CurrentPerson.Id == Person.Id -%}
             Sign up to attend a group and location on the given date.
         {%- else -%}
-            Sign up {{ Person.FullName }} to attend a group and location on a given date.
+            Sign up {{ Person.FullName | Escape }} to attend a group and location on a given date.
         {%- endif -%}
      {%- else -%}
         No sign-ups available.
@@ -385,7 +385,7 @@ $('#{0}').tooltip();
 
             if ( targetPerson != null )
             {
-                lTitle.Text = "Schedule Toolbox - " + targetPerson.FullName;
+                lTitle.Text = "Schedule Toolbox - " + targetPerson.FullName.EncodeHtml();
                 this.SelectedPersonId = targetPerson.Id;
             }
             else
@@ -516,7 +516,7 @@ $('#{0}').tooltip();
 
             if ( attendance.Occurrence.GroupId == null )
             {
-                return string.Format( "{0} - {1}", attendance.Occurrence.OccurrenceDate.ToShortDateString(), attendance.Occurrence.Location );
+                return string.Format( "{0} - {1}", attendance.Occurrence.OccurrenceDate.ToShortDateString(), attendance.Occurrence.Location?.ToString().EncodeHtml() );
             }
 
             if ( attendance.Occurrence.LocationId == null )
@@ -524,7 +524,7 @@ $('#{0}').tooltip();
                 return attendance.Occurrence.OccurrenceDate.ToShortDateString();
             }
 
-            return string.Format( "{0} - {1} - {2}", attendance.Occurrence.OccurrenceDate.ToShortDateString(), attendance.Occurrence.Group.Name, attendance.Occurrence.Location );
+            return string.Format( "{0} - {1} - {2}", attendance.Occurrence.OccurrenceDate.ToShortDateString(), attendance.Occurrence.Group.Name.EncodeHtml(), attendance.Occurrence.Location?.ToString().EncodeHtml() );
         }
 
         /// <summary>
@@ -534,7 +534,7 @@ $('#{0}').tooltip();
         /// <returns>The name of the schedule</returns>
         protected string GetOccurrenceScheduleName( Attendance attendance )
         {
-            return attendance.Occurrence.Schedule.Name;
+            return attendance.Occurrence.Schedule.Name.EncodeHtml();
         }
 
         /// <summary>
@@ -970,11 +970,11 @@ $('#{0}').tooltip();
             var groupType = GroupTypeCache.Get( group.GroupTypeId );
             if ( groupType != null && groupType.IconCssClass.IsNotNullOrWhiteSpace() )
             {
-                lGroupPreferencesGroupNameHtml.Text = string.Format( "<i class='{0}'></i> {1}", groupType.IconCssClass, group.Name );
+                lGroupPreferencesGroupNameHtml.Text = string.Format( "<i class='{0}'></i> {1}", groupType.IconCssClass, group.Name.EncodeHtml() );
             }
             else
             {
-                lGroupPreferencesGroupNameHtml.Text = group.Name;
+                lGroupPreferencesGroupNameHtml.Text = group.Name.EncodeHtml();
             }
 
             hfPreferencesGroupId.Value = group.Id.ToString();
@@ -1317,10 +1317,10 @@ $('#{0}').tooltip();
 
             var lScheduleName = e.Row.FindControl( "lScheduleName" ) as Literal;
             var lLocationName = e.Row.FindControl( "lLocationName" ) as Literal;
-            lScheduleName.Text = groupMemberAssignment.Schedule.Name;
+            lScheduleName.Text = groupMemberAssignment.Schedule.Name.EncodeHtml();
             if ( groupMemberAssignment.LocationId.HasValue )
             {
-                lLocationName.Text = groupMemberAssignment.Location.ToString( true );
+                lLocationName.Text = groupMemberAssignment.Location.ToString( true ).EncodeHtml();
             }
             else
             {
@@ -1666,17 +1666,19 @@ $('#{0}').tooltip();
                     .GetFamilyMembers( this.SelectedPersonId )
                     .Select( m => m.Person.Aliases.FirstOrDefault( a => a.PersonId == m.PersonId ) )
                     .Select( a => new { Value = a.Id, Text = a.Person.NickName + " " + a.Person.LastName } )
+                    .ToList()
+                    .Select( a => new { a.Value, Text = a.Text.EncodeHtml() } )
                     .ToList();
 
                 var selectedPerson = personService.GetNoTracking( this.SelectedPersonId );
 
                 if ( this.SelectedPersonId == this.CurrentPersonId )
                 {
-                    familyMemberAliasIds.Insert( 0, new { Value = selectedPerson.PrimaryAliasId ?? 0, Text = selectedPerson.FullName + " (you)" } );
+                    familyMemberAliasIds.Insert( 0, new { Value = selectedPerson.PrimaryAliasId ?? 0, Text = selectedPerson.FullName.EncodeHtml() + " (you)" } );
                 }
                 else
                 {
-                    familyMemberAliasIds.Insert( 0, new { Value = selectedPerson.PrimaryAliasId ?? 0, Text = selectedPerson.FullName } );
+                    familyMemberAliasIds.Insert( 0, new { Value = selectedPerson.PrimaryAliasId ?? 0, Text = selectedPerson.FullName.EncodeHtml() } );
                 }
 
                 cblBlackoutPersons.DataSource = familyMemberAliasIds;
@@ -1876,7 +1878,7 @@ $('#{0}').tooltip();
         /// <param name="groupName">Name of the group.</param>
         private void CreateGroupHeader( string groupName, GroupTypeCache groupType )
         {
-            LiteralControl lc = new LiteralControl( string.Format( "<h3><i class='{0}'></i> {1} Schedules</h3><hr class='margin-t-sm margin-b-sm'>", groupType.IconCssClass, groupName ) );
+            LiteralControl lc = new LiteralControl( string.Format( "<h3><i class='{0}'></i> {1} Schedules</h3><hr class='margin-t-sm margin-b-sm'>", groupType.IconCssClass, groupName.EncodeHtml() ) );
             phSignUpSchedules.Controls.Add( lc );
         }
 
