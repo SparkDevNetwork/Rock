@@ -79,7 +79,7 @@
                 <span v-if="membersButton.count" class="chat-header-pile-count" data-testid="header-members-count" aria-hidden="true">{{ membersButton.count }}</span>
             </button>
 
-            <IconButton v-if="isSearchOffered && !isPhone"
+            <IconButton v-if="isSearchOffered && !isCompact"
                         icon="search"
                         :label="searchWords"
                         data-testid="header-search"
@@ -87,7 +87,7 @@
                         :aria-expanded="isSearchOpen ? 'true' : 'false'"
                         @click="emit('search')" />
 
-            <IconButton v-if="isThreadsOffered && !isPhone"
+            <IconButton v-if="isThreadsOffered && !isCompact"
                         icon="thread"
                         :label="threadsWords"
                         data-testid="header-threads"
@@ -95,7 +95,7 @@
                         :aria-expanded="isThreadsOpen ? 'true' : 'false'"
                         @click="emit('threads')" />
 
-            <IconButton v-if="isPinsOffered && !isPhone"
+            <IconButton v-if="isPinsOffered && !isCompact"
                         icon="pushpin"
                         label="Pinned messages"
                         data-testid="header-pins"
@@ -104,7 +104,7 @@
                         @click="emit('pins')" />
 
             <!-- A worded pill with no glyph, so the room's notify menu stays the header's only bell. -->
-            <Button v-if="isPushOffered && !isPhone"
+            <Button v-if="isPushOffered && !isCompact"
                     class="chat-header-push"
                     kind="brand"
                     size="sm"
@@ -129,7 +129,12 @@
                         data-testid="header-star"
                         @click="emit('star')" />
 
-            <span v-if="isPhone && moreItems.length > 0" class="chat-header-more" data-testid="header-more" data-focus-stop="more">
+            <!--
+                A compact header, a tablet's or a phone's, folds the panels' buttons and the push
+                offer into More so the room's title keeps its place; a phone's More holds the faces
+                and the star too.
+            -->
+            <span v-if="isCompact && moreItems.length > 0" class="chat-header-more" data-testid="header-more" data-focus-stop="more">
                 <Menu icon="dots" label="More" :items="moreItems" @select="onMoreSelect" @openChange="onMoreOpenChange" />
             </span>
         </div>
@@ -506,7 +511,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "backOnline"): void,
         (e: "threads"): void,
         (e: "pins"): void,
-        /** Search in this conversation, from the header's button or the phone's More. */
+        /** Search in this conversation, from the header's button or a compact header's More. */
         (e: "search"): void,
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
@@ -520,8 +525,9 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "sidebar"): void
     }>();
 
-    // The one-pane phone layout leads with Back and folds the actions into a menu.
-    const { isPhone, highlightWords } = useChatSession();
+    // The one-pane phone layout leads with Back and folds the actions into a menu; a compact
+    // header, a tablet's too, folds the panels' buttons into the same menu.
+    const { isPhone, isCompact, highlightWords } = useChatSession();
 
     const props = defineProps({
         title: {
@@ -799,7 +805,7 @@ button.chat-header-name-row:hover .chat-header-chev {
     /** What the title button opens, said in its tooltip. */
     const detailsWords = computed((): string => props.kind === "channel" ? "Channel details" : "Conversation details");
 
-    /** What the header's Search looks through, this room alone, the same words on the button and in the phone's More. */
+    /** What the header's Search looks through, this room alone, the same words on the button and in a compact header's More. */
     const searchWords = computed((): string => `Search in ${props.title}`);
 
     /** This room's threads, as Threads names them. */
@@ -820,8 +826,9 @@ button.chat-header-name-row:hover .chat-header-chev {
         : {});
 
     /**
-     * The phone's overflow menu, this conversation's own controls; empty leaves the button out,
-     * since a menu of nothing is a dead end.
+     * A compact header's overflow menu, this conversation's own controls the header does not draw:
+     * the panels and the push offer, and on a phone the faces and the star too, then the room's
+     * details. Empty leaves the button out, since a menu of nothing is a dead end.
      */
     const moreItems = computed((): MenuItem[] => {
         const items: MenuItem[] = [];
@@ -838,7 +845,7 @@ button.chat-header-name-row:hover .chat-header-chev {
             items.push({ key: "pins", label: "Pinned messages", icon: "pushpin" });
         }
 
-        if (membersButton.value) {
+        if (isPhone.value && membersButton.value) {
             items.push({ key: "members", label: "Members", icon: "users" });
         }
 
@@ -846,11 +853,11 @@ button.chat-header-name-row:hover .chat-header-chev {
             items.push({ key: "push", label: "Turn on notifications", icon: "bell" });
         }
 
-        if (props.isPrefsOffered) {
+        if (isPhone.value && props.isPrefsOffered) {
             items.push({ key: "star", label: starWords.value, icon: props.isStarred ? "star-f" : "star" });
         }
 
-        // Last, as the title opens the same details on a phone too.
+        // Last, as the title opens the same details too.
         if (props.kind) {
             items.push({ key: "details", label: detailsWords.value, icon: "settings" });
         }
@@ -912,9 +919,9 @@ button.chat-header-name-row:hover .chat-header-chev {
 
     // #region Event Handlers
 
-    /** More opening on a phone is the person reaching for Members when it holds it, as the pile's hover is. */
+    /** More opening is the person reaching for Members when it holds it, as the pile's hover is. */
     function onMoreOpenChange(isOpen: boolean): void {
-        if (isOpen && membersButton.value) {
+        if (isOpen && moreItems.value.some(item => item.key === "members")) {
             emit("membersIntent");
         }
     }

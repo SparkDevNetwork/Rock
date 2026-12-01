@@ -33,6 +33,12 @@ export type ChatMe = {
 export type SessionContext = {
     isPhone: Readonly<Ref<boolean>>;
 
+    /**
+     * Whether the block is too narrow for the header's full row, a tablet's or a phone's, so the
+     * header folds its panels' buttons into More; a phone's always is.
+     */
+    isCompact: Readonly<Ref<boolean>>;
+
     /** Replaced when a birthdate answer lets a new session in. */
     me: Readonly<Ref<ChatMe>>;
 
@@ -77,6 +83,7 @@ export function provideChatSession(session: SessionContext): void {
 export function useChatSession(): SessionContext {
     return inject(chatSessionKey, null) ?? {
         isPhone: ref(false),
+        isCompact: ref(false),
         me: computed((): ChatMe => ({ personAliasGuid: "", name: "", photoUrl: null })),
         church: { name: "" },
         emojiSource: null,

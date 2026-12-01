@@ -1137,7 +1137,7 @@
     });
 
     const {
-        isPhone, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarHidden, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarHidden, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
@@ -1259,6 +1259,8 @@
 
     provideChatSession({
         isPhone,
+        // the header's fold into More, a tablet's width or narrower
+        isCompact,
         me: computed(() => ({ personAliasGuid: personAliasGuid.value, name: personName.value, photoUrl: personPhotoUrl.value })),
         church: { name: organizationName },
         emojiSource,

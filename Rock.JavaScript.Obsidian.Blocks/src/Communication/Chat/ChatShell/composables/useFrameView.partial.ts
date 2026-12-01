@@ -102,6 +102,12 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     isPhone: Ref<boolean>;
 
     /**
+     * Whether the block is too narrow for the header's full row, a tablet's or a phone's, so the
+     * header folds its panels' buttons into More.
+     */
+    isCompact: Readonly<Ref<boolean>>;
+
+    /**
      * A phone's panes as a stack of screens, the list first and the one in front last; the ones
      * under stay laid out and out of reach, so Back shows them as they were left.
      */
@@ -347,6 +353,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** Whether the block is narrower than the sidebar, a panel and the conversation's least width side by side. */
     const isNarrow = ref(false);
 
+    /** Whether the block is narrower than a panel and the conversation's least width side by side. */
+    const isCompact = ref(false);
+
     /** Set by the header's sidebar button while the sidebar is folded, until a conversation is chosen. */
     const isSidebarOver = ref(false);
 
@@ -531,6 +540,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         if (width !== undefined) {
             isPhone.value = width < phoneWidth();
             isNarrow.value = width < foldWidth();
+            isCompact.value = width < compactWidth();
         }
     }
 
@@ -1004,6 +1014,20 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         return root
             ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
             : fallbackSidePx + fallbackPanelPx + fallbackMainMinPx;
+    }
+
+    /**
+     * The width under which the header is compact: a panel and the conversation's least width, as
+     * the sheet names them. The header's full row needs the conversation's least width, and from
+     * this width up the block keeps it in every layout: beside the sidebar alone, beside a panel
+     * with the sidebar folded, and with all three columns, which the fold width guards. Narrower,
+     * a tablet held upright or a phone, the title would be squeezed out by the buttons.
+     */
+    function compactWidth(): number {
+        const root = rootElement.value;
+        return root
+            ? tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
+            : fallbackPanelPx + fallbackMainMinPx;
     }
 
     /**
@@ -1520,6 +1544,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     return {
         isPhone,
+        isCompact,
         paneOrder,
         paneMove,
         pane,

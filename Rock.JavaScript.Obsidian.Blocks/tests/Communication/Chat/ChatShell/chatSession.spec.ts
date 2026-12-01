@@ -38,7 +38,7 @@ describe("the session context", () => {
         const Middle = defineComponent({ setup: () => () => h("div", [h(Deep)]) });
         const Shell = defineComponent({
             setup() {
-                provideChatSession({ isPhone, me: computed(() => me.value), church: { name: "Grace" }, emojiSource: null, mentionSource: () => null, backStack: noBackStack });
+                provideChatSession({ isPhone, isCompact: isPhone, me: computed(() => me.value), church: { name: "Grace" }, emojiSource: null, mentionSource: () => null, backStack: noBackStack });
                 return () => h(Middle);
             }
         });
