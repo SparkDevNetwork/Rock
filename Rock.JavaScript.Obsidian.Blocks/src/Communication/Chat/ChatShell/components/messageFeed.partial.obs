@@ -360,8 +360,9 @@
     transform: translateY(var(--chat-day-offset));
 }
 
+/* Inherited rather than visible, so a pane the frame hides takes the label with it. */
 .chat-day-float.is-on {
-    visibility: visible;
+    visibility: inherit;
 }
 
 /* The day over the feed is part of the feed: it rises in with the rows, never standing alone over a feed not yet in. */
@@ -468,9 +469,10 @@
     transition: opacity var(--chat-t-base) var(--chat-ease-state), transform var(--chat-t-base) var(--chat-ease-in), visibility var(--chat-t-base) linear;
 }
 
+/* Inherited rather than visible, so a pane the frame hides takes the strip with it. */
 .chat-unread-strip.is-on {
     opacity: 1;
-    visibility: visible;
+    visibility: inherit;
     transform: none;
 }
 
@@ -534,9 +536,10 @@
     transition: opacity var(--chat-t-base) var(--chat-ease-state), transform var(--chat-t-base) var(--chat-ease-in), visibility var(--chat-t-base) linear;
 }
 
+/* Inherited rather than visible, so a pane the frame hides takes the button with it. */
 .chat-jump.is-on {
     opacity: 1;
-    visibility: visible;
+    visibility: inherit;
     transform: none;
 }
 
