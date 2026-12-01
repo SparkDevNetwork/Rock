@@ -781,6 +781,12 @@ namespace RockWeb.Blocks.Finance
             var currencyType = string.Empty;
             var creditCardType = string.Empty;
 
+            var isExporting = false;
+            if ( e is RockGridViewRowEventArgs )
+            {
+                isExporting = ( e as RockGridViewRowEventArgs ).IsExporting;
+            }
+
             var lPersonFullNameReversed = e.Row.FindControl( "lPersonFullNameReversed" ) as Literal;
             var lPersonId = e.Row.FindControl( "lPersonId" ) as Literal;
             if ( lPersonFullNameReversed != null && lPersonId != null && txn.AuthorizedPersonAliasId.HasValue )
@@ -789,7 +795,17 @@ namespace RockWeb.Blocks.Finance
                 if ( personDetail != null )
                 {
                     lPersonId.Text = personDetail.PersonId.ToString();
-                    lPersonFullNameReversed.Text = personDetail.FullName;
+
+                    /*
+                        12/01/2026 - MSE
+
+                        The name is HTML encoded for display. The Excel export reads the plain
+                        text of this cell and does not decode it, so leave the name raw while
+                        exporting so it does not export as HTML entities.
+
+                        Reason: Encode person names on screen without breaking export.
+                    */
+                    lPersonFullNameReversed.Text = isExporting ? personDetail.FullName : personDetail.FullName.EncodeHtml();
                 }
             }
 
@@ -849,12 +865,6 @@ namespace RockWeb.Blocks.Finance
                         lTransactionImage.Text = string.Format( "<image src='{0}' />", this.ResolveUrl( imageSrc ) );
                     }
                 }
-            }
-
-            var isExporting = false;
-            if ( e is RockGridViewRowEventArgs )
-            {
-                isExporting = ( e as RockGridViewRowEventArgs ).IsExporting;
             }
 
             var lBatchId = e.Row.FindControl( "lBatchId" ) as Literal;
@@ -1528,7 +1538,9 @@ namespace RockWeb.Blocks.Finance
             summaryCol.HeaderText = "Summary";
             summaryCol.SortExpression = "Summary";
             summaryCol.ColumnPriority = ColumnPriority.DesktopLarge;
-            summaryCol.HtmlEncode = false;
+
+            // The summary can hold text from the giver or a gateway, so keep it encoded.
+            summaryCol.HtmlEncode = true;
             gTransactions.Columns.Add( summaryCol );
 
             imageCol = new RockLiteralField();
