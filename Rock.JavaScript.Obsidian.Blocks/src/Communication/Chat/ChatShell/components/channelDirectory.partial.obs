@@ -251,7 +251,7 @@
                 <div v-if="isGated" ref="gateElement" class="chat-fd-gate" data-testid="admin-read-gate">
                     <EmptyState icon="lock"
                                 :title="`Read ${previewRow.name} as a Chat Administrator?`"
-                                text="You're not in this private channel. Your first read is recorded with your name and the time, and other Chat Administrators can see it. Its members aren't told.">
+                                text="You're not in this private channel. Your first read is recorded with your name and the time, and Chat Administrators and Rock administrators can see it. Its members aren't told.">
                         <template #action>
                             <span v-if="gateError" class="chat-fd-gate-err" data-testid="admin-read-error"><Icon name="alert" size="xs" />{{ gateError }}</span>
                             <Button v-if="canRead"
