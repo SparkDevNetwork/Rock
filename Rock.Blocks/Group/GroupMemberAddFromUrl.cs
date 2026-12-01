@@ -279,7 +279,7 @@ namespace Rock.Blocks.Group
             if ( groupMember.Id == 0 && !groupMember.IsValidGroupMember( RockContext ) )
             {
                 var validationMessage = groupMember.ValidationResults
-                    .Select( r => r.ErrorMessage )
+                    .Select( r => r.ErrorMessage.EncodeHtml() )
                     .ToList()
                     .AsDelimited( "<br />" );
 
