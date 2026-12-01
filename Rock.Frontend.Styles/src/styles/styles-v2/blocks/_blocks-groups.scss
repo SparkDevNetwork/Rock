@@ -176,36 +176,47 @@
     margin-top: var(--spacing-xsmall);
   }
 
-
-  // Location Modal
-
-  .group-location-tabs {
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .capacity-matrix {
-    width: 100%;
-    border-collapse: collapse;
-
-    th,
-    td {
-      border: 0;
-      padding: var(--spacing-xsmall) var(--spacing-small);
-      vertical-align: middle;
-    }
-
-    th {
-      font-weight: var(--font-weight-regular);
-      color: var(--color-interface-strong);
-    }
-  }
-
-  .capacity-matrix__name {
-    white-space: nowrap;
-  }
-
 }
+
+
+// ====================== GROUP DETAIL LOCATION MODAL ======================
+
+/*
+    12/1/26 - CLAUDE
+
+    The location modal is teleported out of the block, so its markup is never
+    inside .group-detail. These rules must stay at the top level, or they
+    never match.
+
+    Reason: Keep the location modal styles outside the .group-detail scope.
+*/
+.group-location-tabs {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.capacity-matrix {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    border: 0;
+    padding: var(--spacing-xsmall) var(--spacing-small);
+    vertical-align: middle;
+  }
+
+  th {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-interface-strong);
+  }
+}
+
+.capacity-matrix__name {
+  white-space: nowrap;
+}
+
+// ==================== END GROUP DETAIL LOCATION MODAL ====================
 
 
 // ====================== GROUP MAP ======================
