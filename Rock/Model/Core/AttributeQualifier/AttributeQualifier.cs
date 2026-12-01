@@ -61,7 +61,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index("IX_AttributeIdKey", 0, IsUnique=true)]
+        [Index("IX_AttributeId_Key", 0, IsUnique=true)]
         public int AttributeId { get; set; }
         
         /// <summary>
@@ -73,7 +73,7 @@ namespace Rock.Model
         [Required]
         [MaxLength( 100 )]
         [DataMember( IsRequired = true )]
-        [Index( "IX_AttributeIdKey", 1, IsUnique = true )]
+        [Index( "IX_AttributeId_Key", 1, IsUnique = true )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string Key { get; set; }
         

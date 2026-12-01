@@ -82,12 +82,25 @@ namespace Rock.Jobs
             // Ensure an index is in place that will significantly improve the performance of this job, as well as
             // future queries against the History table. It might take a while (several minutes) to add this index for
             // Rock instances that have millions of records in the History table.
-            using ( var activity = ObservabilityHelper.StartActivity( "Task: Add 'IX_EntityTypeId_Verb' [History] Index" ) )
+            /*
+                12/1/26 - CLAUDE
+
+                This index's existence is also how the job knows it already
+                ran: the TRUNCATE below only runs when the index is missing.
+                The RenameLegacyIndexNames migration renames the index from
+                IX_EntityTypeId_Verb to its EF6 name, so check for either
+                name, and create it under the new one. Checking only the old
+                name would empty [HistoryLogin] on a site where this job had
+                not finished before the rename.
+
+                Reason: Keep the rename from re-running the TRUNCATE.
+            */
+            using ( var activity = ObservabilityHelper.StartActivity( "Task: Add 'IX_EntityTypeId_Verb_RelatedEntityTypeId_RelatedEntityId_CreatedDateTime' [History] Index" ) )
             {
                 jobMigration.Sql( @"
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE NAME = N'IX_EntityTypeId_Verb' AND object_id = OBJECT_ID('History'))
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE NAME IN ( N'IX_EntityTypeId_Verb', N'IX_EntityTypeId_Verb_RelatedEntityTypeId_RelatedEntityId_CreatedDateTime' ) AND object_id = OBJECT_ID('History'))
 BEGIN
-    CREATE NONCLUSTERED INDEX [IX_EntityTypeId_Verb] ON [dbo].[History]
+    CREATE NONCLUSTERED INDEX [IX_EntityTypeId_Verb_RelatedEntityTypeId_RelatedEntityId_CreatedDateTime] ON [dbo].[History]
     (
         [EntityTypeId] ASC
         , [Verb] ASC

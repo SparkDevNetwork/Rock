@@ -43,7 +43,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index( "IX_GroupIdGroupTypeRoleId", 0, IsUnique = true )]
+        [Index( "IX_GroupId_GroupTypeRoleId", 0, IsUnique = true )]
         public int GroupId { get; set; }
 
         /// <summary>
@@ -54,7 +54,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index( "IX_GroupIdGroupTypeRoleId", 1, IsUnique = true )]
+        [Index( "IX_GroupId_GroupTypeRoleId", 1, IsUnique = true )]
         public int GroupTypeRoleId { get; set; }
 
         /// <summary>

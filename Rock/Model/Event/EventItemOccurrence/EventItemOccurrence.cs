@@ -113,7 +113,7 @@ namespace Rock.Model
         [DataMember]
         [Previewable]
         [EmailAddressValidation]
-        [Index( "IX_Email" )]
+        [Index( "IX_ContactEmail" )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string ContactEmail { get; set; }
 

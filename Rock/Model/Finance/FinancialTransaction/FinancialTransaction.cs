@@ -49,7 +49,7 @@ namespace Rock.Model
         /// The authorized person identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_TransactionDateTime_TransactionTypeValueId_Person", 2 )]
+        [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 1 )]
         public int? AuthorizedPersonAliasId { get; set; }
 
         /// <summary>
@@ -96,7 +96,7 @@ namespace Rock.Model
         /// A <see cref="System.DateTime"/> representing the time that the transaction occurred. This is the local server time.
         /// </value>
         [DataMember]
-        [Index( "IX_TransactionDateTime_TransactionTypeValueId_Person", 0 )]
+        [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 2 )]
         public DateTime? TransactionDateTime { get; set; }
 
         /// <summary>
@@ -136,7 +136,7 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [DefinedValue( SystemGuid.DefinedType.FINANCIAL_TRANSACTION_TYPE )]
-        [Index( "IX_TransactionDateTime_TransactionTypeValueId_Person", 1 )]
+        [Index( "IX_TransactionTypeValueId_AuthorizedPersonAliasId_TransactionDateTime", 0 )]
         public int TransactionTypeValueId { get; set; }
 
         /// <summary>

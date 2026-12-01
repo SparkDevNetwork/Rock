@@ -41,7 +41,7 @@ namespace Rock.Model
         /// The adaptive message identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_AdaptiveMessageCategory", 0 )]
+        [Index( "IX_AdaptiveMessageId_CategoryId", 0 )]
         public int AdaptiveMessageId { get; set; }
 
         /// <summary>
@@ -51,7 +51,7 @@ namespace Rock.Model
         /// The category identifier.
         /// </value>
         [DataMember]
-        [Index( "IX_AdaptiveMessageCategory", 1 )]
+        [Index( "IX_AdaptiveMessageId_CategoryId", 1 )]
         public int CategoryId { get; set; }
 
         /// <summary>

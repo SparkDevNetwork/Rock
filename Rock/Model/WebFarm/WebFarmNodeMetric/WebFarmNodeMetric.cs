@@ -39,7 +39,7 @@ namespace Rock.Model
     [Rock.SystemGuid.EntityTypeGuid( "3194A5E3-F352-4CD0-A585-F1DD37008B9C")]
     public partial class WebFarmNodeMetric : Model<WebFarmNodeMetric>
     {
-        private const string IndexName = "IX_WebFarmNode_MetricType_MetricValueDateTime";
+        private const string IndexName = "IX_WebFarmNodeId_MetricType_MetricValueDateTime";
 
         #region Entity Properties
 

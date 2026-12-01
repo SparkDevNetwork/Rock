@@ -47,7 +47,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
-        [Index( "IX_InteractiveExperienceScheduleIdCampusIdOccurrenceDateTime", IsUnique = true, Order = 0 )]
+        [Index( "IX_InteractiveExperienceScheduleId_CampusId_OccurrenceDateTime", IsUnique = true, Order = 0 )]
         public int InteractiveExperienceScheduleId { get; set; }
 
         /// <summary>
@@ -57,7 +57,7 @@ namespace Rock.Model
         /// An <see cref="System.Int32"/> referencing the Id of the <see cref="Rock.Model.Campus"/> that is associated with this Interactive Experience Occurrence. 
         /// </value>
         [DataMember]
-        [Index( "IX_InteractiveExperienceScheduleIdCampusIdOccurrenceDateTime", IsUnique = true, Order = 1 )]
+        [Index( "IX_InteractiveExperienceScheduleId_CampusId_OccurrenceDateTime", IsUnique = true, Order = 1 )]
         public int? CampusId { get; set; }
 
         /// <summary>
@@ -68,7 +68,7 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Index( "IX_OccurrenceDateTime" )]
-        [Index( "IX_InteractiveExperienceScheduleIdCampusIdOccurrenceDateTime", IsUnique = true, Order = 2 )]
+        [Index( "IX_InteractiveExperienceScheduleId_CampusId_OccurrenceDateTime", IsUnique = true, Order = 2 )]
         public DateTime OccurrenceDateTime { get; set; }
 
         /// <summary>
