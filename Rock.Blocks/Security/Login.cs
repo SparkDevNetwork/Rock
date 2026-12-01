@@ -1490,7 +1490,7 @@ namespace Rock.Blocks.Security
                 {
                     if ( BlockCache.IsAuthorized( Authorization.ADMINISTRATE, GetCurrentPerson() ) )
                     {
-                        box.ErrorMessage = $"If you did not have Administrate permissions on this block, you would have been redirected to the <a href='{authLoginUri}'>{singleAuthProvider.Name}</a> url.";
+                        box.ErrorMessage = $"If you did not have Administrate permissions on this block, you would have been redirected to the <a href='{authLoginUri.EncodeHtml()}'>{singleAuthProvider.Name.EncodeHtml()}</a> url.";
                     }
                     else
                     {
