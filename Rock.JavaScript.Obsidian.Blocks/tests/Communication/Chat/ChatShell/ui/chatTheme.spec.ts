@@ -898,7 +898,9 @@ describe("the components' own styles", () => {
         expect(declarationOf(feedPath, selector, "visibility")).toBe("hidden");
 
         expect(declarationOf(feedPath, `${selector}.is-on`, "opacity")).toBe("1");
-        expect(declarationOf(feedPath, `${selector}.is-on`, "visibility")).toBe("visible");
+        // Inherited rather than visible, which would override a pane the frame hides on a phone
+        // and draw it over the pane in front.
+        expect(declarationOf(feedPath, `${selector}.is-on`, "visibility")).toBe("inherit");
         // No entrance-only animation is left to play beside the transition.
         expect(source).not.toMatch(entranceOnly);
     });
