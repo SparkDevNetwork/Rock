@@ -427,10 +427,21 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                     var attributes = Person.Attributes.Where( p => p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
                     var result = attributes.Join( Person.AttributeValues, a => a.Key, v => v.Key, ( a, v ) => new { Attribute = a.Value, Value = v.Value, QualifierValues = a.Value.QualifierValues } );
 
+                    /*
+                        12/01/2026 - MSE
+
+                        Social media values are rendered as link hrefs, so a stored javascript
+                        (or other script) URL would run in the session of whoever clicks the icon.
+                        Only show links that are relative or use a safe scheme, read the way a
+                        browser reads it.
+
+                        Reason: Prevent stored script links in the social media icons.
+                    */
                     rptSocial.DataSource = result
                         .Where( r =>
                             r.Value != null &&
                             r.Value.Value != string.Empty &&
+                            PersonalLinkService.IsUrlSchemeAllowed( r.Value.Value ) &&
                             r.QualifierValues != null &&
                             r.QualifierValues.ContainsKey( NAME_KEY ) &&
                             r.QualifierValues.ContainsKey( ICONCSSCLASS_KEY ) &&

@@ -56,16 +56,21 @@ namespace Rock.Workflow.Action
         {
             errorMessages = new List<string>();
 
+            bool valueIsEncrypted = false;
             string updateValue = GetAttributeValue( action, "Value" );
             Guid? valueGuid = updateValue.AsGuidOrNull();
             if ( valueGuid.HasValue )
             {
                 updateValue = action.GetWorkflowAttributeValue( valueGuid.Value );
 
-                // if the value is null no workflow attribute was found for that guid so use the actual guid as the value 
+                // if the value is null no workflow attribute was found for that guid so use the actual guid as the value
                 if (updateValue == null )
                 {
                     updateValue = valueGuid.Value.ToString();
+                }
+                else
+                {
+                    valueIsEncrypted = IsEncryptedStorageField( AttributeCache.Get( valueGuid.Value ) );
                 }
             }
             else
@@ -107,9 +112,9 @@ namespace Rock.Workflow.Action
                                             string originalValue = person.GetAttributeValue( attribute.Key );
 
                                             SetWorkflowAttributeValue( action, attribute.Guid, updateValue );
-                                            Rock.Attribute.Helper.SaveAttributeValue( person, attribute, updateValue, rockContext );
+                                            Rock.Attribute.Helper.SaveAttributeValue( person, attribute, GetStoredAttributeValue( attribute, updateValue, valueIsEncrypted ), rockContext );
 
-                                            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, updateValue ) );
+                                            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, updateValue ) ) );
                                             return true;
 
                                         }
