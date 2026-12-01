@@ -162,6 +162,81 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Anyone with Administrate on a page may add a block to it, and the block's View then
+        /// follows that page. The list is only ever read through the block on the reads page.
+        /// </summary>
+        [TestMethod]
+        public void TheBlockPlacedOnAnotherPageListsNothing()
+        {
+            using ( var scene = new ReadsScene() )
+            {
+                var staff = scene.Fixture.AddPerson( "OtherPageViewer" );
+                var otherPage = PageCache.Get( Rock.SystemGuid.Page.COMMUNICATIONS_ROCK_SETTINGS.AsGuid() );
+                scene.Allow( otherPage, Authorization.VIEW, staff );
+                var placed = scene.AddReadsBlockTo( otherPage );
+
+                Assert.IsTrue( placed.IsAuthorized( Authorization.VIEW, scene.Person( staff ) ), "the placed block's View follows the page it is on" );
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateBlock( staff, placed, otherPage ).GetGridData().StatusCode );
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateBlock( scene.RockAdministratorId, placed, otherPage ).GetGridData().StatusCode,
+                    "not even for a Rock administrator, so no copy of the list lives anywhere else" );
+                Assert.AreEqual( 0, scene.Platform.ReadRequests.Count, "the platform is never asked" );
+
+                var box = ( ListBlockBox<ChatAdministratorReadsOptionsBag> ) scene.CreateBlock( staff, placed, otherPage ).GetObsidianBlockInitialization();
+                Assert.IsNotNull( box.ErrorMessage, "nor does the placed block open" );
+                Assert.IsNull( box.GridDefinition );
+            }
+        }
+
+        /// <summary>
+        /// The block action endpoint takes any page the person may view, so the block's own View is
+        /// asked, never that of the page the request names.
+        /// </summary>
+        [TestMethod]
+        public void ViewIsTheBlocksOwnNeverThatOfThePageTheRequestNames()
+        {
+            using ( var scene = new ReadsScene() )
+            {
+                var staff = scene.Fixture.AddPerson( "NamedPageViewer" );
+                var namedPage = PageCache.Get( Rock.SystemGuid.Page.COMMUNICATIONS_ROCK_SETTINGS.AsGuid() );
+                scene.Allow( namedPage, Authorization.VIEW, staff );
+
+                Assert.IsTrue( namedPage.IsAuthorized( Authorization.VIEW, scene.Person( staff ) ), "the request names a page they may view" );
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateBlock( staff, scene.ReadsBlock, namedPage ).GetGridData().StatusCode );
+                Assert.AreEqual( 0, scene.Platform.ReadRequests.Count, "the platform is never asked" );
+
+                var box = ( ListBlockBox<ChatAdministratorReadsOptionsBag> ) scene.CreateBlock( staff, scene.ReadsBlock, namedPage ).GetObsidianBlockInitialization();
+                Assert.IsNotNull( box.ErrorMessage );
+            }
+        }
+
+        /// <summary>
+        /// Chat refuses a person on the Chat Ban List, Chat Administrators included, so the list of
+        /// what Chat Administrators read does too, as chat's own list of reads did.
+        /// </summary>
+        [TestMethod]
+        public void AChatAdministratorOnTheChatBanListIsRefused()
+        {
+            using ( var scene = new ReadsScene() )
+            {
+                var banned = scene.AddChatAdministrator( "Banned" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), banned );
+
+                Assert.IsTrue( scene.MayView( banned ), "the page's rules still admit the role" );
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.Load( banned ).StatusCode );
+                Assert.AreEqual( 0, scene.Platform.ReadRequests.Count, "the platform is never asked" );
+
+                var box = ( ListBlockBox<ChatAdministratorReadsOptionsBag> ) scene.CreateBlock( banned ).GetObsidianBlockInitialization();
+                Assert.IsNotNull( box.ErrorMessage, "nor does the block open for them" );
+                Assert.IsNull( box.GridDefinition );
+
+                Assert.IsNull( scene.LoadChatConfiguration( banned ).AdministratorReadsUrl, "nor does Chat Configuration link them to it" );
+            }
+        }
+
         #endregion Who may open it
 
         #region Names
@@ -298,6 +373,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.AreNotEqual( HttpStatusCode.OK, result.StatusCode );
                 Assert.IsFalse( string.IsNullOrWhiteSpace( result.Error ) );
                 Assert.AreEqual( 0, scene.Platform.ReadRequests.Count );
+
+                // Nothing changes by asking again, so it is neither a server fault nor "try again".
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                StringAssert.Contains( result.Error, "not set up" );
+                Assert.IsFalse( result.Error.Contains( "Try again" ), result.Error );
+
+                var box = ( ListBlockBox<ChatAdministratorReadsOptionsBag> ) scene.CreateBlock( scene.RockAdministratorId ).GetObsidianBlockInitialization();
+                Assert.AreEqual( result.Error, box.ErrorMessage, "the page says so in place of an empty grid" );
+                Assert.IsNull( box.GridDefinition );
+            }
+        }
+
+        /// <summary>
+        /// The platform filters by at most 100 aliases. A person merged past that is a fact of the
+        /// filter, not a fault to retry, so the list says what to do instead.
+        /// </summary>
+        [TestMethod]
+        public void APersonWithMoreAliasesThanTheFilterTakesIsToldSoNotToTryAgain()
+        {
+            using ( var scene = new ReadsScene() )
+            {
+                var reader = scene.Fixture.AddPerson( "ManyMerges" );
+                for ( var i = 0; i < 100; i++ )
+                {
+                    scene.Fixture.AddExtraAlias( reader );
+                }
+
+                scene.SetFilters( scene.RockAdministratorId, person: scene.Fixture.PrimaryAliasGuid( reader ), channel: null, dateRange: null );
+
+                var result = scene.Load( scene.RockAdministratorId );
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                StringAssert.Contains( result.Error, "more than 100" );
+                StringAssert.Contains( result.Error, "Person filter" );
+                Assert.IsFalse( result.Error.Contains( "Try again" ), result.Error );
+                Assert.AreEqual( 0, scene.Platform.ReadRequests.Count, "a call the platform would refuse is not made" );
             }
         }
 
@@ -446,6 +557,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             private readonly string _platform = Rock.Web.SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
 
+            private readonly List<int> _blockIds = new List<int>();
+
             private readonly List<int> _authIds = new List<int>();
 
             // The grant is audited under the person it names, and the audit must go before them.
@@ -587,9 +700,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
 
             /// <summary>
-            /// Builds the block as a request from this person would, on the reads page.
+            /// Builds the block as a request from this person would: the reads block on the reads
+            /// page unless a test names another block, or another page as the request's own.
             /// </summary>
-            public ChatAdministratorReads CreateBlock( int personId )
+            public ChatAdministratorReads CreateBlock( int personId, BlockCache block = null, PageCache page = null )
             {
                 var rockContext = new RockContext();
                 var person = new PersonService( rockContext ).Get( personId );
@@ -598,9 +712,35 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 {
                     RockContext = rockContext,
                     RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Person = person, PersonId = person.Id } },
-                    BlockCache = ReadsBlock,
-                    PageCache = ReadsBlock.Page
+                    BlockCache = block ?? ReadsBlock,
+                    PageCache = page ?? ( block ?? ReadsBlock ).Page
                 };
+            }
+
+            /// <summary>
+            /// Adds a reads block to another page, as anyone with Administrate on that page may,
+            /// taken away again when disposed.
+            /// </summary>
+            public BlockCache AddReadsBlockTo( PageCache page )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var block = new Block
+                    {
+                        Guid = Guid.NewGuid(),
+                        PageId = page.Id,
+                        BlockTypeId = ReadsBlock.BlockTypeId,
+                        Zone = "Main",
+                        Name = "Chat Administrator Reads",
+                        Order = 99
+                    };
+
+                    new BlockService( rockContext ).Add( block );
+                    rockContext.SaveChanges();
+                    _blockIds.Add( block.Id );
+
+                    return BlockCache.Get( block.Id );
+                }
             }
 
             /// <summary>
@@ -639,6 +779,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                     var audits = new AuthAuditLogService( rockContext );
                     audits.DeleteRange( audits.Queryable().Where( a => a.PersonAliasId.HasValue && _grantedAliasIds.Contains( a.PersonAliasId.Value ) ) );
+                    rockContext.SaveChanges();
+
+                    var blocks = new BlockService( rockContext );
+                    blocks.DeleteRange( blocks.Queryable().Where( b => _blockIds.Contains( b.Id ) ) );
                     rockContext.SaveChanges();
                 }
 
