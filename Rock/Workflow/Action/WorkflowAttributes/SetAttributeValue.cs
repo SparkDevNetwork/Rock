@@ -71,7 +71,7 @@ namespace Rock.Workflow.Action
                 string value = GetTextOrAttributeValue( action, "Value", GetMergeFields( action ) );
 
                 SetWorkflowAttributeValue( action, attribute.Guid, value );
-                action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, value ) );
+                action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, value ) ) );
             }
 
             return true;
