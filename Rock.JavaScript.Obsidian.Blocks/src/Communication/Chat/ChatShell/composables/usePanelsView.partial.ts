@@ -99,7 +99,7 @@ export type SearchColumn = {
     origin: () => ThreadOrigin;
 
     /** Opens a thread at a reply, keeping the list it was opened from. */
-    landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<void>;
+    landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<LandingCheck>;
 
     /** Opens a conversation and lands on a message in it, saying when it is too far back. */
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
