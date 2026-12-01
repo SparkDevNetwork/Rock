@@ -14,9 +14,13 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Text;
+
+using Microsoft.Extensions.Logging;
 
 using Rock.Attribute;
 using Rock.Data;
@@ -73,39 +77,81 @@ namespace Rock.Jobs
             }
 
             var resultsBuilder = new StringBuilder();
+            var exceptions = new List<Exception>();
             int commandTimeoutSeconds = this.GetAttributeValue( AttributeKey.CommandTimeoutSeconds ).AsIntegerOrNull() ?? 180;
 
             foreach ( var segment in segmentList.OrderBy( s => s.Name ) )
             {
-                this.UpdateLastStatusMessage( $"{segment.Name}: Updating..." );
+                this.UpdateLastStatusMessage( $"{segment.Name.EncodeHtml()}: Updating..." );
 
                 using ( var activity = ObservabilityHelper.StartActivity( $"Segment: {segment.Name}" ) )
-                { 
+                {
                     using ( var rockContext = new RockContext() )
                     {
                         rockContext.Database.CommandTimeout = commandTimeoutSeconds;
-                        var segmentUpdateResults = new PersonalizationSegmentService( rockContext ).UpdatePersonAliasPersonalizationDataForSegment( segment );
-                        if ( segmentUpdateResults.CountAddedSegment == 0 && segmentUpdateResults.CountRemovedFromSegment == 0 )
+
+                        /*
+                            12/01/2026 - MSE
+
+                            An exception here can carry record names (for example the
+                            name of the segment's filter data view). Left unhandled, the
+                            job listener puts its message into the job status as is, and
+                            the job status is shown as HTML. Catch it, show an encoded
+                            message, keep the raw exception for the exception log and
+                            the Rock logs, and go on with the other segments.
+
+                            Reason: Keep record names in the job status as text.
+                        */
+                        try
                         {
-                            resultsBuilder.AppendLine( $"{segment.Name} - No changes." );
+                            var segmentUpdateResults = new PersonalizationSegmentService( rockContext ).UpdatePersonAliasPersonalizationDataForSegment( segment );
+                            if ( segmentUpdateResults.CountAddedSegment == 0 && segmentUpdateResults.CountRemovedFromSegment == 0 )
+                            {
+                                resultsBuilder.AppendLine( $"{segment.Name.EncodeHtml()} - No changes." );
+                            }
+                            else
+                            {
+                                resultsBuilder.AppendLine( $"{segment.Name.EncodeHtml()} - {segmentUpdateResults.CountAddedSegment} added and {segmentUpdateResults.CountRemovedFromSegment} removed." );
+                            }
                         }
-                        else
+                        catch ( Exception ex )
                         {
-                            resultsBuilder.AppendLine( $"{segment.Name} - {segmentUpdateResults.CountAddedSegment} added and {segmentUpdateResults.CountRemovedFromSegment} removed." );
+                            var errorMessage = $"An error occurred while updating personalization segment '{segment.Name}' (ID: {segment.Id}). Error: {ex.Message}";
+                            var segmentException = new Exception( errorMessage, ex );
+                            exceptions.Add( segmentException );
+                            ExceptionLogService.LogException( segmentException, null );
+                            Logger.LogError( ex, errorMessage );
+                            resultsBuilder.AppendLine( $"{segment.Name.EncodeHtml()} (ID: {segment.Id}) - Error: {ex.Message.EncodeHtml()}" );
                         }
                     }
                 }
             }
 
-            var cleanupRockContext = new RockContext();
-            cleanupRockContext.Database.CommandTimeout = commandTimeoutSeconds;
-            var cleanedUpCount = new PersonalizationSegmentService( cleanupRockContext ).CleanupPersonAliasPersonalizationDataForSegmentsThatDontExist();
-            if ( cleanedUpCount > 0 )
+            try
             {
-                resultsBuilder.AppendLine( $"Cleaned up {cleanedUpCount}" );
+                using ( var cleanupRockContext = new RockContext() )
+                {
+                    cleanupRockContext.Database.CommandTimeout = commandTimeoutSeconds;
+                    var cleanedUpCount = new PersonalizationSegmentService( cleanupRockContext ).CleanupPersonAliasPersonalizationDataForSegmentsThatDontExist();
+                    if ( cleanedUpCount > 0 )
+                    {
+                        resultsBuilder.AppendLine( $"Cleaned up {cleanedUpCount}" );
+                    }
+                }
+            }
+            catch ( Exception ex )
+            {
+                resultsBuilder.AppendLine( $"Cleanup Error: {ex.Message.EncodeHtml()}" );
+                exceptions.Add( new Exception( $"An error occurred during cleanup: {ex.Message}", ex ) );
             }
 
             this.UpdateLastStatusMessage( resultsBuilder.ToString() );
+
+            if ( exceptions.Any() )
+            {
+                var exceptionList = new AggregateException( "One or more exceptions occurred in Update Personalization Data.", exceptions );
+                throw new RockJobWarningException( "Update Personalization Data completed with warnings", exceptionList );
+            }
         }
     }
 }

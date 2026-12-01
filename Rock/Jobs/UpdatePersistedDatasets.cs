@@ -130,7 +130,7 @@ namespace Rock.Jobs
                         continue;
                     }
 
-                    var name = persistedDatasetToUpdate.Name;
+                    var name = persistedDatasetToUpdate.Name.EncodeHtml();
                     this.UpdateLastStatusMessage( FormatStatusMessage( "Updating...", name, "info" ) );
                     try
                     {
@@ -149,7 +149,7 @@ namespace Rock.Jobs
                     }
                     catch ( Exception ex )
                     {
-                        var warningMessage = $"Ran the job with Warnings: {name} was run but could not update due to the following error: {ex.Message}";
+                        var warningMessage = $"Ran the job with Warnings: {name} was run but could not update due to the following error: {ex.Message.EncodeHtml()}";
                         warnings.Add( warningMessage );
                         ExceptionLogService.LogException( ex, null );
                         this.UpdateLastStatusMessage( FormatStatusMessage( "Warning", name, "warning" ) );

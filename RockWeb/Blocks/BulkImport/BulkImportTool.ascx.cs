@@ -266,12 +266,12 @@ namespace RockWeb.Blocks.BulkImport
 
                 if ( !tableList.Any() )
                 {
-                    nbCheckForeignSystemKey.Text = "OK. Foreign System Key <strong>" + tbForeignSystemKey.Text + "</strong> has not been used to import data.";
+                    nbCheckForeignSystemKey.Text = "OK. Foreign System Key <strong>" + tbForeignSystemKey.Text.EncodeHtml() + "</strong> has not been used to import data.";
                     nbCheckForeignSystemKey.NotificationBoxType = NotificationBoxType.Success;
                 }
                 else
                 {
-                    nbCheckForeignSystemKey.Text = "Foreign System Key <strong>" + tbForeignSystemKey.Text + "</strong> has already been used. Import again to insert any new records that are detected, and update any person records that have changed.";
+                    nbCheckForeignSystemKey.Text = "Foreign System Key <strong>" + tbForeignSystemKey.Text.EncodeHtml() + "</strong> has already been used. Import again to insert any new records that are detected, and update any person records that have changed.";
                     nbCheckForeignSystemKey.NotificationBoxType = NotificationBoxType.Info;
                 }
 
@@ -292,7 +292,7 @@ namespace RockWeb.Blocks.BulkImport
 
             if ( foreignSystemKeyList.Any() )
             {
-                nbCheckForeignSystemKey.Text += "The following ForeignSystemKeys have been used from previous imports:<br /><br />" + foreignSystemKeyList.AsDelimited( "<br />" );
+                nbCheckForeignSystemKey.Text += "The following ForeignSystemKeys have been used from previous imports:<br /><br />" + foreignSystemKeyList.AsDelimited( "<br />", null, true );
             }
             else
             {
