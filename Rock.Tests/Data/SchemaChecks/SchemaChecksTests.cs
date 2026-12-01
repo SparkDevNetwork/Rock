@@ -85,6 +85,71 @@ public class SchemaChecksTests
     }
 
     [TestMethod]
+    public void Mapping_NotNullPropertyOnNullableChecksumColumn_IsInformational()
+    {
+        var expected = ExpectedPerson();
+        expected.Tables[0].Columns.Add( Column( "ValueChecksum", "int" ) );
+
+        var actual = ActualPerson();
+        var checksumColumn = Column( "ValueChecksum", "int", isNullable: true );
+        checksumColumn.ComputedDefinition = "(checksum([NickName]))";
+        actual.Tables["dbo.Person"].AddColumn( checksumColumn );
+
+        var findings = Rock.Data.SchemaChecks.CheckMapping( expected, actual );
+
+        CollectionAssert.AreEqual( new[] { "INFO mapping ChecksumNullability dbo.Person.ValueChecksum" }, SchemaFindings.Describe( findings ) );
+    }
+
+    [TestMethod]
+    public void Mapping_NotNullPropertyOnOtherNullableComputedColumn_Fails()
+    {
+        var expected = ExpectedPerson();
+        expected.Tables[0].Columns.Add( Column( "Display", "nvarchar", maxLength: -1 ) );
+
+        var actual = ActualPerson();
+        var computedColumn = Column( "Display", "nvarchar", maxLength: -1, isNullable: true );
+        computedColumn.ComputedDefinition = "(([NickName]+' ')+[Email])";
+        actual.Tables["dbo.Person"].AddColumn( computedColumn );
+
+        var findings = Rock.Data.SchemaChecks.CheckMapping( expected, actual );
+
+        CollectionAssert.AreEqual( new[] { "FAIL mapping NullabilityMismatch dbo.Person.Display" }, SchemaFindings.Describe( findings ) );
+    }
+
+    [TestMethod]
+    public void Mapping_NullablePropertyOnNotNullChecksumColumn_Fails()
+    {
+        var expected = ExpectedPerson();
+        expected.Tables[0].Columns.Add( Column( "ValueChecksum", "int", isNullable: true ) );
+
+        var actual = ActualPerson();
+        var checksumColumn = Column( "ValueChecksum", "int" );
+        checksumColumn.ComputedDefinition = "(checksum([NickName]))";
+        actual.Tables["dbo.Person"].AddColumn( checksumColumn );
+
+        var findings = Rock.Data.SchemaChecks.CheckMapping( expected, actual );
+
+        CollectionAssert.AreEqual( new[] { "FAIL mapping NullabilityMismatch dbo.Person.ValueChecksum" }, SchemaFindings.Describe( findings ) );
+    }
+
+    [TestMethod]
+    [DataRow( "(checksum([Value]))", true )]
+    [DataRow( "checksum([Value])", true )]
+    [DataRow( "((CHECKSUM([A],[B])))", true )]
+    [DataRow( "(checksum(N'a)b'))", true )]
+    [DataRow( "(checksum([Va)lue]))", true )]
+    [DataRow( "(checksum([Value])+(1))", false )]
+    [DataRow( "(checksum([A])+checksum([B]))", false )]
+    [DataRow( "(binary_checksum([Value]))", false )]
+    [DataRow( "(isnull([A],[B]))", false )]
+    [DataRow( "", false )]
+    [DataRow( null, false )]
+    public void IsSingleChecksumExpression_RecognizesOnlyOneChecksumCall( string definition, bool expected )
+    {
+        Assert.AreEqual( expected, Rock.Data.SchemaChecks.IsSingleChecksumExpression( definition ) );
+    }
+
+    [TestMethod]
     public void Mapping_PrimaryKeyDiffers_Fails()
     {
         var actual = ActualPerson();

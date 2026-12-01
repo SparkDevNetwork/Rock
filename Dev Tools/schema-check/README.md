@@ -51,6 +51,12 @@ change and one after.
     `BackgroundCheck.ConnectionRequestId`,
     `FinancialPaymentDetail.FinancialPersonSavedAccountId`). The database
     follows the rule in `.claude/rules/data-model.md`.
+  - 2 `ChecksumNullability` (`Attribute.DefaultValueChecksum`,
+    `AttributeValue.ValueChecksum`): the model maps `NOT NULL` and SQL Server
+    reports these computed `CHECKSUM()` columns as nullable, but `CHECKSUM()`
+    never returns `NULL`. Only a column that is exactly one `CHECKSUM()` call
+    gets this; any other computed column with a nullability difference still
+    fails.
 
 `--database`, `--left` and `--right` take a connection string, or a database
 name on the server in `RockWeb/web.ConnectionStrings.config`. `--database`

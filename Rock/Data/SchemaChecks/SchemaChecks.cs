@@ -133,7 +133,28 @@ internal static class SchemaChecks
                 findings.Add( SchemaFinding.Failure( MappingCheck, code, objectKey, $"The model maps {expectedType} but the database has {actualType}." ) );
             }
 
-            if ( expectedColumn.IsNullable != actualColumn.IsNullable )
+            /*
+                12/1/26 - CLAUDE
+
+                SQL Server works out a computed column's nullability from its
+                expression and reports CHECKSUM() as nullable, but CHECKSUM()
+                never returns NULL (a NULL input hashes to 2147483647), so a
+                NOT NULL model property reads it safely. Only a column that is
+                exactly one CHECKSUM() call qualifies: other computed
+                expressions can return NULL, and EF would then fail to load
+                the row.
+
+                Reason: CHECKSUM() columns are never NULL despite what SQL Server reports.
+            */
+            var isNeverNullChecksum = !expectedColumn.IsNullable
+                && actualColumn.IsNullable
+                && IsSingleChecksumExpression( actualColumn.ComputedDefinition );
+
+            if ( isNeverNullChecksum )
+            {
+                findings.Add( SchemaFinding.Informational( MappingCheck, "ChecksumNullability", objectKey, "The model maps NOT NULL and the database reports this computed CHECKSUM() column as nullable, but CHECKSUM() never returns NULL." ) );
+            }
+            else if ( expectedColumn.IsNullable != actualColumn.IsNullable )
             {
                 findings.Add( SchemaFinding.Failure( MappingCheck, "NullabilityMismatch", objectKey, $"The model maps {DescribeNullability( expectedColumn.IsNullable )} but the database has {DescribeNullability( actualColumn.IsNullable )}." ) );
             }
@@ -193,6 +214,83 @@ internal static class SchemaChecks
                 findings.Add( SchemaFinding.Informational( MappingCheck, "CascadeMismatch", objectKey, $"The model maps cascade delete {( expectedForeignKey.IsCascadeDelete ? "on" : "off" )} but {actualForeignKey.Name} is ON DELETE {actualForeignKey.DeleteAction}." ) );
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether a computed column definition is exactly one
+    /// <c>CHECKSUM()</c> call, as SQL Server stores it, for example
+    /// <c>(checksum([Value]))</c>. Extra parentheses around the call are
+    /// allowed; anything else in the expression is not.
+    /// </summary>
+    /// <param name="definition">The computed column definition, or <c>null</c> when the column is not computed.</param>
+    /// <returns><c>true</c> when the definition is a single <c>CHECKSUM()</c> call.</returns>
+    internal static bool IsSingleChecksumExpression( string definition )
+    {
+        if ( definition == null )
+        {
+            return false;
+        }
+
+        var expression = definition.Trim();
+
+        while ( expression.Length >= 2 && expression[0] == '(' && FindClosingParenthesis( expression, 0 ) == expression.Length - 1 )
+        {
+            expression = expression.Substring( 1, expression.Length - 2 ).Trim();
+        }
+
+        const string checksumCall = "checksum(";
+
+        if ( !expression.StartsWith( checksumCall, StringComparison.OrdinalIgnoreCase ) )
+        {
+            return false;
+        }
+
+        return FindClosingParenthesis( expression, checksumCall.Length - 1 ) == expression.Length - 1;
+    }
+
+    /// <summary>
+    /// Finds the parenthesis that closes the one at <paramref name="openIndex"/>,
+    /// skipping parentheses inside string literals and bracketed names.
+    /// </summary>
+    /// <returns>The index of the closing parenthesis, or -1 when there is none.</returns>
+    private static int FindClosingParenthesis( string expression, int openIndex )
+    {
+        var depth = 0;
+
+        for ( var i = openIndex; i < expression.Length; i++ )
+        {
+            var character = expression[i];
+
+            if ( character == '\'' || character == '[' )
+            {
+                var closing = character == '[' ? ']' : '\'';
+                var end = expression.IndexOf( closing, i + 1 );
+
+                if ( end < 0 )
+                {
+                    return -1;
+                }
+
+                i = end;
+                continue;
+            }
+
+            if ( character == '(' )
+            {
+                depth++;
+            }
+            else if ( character == ')' )
+            {
+                depth--;
+
+                if ( depth == 0 )
+                {
+                    return i;
+                }
+            }
+        }
+
+        return -1;
     }
 
     #endregion Mapping Check

@@ -7,18 +7,6 @@
       "Reason": "Computed column ([DatabaseGenerated( Computed )]) that EF only reads; the model leaves the length unset, so EF maps nvarchar(max)."
     },
     {
-      "Check": "mapping",
-      "Code": "NullabilityMismatch",
-      "Object": "dbo.Attribute.DefaultValueChecksum",
-      "Reason": "Computed column. SQL Server reports computed columns as nullable, but the expression never returns NULL, so EF reads it safely."
-    },
-    {
-      "Check": "mapping",
-      "Code": "NullabilityMismatch",
-      "Object": "dbo.AttributeValue.ValueChecksum",
-      "Reason": "Computed column. SQL Server reports computed columns as nullable, but the expression never returns NULL, so EF reads it safely."
-    },
-    {
       "Check": "names",
       "Code": "IndexName",
       "Object": "dbo.CommunicationRecipient/IX_CommunicationId",
