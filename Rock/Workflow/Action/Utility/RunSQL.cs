@@ -77,7 +77,7 @@ namespace Rock.Workflow.Action
                     var attribute = SetWorkflowAttributeValue( action, "ResultAttribute", resultValue );
                     if ( attribute != null )
                     {
-                        action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, resultValue ) );
+                        action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, resultValue ) ) );
                     }
                 }
 
