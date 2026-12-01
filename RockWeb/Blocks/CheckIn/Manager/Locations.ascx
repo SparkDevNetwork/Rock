@@ -4,7 +4,15 @@
     Sys.Application.add_load(function () {
         $('.js-cancel-checkin').on('click', function (event) {
             event.stopImmediatePropagation();
-            var personName = $(this).closest(".list-group-item").find(".js-checkin-person-name").first().text();
+            /*
+                12/01/2026 - MSE
+
+                .text() returns the decoded person name, and the confirm dialog renders its message
+                as HTML, so the name is encoded again before it is put in the message.
+
+                Reason: Prevent a stored person name from being rendered as markup in the dialog.
+            */
+            var personName = $('<div/>').text($(this).closest(".list-group-item").find(".js-checkin-person-name").first().text()).html();
             return Rock.dialogs.confirmDelete(event, 'Checkin for ' + personName);
         });
     });
@@ -63,7 +71,7 @@
                     <asp:Repeater ID="rptNavItems" runat="server">
                         <ItemTemplate>
                             <li id="liNavItem" runat="server" class="list-group-item cursor-pointer">
-                                <div class="content"><%# Eval("Name") %></div>
+                                <div class="content"><%#: Eval("Name") %></div>
                                 <div class="pull-right d-flex gap-3 align-items-center">
                                     <asp:Label ID="lblCurrentCount" runat="server" CssClass="badge"/>
                                     <Rock:Toggle ID="tglRoom" runat="server" OnText="Open" OffText="Close" ButtonSizeCssClass="btn-xs" OnCssClass="btn-success" OffCssClass="btn-danger" OnCheckedChanged="tglRoom_CheckedChanged"  />
@@ -78,7 +86,7 @@
                             <li id="liNavItem" runat="server" class="list-group-item d-flex align-items-center cursor-pointer clearfix" >
                                 <div class="d-flex align-items-center"><asp:Literal ID="imgPerson" runat="server" />
                                 <div>
-                                    <span class="checkin-person-name  js-checkin-person-name"><%# Eval("Name") %></span><asp:Literal ID="lAge" runat="server" />
+                                    <span class="checkin-person-name  js-checkin-person-name"><%#: Eval("Name") %></span><asp:Literal ID="lAge" runat="server" />
                                     <%# Eval("ScheduleGroupNames") %>
                                 </div>
                                 </div>
