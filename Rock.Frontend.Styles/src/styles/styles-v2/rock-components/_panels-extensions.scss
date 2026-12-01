@@ -15,6 +15,7 @@
 //  + Panel Worksurface
 //  + Drawer Pull
 //  + Panel Footer Content
+//  + Detail Photo
 //  + Panel Help
 //  + Panel Waterfall
 // =============================================================
@@ -762,6 +763,25 @@
 }
 
 // ===================== END PANEL FOOTER CONTENT =====================
+
+// ======================= DETAIL PHOTO =======================
+
+// Image shown in the view mode of a detail block (for example Group Detail). The
+// height is capped so a tall portrait image does not stretch the panel. Width stays
+// automatic so the aspect ratio is preserved and the image is only ever scaled
+// down, never stretched. The image sits in a column flexbox, so align-self keeps
+// it from stretching to the full width of the panel.
+.detail-photo {
+  display:                block;
+  align-self:             flex-start;
+  width:                  auto;
+  height:                 auto;
+  max-width:              100%;
+  max-height:             300px;
+  border-radius:          var(--rounded-small);
+}
+
+// ===================== END DETAIL PHOTO =====================
 
 // ===================== PANEL HELP =====================
 
