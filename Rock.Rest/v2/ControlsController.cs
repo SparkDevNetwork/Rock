@@ -6250,9 +6250,11 @@ namespace Rock.Rest.v2
 
                 var eventItemOccurences = new EventItemOccurrenceService( rockContext )
                     .Queryable()
+                    .Include( eio => eio.EventItem.EventCalendarItems.Select( eci => eci.EventCalendar ) )
                     .Where( eio => eio.EventItem.Guid == options.EventItem )
                     .Where( eio => options.IncludeInactive || eio.EventItem.IsActive )
                     .ToList()
+                    .Where( eio => eio.EventItem.IsAuthorized( Authorization.VIEW, RockRequestContext.CurrentPerson ) )
                     .Where( eio => eio.EventItem.GetStartTimes( lowerValue, upperValue ).Any() )
                     .Select( eio => new
                     {
