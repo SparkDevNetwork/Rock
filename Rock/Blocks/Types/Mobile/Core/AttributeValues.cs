@@ -171,7 +171,7 @@ namespace Rock.Blocks.Types.Mobile.Core
             var valueUsage = canEdit ? Field.ConfigurationValueUsage.Edit : Field.ConfigurationValueUsage.View;
 
             // Get the public configuration values for the attribute.
-            var configurationValues = attribute.FieldType.Field?.GetPublicConfigurationValues( attribute.ConfigurationValues, valueUsage, null )
+            var configurationValues = attribute.FieldType.Field?.GetPublicConfigurationValues( attribute.ConfigurationValues, valueUsage, privateValue )
                 // We can safely fall back to the qualifier values if there aren't any.
                 ?? attribute.QualifierValues.ToDictionary( v => v.Key, v => v.Value.Value );
 
@@ -392,14 +392,26 @@ namespace Rock.Blocks.Types.Mobile.Core
                     return ActionForbidden();
                 }
 
-                attributeEntity.SetAttributeValue( entityAttribute.Key, value );
+                /*
+                    12/1/2026 - CLAUDE
+
+                    The shell posts the value in the public edit format it was given by
+                    GetAttributeValueData. Field types such as Defined Value use a JSON
+                    public format, so storing it unconverted saved JSON instead of the
+                    defined value Guid and the value read back as empty.
+
+                    Reason: Convert the public edit value to the private value before saving.
+                */
+                var privateValue = entityAttribute.FieldType.Field?.GetPrivateEditValue( value, entityAttribute.ConfigurationValues ) ?? value;
+
+                attributeEntity.SetAttributeValue( entityAttribute.Key, privateValue );
                 rockContext.SaveChanges();
                 attributeEntity.SaveAttributeValues( rockContext );
 
-                var formattedValue = entityAttribute.FieldType.Field?.FormatValueAsHtml( null, value, entityAttribute.QualifierValues );
+                var formattedValue = entityAttribute.FieldType.Field?.FormatValueAsHtml( null, privateValue, entityAttribute.QualifierValues );
                 return ActionOk( new
                 {
-                    FormattedValue = formattedValue.IsNotNullOrWhiteSpace() ? formattedValue : value,
+                    FormattedValue = formattedValue.IsNotNullOrWhiteSpace() ? formattedValue : privateValue,
                 } );
             }
 
