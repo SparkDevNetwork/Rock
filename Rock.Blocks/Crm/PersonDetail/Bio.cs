@@ -23,6 +23,7 @@ using System.Linq;
 using Humanizer;
 
 using Rock.Attribute;
+using Rock.Field.Types;
 using Rock.Model;
 using Rock.Security;
 using Rock.Tasks;
@@ -849,6 +850,16 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
             var attributes = person.Attributes.Where( p => p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
             var result = attributes.Join( person.AttributeValues, a => a.Key, v => v.Key, ( a, v ) => new { Attribute = a.Value, Value = v.Value, QualifierValues = a.Value.QualifierValues } );
 
+            /*
+                12/01/2026 - MSE
+
+                Social media values are rendered as link hrefs, so a stored javascript
+                (or other script) URL would run in the session of whoever clicks the icon.
+                Use the same safe URL the field type renders and skip values that can't
+                be made safe.
+
+                Reason: Prevent stored script links in the social media icons.
+            */
             return result
                 .Where( r =>
                     r.Value != null &&
@@ -860,12 +871,13 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 .OrderBy( r => r.Attribute.Order )
                 .Select( r => new BioSocialLinkBag
                 {
-                    Url = r.Value.Value,
+                    Url = SocialMediaAccountFieldType.GetSafeUrl( r.Value.Value ),
                     Name = r.QualifierValues[NameQualifierKey].Value,
                     IconCssClass = r.Attribute.QualifierValues[IconCssClassQualifierKey].Value.Contains( "ti-fw" )
                         ? r.Attribute.QualifierValues[IconCssClassQualifierKey].Value
                         : r.Attribute.QualifierValues[IconCssClassQualifierKey].Value + " ti-fw"
                 } )
+                .Where( l => l.Url.IsNotNullOrWhiteSpace() )
                 .ToList();
         }
 
