@@ -27,7 +27,8 @@ any CSS Classes that are prefixed with 'js-' are hooks that are required for edi
     {% assign noteDateTime = note.EditedDateTime %}
     {% capture editedLabel %}edited {{ note.EditedDateTime | HumanizeDateTime }}{% endcapture %}
     {% if note.EditedByPersonName != note.CreatedByPersonName %}
-        {% assign editedLabel = editedLabel | Append:' by ' | Append:note.EditedByPersonName %}
+        {% assign editedByPersonName = note.EditedByPersonName | Escape %}
+        {% assign editedLabel = editedLabel | Append:' by ' | Append:editedByPersonName %}
     {% endif %}
     {% assign noteDateTimeText =  noteDateTimeText | Append:' (' | Append:editedLabel | Append:')'%}
 {% endif %}
@@ -62,7 +63,7 @@ any CSS Classes that are prefixed with 'js-' are hooks that are required for edi
         <header class="meta">
             <div class="meta-figure">
                 {% if NoteOptions.DisplayType == "Light" or NoteOptions.UsePersonIcon and note.CreatedByPersonId %}
-                    <a href="/person/{{ note.CreatedByPersonId }}" class="avatar avatar-{{ avatarSize }}"><img src="{{ note.CreatedByPersonPhotoUrl }}" alt="{{ note.CreatedByPersonName }}"></a>
+                    <a href="/person/{{ note.CreatedByPersonId }}" class="avatar avatar-{{ avatarSize }}"><img src="{{ note.CreatedByPersonPhotoUrl }}" alt="{{ note.CreatedByPersonName | Escape }}"></a>
                 {% else %}
                     <div class="avatar avatar-icon avatar-{{ avatarSize }}" {% if note.IsAlert or note.NoteType.FontColor != '' %}style="{% if note.IsAlert %}color: var(--state-danger-text,#fcf2f1);{% else %}{{ fontStyle }}{% endif %}"{% endif %}><i class="{{ note.NoteType.IconCssClass | Default:'fa fa-comment' }}"></i></div>
                 {% endif %}
@@ -76,12 +77,12 @@ any CSS Classes that are prefixed with 'js-' are hooks that are required for edi
                     {% comment %}Private notes always have a caption, so go by the person instead.{% endcomment %}
                     {% if note.Caption == '' or note.IsPrivateNote %}
                         {% if note.CreatedByPersonId %}
-                            <a href="/person/{{ note.CreatedByPersonId }}">{{ note.CreatedByPersonName }}</a>
+                            <a href="/person/{{ note.CreatedByPersonId }}">{{ note.CreatedByPersonName | Escape }}</a>
                         {% else %}
                             {{ note.NoteType.Name }}
                         {% endif %}
                     {% else %}
-                        {{ note.Caption }}
+                        {{ note.Caption | Escape }}
                     {% endif %}
 
                     {% if note.NoteType.RequiresApprovals and note.ApprovalStatus == "PendingApproval" %}
