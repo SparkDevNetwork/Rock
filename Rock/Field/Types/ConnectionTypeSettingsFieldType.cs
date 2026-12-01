@@ -149,51 +149,63 @@ namespace Rock.Field.Types
 
             using ( var rockContext = new RockContext() )
             {
-                var types = ConnectionTypeCache.All()
-                    .Where( t => t.IsActive )
+                // A connection type the person cannot view also hides its
+                // opportunities, statuses and sources.
+                var visibleTypes = ConnectionTypeCache.All()
+                    .Where( t => t.IsActive && Helper.IsVisibleInList( t, t.Guid, privateValue ) )
                     .OrderBy( t => t.Name )
+                    .ToList();
+                var visibleTypeIds = visibleTypes.Select( t => t.Id ).ToList();
+
+                var types = visibleTypes
                     .Select( t => new ListItemBag { Value = t.Guid.ToString(), Text = t.Name } )
                     .ToList();
 
                 var opportunitiesByType = new ConnectionOpportunityService( rockContext )
                     .Queryable()
+                    .Include( o => o.ConnectionType )
                     .AsNoTracking()
-                    .Where( o => o.IsActive && o.ConnectionType.IsActive )
+                    .Where( o => o.IsActive && visibleTypeIds.Contains( o.ConnectionTypeId ) )
                     .OrderBy( o => o.Name )
+                    .ToList()
+                    .Where( o => Helper.IsVisibleInList( o, o.Guid, privateValue ) )
                     .Select( o => new
                     {
                         TypeGuid = o.ConnectionType.Guid,
                         Bag = new ListItemBag { Value = o.Guid.ToString(), Text = o.Name }
                     } )
-                    .ToList()
                     .GroupBy( o => o.TypeGuid )
                     .ToDictionary( g => g.Key.ToString(), g => g.Select( o => o.Bag ).ToList() );
 
                 var statusesByType = new ConnectionStatusService( rockContext )
                     .Queryable()
+                    .Include( s => s.ConnectionType )
                     .AsNoTracking()
-                    .Where( s => s.IsActive && s.ConnectionType.IsActive )
+                    .Where( s => s.IsActive && s.ConnectionTypeId.HasValue && visibleTypeIds.Contains( s.ConnectionTypeId.Value ) )
                     .OrderBy( s => s.Order ).ThenBy( s => s.Name )
+                    .ToList()
+                    .Where( s => Helper.IsVisibleInList( s, s.Guid, privateValue ) )
                     .Select( s => new
                     {
                         TypeGuid = s.ConnectionType.Guid,
                         Bag = new ListItemBag { Value = s.Guid.ToString(), Text = s.Name }
                     } )
-                    .ToList()
                     .GroupBy( s => s.TypeGuid )
                     .ToDictionary( g => g.Key.ToString(), g => g.Select( s => s.Bag ).ToList() );
 
                 var sourcesByType = new ConnectionTypeSourceService( rockContext )
                     .Queryable()
+                    .Include( s => s.ConnectionType )
                     .AsNoTracking()
-                    .Where( s => s.ConnectionType.IsActive )
+                    .Where( s => visibleTypeIds.Contains( s.ConnectionTypeId ) )
                     .OrderBy( s => s.Name )
+                    .ToList()
+                    .Where( s => Helper.IsVisibleInList( s, s.Guid, privateValue ) )
                     .Select( s => new
                     {
                         TypeGuid = s.ConnectionType.Guid,
                         Bag = new ListItemBag { Value = s.Guid.ToString(), Text = s.Name }
                     } )
-                    .ToList()
                     .GroupBy( s => s.TypeGuid )
                     .ToDictionary( g => g.Key.ToString(), g => g.Select( s => s.Bag ).ToList() );
 
