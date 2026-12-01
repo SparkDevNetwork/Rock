@@ -8,66 +8,6 @@
     },
     {
       "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialAccount.ForeignGuid",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialAccount.ForeignId",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialAccount.ForeignKey",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialAccount.Guid",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialAccount.Id",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialBatch.ForeignGuid",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialBatch.ForeignId",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialBatch.ForeignKey",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialBatch.Guid",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
-      "Code": "MissingColumn",
-      "Object": "dbo.AnalyticsDimFinancialBatch.Id",
-      "Reason": "Known drift found by the first mapping check on develop (2026-10-27): the entity inherits Entity<T>, which maps Id, Guid and the Foreign* columns, but the view does not have them. Not fixed yet; remove this entry when the view or the model is fixed."
-    },
-    {
-      "Check": "mapping",
       "Code": "NullabilityMismatch",
       "Object": "dbo.Attribute.DefaultValueChecksum",
       "Reason": "Computed column. SQL Server reports computed columns as nullable, but the expression never returns NULL, so EF reads it safely."
