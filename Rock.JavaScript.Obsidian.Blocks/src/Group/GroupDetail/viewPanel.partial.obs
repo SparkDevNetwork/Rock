@@ -13,7 +13,7 @@
             <div :class="isRightRailVisible ? 'col-md-8' : 'col-md-12'">
                 <ContentSection title="Overview" icon="ti ti-list-details" :disableCollapse="true">
                     <img v-if="modelValue?.photoUrl"
-                         class="img-fluid rounded mb-3"
+                         class="detail-photo"
                          :src="`${modelValue.photoUrl}&maxwidth=600&maxheight=600`"
                          :alt="modelValue.name ?? ''" />
 
