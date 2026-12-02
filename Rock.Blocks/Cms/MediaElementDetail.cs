@@ -690,6 +690,33 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
+        /// Gets the identifier of the media element the page is open for, but only when the key sent by the
+        /// client refers to that same media element. Both keys honor the site's Disable Predictable Ids setting.
+        /// </summary>
+        /// <param name="postedKey">The media element key sent by the client.</param>
+        /// <param name="rockContext">The database context.</param>
+        /// <param name="mediaElementId">The identifier of the page's media element.</param>
+        /// <returns><c>true</c> if the posted key matches the page's media element; otherwise <c>false</c>.</returns>
+        private bool TryGetPageMediaElementId( string postedKey, RockContext rockContext, out int mediaElementId )
+        {
+            mediaElementId = 0;
+
+            if ( postedKey.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var allowIntegerIds = !PageCache.Layout.Site.DisablePredictableIds;
+            var service = new MediaElementService( rockContext );
+            var pageElement = service.GetNoTracking( PageParameter( PageParameterKey.MediaElementId ), allowIntegerIds );
+            var postedElement = service.GetNoTracking( postedKey, allowIntegerIds );
+
+            mediaElementId = pageElement?.Id ?? 0;
+
+            return pageElement != null && postedElement != null && pageElement.Id == postedElement.Id;
+        }
+
+        /// <summary>
         /// Loads individual play data for a media element with pagination support
         /// </summary>
         /// <param name="mediaElementId">The ID of the media element</param>
@@ -708,19 +735,9 @@ namespace Rock.Blocks.Cms
                 context = jsonContext.FromJsonOrNull<PageContext>();
             }
 
-            // Try to get the media element ID from the provided string ID
-            int mediaElementIdValue;
-            if ( !int.TryParse( mediaElementId, out mediaElementIdValue ) )
+            if ( !TryGetPageMediaElementId( mediaElementId, rockContext, out var mediaElementIdValue ) )
             {
-                var guidValue = mediaElementId.AsGuidOrNull();
-                if ( guidValue.HasValue )
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( guidValue.Value )?.Id ?? 0;
-                }
-                else
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( mediaElementId, !PageCache.Layout.Site.DisablePredictableIds )?.Id ?? 0;
-                }
+                return ActionBadRequest( "Media element not found." );
             }
 
             // Get all the interactions for this media element and then pull
@@ -805,20 +822,10 @@ namespace Rock.Blocks.Cms
         public BlockActionResult GetVideoEngagementData( string mediaElementId )
         {
             var rockContext = new RockContext();
-            
-            // Try to get the media element ID from the provided string ID
-            int mediaElementIdValue;
-            if ( !int.TryParse( mediaElementId, out mediaElementIdValue ) )
+
+            if ( !TryGetPageMediaElementId( mediaElementId, rockContext, out var mediaElementIdValue ) )
             {
-                var guidValue = mediaElementId.AsGuidOrNull();
-                if ( guidValue.HasValue )
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( guidValue.Value )?.Id ?? 0;
-                }
-                else
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( mediaElementId, !PageCache.Layout.Site.DisablePredictableIds )?.Id ?? 0;
-                }
+                return ActionBadRequest( "Media element not found." );
             }
 
             // Get the media element
