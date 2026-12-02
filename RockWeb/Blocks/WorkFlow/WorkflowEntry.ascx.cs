@@ -31,6 +31,7 @@ using Rock.Model;
 using Rock.Pdf;
 using Rock.Security;
 using Rock.Transactions;
+using Rock.Utility.HtmlSanitization;
 using Rock.Web;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -185,6 +186,17 @@ namespace RockWeb.Blocks.WorkFlow
         private WorkflowAction _action = null;
 
         private WorkflowActionTypeCache _actionType = null;
+
+        /// <summary>
+        /// The sanitize options for a read only Html field: the Simple preset,
+        /// with every other element unwrapped so its text is kept. Headings,
+        /// lists and tables show as plain text, while elements that must never
+        /// pass, such as script, style, iframe and form, are still dropped with
+        /// their content.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions _readOnlyHtmlSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Simple )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
 
         #endregion Fields
 
@@ -1183,6 +1195,13 @@ namespace RockWeb.Blocks.WorkFlow
                     else
                     {
                         formattedValue = field.FormatValueAsHtml( fieldVisibilityWrapper, attribute.EntityTypeId, _activity.Id, value, attribute.QualifierValues );
+                    }
+
+                    // The Html field returns the stored markup as-is, so clean it
+                    // before it is written into the page.
+                    if ( field is Rock.Field.Types.HtmlFieldType )
+                    {
+                        formattedValue = formattedValue.SanitizeHtml( _readOnlyHtmlSanitizeOptions );
                     }
 
                     if ( formAttribute.HideLabel )

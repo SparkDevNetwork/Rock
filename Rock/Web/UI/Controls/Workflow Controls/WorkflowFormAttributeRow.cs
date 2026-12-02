@@ -411,7 +411,7 @@ namespace Rock.Web.UI.Controls
 
                 writer.AddAttribute( HtmlTextWriterAttribute.Class, "col-xs-3" );
                 writer.RenderBeginTag( HtmlTextWriterTag.Div );
-                writer.Write( AttributeName );
+                writer.Write( AttributeName.EncodeHtml() );
                 writer.RenderEndTag();
 
                 writer.AddAttribute( HtmlTextWriterAttribute.Class, "col-xs-9" );
