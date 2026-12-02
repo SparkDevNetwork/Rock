@@ -614,7 +614,9 @@ namespace Rock.Rest.v2
                 device = DeviceCache.Get( deviceGuid, _rockContext );
             }
 
-            if ( device == null )
+            var proxyDeviceTypeId = DefinedValueCache.GetId( SystemGuid.DefinedValue.DEVICE_TYPE_CLOUD_PRINT_PROXY.AsGuid() );
+
+            if ( device == null || device.DeviceTypeValueId != proxyDeviceTypeId )
             {
                 return BadRequest( "Device not found." );
             }
