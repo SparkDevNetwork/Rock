@@ -226,10 +226,7 @@ public class LavaHandler : IHttpHandler
         {
             try
             {
-                XmlDocument doc = new XmlDocument();
-                doc.LoadXml( ( string ) dictionary["RawBody"] );
-                string jsonText = JsonConvert.SerializeXmlNode( doc );
-                dictionary.Add( "Body", JsonConvert.DeserializeObject( ( jsonText ) ) );
+                dictionary.Add( "Body", WebhookXmlBodyHelper.ParseToJsonObject( ( string ) dictionary["RawBody"] ) );
             }
             catch { }
         }
