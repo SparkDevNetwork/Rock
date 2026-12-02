@@ -26,10 +26,12 @@ using Rock.Model;
 using Rock.Model.Connection.ConnectionType.Options;
 using Rock.Obsidian.UI;
 using Rock.Security;
+using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Engagement.ConnectionOperationalSnapshot;
 using Rock.ViewModels.Core.Grid;
 using Rock.ViewModels.Utility;
+using Rock.Web.Cache;
 using Rock.Web.UI;
 
 namespace Rock.Blocks.Engagement
@@ -322,7 +324,18 @@ namespace Rock.Blocks.Engagement
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            /*
+                12/02/2026 - MSE
+
+                An entity set built from posted keys lets the person read those people in other
+                blocks. Limit the keys to the connectors this grid shows the person.
+
+                Reason: Prevent creating an entity set of people the person may not view.
+            */
+            var allowedEntityKeys = entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                ? GetAuthorizedConnectorEntityKeys()
+                : null;
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -628,6 +641,36 @@ namespace Rock.Blocks.Engagement
             };
         }
 
+        /// <summary>
+        /// Gets the entity keys of the rows the Connectors grid shows the current person.
+        /// </summary>
+        /// <returns>The keys an entity set may hold.</returns>
+        private GridEntityKeys GetAuthorizedConnectorEntityKeys()
+        {
+            var keys = new GridEntityKeys();
+
+            /*
+                12/02/2026 - MSE
+
+                The grid posts its selection as PersonAlias (connectionOperationalSnapshot.obs),
+                and each row's IdKey is the connector's primary PersonAlias key (GetConnectors),
+                so the row keys are typed to PersonAlias. Untyped keys are accepted for every
+                entity type, and IdKeys are not tied to a type, so a row's key posted with
+                another entity type would add that type's record with the same Id to the set.
+                The Person field keys are added as Person keys by AddGridEntityKeys.
+
+                Reason: Do not let a connector's key select a record of another entity type.
+            */
+            var keyOptions = new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.Get<PersonAlias>().Id
+            };
+
+            GridHelper.AddGridEntityKeys( keys, GetGridBuilder().Build( GetConnectors() ), keyOptions );
+
+            return keys;
+        }
+
         private GridBuilder<ConnectorBag> GetGridBuilder()
         {
             return new GridBuilder<ConnectorBag>()
@@ -736,9 +779,21 @@ namespace Rock.Blocks.Engagement
                 {
                     var person = people[m.PersonId];
 
+                    /*
+                        12/02/2026 - MSE
+
+                        The grid posts the selected row keys as PersonAlias keys, so the row key
+                        is the connector's primary alias key. A Person Id read as a PersonAlias Id
+                        can name another person. The Person field keeps the Person key, which the
+                        grid uses to open the Connections Hub.
+
+                        Reason: Make a selection of connectors hold those connectors' aliases.
+                    */
                     return new ConnectorBag
                     {
-                        IdKey = person.IdKey,
+                        IdKey = person.PrimaryAliasId.HasValue
+                            ? IdHasher.Instance.GetHash( person.PrimaryAliasId.Value )
+                            : null,
 
                         Person = new PersonFieldBag
                         {

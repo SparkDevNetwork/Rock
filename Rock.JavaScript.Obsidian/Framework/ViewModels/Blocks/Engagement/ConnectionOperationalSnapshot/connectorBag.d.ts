@@ -34,7 +34,7 @@ export type ConnectorBag = {
     /** Gets or sets the number of completed requests handled by the connector. */
     completedRequestCount: number;
 
-    /** Gets or sets the connector person's unique identifier key. */
+    /** Gets or sets the unique identifier key of the connector's primary person alias. */
     idKey?: string | null;
 
     /** Gets or sets the number of overdue requests assigned to the connector. */
