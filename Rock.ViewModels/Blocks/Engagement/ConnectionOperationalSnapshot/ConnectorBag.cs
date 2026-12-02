@@ -25,7 +25,7 @@ namespace Rock.ViewModels.Blocks.Engagement.ConnectionOperationalSnapshot
     public class ConnectorBag
     {
         /// <summary>
-        /// Gets or sets the connector person's unique identifier key.
+        /// Gets or sets the unique identifier key of the connector's primary person alias.
         /// </summary>
         public string IdKey { get; set; }
 
