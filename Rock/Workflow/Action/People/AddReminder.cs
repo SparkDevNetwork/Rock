@@ -147,7 +147,7 @@ namespace Rock.Workflow.Action
             // Get the entity from the reminder.
             EntityTypeService entityTypeService = new EntityTypeService( rockContext );
             IEntity entityObject = null;
-            string entityIdGuidString = GetAttributeValue( action, AttributeKey.ReminderEntityIdOrGuid, true ).ResolveMergeFields( mergeFields ).Trim();
+            string entityIdGuidString = GetTextOrAttributeValue( action, AttributeKey.ReminderEntityIdOrGuid, mergeFields ).Trim();
             var entityId = entityIdGuidString.AsIntegerOrNull();
             if ( entityId.HasValue )
             {
@@ -176,8 +176,7 @@ namespace Rock.Workflow.Action
             // Get the Reminder Date.
             DateTime? reminderDateTime;
 
-            var reminderDate = GetAttributeValueFromWorkflowTextOrAttribute( action, AttributeKey.ReminderDate )
-                .ResolveMergeFields( mergeFields );
+            var reminderDate = GetTextOrAttributeValue( action, AttributeKey.ReminderDate, mergeFields );
             if ( reminderDate.IsNullOrWhiteSpace() )
             {
                 // If no reminder date is specified, activate it immediately.
@@ -210,7 +209,7 @@ namespace Rock.Workflow.Action
 
             reminder.EntityId = entityObject.Id;
 
-            reminder.Note = GetAttributeValueFromWorkflowTextOrAttribute( action, AttributeKey.Note ).ResolveMergeFields( mergeFields );
+            reminder.Note = GetTextOrAttributeValue( action, AttributeKey.Note, mergeFields );
             reminder.ReminderDate = reminderDateTime.Value;
             reminder.RenewPeriodDays = GetAttributeValue( action, AttributeKey.RepeatEvery ).AsIntegerOrNull();
             reminder.RenewMaxCount = GetAttributeValue( action, AttributeKey.NumberOfTimesToRepeat ).AsIntegerOrNull();
