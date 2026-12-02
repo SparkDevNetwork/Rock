@@ -173,6 +173,12 @@ namespace Rock.Blocks.Reporting
                 return;
             }
 
+            if ( entity.Id != 0 && !entity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( MergeTemplate.FriendlyTypeName );
+                return;
+            }
+
             box.IsEditable = entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson );
             entity.LoadAttributes( rockContext );
 
@@ -464,6 +470,22 @@ namespace Rock.Blocks.Reporting
             if ( entity == null )
             {
                 error = ActionBadRequest( $"{MergeTemplate.FriendlyTypeName} not found." );
+                return false;
+            }
+
+            /*
+                12/02/2026 - MSE
+
+                MergeTemplate.IsAuthorized limits a personal template to its
+                owner only for VIEW; EDIT uses the normal security rules. Check
+                VIEW first so a person with EDIT on merge templates cannot
+                load, save or delete another person's personal template.
+
+                Reason: Personal merge templates stay private to their owner.
+            */
+            if ( entity.Id != 0 && !entity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                error = ActionBadRequest( $"Not authorized to view {MergeTemplate.FriendlyTypeName}." );
                 return false;
             }
 
