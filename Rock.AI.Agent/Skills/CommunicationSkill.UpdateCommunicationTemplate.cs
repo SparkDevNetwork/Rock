@@ -86,8 +86,25 @@ internal sealed partial class CommunicationSkill
         helper.UpdateProperty( template, t => t.ReplyToEmail, replyToEmail );
         helper.UpdateProperty( template, t => t.CCEmails, cc );
         helper.UpdateProperty( template, t => t.BCCEmails, bcc );
-        helper.UpdateNavigationProperty( template, t => t.Category, categoryIdKey );
-        helper.UpdateNavigationProperty( template, t => t.SmsFromSystemPhoneNumber, smsFromSystemPhoneNumberIdKey );
+        var originalCategoryId = template.CategoryId;
+
+        helper.UpdateNavigationProperty( template, t => t.Category, categoryIdKey, checkSecurity: true );
+
+        if ( template.CategoryId.HasValue && template.CategoryId != originalCategoryId )
+        {
+            var newCategory = template.Category;
+
+            if ( newCategory == null || newCategory.EntityTypeId != EntityTypeCache.GetId<Model.CommunicationTemplate>() )
+            {
+                helper.AddError( "The categoryIdKey is not a communication template category." );
+            }
+            else if ( !newCategory.IsAuthorized( Authorization.EDIT, AgentRequestContext.CurrentPerson ) )
+            {
+                helper.AddError( $"You do not have permission to edit the category '{newCategory.Name}'." );
+            }
+        }
+
+        helper.UpdateNavigationProperty( template, t => t.SmsFromSystemPhoneNumber, smsFromSystemPhoneNumberIdKey, checkSecurity: true );
 
         if ( helper.HasErrors )
         {

@@ -208,6 +208,13 @@ internal sealed partial class CoreAdministrationSkill
             return Error( "You are not authorized to save that category." );
         }
 
+        if ( !category.IsValid )
+        {
+            helper.AddError( category.ValidationResults.Select( r => r.ErrorMessage ).FirstOrDefault() ?? "The category could not be saved." );
+
+            return helper.ErrorResult;
+        }
+
         // Saving is enough to refresh the cache. Category is ICacheable, and the
         // context updates those entries as part of the save.
         helper.SaveChangesIfNoErrors();
