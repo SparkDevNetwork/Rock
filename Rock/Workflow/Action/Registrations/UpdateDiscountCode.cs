@@ -65,7 +65,7 @@ namespace Rock.Workflow.Action
             var mergeFields = GetMergeFields( action );
 
             var registrationTemplateDiscountService = new RegistrationTemplateDiscountService( rockContext );
-            var discountCode = GetAttributeValue( action, "DiscountCode", true ).ResolveMergeFields( mergeFields );
+            var discountCode = GetTextOrAttributeValue( action, "DiscountCode", mergeFields );
             var registrationTemplateId = GetAttributeValue( action, "RegistrationTemplate" ).ResolveMergeFields( mergeFields ).AsInteger();
 
             var registrationDiscountCode = registrationTemplateDiscountService
@@ -84,7 +84,7 @@ namespace Rock.Workflow.Action
 
             //Set discount value
             var discountType = GetAttributeValue( action, "DiscountType" );
-            decimal discountAmount = GetAttributeValue( action, "DiscountAmount", true ).ResolveMergeFields( mergeFields ).AsDecimal();
+            decimal discountAmount = GetTextOrAttributeValue( action, "DiscountAmount", mergeFields ).AsDecimal();
             if ( discountType == "Percent" )
             {
                 registrationDiscountCode.DiscountPercentage = discountAmount / 100;
