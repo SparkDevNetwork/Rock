@@ -17,4 +17,5 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo( "Rock.Tests" )]
+[assembly: InternalsVisibleTo( "Rock.Data.Migrations.Tests.Integration" )]
 [assembly: InternalsVisibleTo( "Rock.Tests.Integration" )]

@@ -32,7 +32,7 @@ change and one after.
 | `mapping` | The database supports what the EF6 model maps. Fails on a missing table or column, a different store type, length, precision, scale or nullability, a different primary key, and an unmapped `NOT NULL` column with no default. Reports missing foreign keys and cascade differences without failing. Entities mapped to views are only checked for column presence. |
 | `names` | Every primary key, foreign key, index and unique constraint has its EF6 name: `PK_dbo.Table`, `FK_dbo.Table_dbo.Target_Column`, `IX_Column1_Column2`. |
 | `equivalence` | Two databases have the same catalog (tables, columns, defaults, keys, foreign keys, indexes and their names, check constraints, module definitions) and the same table data. Date, time, GUID, `timestamp`, spatial, `xml` and `sql_variant` columns are left out of the data comparison. `--catalog-only` skips the data. |
-| `commute` | The catalog part of `equivalence`, for two databases built in different migration orders. `MigrationOrderCommuteTests` in `Rock.Tests.Integration` builds the two databases with the SQL migration runner and runs this comparison. |
+| `commute` | The catalog part of `equivalence`, for two databases built in different migration orders. `MigrationOrderCommuteTests` in `Rock.Data.Migrations.Tests.Integration` builds the two databases with the SQL migration runner and runs this comparison. |
 
 ### What the checks do not cover
 

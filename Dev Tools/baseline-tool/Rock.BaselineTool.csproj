@@ -41,7 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Rock.Tests.Integration" />
+    <InternalsVisibleTo Include="Rock.Data.Migrations.Tests.Integration" />
   </ItemGroup>
 
 </Project>

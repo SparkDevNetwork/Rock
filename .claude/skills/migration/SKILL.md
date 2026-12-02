@@ -160,7 +160,7 @@ Write the file, show it in the conversation, and end with this reminder:
 
 > Before you run this migration, back up your database or take a SQL Server snapshot, so you can go back if it needs changing. Ask me for the snapshot SQL, or later for the SQL to forget or undo the migration.
 
-Also remind the developer that the migration and schema check integration tests (in `Rock.Tests.Integration`: `MigratedDatabaseSchemaChecksTests`, `MigrationOrderCommuteTests`, `BaselineSqlServerVersionTests`) must pass locally before the migration merges, because CI does not run integration tests yet.
+Also remind the developer that the migration and schema check integration tests (`MigratedDatabaseSchemaChecksTests` in `Rock.Tests.Integration`, and all of `Rock.Data.Migrations.Tests.Integration`, which includes `MigrationOrderCommuteTests` and `BaselineSqlServerVersionTests`) must pass locally before the migration merges, because CI does not run integration tests yet.
 
 ---
 

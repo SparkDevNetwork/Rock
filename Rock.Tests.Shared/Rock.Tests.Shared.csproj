@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Rock.Tests" />
+    <InternalsVisibleTo Include="Rock.Data.Migrations.Tests.Integration" />
     <InternalsVisibleTo Include="Rock.Tests.Integration" />
   </ItemGroup>
 

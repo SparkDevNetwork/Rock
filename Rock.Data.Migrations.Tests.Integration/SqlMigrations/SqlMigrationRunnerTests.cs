@@ -27,10 +27,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Data.Migrations.Tests.Integration.TestFramework;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.TestFramework;
 
-namespace Rock.Tests.Integration.Data.SqlMigrations;
+namespace Rock.Data.Migrations.Tests.Integration.SqlMigrations;
 
 /// <summary>
 /// Runs the SQL migration runner against scratch databases.
@@ -39,25 +40,6 @@ namespace Rock.Tests.Integration.Data.SqlMigrations;
 public class SqlMigrationRunnerTests
 {
     public TestContext TestContext { get; set; }
-
-    /// <summary>
-    /// Makes RockApp's database unusable for each test, so a test migration
-    /// that reaches it outside the runner fails instead of using the shared
-    /// test database. See <see cref="TestMigrationRunner"/>.
-    /// </summary>
-    private TestHelper.RockAppScope _rockAppScope;
-
-    [TestInitialize]
-    public void MakeRockAppDatabaseUnusable()
-    {
-        _rockAppScope = TestHelper.CreateScopedRockAppWithUnusableDatabase();
-    }
-
-    [TestCleanup]
-    public void RestoreRockAppDatabase()
-    {
-        _rockAppScope?.Dispose();
-    }
 
     #region Ordering and Set-Based Runs
 
@@ -141,7 +123,7 @@ public class SqlMigrationRunnerTests
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( CreatesTableThenFails ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250201000000, Rock.Tests.Integration.Data.SqlMigrations.SqlMigrationRunnerTests+CreatesTableThenFails##" );
+        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250201000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesTableThenFails##" );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'CreatedBeforeFailure'" ) );
         CollectionAssert.AreEqual( new[] { "20131125173405 TestBaseline 19.7 21.0", "20260512231528 IncludedInBaseline (null) 21.0" }, ReadHistory( database ) );
     }
@@ -152,7 +134,7 @@ public class SqlMigrationRunnerTests
         using var database = await ScratchDatabase.CreateAsync();
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( V20First ), typeof( DuplicateOfV20First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "SqlMigrationRunnerTests+V20First and Rock.Tests.Integration.Data.SqlMigrations.SqlMigrationRunnerTests+DuplicateOfV20First share the ID 20250601000000" );
+        StringAssert.Contains( exception.Message, "SqlMigrationRunnerTests+V20First and Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+DuplicateOfV20First share the ID 20250601000000" );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables]" ) );
     }
 
@@ -459,7 +441,7 @@ INSERT INTO [dbo].[PluginMigration] ( [PluginAssemblyName], [MigrationNumber], [
 
         var exception = Assert.ThrowsExactly<SqlMigrationException>( () => SqlMigrationRunner.Run( Options( database, typeof( TestBaseline ), typeof( CreatesRockContext ), typeof( V21First ) ) ) );
 
-        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250501000000, Rock.Tests.Integration.Data.SqlMigrations.SqlMigrationRunnerTests+CreatesRockContext##" );
+        StringAssert.Contains( exception.Message, "## Migration error occurred in 20250501000000, Rock.Data.Migrations.Tests.Integration.SqlMigrations.SqlMigrationRunnerTests+CreatesRockContext##" );
         Assert.IsInstanceOfType<InvalidOperationException>( exception.InnerException );
         StringAssert.Contains( exception.InnerException.Message, "SqlMigrationRunnerTests+CreatesRockContext created a RockContext, which opens a database connection outside the migration's transaction" );
         Assert.AreEqual( 0, Scalar( database, "SELECT COUNT(*) FROM [sys].[tables] WHERE [name] = 'CreatedBeforeRockContext'" ), "The migration's own change was rolled back." );

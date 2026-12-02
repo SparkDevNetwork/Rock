@@ -21,6 +21,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Rock.Blocks" )]
 [assembly: InternalsVisibleTo( "Rock.CodeGeneration" )]
 [assembly: InternalsVisibleTo( "Rock.Data.Migrations" )]
+[assembly: InternalsVisibleTo( "Rock.Data.Migrations.Tests.Integration" )]
 [assembly: InternalsVisibleTo( "Rock.ModelMapBuilder" )]
 [assembly: InternalsVisibleTo( "Rock.Oidc" )]
 [assembly: InternalsVisibleTo( "Rock.RealTime.Dynamic" )]

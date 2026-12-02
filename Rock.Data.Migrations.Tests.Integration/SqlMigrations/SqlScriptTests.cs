@@ -21,7 +21,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Tests.Shared.TestFramework;
 
-namespace Rock.Tests.Integration.Data.SqlMigrations;
+namespace Rock.Data.Migrations.Tests.Integration.SqlMigrations;
 
 /// <summary>
 /// Checks the scripts this test project embeds for its own test migrations,
@@ -35,7 +35,7 @@ public class SqlScriptTests
     [TestMethod]
     public void Scripts_TestProjectScripts_AreEmbeddedAndValid()
     {
-        var problems = SqlMigrationFileChecks.FindScriptProblems( GetType().Assembly, Path.Combine( SqlMigrationFileChecks.RepositoryRoot(), "Rock.Tests.Integration", "Data", "SqlMigrations", "Scripts" ) );
+        var problems = SqlMigrationFileChecks.FindScriptProblems( GetType().Assembly, Path.Combine( SqlMigrationFileChecks.RepositoryRoot(), "Rock.Data.Migrations.Tests.Integration", "SqlMigrations", "Scripts" ) );
 
         CollectionAssert.AreEqual( new string[0], problems );
     }

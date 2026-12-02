@@ -20,10 +20,11 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Data;
+using Rock.Data.Migrations.Tests.Integration.TestFramework;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.TestFramework;
 
-namespace Rock.Tests.Integration.Data.SchemaChecks;
+namespace Rock.Data.Migrations.Tests.Integration.SchemaChecks;
 
 /// <summary>
 /// Runs the schema checks end to end against small hand-made databases.

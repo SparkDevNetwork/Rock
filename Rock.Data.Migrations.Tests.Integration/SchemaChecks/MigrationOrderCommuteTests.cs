@@ -28,7 +28,7 @@ using Rock.Tests.Integration.TestFramework.Database;
 
 using Testcontainers.MsSql;
 
-namespace Rock.Tests.Integration.Data.SchemaChecks;
+namespace Rock.Data.Migrations.Tests.Integration.SchemaChecks;
 
 /// <summary>
 /// The commute check. Production applies migrations by target version, then
@@ -62,7 +62,7 @@ public class MigrationOrderCommuteTests
     [TestMethod]
     public async Task Commute_ProductionAndDevelopmentOrder_BuildTheSameSchema()
     {
-        var migrations = DatabaseContainerImageBuilder.GetMigrations();
+        var migrations = TestMigrationRunner.GetMigrations();
         var productionOrder = SqlMigrationRunner.OrderForProduction( migrations );
         var developmentOrder = GetDevelopmentOrder( migrations );
 
@@ -92,11 +92,11 @@ public class MigrationOrderCommuteTests
             // The two builds use separate databases, so they run in parallel.
             // GetAwaiter().GetResult() rethrows the first failure as it is,
             // not wrapped in an AggregateException.
-            TestMigrationRunner.RunInOneScope( () => Task.WhenAll(
+            Task.WhenAll(
                     Task.Run( () => Timed( "Production order build", () => BuildInProductionOrder( productionDatabase, productionOrder ) ) ),
                     Task.Run( () => Timed( "Development order build", () => BuildInDevelopmentOrder( developmentDatabase, developmentOrder ) ) ) )
                 .GetAwaiter()
-                .GetResult() );
+                .GetResult();
 
             var findings = Rock.Data.SchemaChecks.CompareCatalogs( SchemaCatalogReader.Read( productionDatabase ), SchemaCatalogReader.Read( developmentDatabase ) )
                 .Where( f => f.IsBlocking )
@@ -180,8 +180,6 @@ public class MigrationOrderCommuteTests
     /// <returns>What the run did.</returns>
     private SqlMigrationRunResult Run( string connectionString, List<SqlMigrationDescriptor> migrations )
     {
-        // Called inside TestMigrationRunner.RunInOneScope, which makes
-        // RockApp's database unusable for every run at once.
         return SqlMigrationRunner.Run( new SqlMigrationRunnerOptions
         {
             ConnectionString = connectionString,

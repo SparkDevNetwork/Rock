@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -50,22 +49,6 @@ namespace Rock.Tests.Integration.TestFramework.Database
         /// setting, so the next run builds a new image.
         /// </summary>
         private const string DatabaseSettingsIdentity = "settings:read-committed-snapshot";
-
-        /*
-            10/30/26 - CLAUDE
-
-            The migrations assembly is reached through a type in it rather
-            than loaded by name. MSTest deployment copies only the assemblies
-            the test assembly references into its deployment folder, and a
-            name-only load leaves no reference, so under Visual Studio the
-            assembly was missing and every test failed to start.
-
-            Reason: Keep Rock.Data.Migrations a compile-time reference.
-        */
-        /// <summary>
-        /// The <c>Rock.Data.Migrations</c> assembly.
-        /// </summary>
-        internal static Assembly MigrationsAssembly => typeof( Rock.Data.Migrations.Baseline ).Assembly;
 
         /// <summary>
         /// Builds a new image for the current migrations and sample data.
@@ -247,7 +230,7 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
         /// <param name="connectionString">The connection string of the empty database.</param>
         internal static void MigrateDatabase( string connectionString )
         {
-            LogHelper.Log( $"Migrate Database: running... [Migrations={GetNewestMigrationId()}, Count={GetMigrations().Count}]" );
+            LogHelper.Log( $"Migrate Database: running... [Migrations={GetNewestMigrationId()}, Count={TestMigrationRunner.GetMigrations().Count}]" );
 
             try
             {
@@ -255,7 +238,7 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
                 {
                     ConnectionString = connectionString,
                     RockVersion = new System.Version( Rock.VersionInfo.VersionInfo.GetRockProductVersionNumber() ),
-                    Migrations = GetMigrations(),
+                    Migrations = TestMigrationRunner.GetMigrations(),
                     Log = LogHelper.Log
                 } );
 
@@ -268,23 +251,12 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
         }
 
         /// <summary>
-        /// Gets every migration in <c>Rock.Data.Migrations</c>, the baseline included.
-        /// </summary>
-        /// <returns>The migrations.</returns>
-        internal static List<SqlMigrationDescriptor> GetMigrations()
-        {
-            return Rock.Reflection.SearchAssembly( MigrationsAssembly, typeof( Migration ) ).Values
-                .Select( SqlMigrationDescriptor.FromType )
-                .ToList();
-        }
-
-        /// <summary>
         /// Gets the Id of the newest migration.
         /// </summary>
         /// <returns>The newest migration Id, such as 20261110221328.</returns>
         private static long GetNewestMigrationId()
         {
-            return GetMigrations().Max( migration => migration.Id );
+            return TestMigrationRunner.GetMigrations().Max( migration => migration.Id );
         }
 
         /// <summary>
@@ -314,7 +286,7 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
 
                 Reason: Name test databases by exactly what they were built from.
             */
-            var lines = GetMigrations()
+            var lines = TestMigrationRunner.GetMigrations()
                 .Select( migration => migration.Id )
                 .OrderBy( id => id )
                 .Select( id => id.ToString() )

@@ -23,6 +23,7 @@ Determining the appropriate test type for the circumstances is not always easy, 
 Unit tests are faster to execute, and require little or no configuration so they can be executed more often. Wherever possible, code components should be designed in a way that allows them to be unit tested. If the code has external dependencies, try to design the component so that the dependencies can be replaced with a mock for testing purposes.
 2. Code that uses a `RockContext` can usually still be unit tested. `TestHelper.CreateScopedRockApp()` provides a mocked `RockContext` backed by in-memory data, which is enough to test services, caches, and block initialization and actions. Tests for blocks in the `Rock.Blocks` project belong in the `Rock.Blocks.Tests` project, which has examples. Read the "Mocked RockContext" section of the `Rock.Tests.Shared` README before seeding data; in particular, every seeded row needs a non-zero `Id`.
 3. If your tests require a real database (raw SQL, stored procedures, bulk operations, or the standard sample data set) or access to the SqlServerTypes library, the test belongs in the `Rock.Tests.Integration` project.
+4. Tests of the SQL migration system itself (the migration runner, the baseline and baseline tool, migration order, and the supported SQL Server versions) belong in the `Rock.Data.Migrations.Tests.Integration` project. They build their own databases in Docker and run in their own process, so the main integration suite does not pay for them.
 
 ## MS Test
 

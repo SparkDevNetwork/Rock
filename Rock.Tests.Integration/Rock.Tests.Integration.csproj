@@ -44,12 +44,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Scripts and JSON data files for the SqlResource and BulkResource tests, embedded by the SqlScript targets in Directory.Build.targets. -->
-    <None Remove="Data\SqlMigrations\Scripts\*.sql;Data\SqlMigrations\Scripts\*.json" />
-    <SqlScript Include="Data\SqlMigrations\Scripts\*.sql;Data\SqlMigrations\Scripts\*.json" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="CsvHelper" Version="2.16.3" />
     <PackageReference Include="HttpSimulator" Version="2.3.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
@@ -76,7 +70,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Dev Tools\baseline-tool\Rock.BaselineTool.csproj" />
     <ProjectReference Include="..\Dev Tools\schema-check\Rock.SchemaCheck.csproj" />
     <ProjectReference Include="..\Rock.Common\Rock.Common.csproj" />
     <ProjectReference Include="..\Rock.Data.Migrations\Rock.Data.Migrations.csproj" />

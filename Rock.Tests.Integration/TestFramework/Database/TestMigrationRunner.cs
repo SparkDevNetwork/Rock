@@ -15,6 +15,9 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 using Rock.Data;
 using Rock.Tests.Shared.TestFramework;
@@ -42,6 +45,33 @@ namespace Rock.Tests.Integration.TestFramework.Database;
 /// </summary>
 internal static class TestMigrationRunner
 {
+    /*
+        10/30/26 - CLAUDE
+
+        The migrations assembly is reached through a type in it rather
+        than loaded by name. MSTest deployment copies only the assemblies
+        the test assembly references into its deployment folder, and a
+        name-only load leaves no reference, so under Visual Studio the
+        assembly was missing and every test failed to start.
+
+        Reason: Keep Rock.Data.Migrations a compile-time reference.
+    */
+    /// <summary>
+    /// The <c>Rock.Data.Migrations</c> assembly.
+    /// </summary>
+    internal static Assembly MigrationsAssembly => typeof( Rock.Data.Migrations.Baseline ).Assembly;
+
+    /// <summary>
+    /// Gets every migration in <c>Rock.Data.Migrations</c>, the baseline included.
+    /// </summary>
+    /// <returns>The migrations.</returns>
+    internal static List<SqlMigrationDescriptor> GetMigrations()
+    {
+        return Rock.Reflection.SearchAssembly( MigrationsAssembly, typeof( Migration ) ).Values
+            .Select( SqlMigrationDescriptor.FromType )
+            .ToList();
+    }
+
     /// <summary>
     /// Runs the migrations with every RockApp connection string unusable
     /// and the caches cleared.

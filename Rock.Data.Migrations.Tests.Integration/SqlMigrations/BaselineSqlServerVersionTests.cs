@@ -27,7 +27,7 @@ using Rock.Tests.Integration.TestFramework.Database;
 
 using Testcontainers.MsSql;
 
-namespace Rock.Tests.Integration.Data.SqlMigrations;
+namespace Rock.Data.Migrations.Tests.Integration.SqlMigrations;
 
 /// <summary>
 /// Runs the baseline and every migration on each supported SQL Server
@@ -68,9 +68,9 @@ public class BaselineSqlServerVersionTests
 
         try
         {
-            var migrations = DatabaseContainerImageBuilder.GetMigrations();
+            var migrations = TestMigrationRunner.GetMigrations();
 
-            var result = TestMigrationRunner.Run( new SqlMigrationRunnerOptions
+            var result = SqlMigrationRunner.Run( new SqlMigrationRunnerOptions
             {
                 ConnectionString = CreateDatabase( container ),
                 RockVersion = new Version( Rock.VersionInfo.VersionInfo.GetRockProductVersionNumber() ),

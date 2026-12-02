@@ -177,7 +177,7 @@ WHERE [AliasPersonGuid] = @OldPersonGuid;" );
         /// </summary>
         private static void AddEf6MigrationHistoryShim()
         {
-            var newestMigrationId = DatabaseContainerImageBuilder.GetMigrations().Max( migration => migration.Id );
+            var newestMigrationId = TestMigrationRunner.GetMigrations().Max( migration => migration.Id );
 
             ExecuteSql( $@"
 IF OBJECT_ID( N'[dbo].[__MigrationHistory]', N'U' ) IS NULL

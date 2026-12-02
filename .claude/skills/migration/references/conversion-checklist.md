@@ -91,5 +91,5 @@ Use the `MigrationNumber` version as the target version, unchanged. The conversi
 1. Delete the originals: the EF6 `.cs`, `.Designer.cs` and `.resx`, or the HotFix `.cs` and any of its scripts.
 2. Build `Rock.Data.Migrations`.
 3. Run `Rock.Tests` → `Rock.Tests.Data.SqlMigrations` (stray-file guard, script and ID checks).
-4. Remind the developer to run the migration and schema check integration tests locally (`MigratedDatabaseSchemaChecksTests`, `MigrationOrderCommuteTests`, `BaselineSqlServerVersionTests`), since CI does not run them.
+4. Remind the developer to run the migration and schema check integration tests locally (`MigratedDatabaseSchemaChecksTests` in `Rock.Tests.Integration`, and all of `Rock.Data.Migrations.Tests.Integration`), since CI does not run them.
 5. Report: each file converted (original, new ID, target version, `ReplacesHotFixNumber`), the step 10 and step 11 reports, and anything moved to startup code or a job.

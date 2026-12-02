@@ -26,9 +26,10 @@ using Microsoft.Data.SqlClient;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Data;
+using Rock.Data.Migrations.Tests.Integration.TestFramework;
 using Rock.Tests.Integration.TestFramework.Database;
 
-namespace Rock.Tests.Integration.Data.SqlMigrations;
+namespace Rock.Data.Migrations.Tests.Integration.SqlMigrations;
 
 /// <summary>
 /// Loads the real baseline and checks the per-install values that
@@ -92,7 +93,7 @@ public class BaselineReseedTests
     /// </summary>
     private void LoadBaseline( ScratchDatabase database )
     {
-        var result = TestMigrationRunner.Run( new SqlMigrationRunnerOptions
+        var result = SqlMigrationRunner.Run( new SqlMigrationRunnerOptions
         {
             ConnectionString = database.ConnectionString,
             RockVersion = new Version( 21, 0 ),

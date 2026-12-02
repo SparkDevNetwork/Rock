@@ -23,7 +23,7 @@ using Rock.Data;
 
 using Testcontainers.MsSql;
 
-namespace Rock.Tests.Integration.TestFramework.Database;
+namespace Rock.Data.Migrations.Tests.Integration.TestFramework;
 
 /// <summary>
 /// An empty, uniquely named database that is dropped on dispose. For

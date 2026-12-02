@@ -25,10 +25,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.BaselineTool;
 using Rock.Data;
+using Rock.Data.Migrations.Tests.Integration.TestFramework;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.TestFramework;
 
-namespace Rock.Tests.Integration.Data.SqlMigrations;
+namespace Rock.Data.Migrations.Tests.Integration.SqlMigrations;
 
 /// <summary>
 /// Runs the baseline tool against scratch databases: export and package
