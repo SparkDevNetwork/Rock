@@ -3833,6 +3833,25 @@ Sys.Application.add_load(function () {
                     return false;
                 }
 
+                // A device that already belongs to someone may only be relinked to another alias of the same person.
+                if ( personalDevice.PersonAliasId.HasValue && personalDevice.PersonAliasId.Value != personAliasId )
+                {
+                    var personAliasService = new PersonAliasService( rockContext );
+                    var ownerPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personalDevice.PersonAliasId.Value )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+                    var newPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personAliasId )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+
+                    if ( !newPersonId.HasValue || ownerPersonId != newPersonId )
+                    {
+                        return false;
+                    }
+                }
+
                 // Assign the current Person.Alias to the device and save
                 if ( personalDevice.PersonAliasId == null || personalDevice.PersonAliasId != personAliasId )
                 {

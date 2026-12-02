@@ -500,7 +500,12 @@ namespace RockWeb.Blocks.Security
 
                 if ( person != null )
                 {
-                    RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value );
+                    // Only identify the person to the release link when the device is actually theirs.
+                    if ( !RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value ) )
+                    {
+                        return null;
+                    }
+
                     return person.PrimaryAliasId;
                 }
                 else
@@ -509,7 +514,11 @@ namespace RockWeb.Blocks.Security
                     person = CreateAndSaveNewPerson();
 
                     // Link new device to person alias
-                    RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value );
+                    if ( !RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value ) )
+                    {
+                        return null;
+                    }
+
                     return person.PrimaryAlias.Id;
                 }
             }
@@ -518,10 +527,21 @@ namespace RockWeb.Blocks.Security
             if ( tbMobilePhone.Visible && !tbFirstName.Visible && !tbLastName.Visible && !tbEmail.Visible )
             {
                 mobilePhoneNumber = tbMobilePhone.Text.RemoveAllNonAlphaNumericCharacters();
-                person = personService.Queryable().Where( p => p.PhoneNumbers.Where( n => n.NumberTypeValueId == mobilePhoneTypeId ).FirstOrDefault().Number == mobilePhoneNumber ).FirstOrDefault();
+                var ignoredProfiles = new Rock.Security.SecuritySettingsService().SecuritySettings.AccountProtectionProfilesForDuplicateDetectionToIgnore;
+                var matches = personService.Queryable()
+                    .Where( p => p.PhoneNumbers.Where( n => n.NumberTypeValueId == mobilePhoneTypeId ).FirstOrDefault().Number == mobilePhoneNumber )
+                    .Take( 2 )
+                    .ToList();
+
+                // A number shared by more than one person can't identify who is connecting, even when one of them is protected.
+                person = matches.Count == 1 && !ignoredProfiles.Contains( matches[0].AccountProtectionProfile ) ? matches[0] : null;
                 if ( person != null )
                 {
-                    RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value );
+                    if ( !RockPage.LinkPersonAliasToDevice( person.PrimaryAlias.Id, hfMacAddress.Value ) )
+                    {
+                        return null;
+                    }
+
                     return person.PrimaryAliasId;
                 }
             }
