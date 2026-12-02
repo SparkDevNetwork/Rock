@@ -125,6 +125,24 @@ namespace Rock.Tests.Integration.TestFramework
             await RockMessageBus.StartTestMemoryBusAsync();
             LogHelper.Log( $"Initializing Rock Message Bus: completed." );
 
+            /*
+                12/2/26 - CLAUDE
+
+                CS-Script registers an AppDomain.AssemblyResolve handler the
+                first time a test uses it (the Lava execute command does). From
+                then on, every Type.GetType call that misses searches the disk
+                for the assembly. Each new test database clears RockCache, and
+                rebuilding EntityTypeCache makes hundreds of those calls, so
+                every test class after the first execute test spent 20 to 70
+                seconds in its first test. Core.Lava.* went from about 18
+                minutes to about 5 with resolving turned off, and the execute
+                tests still pass because the test process already has every
+                assembly they reference loaded.
+
+                Reason: CS-Script's assembly resolver made every later test class start slowly.
+            */
+            CSScriptLibrary.CSScript.AssemblyResolvingEnabled = false;
+
             LogHelper.Log( "Initializing Save Hooks..." );
             RockApplicationStartupHelper.ConfigureEntitySaveHooks();
             LogHelper.Log( "Initializing Save Hooks: completed." );

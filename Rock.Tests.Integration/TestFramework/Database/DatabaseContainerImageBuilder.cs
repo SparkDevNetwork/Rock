@@ -31,6 +31,27 @@ namespace Rock.Tests.Integration.TestFramework.Database
         public const string RepositoryName = "rockrms/tests-integration";
 
         /*
+            12/2/26 - CLAUDE
+
+            The Rock install guide requires READ_COMMITTED_SNAPSHOT, and the
+            test database was built without it. A read on another connection
+            then waited for any uncommitted write it touched: a Lava
+            dbtransaction that inserted an AttributeValue blocked Rock's own
+            AttributeValue read until the 30 second command timeout, in every
+            DbTransactionTests test. The database settings are part of the
+            image identity, so changing them builds a new image instead of
+            reusing one built with the old settings.
+
+            Reason: Build the test database with the settings a Rock install requires.
+        */
+        /// <summary>
+        /// Names the database settings the image is built with. Change it
+        /// whenever <see cref="CreateDatabaseAsync"/> changes a database
+        /// setting, so the next run builds a new image.
+        /// </summary>
+        private const string DatabaseSettingsIdentity = "settings:read-committed-snapshot";
+
+        /*
             10/30/26 - CLAUDE
 
             The migrations assembly is reached through a type in it rather
@@ -179,7 +200,8 @@ namespace Rock.Tests.Integration.TestFramework.Database
             {
                 cmd.CommandText = $@"
 CREATE DATABASE [{dbName}];
-ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE";
+ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE;
+ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
 
                 await cmd.ExecuteNonQueryAsync();
             }
@@ -299,6 +321,7 @@ ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE";
                 .ToList();
 
             lines.Add( sampleDataIdentity );
+            lines.Add( DatabaseSettingsIdentity );
 
             string hash;
 

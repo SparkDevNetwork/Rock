@@ -459,6 +459,7 @@ CREATE DATABASE [{targetDbName}]
     (FILENAME = '{logFile}')
     FOR ATTACH;
 ALTER DATABASE [{targetDbName}] SET RECOVERY SIMPLE;
+ALTER DATABASE [{targetDbName}] SET READ_COMMITTED_SNAPSHOT ON;
 ";
 
                     try
@@ -732,6 +733,7 @@ CREATE DATABASE [{dbName}]
     ON (NAME = '{dbName}', FILENAME = '{dataFile}')
     LOG ON (NAME = '{dbName}_Log', FILENAME = '{logFile}');
 ALTER DATABASE [{dbName}] SET RECOVERY SIMPLE;
+ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON;
 ";
 
             DbService.ExecuteScalar( csbMaster.ConnectionString, sqlCreate );
