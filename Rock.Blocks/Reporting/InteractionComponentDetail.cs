@@ -19,8 +19,10 @@ using System;
 using System.ComponentModel;
 
 using Rock.Attribute;
+using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Reporting.InteractionComponentDetail;
 using Rock.Web.Cache;
 
@@ -123,12 +125,23 @@ namespace Rock.Blocks.Reporting
             var interactionComponent = new InteractionComponentService( RockContext ).Get( interactionId );
             var box = new InteractionComponentDetailInitializationBox();
 
+            if ( interactionComponent != null && !interactionComponent.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( InteractionComponent.FriendlyTypeName );
+                return box;
+            }
+
             if ( interactionComponent != null )
             {
                 IEntity interactionEntity = null;
                 if ( interactionComponent.EntityId.HasValue )
                 {
                     interactionEntity = GetComponentEntity( RockContext, interactionComponent );
+
+                    if ( interactionEntity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+                    {
+                        interactionEntity = null;
+                    }
                 }
 
                 var mergeFields = RequestContext.GetCommonMergeFields( GetCurrentPerson() );

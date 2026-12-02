@@ -225,6 +225,12 @@ namespace RockWeb.Blocks.Reporting
             using ( var rockContext = new RockContext() )
             {
                 var interactionChannel = new InteractionChannelService( rockContext ).Get( _channelId.Value );
+                if ( interactionChannel != null && !interactionChannel.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+                {
+                    lContent.Text = string.Format( "<div class='alert alert-warning'>{0}</div>", Rock.Constants.EditModeMessage.NotAuthorizedToView( InteractionChannel.FriendlyTypeName ) );
+                    return;
+                }
+
                 if ( interactionChannel != null )
                 {
                     var interactionService = new InteractionService( rockContext );
