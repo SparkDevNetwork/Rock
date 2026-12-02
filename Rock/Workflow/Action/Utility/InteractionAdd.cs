@@ -141,7 +141,7 @@ namespace Rock.Workflow.Action
             var mergeFields = GetMergeFields( action );
 
             // Get Interaction Channel
-            string channelValue = GetAttributeValue( action, AttributeKey.InteractionChannel, true ).ResolveMergeFields( mergeFields );
+            string channelValue = GetTextOrAttributeValue( action, AttributeKey.InteractionChannel, mergeFields );
             var interactionChannel = GetChannel( rockContext, channelValue );
             if ( interactionChannel == null )
             {
@@ -150,8 +150,8 @@ namespace Rock.Workflow.Action
             }
 
             // Get Interaction Component
-            var componentEntityId = GetAttributeValue( action, AttributeKey.ComponentEntityId, true ).ResolveMergeFields( mergeFields ).AsIntegerOrNull();
-            var componentValue = GetAttributeValue( action, AttributeKey.ComponentName, true ).ResolveMergeFields( mergeFields );
+            var componentEntityId = GetTextOrAttributeValue( action, AttributeKey.ComponentEntityId, mergeFields ).AsIntegerOrNull();
+            var componentValue = GetTextOrAttributeValue( action, AttributeKey.ComponentName, mergeFields );
             var interactionComponent = GetComponent( rockContext, interactionChannel, componentEntityId, componentValue );
             if ( interactionComponent == null )
             {
@@ -160,22 +160,22 @@ namespace Rock.Workflow.Action
             }
 
             // Get Person
-            int? personAliasId = GetPersonAliasId( rockContext, GetAttributeValue( action, AttributeKey.PersonAttribute, true ).ResolveMergeFields( mergeFields ) );
+            int? personAliasId = GetPersonAliasId( rockContext, GetTextOrAttributeValue( action, AttributeKey.PersonAttribute, mergeFields ) );
 
             // Get Operation
-            var operation = GetAttributeValue( action, AttributeKey.Operation, true ).ResolveMergeFields( mergeFields );
+            var operation = GetTextOrAttributeValue( action, AttributeKey.Operation, mergeFields );
 
             // Get InteractionSummary
-            var interactionSummary = GetAttributeValue( action, AttributeKey.InteractionSummary, true ).ResolveMergeFields( mergeFields );
+            var interactionSummary = GetTextOrAttributeValue( action, AttributeKey.InteractionSummary, mergeFields );
 
             // Get InteractionData
-            var interactionData = GetAttributeValue( action, AttributeKey.InteractionData, true ).ResolveMergeFields( mergeFields );
+            var interactionData = GetTextOrAttributeValue( action, AttributeKey.InteractionData, mergeFields );
 
             // Get InteractionEntityId
-            var interactionEntityId = GetAttributeValue( action, AttributeKey.InteractionEntityId, true ).ResolveMergeFields( mergeFields ).AsIntegerOrNull();
+            var interactionEntityId = GetTextOrAttributeValue( action, AttributeKey.InteractionEntityId, mergeFields ).AsIntegerOrNull();
 
             // Get InteractionDateTime
-            var interactionDateTime = GetAttributeValue( action, AttributeKey.InteractionDateTime, true ).ResolveMergeFields( mergeFields ).AsDateTime();
+            var interactionDateTime = GetTextOrAttributeValue( action, AttributeKey.InteractionDateTime, mergeFields ).AsDateTime();
 
             // Write the interaction record
             var interaction = new InteractionService( rockContext )
