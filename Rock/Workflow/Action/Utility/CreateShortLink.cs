@@ -77,7 +77,7 @@ namespace Rock.Workflow.Action
             }
 
             // Get the token
-            string token = GetAttributeValue( action, "Token", true ).ResolveMergeFields( mergeFields );
+            string token = GetTextOrAttributeValue( action, "Token", mergeFields );
             if ( token.IsNullOrWhiteSpace() )
             {
                 int tokenLen = GetAttributeValue( action, "RandomTokenLength" ).AsIntegerOrNull() ?? 7;
@@ -85,7 +85,7 @@ namespace Rock.Workflow.Action
             }
 
             // Get the target url
-            string url = GetAttributeValue( action, "Url", true ).ResolveMergeFields( mergeFields ).RemoveCrLf().Trim();
+            string url = GetTextOrAttributeValue( action, "Url", mergeFields ).RemoveCrLf().Trim();
             if ( url.IsNullOrWhiteSpace() )
             {
                 errorMessages.Add( "A valid Target URL was not specified." );
