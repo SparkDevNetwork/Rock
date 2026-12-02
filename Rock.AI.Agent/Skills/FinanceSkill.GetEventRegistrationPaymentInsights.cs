@@ -51,6 +51,13 @@ internal sealed partial class FinanceSkill
             .Queryable()
             .Where( ftd => ftd.Transaction.TransactionTypeValueId == eventRegistrationValueId );
 
+        var registrationEntityTypeId = EntityTypeCache.Get<Registration>( true, AgentRequestContext.RockContext ).Id;
+        var viewableRegistrationIds = GetViewableRegistrationIdQuery();
+
+        qry = qry.Where( ftd => ftd.EntityTypeId != registrationEntityTypeId
+            || !ftd.EntityId.HasValue
+            || viewableRegistrationIds.Contains( ftd.EntityId.Value ) );
+
         qry = helper.WhereOptionalIdKey( qry, ftd => ftd.Transaction.AuthorizedPersonAlias.PersonId, personIdKey );
         qry = helper.WhereOptionalIdKey( qry, ftd => ftd.Transaction.Batch.CampusId, campusIdKey );
         qry = helper.WhereOptionalIdKey( qry, ftd => ftd.Transaction.FinancialPaymentDetail.CurrencyTypeValueId, paymentMethodTypeValueIdKey );
@@ -80,6 +87,7 @@ internal sealed partial class FinanceSkill
                 ftd.Transaction.FinancialPaymentDetail.CurrencyTypeValueId,
                 ftd.Transaction.FinancialPaymentDetail.CreditCardTypeValueId,
                 ftd.AccountId,
+                ftd.EntityTypeId,
                 ftd.EntityId,
             } )
             .Select( g => new
@@ -87,6 +95,7 @@ internal sealed partial class FinanceSkill
                 g.Key.CurrencyTypeValueId,
                 g.Key.CreditCardTypeValueId,
                 g.Key.AccountId,
+                g.Key.EntityTypeId,
                 g.Key.EntityId,
                 Amount = g.Sum( d => d.Amount ),
                 TransactionCount = g.Select( d => d.TransactionId ).Distinct().Count(),
@@ -165,22 +174,43 @@ internal sealed partial class FinanceSkill
             } )
             .ToList();
 
-        var registrationInstanceIds = groupCounts.Where( c => c.EntityId.HasValue ).Select( c => c.EntityId.Value ).Distinct().ToList();
-        var registrationNameLookup = new RegistrationInstanceService( AgentRequestContext.RockContext )
-            .Queryable()
-            .Where( ri => registrationInstanceIds.Contains( ri.Id ) )
-            .Select( ri => new
-            {
-                ri.Id,
-                ri.Name
-            } )
-            .ToDictionary( r => r.Id, r => r.Name );
+        var registrationIds = groupCounts
+            .Where( c => c.EntityTypeId == registrationEntityTypeId && c.EntityId.HasValue )
+            .Select( c => c.EntityId.Value )
+            .Distinct()
+            .ToList();
 
-        var registrationInstances = groupCounts.GroupBy( c => c.EntityId )
+        var registrationLookup = new RegistrationService( AgentRequestContext.RockContext )
+            .Queryable()
+            .Where( r => registrationIds.Contains( r.Id ) )
+            .Select( r => new
+            {
+                r.Id,
+                r.RegistrationInstanceId,
+                InstanceName = r.RegistrationInstance.Name
+            } )
+            .ToDictionary( r => r.Id );
+
+        var instanceNameLookup = registrationLookup.Values
+            .GroupBy( r => r.RegistrationInstanceId )
+            .ToDictionary( g => g.Key, g => g.First().InstanceName );
+
+        var registrationInstances = groupCounts
+            .GroupBy( c =>
+            {
+                if ( c.EntityTypeId == registrationEntityTypeId
+                    && c.EntityId.HasValue
+                    && registrationLookup.TryGetValue( c.EntityId.Value, out var registration ) )
+                {
+                    return ( int? ) registration.RegistrationInstanceId;
+                }
+
+                return null;
+            } )
             .Select( g => new CurrencyBreakdown
             {
                 IdKey = g.Key.HasValue ? IdHasher.Instance.GetHash( g.Key.Value ) : null,
-                Name = registrationNameLookup.TryGetValue( g.Key ?? 0, out var regName ) ? regName : "Unknown",
+                Name = g.Key.HasValue ? instanceNameLookup[g.Key.Value] : "Unknown",
                 TotalAmount = g.Sum( a => a.Amount ),
                 UniqueTransactionCount = g.Sum( a => a.TransactionCount ),
                 PercentOfTotal = totalAmount == 0m ? 0m : ( g.Sum( a => a.Amount ) / totalAmount * 100 ),
