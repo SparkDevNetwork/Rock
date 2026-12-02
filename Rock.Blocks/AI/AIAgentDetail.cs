@@ -776,12 +776,24 @@ namespace Rock.Blocks.AI
         /// Gets the <see cref="DynamicComponentDefinitionBag"/> that describes
         /// the UI component that will handle the configuration of the skill.
         /// </summary>
+        /// <param name="agentKey">The key of the agent the skill is being configured on, or empty for a new agent.</param>
         /// <param name="skillGuid">The unique identifier of the skill.</param>
         /// <returns>A bag that contains the component definition.</returns>
         [BlockAction]
-        public BlockActionResult GetSkillComponentDefinition( Guid skillGuid )
+        public BlockActionResult GetSkillComponentDefinition( string agentKey, Guid skillGuid )
         {
+            if ( !TryGetEntityForEditAction( agentKey, out _, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var skill = new AISkillService( RockContext ).Get( skillGuid );
+
+            if ( skill == null )
+            {
+                return ActionNotFound( "That skill was not found." );
+            }
+
             var response = new GetComponentDefinitionResponseBag();
 
             if ( skill.CodeEntityType != null )
@@ -805,14 +817,25 @@ namespace Rock.Blocks.AI
         /// server component. This is used to load additional information after
         /// the component has been initialized.
         /// </summary>
+        /// <param name="agentKey">The key of the agent the skill is being configured on, or empty for a new agent.</param>
         /// <param name="skillGuid">The unique identifier of the skill.</param>
         /// <param name="request">The object that describes the parameters of the request.</param>
         /// <param name="securityGrantToken">The security grant token that was created when the component was initialized.</param>
         /// <returns>The response from the server component.</returns>
         [BlockAction]
-        public BlockActionResult ExecuteSkillComponentRequest( Guid skillGuid, Dictionary<string, string> request, string securityGrantToken )
+        public BlockActionResult ExecuteSkillComponentRequest( string agentKey, Guid skillGuid, Dictionary<string, string> request, string securityGrantToken )
         {
+            if ( !TryGetEntityForEditAction( agentKey, out _, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var skill = new AISkillService( RockContext ).Get( skillGuid );
+
+            if ( skill == null )
+            {
+                return ActionNotFound( "That skill was not found." );
+            }
 
             if ( skill.CodeEntityType == null )
             {

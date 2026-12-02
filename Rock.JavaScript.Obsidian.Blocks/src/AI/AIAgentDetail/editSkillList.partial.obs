@@ -300,6 +300,7 @@
 
         try {
             const response = await invokeBlockAction<GetComponentDefinitionResponseBag>("GetSkillComponentDefinition", {
+                agentKey: props.agentKey,
                 skillGuid: editSkill.value
             });
 
@@ -400,6 +401,7 @@
      */
     async function onExecuteSkillComponentRequest(request: Record<string, string>, securityGrantToken: string | null): Promise<Record<string, string> | null> {
         const result = await invokeBlockAction<Record<string, string>>("ExecuteSkillComponentRequest", {
+            agentKey: props.agentKey,
             skillGuid: editSkill.value,
             request,
             securityGrantToken
