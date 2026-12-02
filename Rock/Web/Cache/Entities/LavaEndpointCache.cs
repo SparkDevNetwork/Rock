@@ -157,6 +157,24 @@ namespace Rock.Web.Cache
         public string CacheControlHeader { get; private set; }
 
         /// <summary>
+        /// Gets or sets the length of the rate limit period in seconds.
+        /// </summary>
+        /// <value>
+        /// The rate limit period duration in seconds, or <c>null</c> if not set.
+        /// </value>
+        [DataMember]
+        public int? RateLimitPeriodDurationSeconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets the maximum number of requests allowed per rate limit period.
+        /// </summary>
+        /// <value>
+        /// The maximum requests per period, or <c>null</c> if not set.
+        /// </value>
+        [DataMember]
+        public int? RateLimitRequestPerPeriod { get; set; }
+
+        /// <summary>
         /// Gets or sets the field type LavaApplication.
         /// </summary>
         /// <value>
@@ -299,6 +317,8 @@ namespace Rock.Web.Cache
             SecurityMode = lavaEndpoint.SecurityMode;
             CacheControlHeaderSettings = lavaEndpoint.CacheControlHeaderSettings;
             CacheControlHeader = lavaEndpoint.CacheControlHeader.ToStringSafe();
+            RateLimitPeriodDurationSeconds = lavaEndpoint.RateLimitPeriodDurationSeconds;
+            RateLimitRequestPerPeriod = lavaEndpoint.RateLimitRequestPerPeriod;
         }
 
         /// <summary>
