@@ -844,6 +844,14 @@ DROP TABLE #Seeded;",
         {
             var parameters = ChatPlatformSyncHelper.ProjectionParameters( Configuration() );
             var sections = JObject.Parse( ChatWireContract.Json )["payload"]["sections"].Select( s => ( string ) s ).ToList();
+            var sectionIndex = sections.IndexOf( section );
+
+            // A section the contract does not list would skip no result set and quietly answer the
+            // header's columns, so a misspelled name is refused rather than read as a pass.
+            if ( sectionIndex < 0 )
+            {
+                throw new ArgumentException( $"The wire contract lists no section named \"{section}\".", nameof( section ) );
+            }
 
             using ( var rockContext = new RockContext() )
             {
@@ -851,7 +859,7 @@ DROP TABLE #Seeded;",
                 {
                     // The moment and the identity marks come first, then one result set per section
                     // in the contract's order.
-                    for ( var skipped = 0; skipped <= sections.IndexOf( section ); skipped++ )
+                    for ( var skipped = 0; skipped <= sectionIndex; skipped++ )
                     {
                         reader.NextResult();
                     }
