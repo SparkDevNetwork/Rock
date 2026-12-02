@@ -4041,6 +4041,18 @@ namespace Rock.Blocks.Engagement
                 } )
                 .ToList();
 
+            /*
+                12/02/2026 - MSE
+
+                Other requests by the same requester or in the same opportunity are listed here with
+                the opportunity, status and connector names. Show only the ones the person may view.
+
+                Reason: Prevent disclosing requests the person has no access to.
+            */
+            var viewableRequestIds = new HashSet<int>( GetViewAuthorizedConnectionRequestIds( additionalRequestsProjection.Select( r => r.RequestId ).ToList() ) );
+
+            additionalRequestsProjection = additionalRequestsProjection.Where( r => viewableRequestIds.Contains( r.RequestId ) ).ToList();
+
             return additionalRequestsProjection.Select( r => new AdditionalRequestBag
             {
                 RequestIdKey = IdHasher.Instance.GetHash( r.RequestId ),
@@ -4218,6 +4230,18 @@ namespace Rock.Blocks.Engagement
                         ConnectionStatusName = a.ConnectionRequest.ConnectionStatus.Name
                     } )
                     .ToList();
+
+                /*
+                    12/02/2026 - MSE
+
+                    The full activity list includes activities from other requests of the same
+                    requester. Keep only the ones whose request the person may view.
+
+                    Reason: Prevent disclosing activity notes of requests the person has no access to.
+                */
+                var viewableActivityRequestIds = new HashSet<int>( GetViewAuthorizedConnectionRequestIds( otherRequestActivities.Select( a => a.ConnectionRequestId ).Distinct().ToList() ) );
+
+                otherRequestActivities = otherRequestActivities.Where( a => viewableActivityRequestIds.Contains( a.ConnectionRequestId ) ).ToList();
 
                 entries.AddRange( otherRequestActivities.Select( a => new ActivityEntryBag
                 {
@@ -7274,6 +7298,19 @@ WHERE 1 = 1" );
                 .Where( o => o.ConnectionTypeId == connectionType.Id )
                 .ToList();
 
+            /*
+                12/02/2026 - MSE
+
+                Opportunity names, campuses, connectors and attributes are returned for every
+                opportunity in the type. Return only the ones the person may view.
+
+                Reason: Prevent disclosing opportunities the person has no access to.
+            */
+            var connectionTypeEntity = new ConnectionTypeService( RockContext ).Get( connectionType.Id );
+            var viewableOpportunityIds = GetViewAuthorizedConnectionOpportunityIds( connectionTypeEntity );
+
+            connectionOpportunities = connectionOpportunities.Where( o => viewableOpportunityIds.Contains( o.Id ) ).ToList();
+
             var transferDetailsBag = new TransferConnectionRequestDetailsBag
             {
                 Statuses = connectionType.OrderedStatuses.ToListItemBagList(),
@@ -7587,6 +7624,19 @@ WHERE 1 = 1" );
                 .Include( "ConnectionOpportunityCampuses.Campus" )
                 .Where( o => o.ConnectionTypeId == connectionType.Id )
                 .ToList();
+
+            /*
+                12/02/2026 - MSE
+
+                Opportunity names, campuses, connectors and attributes are returned for every
+                opportunity in the type. Return only the ones the person may view, plus the
+                request's own opportunity so the current selection still resolves.
+
+                Reason: Prevent disclosing opportunities the person has no access to.
+            */
+            var viewableOpportunityIds = GetViewAuthorizedConnectionOpportunityIds( connectionRequest.ConnectionOpportunity.ConnectionType );
+
+            connectionOpportunities = connectionOpportunities.Where( o => viewableOpportunityIds.Contains( o.Id ) || o.Id == connectionRequest.ConnectionOpportunityId ).ToList();
 
             var campuses = connectionOpportunities
                 .SelectMany( o => o.ConnectionOpportunityCampuses )
