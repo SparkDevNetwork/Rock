@@ -76,7 +76,7 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            var attributeValue = GetAttributeValue( action, "Value", true ).ResolveMergeFields( mergeFields );
+            var attributeValue = GetTextOrAttributeValue( action, "Value", mergeFields );
             bool useBlankValues = GetActionAttributeValue( action, "UseBlankValue" ).AsBoolean();
 
             if ( !string.IsNullOrWhiteSpace( attributeValue ) ||  useBlankValues)

@@ -364,7 +364,6 @@ namespace Rock.Workflow.Action
                 Campuses = campuses,
                 EntityType = entityTypeCache,
                 Entity = entity,
-                TransactionSummaryTemplate = GetAttributeValue( action, AttributeKey.TransactionSummary, true ),
                 TransactionType = DefinedValueCache.Get( GetAttributeValue( action, AttributeKey.TransactionType ).AsGuid(), rockContext ),
                 TransactionSource = DefinedValueCache.Get( GetAttributeValue( action, AttributeKey.TransactionSource ).AsGuid(), rockContext ),
                 BatchPrefixTemplate = GetAttributeValue( action, AttributeKey.BatchPrefix ),
@@ -507,7 +506,7 @@ namespace Rock.Workflow.Action
         {
             var mergeFields = GetMergeFields( action, requestContext );
 
-            return configuration.TransactionSummaryTemplate?.ResolveMergeFields( mergeFields ) ?? string.Empty;
+            return GetTextOrAttributeValue( action, AttributeKey.TransactionSummary, mergeFields );
         }
 
         /// <summary>
@@ -1157,8 +1156,6 @@ namespace Rock.Workflow.Action
             public EntityTypeCache EntityType { get; set; }
 
             public IEntity Entity { get; set; }
-
-            public string TransactionSummaryTemplate { get; set; }
 
             public DefinedValueCache TransactionType { get; set; }
 
