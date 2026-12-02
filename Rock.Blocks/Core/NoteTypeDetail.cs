@@ -286,11 +286,25 @@ namespace Rock.Blocks.Core
             box.IfValidProperty( nameof( box.Bag.Color ),
                 () => entity.Color = box.Bag.Color );
 
-            box.IfValidProperty( nameof( box.Bag.EntityType ),
-                () => entity.EntityTypeId = box.Bag.EntityType.GetEntityId<EntityType>( this.RockContext ).Value );
+            box.IfValidProperty( nameof( box.Bag.EntityType ), () =>
+            {
+                var entityTypeId = box.Bag.EntityType.GetEntityId<EntityType>( this.RockContext );
 
-            box.IfValidProperty( nameof( box.Bag.FormatType ),
-                () => entity.FormatType = box.Bag.FormatType );
+                // A system note type keeps its entity type.
+                if ( entityTypeId.HasValue && ( entity.Id == 0 || !entity.IsSystem ) )
+                {
+                    entity.EntityTypeId = entityTypeId.Value;
+                }
+            } );
+
+            box.IfValidProperty( nameof( box.Bag.FormatType ), () =>
+            {
+                // A structured note type cannot be changed back to another format.
+                if ( entity.Id == 0 || entity.FormatType != Enums.Core.NoteFormatType.Structured || box.Bag.FormatType == Enums.Core.NoteFormatType.Structured )
+                {
+                    entity.FormatType = box.Bag.FormatType;
+                }
+            } );
 
             box.IfValidProperty( nameof( box.Bag.IconCssClass ),
                 () => entity.IconCssClass = box.Bag.IconCssClass );
@@ -501,6 +515,11 @@ namespace Rock.Blocks.Core
             if ( !TryGetEntityForEditAction( key, out var entity, out var actionError ) )
             {
                 return actionError;
+            }
+
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( "System note types cannot be deleted." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )

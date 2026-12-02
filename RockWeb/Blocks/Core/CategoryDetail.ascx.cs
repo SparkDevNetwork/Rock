@@ -363,7 +363,7 @@ namespace RockWeb.Blocks.Core
         /// <param name="categoryService">The category service.</param>
         /// <param name="categoryId">The category identifier.</param>
         /// <param name="action">The security action, either VIEW or EDIT. VIEW is always required.</param>
-        /// <returns>The <see cref="Category"/> or <c>null</c> if not found or not authorized.</returns>
+        /// <returns>The <see cref="Category"/> or <c>null</c> if not found, not authorized, or a system category requested for EDIT.</returns>
         private Category GetAuthorizedCategory( CategoryService categoryService, int categoryId, string action )
         {
             var category = categoryService.Get( categoryId );
@@ -376,6 +376,21 @@ namespace RockWeb.Blocks.Core
             if ( action == Authorization.EDIT
                 && !category.IsAuthorized( Authorization.EDIT, CurrentPerson )
                 && !this.IsUserAuthorized( Authorization.EDIT ) )
+            {
+                return null;
+            }
+
+            /*
+                12/02/2026 - MSE
+
+                ShowDetail makes system categories read only (no Edit or Delete
+                button), but the category id is posted in a hidden field, so an
+                edit or delete postback can name a system category. Refuse it here
+                so Edit, Save and Delete all enforce the same lock.
+
+                Reason: Prevent changing or deleting system categories by posting their id.
+            */
+            if ( action == Authorization.EDIT && category.IsSystem )
             {
                 return null;
             }
