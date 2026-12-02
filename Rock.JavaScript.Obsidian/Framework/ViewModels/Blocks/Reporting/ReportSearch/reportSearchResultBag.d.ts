@@ -32,6 +32,9 @@ export type ReportSearchResultBag = {
     /** Gets or sets the display category structure that appears before the report link. */
     structure?: string | null;
 
+    /** Gets or sets the plain text category structure, used for filtering and export. */
+    structureText?: string | null;
+
     /** Gets or sets the target URL for the report. */
     url?: string | null;
 };
