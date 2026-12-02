@@ -61,7 +61,19 @@
     });
 
     // If the message is a redirect, then do so.
-    if (props.message.type === InteractiveMessageType.Redirect && props.message.content) {
+    if (props.message.type === InteractiveMessageType.Redirect && props.message.content && isWebRedirect(props.message.content)) {
         window.location.href = props.message.content;
+    }
+
+    /** Determines if the redirect target is a web address or a path on this site. */
+    function isWebRedirect(target: string): boolean {
+        try {
+            const url = new URL(target, window.location.href);
+
+            return url.protocol === "http:" || url.protocol === "https:";
+        }
+        catch {
+            return false;
+        }
     }
 </script>
