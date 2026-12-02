@@ -201,16 +201,6 @@ namespace Rock.Model
         public bool CanMentionAll { get; set; }
 
         /// <summary>
-        /// Gets or sets a value indicating whether a person in this role may post announcements
-        /// in a chat channel.
-        /// </summary>
-        /// <value>
-        ///   <c>true</c> if a person in this role may post announcements; otherwise, <c>false</c>.
-        /// </value>
-        [DataMember]
-        public bool CanPostAnnouncements { get; set; }
-
-        /// <summary>
         /// Determines if this role is intended to be used and displayed on public
         /// facing sites and features.
         /// </summary>

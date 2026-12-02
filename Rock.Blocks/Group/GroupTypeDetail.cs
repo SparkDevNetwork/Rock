@@ -1084,7 +1084,6 @@ namespace Rock.Blocks.Group
                     MinCount = role.MinCount,
                     IsLeader = role.IsLeader,
                     CanMentionAll = role.CanMentionAll,
-                    CanPostAnnouncements = role.CanPostAnnouncements,
                     CanView = role.CanView,
                     CanEdit = role.CanEdit,
                     ReceiveRequirementsNotifications = role.ReceiveRequirementsNotifications,
@@ -1571,7 +1570,6 @@ namespace Rock.Blocks.Group
                             role.MinCount = bag.MinCount;
                             role.IsLeader = bag.IsLeader;
                             role.CanMentionAll = bag.CanMentionAll;
-                            role.CanPostAnnouncements = bag.CanPostAnnouncements;
                             role.ReceiveRequirementsNotifications = bag.ReceiveRequirementsNotifications;
                             role.CanView = bag.CanView;
                             role.CanEdit = bag.CanEdit;

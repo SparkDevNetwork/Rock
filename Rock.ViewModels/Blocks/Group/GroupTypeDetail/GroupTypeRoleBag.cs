@@ -108,11 +108,6 @@ namespace Rock.ViewModels.Blocks.Group.GroupTypeDetail
         public bool CanMentionAll { get; set; }
 
         /// <summary>
-        /// Gets or sets a value indicating whether members in this role may post announcements in a chat channel.
-        /// </summary>
-        public bool CanPostAnnouncements { get; set; }
-
-        /// <summary>
         /// Gets or sets a value indicating whether members in this role can take attendance.
         /// </summary>
         public bool CanTakeAttendance { get; set; }

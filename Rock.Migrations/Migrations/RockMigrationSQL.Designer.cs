@@ -2333,6 +2333,14 @@ namespace Rock.Migrations.Migrations {
                 return ResourceManager.GetString("_202611281500000_AddChatChannelSecurityRoleToChatSync_spChat_SyncProjection", resourceCulture);
             }
         }
+        /// <summary>
+        ///   Looks up a localized string similar to the [spChat_SyncProjection] stored procedure sending each membership without a right to post announcements..
+        /// </summary>
+        public static string _202612021200000_RemoveGroupTypeRoleChatAnnouncements_spChat_SyncProjection {
+            get {
+                return ResourceManager.GetString("_202612021200000_RemoveGroupTypeRoleChatAnnouncements_spChat_SyncProjection", resourceCulture);
+            }
+        }
 
         /// <summary>
         ///   Looks up a localized resource of type System.Byte[].
