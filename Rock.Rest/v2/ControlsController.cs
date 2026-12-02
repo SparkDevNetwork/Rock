@@ -4714,12 +4714,24 @@ namespace Rock.Rest.v2
 
             definedValue.LoadAttributes();
 
-            var attributes = definedValue.Attributes.ToDictionary( a => a.Key, a =>
+            /*
+                12/02/2026 - MSE
+
+                The new value form must only list attributes the person may edit.
+                The endpoint's own check (REST action or security grant) is the
+                record-level gate, so only an explicit deny on the attribute is
+                honored here.
+
+                Reason: Do not expose or accept values for attributes the person is denied EDIT on.
+            */
+            var editableAttributes = definedValue.Attributes.Where( a => IsAttributeEditAllowed( a.Value ) ).ToList();
+
+            var attributes = editableAttributes.ToDictionary( a => a.Key, a =>
             {
                 return PublicAttributeHelper.GetPublicAttributeForEdit( a.Value );
             } );
 
-            var defaultValues = definedValue.Attributes.ToDictionary( a => a.Key, a =>
+            var defaultValues = editableAttributes.ToDictionary( a => a.Key, a =>
             {
                 var config = a.Value.ConfigurationValues;
                 var fieldType = a.Value.FieldType.Field;
@@ -4777,10 +4789,9 @@ namespace Rock.Rest.v2
                 // Assign Attributes
                 Attribute.Helper.LoadAttributes( definedValue );
 
-                foreach ( KeyValuePair<string, AttributeValueCache> attr in definedValue.AttributeValues )
-                {
-                    definedValue.AttributeValues[attr.Key].Value = options.AttributeValues.GetValueOrNull( attr.Key );
-                }
+                // Only set values for attributes the person may edit (see
+                // DefinedValueEditorGetAttributes).
+                definedValue.SetPublicAttributeValues( options.AttributeValues ?? new Dictionary<string, string>(), RockRequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditAllowed );
 
                 if ( !definedValue.IsValid )
                 {
@@ -9403,10 +9414,9 @@ namespace Rock.Rest.v2
 
                 location.LoadAttributes( rockContext );
 
-                foreach ( KeyValuePair<string, AttributeValueCache> attr in location.AttributeValues )
-                {
-                    location.AttributeValues[attr.Key].Value = options.AttributeValues.GetValueOrNull( attr.Key );
-                }
+                // Only set values for attributes the person may edit (see
+                // LocationListGetAttributes).
+                location.SetPublicAttributeValues( options.AttributeValues ?? new Dictionary<string, string>(), currentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditAllowed );
 
                 if ( !location.IsValid )
                 {
@@ -13186,23 +13196,42 @@ namespace Rock.Rest.v2
                 {
                     allAttributes.Add( attribute );
                 }
+                /*
+                    12/02/2026 - MSE
+
+                    LocationListGetAttributes only requires a signed-in person, so
+                    the bags must not carry the per-field security grant token that
+                    GetPublicAttributeForEdit creates. On later versions that token
+                    can grant asset and file manager access.
+
+                    Reason: Do not hand a security grant to any signed-in person.
+                */
                 var attributeList = allAttributes
-                    .Where( a => a.IsActive )
-                    .Select( a => new PublicAttributeBag
+                    .Where( a => a.IsActive && IsAttributeEditAllowed( a ) )
+                    .Select( a =>
                     {
-                        AttributeGuid = a.Guid,
-                        FieldTypeGuid = FieldTypeCache.Get( a.FieldTypeId ).Guid,
-                        Name = a.Name,
-                        Key = a.Key,
-                        Description = a.Description,
-                        IsRequired = a.IsRequired,
-                        Order = a.Order,
-                        ConfigurationValues = a.ConfigurationValues
+                        var bag = PublicAttributeHelper.GetPublicAttributeForEdit( a );
+
+                        bag.SecurityGrantToken = null;
+
+                        return bag;
                     } )
                     .ToList();
 
                 return attributeList;
             }
+        }
+
+        /// <summary>
+        /// Determines whether the current person is not explicitly denied
+        /// EDIT on the attribute. An attribute without an explicit rule is
+        /// allowed so the calling endpoint's own check remains the record-level gate.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute may be listed and set; otherwise <c>false</c>.</returns>
+        private bool IsAttributeEditAllowed( AttributeCache attribute )
+        {
+            return Authorization.AuthorizedForEntity( attribute, Authorization.EDIT, RockRequestContext.CurrentPerson ) != false;
         }
 
         /// <summary>
