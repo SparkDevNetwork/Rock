@@ -109,10 +109,10 @@ namespace Rock.Workflow.Action
             }
 
             // get result summary
-            var resultSummary = GetAttributeValue( action, "ResultSummary", true ).ResolveMergeFields( mergeFields );
+            var resultSummary = GetTextOrAttributeValue( action, "ResultSummary", mergeFields );
 
             // get next steps
-            var nextSteps = GetAttributeValue( action, "NextSteps", true ).ResolveMergeFields( mergeFields );
+            var nextSteps = GetTextOrAttributeValue( action, "NextSteps", mergeFields );
 
             // get result type
             var resultType = DefinedValueCache.Get( GetAttributeValue( action, "ResultType", true ).AsGuid() );
@@ -125,7 +125,7 @@ namespace Rock.Workflow.Action
             }
 
             // get result details
-            var resultDetails = GetAttributeValue( action, "ResultDetails", true ).ResolveMergeFields( mergeFields );
+            var resultDetails = GetTextOrAttributeValue( action, "ResultDetails", mergeFields );
 
             // get amount
             var amount = GetAttributeValue( action, "ResultAmount", true ).AsDecimalOrNull();

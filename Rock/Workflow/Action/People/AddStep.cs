@@ -444,8 +444,7 @@ namespace Rock.Workflow.Action
 
                 Reason: A cached field rendered every run's Lava with the first run's values.
             */
-            var value = GetAttributeValue( action, attributeKey, true );
-            return value.ResolveMergeFields( mergeFields );
+            return GetTextOrAttributeValue( action, attributeKey, mergeFields );
         }
 
         /// <summary>

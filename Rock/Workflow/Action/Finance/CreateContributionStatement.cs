@@ -152,14 +152,9 @@ namespace Rock.Workflow.Action
             var overwriteDocumentsWithSamePurposeKey = GetAttributeValue( action, AttributeKey.OverwriteDocumentsWithSamePurposeKey, true ).AsBoolean();
             var documentGuid = GetAttributeValue( action, AttributeKey.DocumentAttribute ).AsGuidOrNull();
 
-            var startDateTime = GetAttributeValue( action, AttributeKey.StartDateTime, true )
-                .ResolveMergeFields( mergeFields )
-                .AsDateTime();
-            var endDateTime = GetAttributeValue( action, AttributeKey.EndDateTime, true )
-                .ResolveMergeFields( mergeFields )
-                .AsDateTime();
-            var documentPurposeKey = GetAttributeValue( action, AttributeKey.DocumentPurposeKey, true )
-                .ResolveMergeFields( mergeFields );
+            var startDateTime = GetTextOrAttributeValue( action, AttributeKey.StartDateTime, mergeFields ).AsDateTime();
+            var endDateTime = GetTextOrAttributeValue( action, AttributeKey.EndDateTime, mergeFields ).AsDateTime();
+            var documentPurposeKey = GetTextOrAttributeValue( action, AttributeKey.DocumentPurposeKey, mergeFields );
 
             // Get the target person.
             Person targetPerson = null;
