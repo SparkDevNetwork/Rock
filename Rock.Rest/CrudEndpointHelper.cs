@@ -121,6 +121,27 @@ namespace Rock.Rest
                     return BadRequest( errorMessage );
                 }
 
+                /*
+                    11/16/2026 - MSE
+
+                    Rock sets the created and modified person and date from the signed-in person when
+                    a record is saved, but keeps the values the client posted. A restricted caller
+                    could store another person as the author or last modifier of the new record, or
+                    back date it. Only callers that have security ignored (EXECUTE_UNRESTRICTED_WRITE)
+                    may write audit values, as in Update and Patch. Clearing them before the check also
+                    stops the posted author from counting as the record's author during authorization.
+
+                    Reason: Restricted callers must not write audit columns.
+                */
+                if ( !IsSecurityIgnored && entity is IModel postedAuditModel )
+                {
+                    postedAuditModel.CreatedByPersonAliasId = null;
+                    postedAuditModel.ModifiedByPersonAliasId = null;
+                    postedAuditModel.CreatedDateTime = null;
+                    postedAuditModel.ModifiedDateTime = null;
+                    postedAuditModel.ModifiedAuditValuesAlreadyUpdated = false;
+                }
+
                 using ( var rockContext = new RockContext() )
                 {
                     var service = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), rockContext );
@@ -219,6 +240,21 @@ namespace Rock.Rest
                         Reason: Clients must not choose where a stored file lives.
                     */
                     NotClientWritableAttribute.ClearValues( rockContext, entity, typeof( TEntity ) );
+
+                    /*
+                        11/18/2026 - MSE
+
+                        Some file columns (such as the Site logo) may only name a file the caller
+                        uploaded. Otherwise a new record could take over a file that belongs to
+                        another record, and the cleanup job could later delete it. This applies to
+                        every caller, since it is about who owns the file.
+
+                        Reason: Clients may only attach files they uploaded.
+                    */
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, entity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
+                    }
 
                     rockContext.SaveChanges();
                 }
@@ -374,6 +410,13 @@ namespace Rock.Rest
                         var errorMessage = targetEntity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                         return BadRequest( errorMessage );
+                    }
+
+                    // Some file columns may only keep their stored file or name a file the
+                    // caller uploaded. See Create.
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, targetEntity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
                     }
 
                     rockContext.SaveChanges();
@@ -578,6 +621,13 @@ namespace Rock.Rest
                         var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                         return BadRequest( errorMessage );
+                    }
+
+                    // Some file columns may only keep their stored file or name a file the
+                    // caller uploaded. See Create.
+                    if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( rockContext, entity, typeof( TEntity ), _controller.RockRequestContext.CurrentPerson ) )
+                    {
+                        return BadRequest( "Invalid file." );
                     }
 
                     rockContext.SaveChanges();

@@ -2577,7 +2577,8 @@ namespace Rock.Lava
                 return input;
             }
 
-            return string.Format( "<![CDATA[{0}]]>", input );
+            // Split any CDATA end sequence across two sections so the text always stays inside CDATA.
+            return string.Format( "<![CDATA[{0}]]>", input.Replace( "]]>", "]]]]><![CDATA[>" ) );
         }
 
         /// <summary>
@@ -5249,6 +5250,7 @@ namespace Rock.Lava
             var notes = new NoteService( LavaHelper.GetRockContextFromLavaContext( context ) )
                 .Queryable().AsNoTracking()
                 .Include( n => n.CreatedByPersonAlias )
+                .AreViewableBy( GetCurrentPerson( context )?.Id )
                 .Where( n => n.EntityId == entityId );
 
             if ( noteTypeIds.Count > 0 )

@@ -30,6 +30,7 @@ using Rock.Model;
 using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.Tasks;
+using Rock.Utility;
 using Rock.Utility.Settings;
 using Rock.Web.Cache;
 
@@ -55,6 +56,19 @@ namespace Rock.Rest
     public abstract class ApiController<T> : ApiControllerBase
         where T : Rock.Data.Entity<T>, new()
     {
+        /// <summary>
+        /// The audit properties that Rock sets when a record is saved. v1 clients
+        /// may not write them.
+        /// </summary>
+        private static readonly HashSet<string> ProtectedAuditPropertyNames = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            nameof( IModel.CreatedByPersonAliasId ),
+            nameof( IModel.ModifiedByPersonAliasId ),
+            nameof( IModel.CreatedDateTime ),
+            nameof( IModel.ModifiedDateTime ),
+            nameof( IModel.ModifiedAuditValuesAlreadyUpdated )
+        };
+
         /// <summary>
         /// Gets or sets the service.
         /// </summary>
@@ -205,21 +219,58 @@ namespace Rock.Rest
                 throw new HttpResponseException( errorResponse );
             }
 
+            /*
+                11/02/2026 - MSE
+
+                The attribute is resolved and checked before it is used in the query, so
+                the result cannot confirm which records hold a value for an attribute the
+                person is not allowed to view. A key can match several attributes (for
+                example the same key with different qualifiers), so only the viewable
+                ones are searched.
+
+                Reason: Honor attribute security when filtering by attribute value.
+            */
+            var person = GetPerson();
+            var entityTypeId = EntityTypeCache.GetId<T>() ?? 0;
+            var candidateAttributes = AttributeCache.AllForEntityType( entityTypeId )
+                .Where( a => queryById ? a.Id == attributeId.Value : a.Key.Equals( attributeKey, StringComparison.OrdinalIgnoreCase ) )
+                .ToList();
+
             // Query for the models that have the value for the attribute
             var rockContext = Service.Context as RockContext;
             var query = Service.Queryable().AsNoTracking();
             var valueComparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-            if ( queryById )
+            if ( !candidateAttributes.Any() )
             {
-                query = query.WhereAttributeValue( rockContext,
-                    a => a.AttributeId == attributeId && a.Value.Equals( value, valueComparison ) );
+                // No attribute of this entity type matches, so nothing can match.
+                return query.Where( e => false );
             }
-            else
+
+            /*
+                11/02/2026 - MSE
+
+                Password fields and component settings (gateway credentials, provider
+                keys) usually have no security of their own, so VIEW alone passes for
+                them. The v1 responses already leave their values out unless the person
+                can edit the attribute or the item, so searching by them needs EDIT as
+                well. A search spans many items, so only EDIT on the attribute counts here.
+
+                Reason: Keep component secrets from being confirmed by value through the v1 attribute value search.
+            */
+            var authorizedAttributeIds = candidateAttributes
+                .Where( a => a.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                    && ( !SensitiveAttributeHelper.IsSensitiveAttribute( a ) || a.IsAuthorized( Rock.Security.Authorization.EDIT, person ) ) )
+                .Select( a => a.Id )
+                .ToList();
+
+            if ( !authorizedAttributeIds.Any() )
             {
-                query = query.WhereAttributeValue( rockContext,
-                    a => a.Attribute.Key.Equals( attributeKey, StringComparison.OrdinalIgnoreCase ) && a.Value.Equals( value, valueComparison ) );
+                throw new HttpResponseException( new HttpResponseMessage( HttpStatusCode.Forbidden ) { ReasonPhrase = "Not authorized to view that attribute" } );
             }
+
+            query = query.WhereAttributeValue( rockContext,
+                a => authorizedAttributeIds.Contains( a.AttributeId ) && a.Value.Equals( value, valueComparison ) );
 
             return query;
         }
@@ -302,6 +353,21 @@ namespace Rock.Rest
             */
             value.Id = 0;
 
+            /*
+                11/16/2026 - MSE
+
+                Rock sets the created and modified person and date from the signed-in person when
+                a record is saved, but keeps the values the client posted (an author, a back date,
+                or a modified by person with ModifiedAuditValuesAlreadyUpdated set). A client could
+                store another person as the author or last modifier of the new record. Clearing them
+                lets Rock set them from the caller. This covers the allowed related records posted
+                with the record (such as TransactionDetails), since they are inserted in the same
+                save. Use v2 with EXECUTE_UNRESTRICTED_WRITE to import historical authors and dates.
+
+                Reason: Clients must not choose who authored or modified a record, or when.
+            */
+            ClearAuditValues( value, Service.Context );
+
             SetProxyCreation( true );
 
             CheckCanEdit( value );
@@ -321,6 +387,20 @@ namespace Rock.Rest
                 Reason: Clients must not choose where a stored file lives.
             */
             NotClientWritableAttribute.ClearValues( Service.Context, value, typeof( T ) );
+
+            /*
+                11/18/2026 - MSE
+
+                Some file columns (such as the Site logo) may only name a file the caller
+                uploaded. Otherwise a new record could take over a file that belongs to
+                another record, and the cleanup job could later delete it.
+
+                Reason: Clients may only attach files they uploaded.
+            */
+            if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( Service.Context, value, typeof( T ), GetPerson() ) )
+            {
+                return ControllerContext.Request.CreateErrorResponse( HttpStatusCode.BadRequest, "Invalid file." );
+            }
 
             if ( !value.IsValid )
             {
@@ -375,7 +455,30 @@ namespace Rock.Rest
 
             CheckCanEdit( targetModel );
 
+            /*
+                11/16/2026 - MSE
+
+                SetValues copies every posted value, including the created and modified person and
+                date and the ModifiedAuditValuesAlreadyUpdated flag. A client could name another
+                person as the author or last modifier of the record, or back date it. Keep the
+                stored created values and clear the flag so Rock sets the modified values from the
+                signed-in person when the record is saved. We restore instead of rejecting so
+                clients that echo the whole record keep working.
+
+                Reason: Clients must not choose who authored or modified a record, or when.
+            */
+            var storedAuditModel = targetModel as IModel;
+            var storedCreatedByPersonAliasId = storedAuditModel?.CreatedByPersonAliasId;
+            var storedCreatedDateTime = storedAuditModel?.CreatedDateTime;
+
             Service.SetValues( value, targetModel );
+
+            if ( storedAuditModel != null )
+            {
+                storedAuditModel.CreatedByPersonAliasId = storedCreatedByPersonAliasId;
+                storedAuditModel.CreatedDateTime = storedCreatedDateTime;
+                storedAuditModel.ModifiedAuditValuesAlreadyUpdated = false;
+            }
 
             /*
                 10/19/2026 - MSE
@@ -393,6 +496,13 @@ namespace Rock.Rest
             // The check above authorized the record as it is stored. Authorize it again with the
             // posted values applied, since they may change who is allowed to edit it.
             CheckCanEditAfterUpdate( targetModel );
+
+            // Some file columns may only keep their stored file or name a file the
+            // caller uploaded. See Post.
+            if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( Service.Context, targetModel, typeof( T ), GetPerson() ) )
+            {
+                throw new HttpResponseException( ControllerContext.Request.CreateErrorResponse( HttpStatusCode.BadRequest, "Invalid file." ) );
+            }
 
             if ( targetModel.IsValid )
             {
@@ -440,6 +550,22 @@ namespace Rock.Rest
             {
                 var response = ControllerContext.Request.CreateErrorResponse(
                     HttpStatusCode.BadRequest, "Cannot set Id" );
+                throw new HttpResponseException( response );
+            }
+            else if ( values.Keys.Any( k => ProtectedAuditPropertyNames.Contains( k ) ) )
+            {
+                /*
+                    11/16/2026 - MSE
+
+                    PATCH sets any property it names, so a client could name another person as the
+                    last modifier of the record (with ModifiedAuditValuesAlreadyUpdated set), or as
+                    its author, or back date it. Rock sets these from the signed-in person when the
+                    record is saved. PATCH names the properties, so we refuse instead of ignoring them.
+
+                    Reason: Clients must not choose who authored or modified a record, or when.
+                */
+                var response = ControllerContext.Request.CreateErrorResponse(
+                    HttpStatusCode.BadRequest, "Cannot set audit values" );
                 throw new HttpResponseException( response );
             }
 
@@ -575,6 +701,13 @@ namespace Rock.Rest
             // The check above authorized the record as it is stored. Authorize it again with the
             // patched values applied, since they may change who is allowed to edit it.
             CheckCanEditAfterUpdate( targetModel );
+
+            // Some file columns may only keep their stored file or name a file the
+            // caller uploaded. See Post.
+            if ( !UploadedBinaryFileOnlyAttribute.AreValuesAllowed( Service.Context, targetModel, typeof( T ), GetPerson() ) )
+            {
+                throw new HttpResponseException( ControllerContext.Request.CreateErrorResponse( HttpStatusCode.BadRequest, "Invalid file." ) );
+            }
 
             // Verify model is valid before saving
             if ( targetModel.IsValid )
@@ -1127,10 +1260,29 @@ namespace Rock.Rest
         /// <returns><c>true</c> if the person is authorized to EDIT the model; otherwise <c>false</c>.</returns>
         private bool IsAuthorizedForNewModel( ISecured securedModel, Person person )
         {
+            return IsAuthorizedForNewModel( ( T ) securedModel, person, rockContext => ( Service<T> ) Activator.CreateInstance( Service.GetType(), rockContext ) );
+        }
+
+        /// <summary>
+        /// Determines whether the person is authorized to EDIT a new model of any type, the same
+        /// way a POST of that model to its own controller authorizes it. Use this for a new
+        /// related record that is posted with the model (see <see cref="IsRelatedEntityAllowed(string, bool)"/>).
+        /// A proxy copy is created in a separate context and populated from the posted values so
+        /// that any parent authorities resolve from the posted foreign keys. That context is never
+        /// saved, so the model being inserted is left completely unaffected.
+        /// </summary>
+        /// <typeparam name="TEntity">The type of the model.</typeparam>
+        /// <param name="model">The new model to authorize.</param>
+        /// <param name="person">The person to check authorization for.</param>
+        /// <param name="createService">Creates the service for the model on the given context.</param>
+        /// <returns><c>true</c> if the person is authorized to EDIT the model; otherwise <c>false</c>.</returns>
+        protected static bool IsAuthorizedForNewModel<TEntity>( TEntity model, Person person, Func<RockContext, Service<TEntity>> createService )
+            where TEntity : Rock.Data.Entity<TEntity>, new()
+        {
             using ( var rockContext = new RockContext() )
             {
-                var service = ( Service<T> ) Activator.CreateInstance( Service.GetType(), rockContext );
-                var proxyModel = rockContext.Set<T>().Create();
+                var service = createService( rockContext );
+                var proxyModel = rockContext.Set<TEntity>().Create();
 
                 /*
                     10/27/2026 - MSE
@@ -1143,8 +1295,8 @@ namespace Rock.Rest
 
                     Reason: Creating a Step through the REST API failed for a valid step type.
                 */
-                rockContext.Set<T>().Add( proxyModel );
-                service.SetValues( ( T ) securedModel, proxyModel );
+                rockContext.Set<TEntity>().Add( proxyModel );
+                service.SetValues( model, proxyModel );
 
                 /*
                     10/15/2026 - MSE
@@ -1314,7 +1466,7 @@ namespace Rock.Rest
 
                 Reason: Authorize every record a POST inserts.
             */
-            var propertyName = GetUntrackedRelatedEntityPropertyName( value, Service.Context, IsRelatedEntityCollectionAllowed );
+            var propertyName = GetUntrackedRelatedEntityPath( value, Service.Context, IsRelatedEntityAllowed );
 
             if ( propertyName != null )
             {
@@ -1335,6 +1487,25 @@ namespace Rock.Rest
         protected virtual bool IsRelatedEntityCollectionAllowed( string propertyName )
         {
             return false;
+        }
+
+        /// <summary>
+        /// Determines whether the related records at the path may be inserted along with a
+        /// posted model. The path starts at the posted model, such as <c>PhoneNumbers</c> or
+        /// <c>FinancialTransaction.TransactionDetails</c>. Records that are allowed are checked
+        /// the same way, so each level below them must be allowed too. Only allow records whose
+        /// permissions are checked by the controller, since they are not checked on their own.
+        /// By default only a top level collection allowed by
+        /// <see cref="IsRelatedEntityCollectionAllowed(string)"/> may be inserted.
+        /// </summary>
+        /// <param name="path">The path of the navigation property from the posted model.</param>
+        /// <param name="isCollection"><c>true</c> if the property is a collection of related records; <c>false</c> if it holds a single related record.</param>
+        /// <returns><c>true</c> if the related records may be inserted with the posted model; otherwise <c>false</c>.</returns>
+        protected virtual bool IsRelatedEntityAllowed( string path, bool isCollection )
+        {
+            return isCollection
+                && !path.Contains( "." )
+                && IsRelatedEntityCollectionAllowed( path );
         }
 
         /// <summary>

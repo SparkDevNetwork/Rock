@@ -413,6 +413,11 @@ namespace Rock.Blocks.CheckIn.Configuration
                 return actionError;
             }
 
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( "Not allowed to edit system labels." );
+            }
+
             entity.LoadAttributes( RockContext );
 
             var bag = GetEntityBagForEdit( entity );
@@ -437,6 +442,11 @@ namespace Rock.Blocks.CheckIn.Configuration
             if ( !TryGetEntityForEditAction( box.Bag.IdKey, out var entity, out var actionError ) )
             {
                 return actionError;
+            }
+
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( "Not allowed to edit system labels." );
             }
 
             // Update the entity instance from the information in the bag.
@@ -493,6 +503,11 @@ namespace Rock.Blocks.CheckIn.Configuration
             if ( !TryGetEntityForEditAction( key, out var entity, out var actionError ) )
             {
                 return actionError;
+            }
+
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( "Not allowed to delete system labels." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )
@@ -567,6 +582,21 @@ namespace Rock.Blocks.CheckIn.Configuration
                 if ( attendance == null )
                 {
                     return ActionBadRequest( "Attendance record was not found." );
+                }
+
+                if ( !LabelDesigner.CanPreviewAttendance( attendance, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Attendance record was not found." );
+                }
+
+                var isValidAttendance = attendance.PersonAliasId.HasValue
+                    && attendance.Occurrence?.ScheduleId.HasValue == true
+                    && attendance.Occurrence?.LocationId.HasValue == true
+                    && attendance.Occurrence?.GroupId.HasValue == true;
+
+                if ( !isValidAttendance )
+                {
+                    return ActionBadRequest( "Attendance record is not a valid check-in attendance." );
                 }
 
                 var attendanceLabel = new LabelAttendanceDetail( attendance, RockContext );

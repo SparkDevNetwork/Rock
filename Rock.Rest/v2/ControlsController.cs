@@ -826,8 +826,6 @@ namespace Rock.Rest.v2
             editedLocation.County = options.Locality;
             editedLocation.Country = options.Country.IsNotNullOrWhiteSpace() ? options.Country : defaultCountryCode;
 
-            var locationService = new LocationService( new RockContext() );
-
             string validationMessage;
 
             var isValid = LocationService.ValidateLocationAddressRequirements( editedLocation, out validationMessage );
@@ -838,16 +836,18 @@ namespace Rock.Rest.v2
             }
             else
             {
-                editedLocation = locationService.Get( editedLocation.Street1, editedLocation.Street2, editedLocation.City, editedLocation.State, editedLocation.County, editedLocation.PostalCode, editedLocation.Country, null );
+                editedLocation.Street1 = editedLocation.Street1.FixCase();
+                editedLocation.Street2 = editedLocation.Street2.FixCase();
+                editedLocation.City = editedLocation.City.FixCase();
 
                 /*
                     10/19/2026 - MSE
 
-                    The address picker renders this string as HTML and the lookup can return an
-                    existing stored location, so the address text is encoded before the line
-                    breaks become <br>. The Address bag fields stay raw; they fill text inputs.
+                    The address picker renders this string as HTML, so the address text is
+                    encoded before the line breaks become <br>. The Address bag fields stay raw;
+                    they fill text inputs.
 
-                    Reason: Stored address text must not render as HTML.
+                    Reason: Address text must not render as HTML.
                 */
                 addressString = editedLocation.GetFullStreetAddress().EncodeHtml().ConvertCrLfToHtmlBr();
             }
@@ -883,27 +883,20 @@ namespace Rock.Rest.v2
         [Rock.SystemGuid.RestActionGuid( "9258BA75-F922-4607-A2C0-036141621F0E" )]
         public IActionResult AddressControlGetStreetAddressString( [FromBody] AddressControlBag address )
         {
-            Location editedLocation;
             var globalAttributesCache = GlobalAttributesCache.Get();
             var orgCountryCode = globalAttributesCache.OrganizationCountry;
             var defaultCountryCode = string.IsNullOrWhiteSpace( orgCountryCode ) ? "US" : orgCountryCode;
 
-            var locationService = new LocationService( new RockContext() );
-            editedLocation = locationService.Get( address.Street1, address.Street2, address.City, address.State, address.Locality, address.PostalCode, address.Country.IsNotNullOrWhiteSpace() ? address.Country : defaultCountryCode, null );
-
-            if ( editedLocation == null )
+            var editedLocation = new Location
             {
-                editedLocation = new Location
-                {
-                    Street1 = address.Street1.FixCase(),
-                    Street2 = address.Street2.FixCase(),
-                    City = address.City.FixCase(),
-                    State = address.State,
-                    County = address.Locality,
-                    PostalCode = address.PostalCode,
-                    Country = address.Country
-                };
-            }
+                Street1 = address.Street1.FixCase(),
+                Street2 = address.Street2.FixCase(),
+                City = address.City.FixCase(),
+                State = address.State,
+                County = address.Locality,
+                PostalCode = address.PostalCode,
+                Country = address.Country.IsNotNullOrWhiteSpace() ? address.Country : defaultCountryCode
+            };
 
             /*
                 10/19/2026 - MSE
@@ -4573,7 +4566,12 @@ namespace Rock.Rest.v2
                     ? AttributeCache.Get( options.UpdateAttributeGuid.Value )
                     : null;
 
-                if ( updateAttribute?.FieldType?.Field is DefinedValueFieldType )
+                // Only an attribute built on this defined type and open to adding values may be updated.
+                var isAttributeForDefinedType = updateAttribute?.FieldType?.Field is DefinedValueFieldType
+                    && updateAttribute.ConfigurationValues.GetValueOrNull( "definedtype" ).AsIntegerOrNull() == definedType.Id
+                    && updateAttribute.ConfigurationValues.GetValueOrNull( "AllowAddingNewValues" ).AsBoolean();
+
+                if ( isAttributeForDefinedType )
                 {
                     var needSave = DefinedValueFieldType.AddValueToAttributeConfiguration( updateAttribute.Id, definedValue.Id, rockContext );
 
@@ -5061,6 +5059,8 @@ namespace Rock.Rest.v2
         [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.NoContent )]
+        [ProducesResponse( HttpStatusCode.NotFound )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "FFE635FE-3988-4286-AEC6-0ADFAC162A58" )]
         public IActionResult EmailEditorRegisterRsvpRecipients( [FromBody] EmailEditorRegisterRsvpRecipientsOptionsBag options )
         {
@@ -5076,6 +5076,18 @@ namespace Rock.Rest.v2
 
             using ( var rockContext = new RockContext() )
             {
+                var occurrence = new AttendanceOccurrenceService( rockContext ).Get( options.OccurrenceId );
+
+                if ( occurrence?.Group == null )
+                {
+                    return NotFound();
+                }
+
+                if ( !IsGroupAllowedForRsvp( occurrence.Group, GetPerson() ) )
+                {
+                    return Unauthorized();
+                }
+
                 var attendanceService = new AttendanceService( rockContext );
 
                 attendanceService.RegisterRSVPRecipients( options.OccurrenceId, options.PersonIds );
@@ -5131,6 +5143,7 @@ namespace Rock.Rest.v2
         [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( List<ListItemBag> ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "25C14E2A-36A2-46C6-8B22-848D83A6D2C9" )]
         public IActionResult EmailEditorGetFutureAttendanceOccurrences( EmailEditorGetFutureAttendanceOccurrencesOptionsBag bag )
         {
@@ -5146,10 +5159,17 @@ namespace Rock.Rest.v2
 
             using ( var rockContext = new RockContext() )
             {
+                // Load with proxies on so IsAuthorized can walk parent group security.
+                var group = new GroupService( rockContext ).Get( bag.GroupGuid );
+
+                if ( !IsGroupAllowedForRsvp( group, GetPerson() ) )
+                {
+                    return Unauthorized();
+                }
+
                 var previousProxyCreationEnabled = rockContext.Configuration.ProxyCreationEnabled;
                 rockContext.Configuration.ProxyCreationEnabled = false;
 
-                var group = new GroupService( rockContext ).Get( bag.GroupGuid );
                 var occurrences = new AttendanceOccurrenceService( rockContext )
                     .GetFutureGroupOccurrences( group, null )
                     .Select( OccurrenceAsListItemBag )
@@ -5169,6 +5189,7 @@ namespace Rock.Rest.v2
         [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( EmailEditorAttendanceOccurrenceBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "2A8A1319-3A64-4449-876D-480FD500EAEC" )]
         public IActionResult EmailEditorCreateAttendanceOccurrence( [FromBody] EmailEditorCreateAttendanceOccurrenceOptionsBag bag )
         {
@@ -5184,6 +5205,13 @@ namespace Rock.Rest.v2
 
             using ( var rockContext = new RockContext() )
             {
+                var group = new GroupService( rockContext ).Get( bag.GroupId );
+
+                if ( !IsGroupAllowedForRsvp( group, GetPerson() ) )
+                {
+                    return Unauthorized();
+                }
+
                 var occurrence = new AttendanceOccurrenceService( rockContext )
                     .GetOrAdd( bag.OccurrenceDate, bag.GroupId, bag.LocationId, bag.ScheduleId );
 
@@ -5217,6 +5245,24 @@ namespace Rock.Rest.v2
                 ThumbnailBinaryFile = emailSection.ThumbnailBinaryFile.ToListItemBag(),
                 UsageSummary = emailSection.UsageSummary
             };
+        }
+
+        /// <summary>
+        /// Determines whether the person can use the group for email RSVPs, matching the RSVP group picker.
+        /// </summary>
+        /// <param name="group">The group the RSVP occurrence belongs to.</param>
+        /// <param name="person">The signed-in person making the request, or <c>null</c> when no one is signed in.</param>
+        /// <returns><c>true</c> if a person is signed in, the group's type has RSVP enabled and the person can view the group; otherwise <c>false</c>.</returns>
+        private static bool IsGroupAllowedForRsvp( Rock.Model.Group group, Person person )
+        {
+            if ( group == null || person == null )
+            {
+                return false;
+            }
+
+            var groupType = GroupTypeCache.Get( group.GroupTypeId );
+
+            return groupType?.EnableRSVP == true && group.IsAuthorized( Authorization.VIEW, person );
         }
 
         private static ListItemBag OccurrenceAsListItemBag( AttendanceOccurrence attendanceOccurrence )
@@ -6369,6 +6415,24 @@ namespace Rock.Rest.v2
                     if ( followings.Any() )
                     {
                         return Ok();
+                    }
+
+                    /*
+                        11/16/2026 - MSE
+
+                        Following an entity shows it in the person's followed items and sends
+                        following events about it, so the person must be able to view it. People
+                        can still follow other people, because person VIEW is allowed by default.
+                        Unfollow is not checked, so a person can always stop following.
+
+                        Reason: Do not follow records the caller cannot view.
+                    */
+                    var followEntityType = EntityTypeCache.Get( options.EntityTypeGuid );
+                    var followEntity = followEntityType != null ? Reflection.GetIEntityForEntityType( followEntityType.GetEntityType(), options.EntityKey, true, rockContext ) : null;
+
+                    if ( followEntity is ISecured followSecured && !followSecured.IsAuthorized( Authorization.VIEW, RockRequestContext.CurrentPerson ) )
+                    {
+                        return Unauthorized();
                     }
 
                     var following = new Following
@@ -10960,12 +11024,12 @@ namespace Rock.Rest.v2
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [ProducesResponse( HttpStatusCode.OK, Type = typeof( ReminderButtonGetRemindersResultsBag ) )]
         [ProducesResponse( HttpStatusCode.BadRequest )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
         [Rock.SystemGuid.RestActionGuid( "4D015951-9B44-4E70-99AD-8D52728ADF3E" )]
         public IActionResult ReminderButtonGetReminders( [FromBody] ReminderButtonGetRemindersOptionsBag options )
         {
             using ( var rockContext = new RockContext() )
             {
-                var reminderViewModels = ReminderButtonGetReminders( options.EntityTypeGuid, options.EntityGuid, rockContext );
                 var currentPerson = GetPerson();
                 var currentPersonId = currentPerson?.Id;
 
@@ -10975,7 +11039,34 @@ namespace Rock.Rest.v2
                 }
 
                 var entityType = EntityTypeCache.Get( options.EntityTypeGuid );
+
+                if ( entityType == null )
+                {
+                    return BadRequest();
+                }
+
                 var contextEntity = Rock.Reflection.GetIEntityForEntityType( entityType.GetEntityType(), options.EntityGuid );
+
+                if ( contextEntity == null )
+                {
+                    return BadRequest();
+                }
+
+                /*
+                    11/16/2026 - MSE
+
+                    The response includes the entity's display name, so a caller must be able
+                    to view the entity. Entities without record security (such as person
+                    aliases) are not checked here, as before.
+
+                    Reason: Do not return the name of a record the caller cannot view.
+                */
+                if ( contextEntity is ISecured secured && !secured.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    return Unauthorized();
+                }
+
+                var reminderViewModels = ReminderButtonGetReminders( options.EntityTypeGuid, options.EntityGuid, rockContext );
 
                 // Load reminder types for this context entity.
                 var reminderTypeService = new ReminderTypeService( rockContext );
@@ -11031,6 +11122,20 @@ namespace Rock.Rest.v2
         [Rock.SystemGuid.RestActionGuid( "58DC4454-ED33-4871-9BD1-2AC9118340E2" )]
         public IActionResult ReminderButtonAddReminder( [FromBody] ReminderButtonAddReminderOptionsBag options )
         {
+            /*
+                11/16/2026 - MSE
+
+                The reminder button is only shown to signed in people, and a reminder is
+                always owned by a person. Without this check an anonymous caller could create
+                reminders assigned to any person whose Guid they hold.
+
+                Reason: Adding a reminder requires a signed in person.
+            */
+            if ( RockRequestContext.CurrentPerson == null )
+            {
+                return Unauthorized();
+            }
+
             if ( options.EntityTypeGuid.IsEmpty() || options.EntityGuid.IsEmpty() || options.ReminderTypeGuid.IsEmpty() )
             {
                 return BadRequest();
@@ -11039,6 +11144,12 @@ namespace Rock.Rest.v2
             using ( var rockContext = new RockContext() )
             {
                 var entityType = EntityTypeCache.Get( options.EntityTypeGuid );
+
+                if ( entityType == null )
+                {
+                    return BadRequest();
+                }
+
                 var contextEntity = Rock.Reflection.GetIEntityForEntityType( entityType.GetEntityType(), options.EntityGuid );
 
                 var reminderTypeService = new ReminderTypeService( new RockContext() );
@@ -11050,6 +11161,30 @@ namespace Rock.Rest.v2
                 }
 
                 if ( !reminderType.IsAuthorized( Authorization.VIEW, RockRequestContext.CurrentPerson ) )
+                {
+                    return Unauthorized();
+                }
+
+                if ( contextEntity == null )
+                {
+                    return BadRequest();
+                }
+
+                /*
+                    11/16/2026 - MSE
+
+                    A reminder type only applies to its own entity type, the same rule
+                    ReminderButtonGetReminders uses when it lists the types for the entity, and
+                    the caller must be able to view the entity the reminder is about.
+
+                    Reason: Do not add reminders to records the caller cannot view.
+                */
+                if ( reminderType.EntityTypeId != contextEntity.TypeId )
+                {
+                    return BadRequest();
+                }
+
+                if ( contextEntity is ISecured secured && !secured.IsAuthorized( Authorization.VIEW, RockRequestContext.CurrentPerson ) )
                 {
                     return Unauthorized();
                 }
@@ -11077,6 +11212,12 @@ namespace Rock.Rest.v2
                 if ( person == null && !options.AssignedToGuid.IsEmpty() )
                 {
                     personAlias = new PersonAliasService( rockContext ).Get( options.AssignedToGuid );
+                }
+
+                // An unknown assignee Guid matches neither a person nor an alias.
+                if ( personAlias == null && person?.PrimaryAliasId == null )
+                {
+                    return BadRequest();
                 }
 
                 if ( personAlias != null )

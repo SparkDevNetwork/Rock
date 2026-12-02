@@ -30,6 +30,7 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Net;
 using Rock.Rest.Jwt;
+using Rock.Web.Cache;
 
 namespace Rock.Rest.Filters
 {
@@ -117,7 +118,7 @@ namespace Rock.Rest.Filters
                                 isScopeApproved = requiredScopes.Any( rs => scopes.Contains( rs ) );
                             }
 
-                            if ( authClient.AllowUserApiAccess || isScopeApproved )
+                            if ( authClient != null && ( authClient.AllowUserApiAccess || isScopeApproved ) )
                             {
                                 var userName = claimIdentity.Claims.FirstOrDefault( c => c.Type == Claims.Username )?.Value;
 
@@ -128,7 +129,7 @@ namespace Rock.Rest.Filters
                                     var userLoginService = new UserLoginService( rockContext );
                                     userLogin = userLoginService.GetByUserName( userName );
 
-                                    if ( userLogin != null )
+                                    if ( IsUserLoginAllowed( userLogin ) )
                                     {
                                         var identity = new GenericIdentity( userLogin.UserName );
                                         principal = new GenericPrincipal( identity, null );
@@ -156,7 +157,13 @@ namespace Rock.Rest.Filters
             {
                 var userLoginService = new UserLoginService( new Rock.Data.RockContext() );
                 var userLogin = userLoginService.Queryable().Where( u => u.ApiKey == authToken ).FirstOrDefault();
-                if ( userLogin != null )
+
+                // MCP keys are only valid on actions that accept the MCP scope.
+                var isKeyAllowedForAction = IsUserLoginAllowed( userLogin )
+                    && !IsRevokedRestKey( userLogin )
+                    && ( userLogin.ApiKeyPurpose != Rock.Enums.Security.ApiKeyPurpose.Mcp || ActionHasRequiredScope( actionContext, "mcp:invoke" ) );
+
+                if ( isKeyAllowedForAction )
                 {
                     var identity = new GenericIdentity( userLogin.UserName );
                     principal = new GenericPrincipal( identity, null );
@@ -184,10 +191,14 @@ namespace Rock.Rest.Filters
                 // If the JSON Web Token is in the header, we can determine the User from that
                 if ( userLogin != null )
                 {
-                    var identity = new GenericIdentity( userLogin.UserName );
-                    principal = new GenericPrincipal( identity, null );
-                    actionContext.Request.SetUserPrincipal( principal );
-                    SetRequestContextUser( actionContext, userLogin );
+                    if ( IsUserLoginAllowed( userLogin ) )
+                    {
+                        var identity = new GenericIdentity( userLogin.UserName );
+                        principal = new GenericPrincipal( identity, null );
+                        actionContext.Request.SetUserPrincipal( principal );
+                        SetRequestContextUser( actionContext, userLogin );
+                    }
+
                     return;
                 }
 
@@ -200,6 +211,46 @@ namespace Rock.Rest.Filters
                     return;
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether the login exists and is confirmed and not locked out.
+        /// </summary>
+        /// <param name="userLogin">The login to check.</param>
+        /// <returns><c>true</c> if the login may be used to authenticate; otherwise <c>false</c>.</returns>
+        private static bool IsUserLoginAllowed( UserLogin userLogin )
+        {
+            return userLogin != null
+                && ( userLogin.IsConfirmed ?? true )
+                && !( userLogin.IsLockedOut ?? false );
+        }
+
+        /// <summary>
+        /// Determines whether the login belongs to a REST key whose person record has been set to inactive, which is
+        /// what turning off the Active switch on the REST Key page does.
+        /// </summary>
+        /// <param name="userLogin">The login to check.</param>
+        /// <returns><c>true</c> if the login is an inactive REST key; otherwise <c>false</c>.</returns>
+        private static bool IsRevokedRestKey( UserLogin userLogin )
+        {
+            var person = userLogin.Person;
+
+            return person != null
+                && person.RecordTypeValueId == DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_RESTUSER.AsGuid() )
+                && person.RecordStatusValueId == DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid() );
+        }
+
+        /// <summary>
+        /// Determines whether the requested action declares the specified scope in its <see cref="RequiredScopeAttribute"/>.
+        /// </summary>
+        /// <param name="actionContext">The context that describes the API action request.</param>
+        /// <param name="scope">The scope to look for.</param>
+        /// <returns><c>true</c> if the action accepts the scope; otherwise <c>false</c>.</returns>
+        private static bool ActionHasRequiredScope( HttpActionContext actionContext, string scope )
+        {
+            return actionContext.ActionDescriptor is ReflectedHttpActionDescriptor descriptor
+                && descriptor.MethodInfo.GetCustomAttribute<RequiredScopeAttribute>() is RequiredScopeAttribute attribute
+                && attribute.Scopes.Contains( scope );
         }
 
         /// <summary>

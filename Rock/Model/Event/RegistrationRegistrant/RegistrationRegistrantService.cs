@@ -50,6 +50,12 @@ namespace Rock.Model
         public List<GroupPlacementRegistrant> GetGroupPlacementRegistrants( GetGroupPlacementRegistrantsParameters options, Person currentPerson )
         {
             var rockContext = this.Context as RockContext;
+            if ( !TryLimitToViewablePlacementInstances( rockContext, options, currentPerson ) )
+            {
+                return new List<GroupPlacementRegistrant>();
+            }
+
+            options.DisplayedAttributeIds = ( options.DisplayedAttributeIds ?? new int[0] ).Where( id => AttributeCache.Get( id )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) == true ).ToArray();
 
             var registrationRegistrantService = new RegistrationRegistrantService( rockContext );
             var registrationRegistrantQuery = registrationRegistrantService.Queryable();
@@ -288,6 +294,63 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Checks that the placement belongs to the template and that the person can
+        /// view the requested registration instance. A list of requested instances
+        /// fails if any of them is missing, on another template or not viewable. When no instance is requested,
+        /// limits the options to the template's instances the person can view.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="options">The options.</param>
+        /// <param name="currentPerson">The current person.</param>
+        /// <returns><c>true</c> if the registrants may be listed; otherwise <c>false</c>.</returns>
+        private bool TryLimitToViewablePlacementInstances( RockContext rockContext, GetGroupPlacementRegistrantsParameters options, Person currentPerson )
+        {
+            if ( options == null )
+            {
+                return false;
+            }
+
+            var placement = new RegistrationTemplatePlacementService( rockContext ).Get( options.RegistrationTemplatePlacementId );
+            if ( placement == null || placement.RegistrationTemplateId != options.RegistrationTemplateId )
+            {
+                return false;
+            }
+
+            var instanceService = new RegistrationInstanceService( rockContext );
+            if ( options.RegistrationInstanceId.HasValue )
+            {
+                var instance = instanceService.Get( options.RegistrationInstanceId.Value );
+                return instance != null
+                    && instance.RegistrationTemplateId == options.RegistrationTemplateId
+                    && instance.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson );
+            }
+
+            if ( options.RegistrationTemplateInstanceIds?.Any() == true )
+            {
+                var requestedIds = options.RegistrationTemplateInstanceIds.Distinct().ToList();
+                var requestedInstances = instanceService.GetByIds( requestedIds ).ToList();
+
+                return requestedInstances.Count == requestedIds.Count
+                    && requestedInstances.All( i => i.RegistrationTemplateId == options.RegistrationTemplateId && i.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) );
+            }
+
+            var viewableIds = instanceService.Queryable()
+                .Where( i => i.RegistrationTemplateId == options.RegistrationTemplateId )
+                .ToList()
+                .Where( i => i.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) )
+                .Select( i => i.Id )
+                .ToArray();
+
+            if ( !viewableIds.Any() )
+            {
+                return false;
+            }
+
+            options.RegistrationTemplateInstanceIds = viewableIds;
+            return true;
+        }
+
+        /// <summary>
         /// 
         /// </summary>
         private class InstancePlacementGroupPersonId
@@ -372,6 +435,23 @@ namespace Rock.Model
                             };
                         }
                     );
+            }
+
+            /// <summary>
+            /// Creates the state for a registrant whose registration instance and
+            /// template were captured before the save. Used for deletes, where the
+            /// Registration navigation property is no longer available.
+            /// </summary>
+            /// <param name="registrant">The registrant.</param>
+            /// <param name="personAliasId">The person alias identifier of the registrant.</param>
+            /// <param name="state">The state of the registrant.</param>
+            /// <param name="registrationInstanceGuid">The registration instance unique identifier captured before the save.</param>
+            /// <param name="registrationTemplateGuid">The registration template unique identifier captured before the save.</param>
+            public RegistrationRegistrantUpdatedState( RegistrationRegistrant registrant, int personAliasId, EntityContextState state, Guid? registrationInstanceGuid, Guid? registrationTemplateGuid )
+                : this( registrant, personAliasId, state )
+            {
+                RegistrationInstanceGuid = registrationInstanceGuid;
+                RegistrationTemplateGuid = registrationTemplateGuid;
             }
         }
 
@@ -483,7 +563,6 @@ namespace Rock.Model
         {
             var bags = GetRegistrationRegistrantUpdatedMessageBags( rockContext, items );
             var topicClients = RealTimeHelper.GetTopicContext<IGroupPlacement>().Clients;
-            var channel = GroupPlacementTopic.GetRegistrantDeletedChannel();
 
             foreach ( var item in items )
             {
@@ -491,7 +570,21 @@ namespace Rock.Model
                 {
                     var bag = bags.FirstOrDefault( b => b.RegistrantGuid == item.Guid );
 
-                    await topicClients.Channel( channel ).RegistrantDeleted( item.Guid, bag );
+                    if ( bag == null )
+                    {
+                        continue;
+                    }
+
+                    // Send only on this registrant's registration instance and
+                    // template channels, the same channels updates use.
+                    var channels = GroupPlacementTopic.GetRegistrantChannelsForBag( bag );
+
+                    if ( !channels.Any() )
+                    {
+                        continue;
+                    }
+
+                    await topicClients.Channels( channels ).RegistrantDeleted( item.Guid, bag );
                 }
                 catch ( Exception ex )
                 {

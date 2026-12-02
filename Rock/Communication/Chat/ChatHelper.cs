@@ -409,8 +409,11 @@ namespace Rock.Communication.Chat
         /// <returns>The Rock mobile push service account JSON string.</returns>
         internal static string GetRockMobilePushServiceAccountJson()
         {
-            return TransportContainer.GetComponent( typeof( Transport.RockMobilePush ).FullName )
+            var storedJson = TransportContainer.GetComponent( typeof( Transport.RockMobilePush ).FullName )
                 ?.GetAttributeValue( "ServiceAccountJson" );
+
+            // A plain text value is still stored until start-up encrypts it.
+            return Encryption.DecryptString( storedJson ) ?? storedJson;
         }
 
         /// <summary>
@@ -703,13 +706,14 @@ namespace Rock.Communication.Chat
         /// </param>
         /// <returns>
         /// A task representing the asynchronous operation, containing the <see cref="ChatUserAuthentication"/> or
-        /// <see langword="null"/> if unable to find the <see cref="ChatUser"/> or get a token.
+        /// <see langword="null"/> if the <see cref="Person"/> is on the chat ban list or if unable to find the
+        /// <see cref="ChatUser"/> or get a token.
         /// </returns>
         internal async Task<ChatUserAuthentication> GetChatUserAuthenticationAsync( int personId, bool shouldCreate )
         {
             ChatUserAuthentication auth = null;
 
-            if ( !IsChatEnabled || personId < 1 )
+            if ( !IsChatEnabled || personId < 1 || IsPersonBanned( personId ) )
             {
                 return auth;
             }

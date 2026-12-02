@@ -29,6 +29,40 @@ namespace Rock.Rest.Controllers
     public partial class FinancialBatchesController
     {
         /// <summary>
+        /// Deletes the specified financial batch after checking that the person
+        /// holds the Delete permission on the batch.
+        /// </summary>
+        /// <param name="id">The identifier.</param>
+        [Authenticate, Secured]
+        public override void Delete( int id )
+        {
+            SetProxyCreation( true );
+
+            FinancialBatch batch;
+            if ( !Service.TryGet( id, out batch ) )
+            {
+                throw new System.Web.Http.HttpResponseException( System.Net.HttpStatusCode.NotFound );
+            }
+
+            /*
+                11/16/2026 - MSE
+
+                The base DELETE only requires EDIT on the batch, but the Batch List screens
+                require the batch Delete permission before they delete a batch. Check the same
+                permission here. This keeps the base signature so the ApiId and any custom
+                REST security do not change.
+
+                Reason: Deleting a batch over REST must require the batch Delete permission.
+            */
+            if ( !batch.IsAuthorized( Rock.Security.Authorization.DELETE, GetPerson() ) )
+            {
+                throw new System.Web.Http.HttpResponseException( System.Net.HttpStatusCode.Unauthorized );
+            }
+
+            base.Delete( id );
+        }
+
+        /// <summary>
         /// Gets the control totals.
         /// </summary>
         /// <param name="queryOptions">The query options.</param>
@@ -41,7 +75,23 @@ namespace Rock.Rest.Controllers
             var financialBatchQuery = new FinancialBatchService( this.Service.Context as Rock.Data.RockContext ).Queryable();
             financialBatchQuery = queryOptions.ApplyTo( financialBatchQuery ) as IOrderedQueryable<FinancialBatch>;
 
-            var batchControlTotalsQuery = financialBatchQuery.SelectMany( a => a.Transactions ).Where(a => a.BatchId.HasValue).GroupBy( a => a.BatchId.Value ).Select( a => new
+            /*
+                11/20/2026 - MSE
+
+                The REST action grant only says the person may use this endpoint. Each batch has
+                its own VIEW rule, so only total the batches the person can view, the same rule
+                the batch list and batch detail blocks apply.
+
+                Reason: Anyone with the REST action could read the count and total of any batch.
+            */
+            var person = GetPerson();
+            var viewableBatchIds = financialBatchQuery
+                .ToList()
+                .Where( b => b.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                .Select( b => b.Id )
+                .ToList();
+
+            var batchControlTotalsQuery = financialBatchQuery.Where( b => viewableBatchIds.Contains( b.Id ) ).SelectMany( a => a.Transactions ).Where(a => a.BatchId.HasValue).GroupBy( a => a.BatchId.Value ).Select( a => new
             {
                 BatchId = a.Key,
                 TransactionTotalAmounts = a.Select( x => x.TransactionDetails.Sum( d => (decimal?)d.Amount ) )
