@@ -92,7 +92,7 @@
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, usePersonPreferences, useReloadBlock } from "@Obsidian/Utility/block";
     import PledgeGrid from "./FinancialPledgeAnalytics/pledgeGrid.partial.obs";
     import { FinancialPledgeAnalyticsBlockBox } from "@Obsidian/ViewModels/Blocks/Finance/FinancialPledgeAnalytics/financialPledgeAnalyticsBlockBox.d";
-    import { FinancialPledgeAnalyticsBlockDataBag } from "@Obsidian/ViewModels/Blocks/Finance/FinancialPledgeAnalytics/FinancialPledgeAnalyticsBlockDataBag.d";
+    import { FinancialPledgeAnalyticsBlockDataBag } from "@Obsidian/ViewModels/Blocks/Finance/FinancialPledgeAnalytics/financialPledgeAnalyticsBlockDataBag.d";
     import { parseSlidingDateRangeString, RangeType, SlidingDateRange, slidingDateRangeToString, TimeUnit } from "@Obsidian/Utility/slidingDateRange";
     import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
     import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";

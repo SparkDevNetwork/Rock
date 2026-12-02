@@ -21,7 +21,7 @@
 // </copyright>
 //
 
-import { FormAnalyticsChartDataBag } from "@Obsidian/ViewModels/Blocks/WorkFlow/FormBuilder/FormAnalytics/formAnalyticsChartDataBag";
+import { FormAnalyticsChartDataBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsChartDataBag";
 
 /** Initial configuration the Form Analytics block sends to its Vue counterpart. */
 export type FormAnalyticsInitializationBox = {

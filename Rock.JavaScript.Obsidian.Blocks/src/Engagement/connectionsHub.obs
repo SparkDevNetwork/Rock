@@ -978,7 +978,7 @@
     import ModalAlert from "@Obsidian/Controls/modalAlert.obs";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import CelebrationModal from "./ConnectionsHub/celebrationModal.partial.obs";
-    import { UpsertCelebrationBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/UpsertCelebrationBag";
+    import { UpsertCelebrationBag } from "@Obsidian/ViewModels/Blocks/Engagement/ConnectionsHub/upsertCelebrationBag";
     import ReminderModal from "@Obsidian/Controls/Internal/reminderModal.obs";
     import RequestTable from "./ConnectionsHub/requestTable.partial.obs";
     import ConnectionRequestDockedPanel from "./ConnectionsHub/connectionRequestDockedPanel.partial.obs";

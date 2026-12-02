@@ -23,7 +23,7 @@ using Rock.Attribute;
 namespace Rock.Workflow.FormBuilder
 {
     /// <summary>
-    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.WorkFlow.FormBuilder.FormConnectionRequestsViewModel"/>.
+    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.Workflow.FormBuilder.FormConnectionRequestsViewModel"/>.
     /// Configures whether and how a Connection Request is opened when a Form
     /// Builder form is submitted. Persisted as part of the
     /// <see cref="FormSettings"/> blob in

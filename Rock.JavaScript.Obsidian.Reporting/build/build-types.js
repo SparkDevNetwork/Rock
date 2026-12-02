@@ -1,4 +1,4 @@
-const DeclarationBuilder = require("../../Rock.JavaScript.Obsidian/build/build-tools").DeclarationBuilder;
+const DeclarationBuilder = require("../../Rock.JavaScript.Obsidian/Build/build-tools").DeclarationBuilder;
 
 async function main() {
     const builder = new DeclarationBuilder();

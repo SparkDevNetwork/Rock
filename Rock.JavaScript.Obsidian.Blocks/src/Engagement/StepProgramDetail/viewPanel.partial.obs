@@ -195,7 +195,7 @@
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import SlidingDateRangePicker from "@Obsidian/Controls/slidingDateRangePicker.obs";
     import AttributeValuesContainer from "@Obsidian/Controls/attributeValuesContainer.obs";
-    import SankeyDiagram from "@Obsidian/Controls/internal/SankeyDiagram/sankeyDiagram.obs";
+    import SankeyDiagram from "@Obsidian/Controls/Internal/SankeyDiagram/sankeyDiagram.obs";
 
     const props = defineProps({
         modelValue: {

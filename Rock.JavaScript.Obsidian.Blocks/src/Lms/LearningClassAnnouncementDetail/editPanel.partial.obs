@@ -57,7 +57,7 @@
     import { setPropertiesBoxValue } from "@Obsidian/Utility/block";
     import { propertyRef, updateRefValue } from "@Obsidian/Utility/component";
     import { LearningClassAnnouncementBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassAnnouncementDetail/learningClassAnnouncementBag";
-    import { LearningClassAnnouncementDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassAnnouncementDetail/learningClassAnnouncementDetailOptionsBag";
+    import { LearningClassAnnouncementDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassAnnouncementDetail/LearningClassAnnouncementDetailOptionsBag";
     import { ValidPropertiesBox } from "@Obsidian/ViewModels/Utility/validPropertiesBox";
     import { CommunicationMode, CommunicationModeDescription } from "@Obsidian/Enums/Lms/communicationMode";
     import { enumToListItemBag } from "@Obsidian/Utility/enumUtils";

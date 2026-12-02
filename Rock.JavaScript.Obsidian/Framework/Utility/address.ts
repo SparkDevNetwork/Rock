@@ -17,8 +17,8 @@
 
 import { HttpResult } from "@Obsidian/Types/Utility/http";
 import { AddressControlBag } from "@Obsidian/ViewModels/Controls/addressControlBag";
-import { AddressControlValidateAddressOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/AddressControlValidateAddressOptionsBag";
-import { AddressControlValidateAddressResultsBag } from "@Obsidian/ViewModels/Rest/Controls/AddressControlValidateAddressResultsBag";
+import { AddressControlValidateAddressOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/addressControlValidateAddressOptionsBag";
+import { AddressControlValidateAddressResultsBag } from "@Obsidian/ViewModels/Rest/Controls/addressControlValidateAddressResultsBag";
 import { useHttp } from "./http";
 
 export function getDefaultAddressControlModel(): AddressControlBag {
