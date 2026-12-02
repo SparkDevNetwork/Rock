@@ -100,6 +100,18 @@ namespace Rock.Field.Types
         #region Edit Control
 
         /// <inheritdoc/>
+        public override string GetPublicValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            return GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string GetPublicEditValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            return privateValue;
+        }
+
+        /// <inheritdoc/>
         public override StringValidationRule GetValidationRules( Dictionary<string, string> privateConfigurationValues )
         {
             if ( privateConfigurationValues?.TryGetValue( IS_FIRST_NAME, out var isFirstName ) == true && isFirstName.AsBoolean() )
