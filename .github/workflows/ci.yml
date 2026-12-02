@@ -27,8 +27,8 @@ name: CI
 # changes to this workflow. The private mirror receives develop through the
 # mirror sync and must not spend private Actions minutes on it.
 #
-# During the move from AppVeyor, both run side by side. AppVeyor still feeds
-# appveyor-relay.yml until the switch-over.
+# ci-relay.yml sends each finished run on develop to the private mirror, where
+# private-build-results.yml checks the PRs that shipped into it.
 
 on:
   push:
