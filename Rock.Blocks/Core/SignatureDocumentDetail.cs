@@ -248,77 +248,84 @@ namespace Rock.Blocks.Core
             var originalSignatureDocumentTemplateId = entity.SignatureDocumentTemplateId;
             var originalBinaryFileId = entity.BinaryFileId;
 
-            box.IfValidProperty( nameof( box.Bag.AppliesToPersonAlias ),
-                () => entity.AppliesToPersonAliasId = box.Bag.AppliesToPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
+            // Only a document from a legacy provider is editable here, matching the
+            // screen. Any other document accepts only attribute values.
+            var isLegacy = entity.UsesLegacyDocumentProvider();
 
-            box.IfValidProperty( nameof( box.Bag.AppliesToPersonAliasId ),
-                () => entity.AppliesToPersonAliasId = box.Bag.AppliesToPersonAliasId );
-
-            box.IfValidProperty( nameof( box.Bag.AssignedToPersonAlias ),
-                () => entity.AssignedToPersonAliasId = box.Bag.AssignedToPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
-
-            box.IfValidProperty( nameof( box.Bag.AssignedToPersonAliasId ),
-                () => entity.AssignedToPersonAliasId = box.Bag.AssignedToPersonAliasId );
-
-            box.IfValidProperty( nameof( box.Bag.BinaryFile ),
-                () => entity.BinaryFileId = box.Bag.BinaryFile.GetEntityId<BinaryFile>( RockContext ) );
-
-            box.IfValidProperty( nameof( box.Bag.BinaryFileId ),
-                () => entity.BinaryFileId = box.Bag.BinaryFileId );
-
-            box.IfValidProperty( nameof( box.Bag.CompletionEmailSentDateTime ),
-                () => entity.CompletionEmailSentDateTime = box.Bag.CompletionEmailSentDateTime );
-
-            box.IfValidProperty( nameof( box.Bag.DocumentKey ),
-                () => entity.DocumentKey = box.Bag.DocumentKey );
-
-            box.IfValidProperty( nameof( box.Bag.EntityId ),
-                () => entity.EntityId = box.Bag.EntityId );
-
-            box.IfValidProperty( nameof( box.Bag.EntityType ),
-                () => entity.EntityTypeId = box.Bag.EntityType.GetEntityId<EntityType>( RockContext ) );
-
-            box.IfValidProperty( nameof( box.Bag.EntityTypeId ),
-                () => entity.EntityTypeId = box.Bag.EntityTypeId );
-
-            box.IfValidProperty( nameof( box.Bag.InviteCount ),
-                () => entity.InviteCount = box.Bag.InviteCount );
-
-            box.IfValidProperty( nameof( box.Bag.LastInviteDate ),
-                () => entity.LastInviteDate = box.Bag.LastInviteDate );
-
-            box.IfValidProperty( nameof( box.Bag.LastStatusDate ),
-                () => entity.LastStatusDate = box.Bag.LastStatusDate );
-
-            box.IfValidProperty( nameof( box.Bag.Name ),
-                () => entity.Name = box.Bag.Name );
-
-            box.IfValidProperty( nameof( box.Bag.SignatureDocumentTemplate ),
-                () => entity.SignatureDocumentTemplateId = box.Bag.SignatureDocumentTemplate.GetEntityId<SignatureDocumentTemplate>( RockContext ).Value );
-
-            box.IfValidProperty( nameof( box.Bag.SignatureDocumentTemplateId ),
-                () => entity.SignatureDocumentTemplateId = box.Bag.SignatureDocumentTemplateId );
-
-            // The signature evidence (SignatureDataEncrypted, SignatureVerificationHash,
-            // SignedClientIp, SignedClientUserAgent, SignedDateTime, SignedDocumentText
-            // and SignedName) is not editable and is never updated from the box. The signer
-            // (SignedByPersonAlias and SignedByPersonAliasId) is also evidence and is not
-            // editable once the document is signed (the verification hash is set).
-
-            box.IfValidProperty( nameof( box.Bag.SignedByEmail ),
-                () => entity.SignedByEmail = box.Bag.SignedByEmail );
-
-            if ( entity.SignatureVerificationHash.IsNullOrWhiteSpace() )
+            if ( isLegacy )
             {
-                box.IfValidProperty( nameof( box.Bag.SignedByPersonAlias ),
-                    () => entity.SignedByPersonAliasId = box.Bag.SignedByPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
+                box.IfValidProperty( nameof( box.Bag.AppliesToPersonAlias ),
+                    () => entity.AppliesToPersonAliasId = box.Bag.AppliesToPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
 
-                box.IfValidProperty( nameof( box.Bag.SignedByPersonAliasId ),
-                    () => entity.SignedByPersonAliasId = box.Bag.SignedByPersonAliasId );
+                box.IfValidProperty( nameof( box.Bag.AppliesToPersonAliasId ),
+                    () => entity.AppliesToPersonAliasId = box.Bag.AppliesToPersonAliasId );
+
+                box.IfValidProperty( nameof( box.Bag.AssignedToPersonAlias ),
+                    () => entity.AssignedToPersonAliasId = box.Bag.AssignedToPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
+
+                box.IfValidProperty( nameof( box.Bag.AssignedToPersonAliasId ),
+                    () => entity.AssignedToPersonAliasId = box.Bag.AssignedToPersonAliasId );
+
+                box.IfValidProperty( nameof( box.Bag.BinaryFile ),
+                    () => entity.BinaryFileId = box.Bag.BinaryFile.GetEntityId<BinaryFile>( RockContext ) );
+
+                box.IfValidProperty( nameof( box.Bag.BinaryFileId ),
+                    () => entity.BinaryFileId = box.Bag.BinaryFileId );
+
+                box.IfValidProperty( nameof( box.Bag.CompletionEmailSentDateTime ),
+                    () => entity.CompletionEmailSentDateTime = box.Bag.CompletionEmailSentDateTime );
+
+                box.IfValidProperty( nameof( box.Bag.DocumentKey ),
+                    () => entity.DocumentKey = box.Bag.DocumentKey );
+
+                box.IfValidProperty( nameof( box.Bag.EntityId ),
+                    () => entity.EntityId = box.Bag.EntityId );
+
+                box.IfValidProperty( nameof( box.Bag.EntityType ),
+                    () => entity.EntityTypeId = box.Bag.EntityType.GetEntityId<EntityType>( RockContext ) );
+
+                box.IfValidProperty( nameof( box.Bag.EntityTypeId ),
+                    () => entity.EntityTypeId = box.Bag.EntityTypeId );
+
+                box.IfValidProperty( nameof( box.Bag.InviteCount ),
+                    () => entity.InviteCount = box.Bag.InviteCount );
+
+                box.IfValidProperty( nameof( box.Bag.LastInviteDate ),
+                    () => entity.LastInviteDate = box.Bag.LastInviteDate );
+
+                box.IfValidProperty( nameof( box.Bag.LastStatusDate ),
+                    () => entity.LastStatusDate = box.Bag.LastStatusDate );
+
+                box.IfValidProperty( nameof( box.Bag.Name ),
+                    () => entity.Name = box.Bag.Name );
+
+                box.IfValidProperty( nameof( box.Bag.SignatureDocumentTemplate ),
+                    () => entity.SignatureDocumentTemplateId = box.Bag.SignatureDocumentTemplate.GetEntityId<SignatureDocumentTemplate>( RockContext ).Value );
+
+                box.IfValidProperty( nameof( box.Bag.SignatureDocumentTemplateId ),
+                    () => entity.SignatureDocumentTemplateId = box.Bag.SignatureDocumentTemplateId );
+
+                // The signature evidence (SignatureDataEncrypted, SignatureVerificationHash,
+                // SignedClientIp, SignedClientUserAgent, SignedDateTime, SignedDocumentText
+                // and SignedName) is not editable and is never updated from the box. The signer
+                // (SignedByPersonAlias and SignedByPersonAliasId) is also evidence and is not
+                // editable once the document is signed (the verification hash is set).
+
+                box.IfValidProperty( nameof( box.Bag.SignedByEmail ),
+                    () => entity.SignedByEmail = box.Bag.SignedByEmail );
+
+                if ( entity.SignatureVerificationHash.IsNullOrWhiteSpace() )
+                {
+                    box.IfValidProperty( nameof( box.Bag.SignedByPersonAlias ),
+                        () => entity.SignedByPersonAliasId = box.Bag.SignedByPersonAlias.GetEntityId<PersonAlias>( RockContext ) );
+
+                    box.IfValidProperty( nameof( box.Bag.SignedByPersonAliasId ),
+                        () => entity.SignedByPersonAliasId = box.Bag.SignedByPersonAliasId );
+                }
+
+                box.IfValidProperty( nameof( box.Bag.Status ),
+                    () => entity.Status = box.Bag.Status );
             }
-
-            box.IfValidProperty( nameof( box.Bag.Status ),
-                () => entity.Status = box.Bag.Status );
 
             box.IfValidProperty( nameof( box.Bag.AttributeValues ),
                 () =>
