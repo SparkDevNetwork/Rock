@@ -187,7 +187,7 @@ namespace RockWeb.Blocks.Reporting
                                 phMetricValuePartitions.Controls.Add( panelCol4 );
                                 
                                 var entityTypeRockControl = ( entityTypeEditControl as IRockControl );
-                                entityTypeRockControl.Label = metricPartition.Label;
+                                entityTypeRockControl.Label = metricPartition.Label.EncodeHtml();
                                 entityTypeRockControl.Required = metricPartition.IsRequired;
                                 if ( entityTypeEditControl is WebControl )
                                 {
@@ -209,7 +209,7 @@ namespace RockWeb.Blocks.Reporting
                             else
                             {
                                 var errorControl = new LiteralControl();
-                                errorControl.Text = string.Format( "<span class='label label-danger'>Unable to create Partition control for {0}. Verify that the metric partition settings are set correctly</span>", metricPartition.Label );
+                                errorControl.Text = string.Format( "<span class='label label-danger'>Unable to create Partition control for {0}. Verify that the metric partition settings are set correctly</span>", metricPartition.Label.EncodeHtml() );
                                 phMetricValuePartitions.Controls.Add( errorControl );
                             }
                         }
@@ -333,7 +333,7 @@ namespace RockWeb.Blocks.Reporting
 
                 if ( metricPartition.IsRequired && metricPartitionEntityType != null && !metricValuePartition.EntityId.HasValue )
                 {
-                    nbValueRequired.Text = string.Format( "A value for {0} is required", metricPartition.Label ?? metricPartitionEntityType.FriendlyName );
+                    nbValueRequired.Text = string.Format( "A value for {0} is required", ( metricPartition.Label ?? metricPartitionEntityType.FriendlyName ).EncodeHtml() );
                     nbValueRequired.Dismissable = true;
                     nbValueRequired.Visible = true;
                     return;

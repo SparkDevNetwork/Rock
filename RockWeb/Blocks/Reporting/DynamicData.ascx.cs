@@ -175,6 +175,12 @@ namespace RockWeb.Blocks.Reporting
         Category = "CustomSetting",
         Key = AttributeKey.EncryptedFields )]
 
+    [TextField( "Html Columns",
+        Description = "Columns whose values may contain HTML, such as links built in the query. Separate names with commas. All other text columns are HTML encoded.",
+        IsRequired = false,
+        Category = "CustomSetting",
+        Key = AttributeKey.HtmlColumns )]
+
     [CodeEditorField( "Page Title Lava",
         Description = "Optional Lava for setting the page title. If nothing is provided then the page's title will be used.",
         EditorMode = CodeEditorMode.Lava,
@@ -265,6 +271,7 @@ namespace RockWeb.Blocks.Reporting
             public const string MergeFields = "MergeFields";
             public const string CommunicationRecipientPersonIdColumns = "CommunicationRecipientPersonIdColumns";
             public const string EncryptedFields = "EncryptedFields";
+            public const string HtmlColumns = "HtmlColumns";
             public const string PageTitleLava = "PageTitleLava";
             public const string PaneledGrid = "PaneledGrid";
             public const string ShowGridFilter = "ShowGridFilter";
@@ -460,6 +467,7 @@ namespace RockWeb.Blocks.Reporting
             SetAttributeValue( AttributeKey.EnableStickyHeaderOnGrid, cbEnableStickyHeaderOnGrid.Checked.ToString() );
             SetAttributeValue( AttributeKey.MergeFields, tbMergeFields.Text );
             SetAttributeValue( AttributeKey.EncryptedFields, tbEncryptedFields.Text );
+            SetAttributeValue( AttributeKey.HtmlColumns, tbHtmlColumns.Text );
             SetAttributeValue( AttributeKey.WrapInPanel, swWrapInPanel.Checked.ToString() );
             SetAttributeValue( AttributeKey.PanelTitleCssClass, tbPanelIcon.Text );
             SetAttributeValue( AttributeKey.PanelTitle, tbPanelTitle.Text );
@@ -679,6 +687,7 @@ namespace RockWeb.Blocks.Reporting
             cbEnableStickyHeaderOnGrid.Checked = GetAttributeValue( AttributeKey.EnableStickyHeaderOnGrid ).AsBoolean();
             tbMergeFields.Text = GetAttributeValue( AttributeKey.MergeFields );
             tbEncryptedFields.Text = GetAttributeValue( AttributeKey.EncryptedFields );
+            tbHtmlColumns.Text = GetAttributeValue( AttributeKey.HtmlColumns );
             swWrapInPanel.Checked = GetAttributeValue( AttributeKey.WrapInPanel ).AsBoolean();
             tbPanelIcon.Text = GetAttributeValue( AttributeKey.PanelTitleCssClass );
             tbPanelTitle.Text = GetAttributeValue( AttributeKey.PanelTitle );
@@ -1101,6 +1110,7 @@ namespace RockWeb.Blocks.Reporting
             bool showColumns = GetAttributeValue( AttributeKey.ShowColumns ).AsBoolean();
             var columnList = GetAttributeValue( AttributeKey.Columns ).SplitDelimitedValues().ToList();
             var encryptedFields = GetAttributeValue( AttributeKey.EncryptedFields ).SplitDelimitedValues().ToList();
+            var htmlFields = GetAttributeValue( AttributeKey.HtmlColumns ).SplitDelimitedValues().ToList();
 
             int rowsToEval = 10;
             if ( dataTable.Rows.Count < 10 )
@@ -1212,7 +1222,7 @@ namespace RockWeb.Blocks.Reporting
                         bf = new EncryptedField();
                     }
 
-                    bf.HtmlEncode = false;
+                    bf.HtmlEncode = !htmlFields.Contains( dataTableColumn.ColumnName, StringComparer.OrdinalIgnoreCase );
 
                     if ( GridFilter != null )
                     {
