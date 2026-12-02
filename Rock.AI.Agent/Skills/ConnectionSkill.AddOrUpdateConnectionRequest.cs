@@ -147,7 +147,33 @@ internal sealed partial class ConnectionSkill
         helper.UpdateProperty( connectionRequest, cr => cr.Comments, comments );
         helper.UpdateNavigationProperty( connectionRequest, cr => cr.PersonAlias, personIdKey );
         helper.UpdateNavigationProperty( connectionRequest, cr => cr.ConnectorPersonAlias, connectorPersonIdKey );
+
+        var originalAssignedGroupId = connectionRequest.AssignedGroupId;
+
         helper.UpdateNavigationProperty( connectionRequest, cr => cr.AssignedGroup, placementGroupIdKey, checkSecurity: true );
+
+        if ( !helper.HasErrors && connectionRequest.AssignedGroupId != originalAssignedGroupId )
+        {
+            if ( connectionRequest.AssignedGroupId.HasValue )
+            {
+                var assignedGroupId = connectionRequest.AssignedGroupId.Value;
+                var isPlacementGroup = new ConnectionOpportunityService( rockContext )
+                    .GetPlacementGroups( connectionRequest.ConnectionOpportunityId )
+                    .Any( g => g.Id == assignedGroupId );
+
+                if ( !isPlacementGroup )
+                {
+                    helper.AddError( $"The {nameof( placementGroupIdKey )} is not a placement group of this connection opportunity." );
+                }
+            }
+
+            // The tool cannot set a role or status, so ones chosen for the
+            // previous group must not carry over to the new one.
+            connectionRequest.AssignedGroupMemberRoleId = null;
+            connectionRequest.AssignedGroupMemberStatus = null;
+            connectionRequest.AssignedGroupMemberAttributeValues = null;
+        }
+
         helper.SetAttributeValues( connectionRequest, attributeValues );
 
         helper.SaveChangesIfNoErrors();

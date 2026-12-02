@@ -21,6 +21,7 @@ using Rock.AI.Agent.Annotations;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemGuid;
 using Rock.Web.Cache;
 
@@ -110,6 +111,11 @@ internal sealed partial class ReminderSkill
             {
                 entity = GetReminderEntity( helper, reminderType, entityIdKey, rockContext );
 
+                if ( entity == null && !helper.HasErrors )
+                {
+                    helper.AddError( $"The {nameof( entityIdKey )} is not valid." );
+                }
+
                 if ( entity != null )
                 {
                     reminder.EntityId = entity.Id;
@@ -186,7 +192,14 @@ internal sealed partial class ReminderSkill
         }
         else
         {
-            return Reflection.GetIEntityForEntityType( targetEntityType.GetEntityType(), entityIdKey, rockContext );
+            var targetEntity = Reflection.GetIEntityForEntityType( targetEntityType.GetEntityType(), entityIdKey, allowIntegerIdentifier: false, rockContext );
+
+            if ( targetEntity is ISecured securedTarget && !securedTarget.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return targetEntity;
         }
     }
 
