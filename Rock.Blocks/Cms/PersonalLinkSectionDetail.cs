@@ -24,6 +24,7 @@ using Rock.Attribute;
 using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Cms.PersonalLinkSectionDetail;
@@ -371,7 +372,9 @@ namespace Rock.Blocks.Cms
                 if ( !string.IsNullOrWhiteSpace( key ) )
                 {
                     var pageParameters = new Dictionary<string, string>();
-                    var name = new PersonalLinkSectionService( rockContext ).GetSelect( key, t => t.Name );
+                    var section = new PersonalLinkSectionService( rockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+                    var currentPerson = RockRequestContextAccessor.Current?.CurrentPerson;
+                    var name = ( section != null && currentPerson != null && section.IsAuthorized( Authorization.VIEW, currentPerson ) ) ? section.Name : null;
 
                     name = !string.IsNullOrWhiteSpace( name ) ? $"{name.FixCase()} Link Section" : "New Section";
 
