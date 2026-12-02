@@ -28,7 +28,7 @@ module.exports = {
         "^.+\\.ts$": [
             "ts-jest",
             {
-                tsconfig: "./Tests/tsconfig.json"
+                tsconfig: "./tests/tsconfig.json"
             }
         ],
         "^.+\\.obs$": [

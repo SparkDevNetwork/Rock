@@ -1,0 +1,336 @@
+name: CI
+
+# Builds and tests develop. Replaces the AppVeyor build.
+#
+#   build-and-test   (Windows) Builds every C# project in Rock.sln, then runs
+#                    the C# unit tests. The RockWeb Web Site project is left
+#                    out on purpose: it is slow to precompile and is covered
+#                    by a separate full build.
+#   obsidian-build   (Windows) Builds the Obsidian framework, blocks and
+#                    reporting projects.
+#   obsidian-tests   (Linux) Runs the Obsidian Jest tests. They run straight
+#                    from the source files and need no build.
+#   javascript       (Windows) Builds the other JavaScript projects, one
+#                    runner each.
+#
+# The JavaScript projects (.esproj) build in their own jobs instead of in the
+# C# MSBuild run. No C# project depends on them, and their type checking is
+# most of the build time, so this way the two halves run on separate machines
+# at the same time instead of sharing one. Each job runs the same npm script
+# that its .esproj BuildCommand runs in Visual Studio.
+#
+# They build on Windows because many of their imports don't match the casing
+# of the files they import, which only works on a case-insensitive file
+# system. Once that is fixed they can move to Linux, where npm is faster.
+#
+# Only runs in public repositories: public Rock and public forks used to test
+# changes to this workflow. The private mirror receives develop through the
+# mirror sync and must not spend private Actions minutes on it.
+#
+# During the move from AppVeyor, both run side by side. AppVeyor still feeds
+# appveyor-relay.yml until the switch-over.
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No concurrency group on purpose: every push gets its own build, and builds
+# run side by side. A build takes over 20 minutes and develop gets pushes more
+# often than that, so cancelling or queueing would mean builds rarely finish,
+# or a failure lands on a batch of commits instead of the one that caused it.
+# Hosted runners are free for public repositories.
+
+jobs:
+  build-and-test:
+    name: Build and C# tests
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      NUGET_PACKAGES: ${{ github.workspace }}\.nuget\packages
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.esproj', 'Directory.Build.props', 'Directory.Build.targets', 'NuGet.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # A solution filter of every C# project in Rock.sln. It is made from the
+      # solution on each run, so a C# project added to Rock.sln is built here
+      # without anyone having to remember to add it.
+      #
+      # JavaScript projects build in the jobs below, which list them by
+      # name. A JavaScript project added to Rock.sln but missing from those
+      # jobs fails this step, so it can't silently go unbuilt.
+      - name: Create solution filter of C# projects
+        shell: pwsh
+        run: |
+          $builtElsewhere = @(
+              "Rock.JavaScript.Obsidian", "Rock.JavaScript.Obsidian.Blocks", "Rock.JavaScript.Obsidian.Reporting",
+              "Rock.JavaScript", "Rock.JavaScript.EditorJs", "Rock.Frontend.Styles"
+          )
+
+          $all = Select-String -Path Rock.sln -Pattern '^Project\("\{[^}]+\}"\) = "[^"]+", "([^"]+\.(cs|es)proj)"' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value }
+
+          $missing = $all | Where-Object { $_ -like "*.esproj" -and [System.IO.Path]::GetFileNameWithoutExtension( $_ ) -notin $builtElsewhere }
+          if ( $missing ) {
+              throw "Add these JavaScript projects to the JavaScript jobs in ci.yml (and to this list): $( $missing -join ', ' )"
+          }
+
+          $projects = @( $all | Where-Object { $_ -like "*.csproj" } )
+          if ( $projects.Count -eq 0 ) {
+              throw "No projects found in Rock.sln."
+          }
+
+          @{ solution = @{ path = "Rock.sln"; projects = @( $projects ) } } |
+              ConvertTo-Json -Depth 3 |
+              Set-Content -Path ci.slnf -Encoding utf8
+
+          Write-Host "Building $($projects.Count) projects:"
+          $projects | ForEach-Object { Write-Host "  $_" }
+
+      - name: Build
+        run: msbuild ci.slnf -restore -m -p:Configuration=Release -verbosity:minimal -nologo
+
+      - name: Run C# tests
+        shell: pwsh
+        run: |
+          $failed = @()
+
+          foreach ( $project in "Rock.Tests", "Rock.Blocks.Tests", "Rock.AI.Agent.Tests" ) {
+              Write-Host "::group::$project"
+              dotnet test "$project/$project.csproj" --no-build -c Release `
+                  --logger "console;verbosity=normal" `
+                  --logger "trx;LogFileName=$project.trx" `
+                  --results-directory TestResults
+              if ( $LASTEXITCODE -ne 0 ) {
+                  $failed += $project
+              }
+              Write-Host "::endgroup::"
+          }
+
+          if ( $failed.Count -gt 0 ) {
+              Write-Host "::error::Tests failed in: $($failed -join ', ')"
+              exit 1
+          }
+
+      # Shows "x passed, y failed" per project on the run's summary page,
+      # with the failed tests and their messages below the table.
+      - name: Write test summary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $rows = @()
+          $failures = @()
+
+          foreach ( $project in "Rock.Tests", "Rock.Blocks.Tests", "Rock.AI.Agent.Tests" ) {
+              $trx = "TestResults/$project.trx"
+              if ( -not ( Test-Path $trx ) ) {
+                  $rows += "| $project | | | | No results |"
+                  continue
+              }
+
+              $results = @( ( [xml]( Get-Content $trx -Raw ) ).TestRun.Results.UnitTestResult | Where-Object { $_ } )
+              $failed = @( $results | Where-Object { $_.outcome -in "Failed", "Error", "Timeout", "Aborted" } )
+              $passed = @( $results | Where-Object { $_.outcome -eq "Passed" } ).Count
+              $skipped = $results.Count - $passed - $failed.Count
+              $rows += "| $project | $passed | $($failed.Count) | $skipped | $($results.Count) |"
+
+              foreach ( $result in $failed ) {
+                  $failures += "<details><summary>$project`: $($result.testName)</summary>`n`n``````text`n$($result.Output.ErrorInfo.Message)`n```````n</details>"
+              }
+          }
+
+          $summary = @( "### C# tests", "", "| Project | Passed | Failed | Skipped | Total |", "|---|---:|---:|---:|---:|" ) + $rows
+          if ( $failures.Count -gt 0 ) {
+              $summary += "", "#### Failed tests", ""
+              $summary += $failures | Select-Object -First 50
+          }
+
+          $summary | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: csharp-test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  obsidian-build:
+    name: Obsidian build
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      # Gives the TypeScript type checking more memory.
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            Rock.JavaScript.Obsidian/package-lock.json
+            Rock.JavaScript.Obsidian.Blocks/package-lock.json
+            Rock.JavaScript.Obsidian.Reporting/package-lock.json
+
+      # The three installs don't depend on each other, so they run at the same
+      # time. Waiting on each one by ID makes the step fail if any of them do.
+      - name: Install dependencies
+        shell: bash
+        run: |
+          pids=()
+          for project in Rock.JavaScript.Obsidian Rock.JavaScript.Obsidian.Blocks Rock.JavaScript.Obsidian.Reporting; do
+              npm ci --prefix "$project" &
+              pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+              wait "$pid"
+          done
+
+      - name: Build framework
+        working-directory: Rock.JavaScript.Obsidian
+        run: npm run build-fast
+
+      # Blocks and reporting both build against the framework's output, so
+      # they wait for it.
+      - name: Build blocks
+        working-directory: Rock.JavaScript.Obsidian.Blocks
+        run: npm run build-fast
+
+      - name: Build reporting
+        working-directory: Rock.JavaScript.Obsidian.Reporting
+        run: npm run build-fast
+
+  obsidian-tests:
+    name: Obsidian tests
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            Rock.JavaScript.Obsidian/package-lock.json
+            Rock.JavaScript.Obsidian.Blocks/package-lock.json
+
+      # The block tests load the framework from Rock.JavaScript.Obsidian,
+      # including its node_modules, so both projects are installed.
+      - name: Install dependencies
+        run: |
+          npm ci --prefix Rock.JavaScript.Obsidian
+          npm ci --prefix Rock.JavaScript.Obsidian.Blocks
+
+      - name: Run framework tests
+        working-directory: Rock.JavaScript.Obsidian
+        run: npm test -- --ci --reporters=default --reporters=github-actions --json --outputFile=jest-results.json
+
+      - name: Run block tests
+        if: ${{ !cancelled() }}
+        working-directory: Rock.JavaScript.Obsidian.Blocks
+        run: npm test -- --ci --reporters=default --reporters=github-actions --json --outputFile=jest-results.json
+
+      # Shows "x passed, y failed" per suite on the run's summary page, with
+      # the failed tests (and test files that could not run) below the table.
+      - name: Write test summary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $rows = @()
+          $failures = @()
+          $suites = [ordered]@{ "Framework" = "Rock.JavaScript.Obsidian"; "Blocks" = "Rock.JavaScript.Obsidian.Blocks" }
+
+          foreach ( $name in $suites.Keys ) {
+              $file = "$($suites[$name])/jest-results.json"
+              if ( -not ( Test-Path $file ) ) {
+                  $rows += "| $name | | | | No results |"
+                  continue
+              }
+
+              $json = Get-Content $file -Raw | ConvertFrom-Json
+              $skipped = $json.numPendingTests + $json.numTodoTests
+              $rows += "| $name | $($json.numPassedTests) | $($json.numFailedTests) | $skipped | $($json.numTotalTests) |"
+
+              foreach ( $testFile in $json.testResults | Where-Object { $_.status -eq "failed" } ) {
+                  $path = [System.IO.Path]::GetRelativePath( $suites[$name], $testFile.name )
+                  $failedTests = @( $testFile.assertionResults | Where-Object { $_.status -eq "failed" } )
+
+                  if ( $failedTests.Count -eq 0 ) {
+                      $message = $testFile.message -replace "\x1b\[[0-9;]*m", ""
+                      $failures += "<details><summary>$name`: $path could not run</summary>`n`n``````text`n$message`n```````n</details>"
+                  }
+
+                  foreach ( $test in $failedTests ) {
+                      $message = ( $test.failureMessages -join "`n" ) -replace "\x1b\[[0-9;]*m", ""
+                      $failures += "<details><summary>$name`: $($test.fullName)</summary>`n`n``````text`n$message`n```````n</details>"
+                  }
+              }
+          }
+
+          $summary = @( "### Obsidian tests", "", "| Suite | Passed | Failed | Skipped | Total |", "|---|---:|---:|---:|---:|" ) + $rows
+          if ( $failures.Count -gt 0 ) {
+              $summary += "", "#### Failed tests", ""
+              $summary += $failures | Select-Object -First 50
+          }
+
+          $summary | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  javascript:
+    name: Build ${{ matrix.project }}
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      # One project failing doesn't stop the others, so a run shows every
+      # project that is broken.
+      fail-fast: false
+      matrix:
+        project:
+          - Rock.JavaScript
+          - Rock.JavaScript.EditorJs
+          - Rock.Frontend.Styles
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ${{ matrix.project }}
+        run: npm ci
+
+      - name: Build
+        working-directory: ${{ matrix.project }}
+        run: npm run build
