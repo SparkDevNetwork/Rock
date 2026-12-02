@@ -241,10 +241,7 @@ public class LaunchWorkflow : IHttpHandler
         {
             try
             {
-                XmlDocument doc = new XmlDocument();
-                doc.LoadXml( (string)dictionary["RawBody"] );
-                string jsonText = JsonConvert.SerializeXmlNode( doc );
-                dictionary.Add( "Body", Newtonsoft.Json.JsonConvert.DeserializeObject( ( jsonText ) ) );
+                dictionary.Add( "Body", WebhookXmlBodyHelper.ParseToJsonObject( ( string ) dictionary["RawBody"] ) );
             }
             catch { }
         }
