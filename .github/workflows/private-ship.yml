@@ -30,7 +30,7 @@ name: Ship to Public
 #      each one: the merge, both sides of every conflict, what was chosen, and
 #      where the resolution came from. An automatic resolution is never silent.
 #   7. Labels the PR `awaiting-build` and records the commit it shipped as.
-#      private-build-results.yml waits for the first AppVeyor build of develop
+#      private-build-results.yml waits for the first CI build (ci.yml) of develop
 #      that includes that commit, then deletes the branch if it passes or
 #      comments with an analysis if it fails. With `ship-only`, that build comes
 #      after someone merges the change up to develop by hand.
@@ -52,7 +52,7 @@ name: Ship to Public
 # squash, so they never reach the shipped commit.
 #
 # Shipping does NOT wait on a build, so it takes about a minute. This matches
-# how Rock already works: code lands on develop, then AppVeyor builds it.
+# how Rock already works: code lands on develop, then CI builds it.
 #
 # This file also exists in the public repo (the mirror copies develop), but the
 # repository checks below keep it from ever running there.
@@ -399,7 +399,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
           # Record the PR's commit as it landed on its target branch. The
-          # build-results workflow matches this PR to the first AppVeyor build of
+          # build-results workflow matches this PR to the first CI build of
           # develop that includes it, however it gets there: this ship's merge-up
           # (`ship`), or a later manual merge-up (`ship-only`).
           echo "SHIPPED_SHA=$(git rev-parse "$BASE")" >> "$GITHUB_ENV"
@@ -449,9 +449,9 @@ jobs:
           fi
 
           if [ "$REACHED_DEVELOP" = "true" ]; then
-            next="AppVeyor will build \`develop\`. When it passes, this PR's branch is deleted. If it fails, you'll get a comment here with an analysis, and the branch is kept."
+            next="The CI build will run on \`develop\`. When it passes, this PR's branch is deleted. If it fails, you'll get a comment here with an analysis, and the branch is kept."
           else
-            next="This ship didn't reach \`develop\`, which is the only branch AppVeyor builds. Once this change is merged up to \`develop\` and AppVeyor builds it, this PR gets checked: a pass deletes the branch, a failure comments here with an analysis. The branch is kept until then."
+            next="This ship didn't reach \`develop\`, which is the only branch the CI build runs on. Once this change is merged up to \`develop\` and CI builds it, this PR gets checked: a pass deletes the branch, a failure comments here with an analysis. The branch is kept until then."
           fi
 
           # The marker is how the build-results workflow finds this PR's commit.
@@ -465,7 +465,7 @@ jobs:
           <!-- shipped-sha: $SHIPPED_SHA -->
           $DEVELOP_MERGE_MARKER"
 
-      - name: Mark the PR as waiting for AppVeyor
+      - name: Mark the PR as waiting for the CI build
         run: gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=awaiting-build" > /dev/null
 
       - name: Report failure
