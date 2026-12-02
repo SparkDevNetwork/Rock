@@ -138,7 +138,7 @@ namespace Rock.Workflow.Action
             // Get the entity
             var entityTypeService = new EntityTypeService( _rockContext );
             IEntity entityObject = null;
-            var entityIdGuidString = GetAttributeValue( action, AttributeKey.EntityIdOrGuid, true ).ResolveMergeFields( mergeFields ).Trim();
+            var entityIdGuidString = GetTextOrAttributeValue( action, AttributeKey.EntityIdOrGuid, mergeFields ).Trim();
             var entityId = entityIdGuidString.AsIntegerOrNull();
             if ( entityId.HasValue )
             {
