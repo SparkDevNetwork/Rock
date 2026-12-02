@@ -354,6 +354,7 @@
     ];
 
     const gridDataSource = ref<Promise<GridDataBag>>();
+    let connectorRows: ConnectorBag[] = [];
     const requestState = ref<RequestStateBag | null | undefined>(config.options?.requestState);
     const requestTimeline = ref<RequestTimelineBag | null | undefined>(config.options?.requestTimeline);
     const completionMetrics = ref<CompletionMetricsBag | null | undefined>(config.options?.completionMetrics);
@@ -618,6 +619,7 @@
         });
 
         if (result.isSuccess && result.data) {
+            connectorRows = (result.data.rows ?? []) as ConnectorBag[];
             return result.data;
         }
         else {
@@ -671,7 +673,15 @@
 
     // #region Event Handlers
 
-    function onConnectorRowClicked(personIdKey: string): void {
+    function onConnectorRowClicked(key: string): void {
+        // The row key is the connector's primary alias key; the Connections
+        // Hub takes the person key.
+        const personIdKey = connectorRows.find(r => r.idKey === key)?.person?.idKey ?? "";
+
+        if (!personIdKey) {
+            return;
+        }
+
         const connectionsHubUrl = config.navigationUrls?.["ConnectionsHub"]?.replace("((Key))", personIdKey).replace("((ConnectionOpportunityKey))", selectedOpportunityIdKeyOrEmptyString.value);
         if (connectionsHubUrl) {
             window.location.href = connectionsHubUrl;
