@@ -43,6 +43,7 @@ namespace Rock.Rest.Controllers
         public virtual Task Send( int id )
         {
             var communication = GetById( id );
+            CheckCanEdit( communication );
             return Model.Communication.SendAsync( communication );
         }
 

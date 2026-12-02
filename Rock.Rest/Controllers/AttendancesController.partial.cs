@@ -272,6 +272,29 @@ namespace Rock.Rest.Controllers
         }
 
         /// <summary>
+        /// Ensures the current person may schedule the group of the specified attendance record, otherwise responds with a 403.
+        /// A record that does not exist has nothing to change, so it is not checked.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="attendanceId">The attendance identifier.</param>
+        /// <param name="allowOwnAttendance">If true, the person the attendance is for may act on it without scheduling rights (confirm or decline).</param>
+        private void EnsureCanScheduleAttendance( RockContext rockContext, int attendanceId, bool allowOwnAttendance = false )
+        {
+            var attendance = new AttendanceService( rockContext ).GetSelect( attendanceId, a => new { a.OccurrenceId, PersonId = ( int? ) a.PersonAlias.PersonId } );
+            if ( attendance == null )
+            {
+                return;
+            }
+
+            if ( allowOwnAttendance && attendance.PersonId.HasValue && attendance.PersonId == GetPerson()?.Id )
+            {
+                return;
+            }
+
+            EnsureCanScheduleOccurrence( rockContext, attendance.OccurrenceId );
+        }
+
+        /// <summary>
         /// Updates attendance record to indicate person is not pending, or confirmed, or declined
         /// </summary>
         /// <param name="attendanceId">The attendance identifier.</param>
@@ -284,6 +307,7 @@ namespace Rock.Rest.Controllers
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
 
+            EnsureCanScheduleAttendance( rockContext, attendanceId );
             attendanceService.ScheduledPersonClear( attendanceId );
             rockContext.SaveChanges();
         }
@@ -372,6 +396,8 @@ namespace Rock.Rest.Controllers
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
 
+            EnsureCanScheduleOccurrence( rockContext, attendanceOccurrenceId );
+
             var currentPersonAlias = this.GetPersonAlias();
 
             var result = attendanceService.ScheduledPersonAddPending( personId, attendanceOccurrenceId, currentPersonAlias );
@@ -394,6 +420,8 @@ namespace Rock.Rest.Controllers
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
+
+            EnsureCanScheduleOccurrence( rockContext, attendanceOccurrenceId );
 
             var currentPersonAlias = this.GetPersonAlias();
 
@@ -420,6 +448,7 @@ namespace Rock.Rest.Controllers
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
+            EnsureCanScheduleAttendance( rockContext, attendanceId );
             attendanceService.ScheduledPersonPending( attendanceId );
 
             rockContext.SaveChanges();
@@ -437,6 +466,7 @@ namespace Rock.Rest.Controllers
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
+            EnsureCanScheduleAttendance( rockContext, attendanceId, true );
             attendanceService.ScheduledPersonConfirm( attendanceId );
 
             rockContext.SaveChanges();
@@ -454,6 +484,7 @@ namespace Rock.Rest.Controllers
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
+            EnsureCanScheduleAttendance( rockContext, attendanceId, true );
             attendanceService.ScheduledPersonDecline( attendanceId, null );
 
             rockContext.SaveChanges();
@@ -471,6 +502,7 @@ namespace Rock.Rest.Controllers
         {
             var rockContext = RockApp.Current.CreateRockContext();
             var attendanceService = new AttendanceService( rockContext );
+            EnsureCanScheduleAttendance( rockContext, attendanceId );
             var sendConfirmationAttendancesQuery = attendanceService.Queryable().Where( a => a.Id == attendanceId );
 
             attendanceService.SendScheduleConfirmationCommunication( sendConfirmationAttendancesQuery );
