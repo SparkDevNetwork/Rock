@@ -114,6 +114,12 @@ namespace RockWeb.Blocks.Prayer
         Order = 7,
         Key = AttributeKey.DateRange )]
 
+    [BooleanField( "Public Only",
+        Description = "If selected, all non-public prayer requests will be excluded.",
+        DefaultBooleanValue = true,
+        Order = 8,
+        Key = AttributeKey.PublicOnly )]
+
     [Rock.SystemGuid.BlockTypeGuid( "AF0B20C3-B969-4246-81CD-76CC443CFDEB" )]
     public partial class PrayerRequestListLava : Rock.Web.UI.RockBlock
     {
@@ -129,6 +135,7 @@ namespace RockWeb.Blocks.Prayer
             public const string ApprovalStatus = "ApprovalStatus";
             public const string ShowExpired = "ShowExpired";
             public const string DateRange = "DateRange";
+            public const string PublicOnly = "PublicOnly";
         }
 
         #endregion
@@ -193,6 +200,19 @@ namespace RockWeb.Blocks.Prayer
 
             var prayerRequestService = new PrayerRequestService( rockContext );
             var qryPrayerRequests = prayerRequestService.Queryable();
+
+            /*
+                12/02/2026 - MSE
+
+                This block can be placed on a public page, so requests the submitter did not
+                mark public must not be listed unless an admin turned Public Only off.
+
+                Reason: Prevent non-public prayer requests from being shown to page viewers.
+            */
+            if ( GetAttributeValue( AttributeKey.PublicOnly ).AsBoolean() )
+            {
+                qryPrayerRequests = qryPrayerRequests.Where( r => r.IsPublic == true );
+            }
 
             // filter out expired
             if ( !GetAttributeValue( AttributeKey.ShowExpired ).AsBoolean() )
