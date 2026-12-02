@@ -222,8 +222,6 @@ namespace Rock.Blocks.Group
                 WarningWorkflowType = entity.WarningWorkflowType.ToListItemBag()
             };
 
-            bag.LoadAttributesAndValuesForPublicView( entity, GetCurrentPerson(), enforceSecurity: false, attributeFilter: IsAttributeViewable );
-
             return bag;
         }
 
@@ -237,6 +235,8 @@ namespace Rock.Blocks.Group
 
             var bag = GetCommonEntityBag( entity );
 
+            bag.LoadAttributesAndValuesForPublicView( entity, GetCurrentPerson(), enforceSecurity: false, attributeFilter: IsAttributeViewable );
+
             return bag;
         }
 
@@ -249,6 +249,8 @@ namespace Rock.Blocks.Group
             }
 
             var bag = GetCommonEntityBag( entity );
+
+            bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
 
             bag.SqlHelpHTML = @"A SQL expression that returns a list of Person Ids that meet the criteria. Example:
 <pre>

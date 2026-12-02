@@ -449,7 +449,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
 
             if ( attributeGuidList.Any() )
             {
-                bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => attributeGuidList.Any( ag => a.Guid == ag ) && IsAttributeEditable( a ) );
+                bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => attributeGuidList.Any( ag => a.Guid == ag ) && IsAttributeEditable( a ) );
             }
 
             return bag;
