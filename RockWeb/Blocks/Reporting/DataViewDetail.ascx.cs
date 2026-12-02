@@ -1033,7 +1033,7 @@ $(document).ready(function() {
                          && f.EntityTypeId == otherDataViewFilterComponentEntityId ) ).ToList();
 
             relatedDataViews.AddRange( otherDataViewsLegacy );
-            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).OrderBy( a => a.Name ).ToList();
+            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).Where( r => r.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).OrderBy( a => a.Name ).ToList();
 
             StringBuilder sbDataViews = new StringBuilder();
             var dataViewDetailPage = GetAttributeValue( AttributeKey.DataViewDetailPage );
@@ -1103,6 +1103,8 @@ $(document).ready(function() {
             var groupSyncs = groupSyncService
                 .Queryable()
                 .Where( a => a.SyncDataViewId == dataView.Id )
+                .ToList()
+                .Where( a => a.Group == null || a.Group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 .ToList();
 
             var groupDetailPage = GetAttributeValue( AttributeKey.GroupDetailPage );
