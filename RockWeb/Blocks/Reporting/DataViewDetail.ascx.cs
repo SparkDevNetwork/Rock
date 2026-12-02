@@ -967,7 +967,7 @@ $(document).ready(function() {
             hlblEditDataViewId.Visible = false;
             lbCreateReport.Visible = false;
 
-            lActionTitle.Text = dataView.Name;
+            lActionTitle.Text = dataView.Name.FormatAsHtmlTitle();
 
             var rockContext = new RockContext();
             BindDataTransformations( rockContext );
@@ -992,7 +992,7 @@ $(document).ready(function() {
                 lbViewCreateReport.Visible = false;
             }
 
-            lDescription.Text = dataView.Description.ConvertMarkdownToHtml();
+            lDescription.Text = dataView.Description.ConvertMarkdownToSanitizedHtml();
 
             DescriptionList descriptionListMain = new DescriptionList();
 
@@ -1003,7 +1003,7 @@ $(document).ready(function() {
 
             if ( dataView.Category != null )
             {
-                descriptionListMain.Add( "Category", dataView.Category.Name );
+                descriptionListMain.Add( "Category", dataView.Category.Name.EncodeHtml() );
             }
 
             if ( dataView.TransformEntityType != null )
@@ -1104,11 +1104,11 @@ $(document).ready(function() {
                     sbDataViews.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         dataViewDetailPageUrl,
-                        relatedDataView.Name );
+                        relatedDataView.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbDataViews.Append( relatedDataView.Name + "<br>" );
+                    sbDataViews.Append( relatedDataView.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1136,11 +1136,11 @@ $(document).ready(function() {
                     sbReports.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         reportDetailPageUrl,
-                        report.Name );
+                        report.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbReports.Append( report.Name + "<br>" );
+                    sbReports.Append( report.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1165,8 +1165,8 @@ $(document).ready(function() {
                 {
                     string groupAndRole = string.Format(
                         "{0} - {1}",
-                        groupSync.Group != null ? groupSync.Group.Name : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
-                        groupSync.GroupTypeRole.Name );
+                        groupSync.Group != null ? groupSync.Group.Name.EncodeHtml() : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
+                        groupSync.GroupTypeRole.Name.EncodeHtml() );
 
                     if ( !string.IsNullOrWhiteSpace( groupDetailPage ) )
                     {
@@ -1464,7 +1464,7 @@ $(document).ready(function() {
 
         protected void tbName_TextChanged( object sender, EventArgs e )
         {
-            lActionTitle.Text = tbName.Text;
+            lActionTitle.Text = tbName.Text.FormatAsHtmlTitle();
         }
 
         #endregion
