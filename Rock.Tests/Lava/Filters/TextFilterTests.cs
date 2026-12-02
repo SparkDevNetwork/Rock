@@ -621,6 +621,7 @@ namespace Rock.Tests.Lava.Filters
         [DataRow( "#$#$Ted#$Decker#$#$", "#$", "Ted#$Decker" )]
         [DataRow( "#$#$#$#$", "#$", "" )]
         [DataRow( "", "###", "" )]
+        [DataRow( "#Ted Decker#", "", "#Ted Decker#" )]
         public void Trim_WithSpecifiedTextToRemove_RemovesTextFromStartAndEndOfString( string input, string textToRemove, string expected )
         {
             var template = "{{ '" + input + "' | Trim:'" + textToRemove + "' }}";
@@ -656,6 +657,7 @@ namespace Rock.Tests.Lava.Filters
         [DataRow( "#$#$Ted#$Decker#$#$", "#$", "#$#$Ted#$Decker" )]
         [DataRow( "#$#$#$#$", "#$", "" )]
         [DataRow( "", "###", "" )]
+        [DataRow( "#Ted Decker#", "", "#Ted Decker#" )]
         public void TrimEnd_WithSpecifiedTextToRemove_RemovesTextFromEndOfString( string input, string textToRemove, string expected )
         {
             var template = "{{ '" + input + "' | TrimEnd:'" + textToRemove + "' }}";
@@ -691,6 +693,7 @@ namespace Rock.Tests.Lava.Filters
         [DataRow( "*$*$Ted*$Decker*$*$", "*$", "Ted*$Decker*$*$" )]
         [DataRow( "*$*$*$*$", "*$", "" )]
         [DataRow( "", "***", "" )]
+        [DataRow( "*Ted Decker*", "", "*Ted Decker*" )]
         public void TrimStart_WithSpecifiedTextToRemove_RemovesTextFromStartOfString( string input, string textToRemove, string expected )
         {
             var template = "{{ '" + input + "' | TrimStart:'" + textToRemove + "' }}";
