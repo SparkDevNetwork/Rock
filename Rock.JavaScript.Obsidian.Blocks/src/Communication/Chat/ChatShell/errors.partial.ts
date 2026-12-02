@@ -159,7 +159,6 @@ export const finalRefusals = {
         "authz.cannot_pin",
         "authz.dm_blocked",
         "authz.dm_unavailable",
-        "authz.no_announcement_right",
         "authz.no_mention_all_right",
         "authz.no_roster_right",
         "authz.not_administrator",
@@ -216,7 +215,6 @@ const finalRefusalCodes = new Set([...finalRefusals.codes, "door.forbidden"]);
  * conversation is never called a channel. Held to the contract's copy by the same spec.
  */
 export const conversationTexts: Record<string, string> = {
-    "authz.no_announcement_right": "You can't post announcements in this conversation.",
     "authz.no_mention_all_right": "You can't mention everyone in this conversation.",
     "authz.not_member": "You're not in this conversation.",
     "authz.not_readable": "You don't have access to this conversation.",

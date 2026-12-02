@@ -253,7 +253,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         }
 
         // A type a newer platform sends is drawn by the text it carries, marked so it reads as such.
-        if (message.message_type !== "text" && message.message_type !== "announcement") {
+        if (message.message_type !== "text") {
             return "unknown";
         }
 
@@ -261,8 +261,6 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     });
 
     const isTomb = computed((): boolean => state.value === "deleted" || state.value === "hidden" || state.value === "removed");
-
-    const isAnnouncement = computed((): boolean => !isTomb.value && props.message?.message_type === "announcement");
 
     const isEdited = computed((): boolean => !isTomb.value && !props.pending && !!props.message?.edited_at);
 
@@ -454,7 +452,6 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         isTomb,
         tombIcon,
         isEdited,
-        isAnnouncement,
         isJumbo,
         hasThread,
         isHead,

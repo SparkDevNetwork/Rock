@@ -45,9 +45,6 @@
                 <div v-else-if="isBubbleShown"
                      class="chat-bubble"
                      data-tail="box" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">
-                    <div v-if="view.isAnnouncement" class="chat-bubble-label">
-                        <Badge tone="brand" icon="speaker" label="Announcement" isSpoken data-testid="announcement-pill" />
-                    </div>
                     <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
                     <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" @person="on.person" />
                     <LinkPreview v-if="view.isPreviewMounted" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
@@ -318,15 +315,6 @@
     box-shadow: inset 0 0 0 1px var(--chat-own-hairline);
 }
 
-.is-announcement .chat-bubble {
-    background-color: var(--chat-surface);
-    box-shadow: inset 0 0 0 1px var(--chat-announcement-ring);
-}
-
-.chat-bubble-label {
-    margin: 2px 0 4px;
-}
-
 .chat-bubble.is-jumbo {
     padding: 0 4px;
     font-size: var(--chat-emoji-jumbo);
@@ -479,12 +467,11 @@
 }
 
 /*
-    Under a message's files, a large emoji or an announcement there is no bubble foot to sit on,
-    so the row stands 4px under them, as the files stand under the bubble.
+    Under a message's files or a large emoji there is no bubble foot to sit on, so the row stands
+    4px under them, as the files stand under the bubble.
 */
 .has-files .chat-reacts,
-.is-jumbo .chat-reacts,
-.is-announcement .chat-reacts {
+.is-jumbo .chat-reacts {
     margin-top: 4px;
 }
 
@@ -533,7 +520,6 @@
     import MessageReactions from "./messageReactions.partial.obs";
     import ThreadSummary from "./threadSummary.partial.obs";
     import Avatar from "../ui/avatar.partial.obs";
-    import Badge from "../ui/badge.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import FailedMarker from "./failedMarker.partial.obs";
     import { MessageRowHandlers, MessageRowView } from "../composables/useMessageRowView.partial";

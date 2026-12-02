@@ -76,7 +76,6 @@ function sidebarRow(channelId: string, extra: Partial<SidebarRow> = {}): Sidebar
         is_favorite: false,
         notify_mode: "all",
         is_leader: false,
-        can_post_announcements: false,
         can_mention_all: false,
         last_message_id: 10,
         last_message_at: "2026-10-19T09:00:00Z",

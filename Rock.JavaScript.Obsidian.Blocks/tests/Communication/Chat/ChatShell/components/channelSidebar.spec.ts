@@ -49,7 +49,6 @@ function row(overrides: Partial<SidebarRow> & { channel_id: string }): SidebarRo
         is_favorite: false,
         notify_mode: "all",
         is_leader: false,
-        can_post_announcements: false,
         can_mention_all: false,
         last_message_id: 10,
         last_message_at: "2026-10-12T09:02:00Z",

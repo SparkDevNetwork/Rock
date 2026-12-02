@@ -130,7 +130,7 @@
             default: ""
         },
 
-        /** Whether a screen reader reads its words: a role label such as Leader or Announcement. */
+        /** Whether a screen reader reads its words: a role label such as Leader. */
         isSpoken: {
             type: Boolean,
             default: false

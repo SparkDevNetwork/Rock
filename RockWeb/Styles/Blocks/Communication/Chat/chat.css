@@ -112,8 +112,6 @@
     --chat-mn-bg: var(--chat-mn-bg-light, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-light, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-light, rgba(255, 121, 29, .16));
-    --chat-announcement-ring: var(--chat-announcement-ring-light, #EFB999);
-    --chat-row-announcement: var(--chat-row-announcement-light, #FDF5F0);
     /* An unread thread's border, the church color 45 percent over the line. */
     --chat-thread-unread-line: var(--chat-thread-unread-line-light, #F0B48F);
     /* The sidebar's search box while it has focus, in the church color. */
@@ -382,11 +380,9 @@
     --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
     --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
     --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
-    --chat-announcement-ring: var(--chat-announcement-ring-dark, #7A4828);
     --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
     --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
     --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
-    --chat-row-announcement: var(--chat-row-announcement-dark, #1C1717);
     --chat-row-mention: var(--chat-row-mention-dark, rgba(255, 121, 29, .20));
     --chat-focus-line: var(--chat-focus-line-dark, #9C5425);
     --chat-composer-line: var(--chat-composer-line-dark, #A75824);
@@ -465,11 +461,9 @@
         --chat-mn-bg: var(--chat-mn-bg-dark, rgba(255, 121, 29, .11));
         --chat-mn-bg-hover: var(--chat-mn-bg-hover-dark, rgba(255, 121, 29, .18));
         --chat-mn-bg-own: var(--chat-mn-bg-own-dark, rgba(255, 121, 29, .16));
-        --chat-announcement-ring: var(--chat-announcement-ring-dark, #7A4828);
         --chat-thread-unread-line: var(--chat-thread-unread-line-dark, #854C27);
         --chat-brand-line: var(--chat-brand-line-dark, rgba(255, 121, 29, .45));
         --chat-reaction-mine-line: var(--chat-reaction-mine-line-dark, rgba(255, 121, 29, .55));
-        --chat-row-announcement: var(--chat-row-announcement-dark, #1C1717);
         --chat-row-mention: var(--chat-row-mention-dark, rgba(255, 121, 29, .20));
         --chat-focus-line: var(--chat-focus-line-dark, #9C5425);
         --chat-composer-line: var(--chat-composer-line-dark, #A75824);

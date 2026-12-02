@@ -277,11 +277,6 @@
     background-image: linear-gradient(var(--chat-hover), var(--chat-hover));
 }
 
-.is-community.is-announcement {
-    background-color: var(--chat-row-announcement);
-    box-shadow: inset 2px 0 0 var(--chat-brand);
-}
-
 /*
     A row that reaches the reader: a soft rounded wash stood in from the feed's edges, as a hover is,
     rather than a full-width tint with an edge, which read as a warning and ran together when
@@ -677,15 +672,15 @@ img.chat-sheet-glyph {
 
     /** What the message shows, worked out once and lent to the look it draws in. */
     const facts = useMessageRowView(props);
-    const { state, text, pieces, isAnnouncement, isJumbo, hasThread, isHead, displayName, authorGuid, time, readerMention, isReactable } = facts;
+    const { state, text, pieces, isJumbo, hasThread, isHead, displayName, authorGuid, time, readerMention, isReactable } = facts;
 
     /**
      * A mention of the reader heard arriving live greets them with the flash, once, as the row is
-     * first drawn. Read once here, so a re-render never plays it again; an announcement keeps its
-     * own pill and edge. A jump that lands on the row ends it for good (the watcher below): the
-     * flash takes the same layer over, and its end is the jump's.
+     * first drawn. Read once here, so a re-render never plays it again. A jump that lands on the
+     * row ends it for good (the watcher below): the flash takes the same layer over, and its end is
+     * the jump's.
      */
-    const isGreeting = ref(isArrivedLive.value && !!readerMention.value && !isAnnouncement.value && !props.isFlashing);
+    const isGreeting = ref(isArrivedLive.value && !!readerMention.value && !props.isFlashing);
 
     /** The look the conversation's kind picks, which the row draws in. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
@@ -860,10 +855,8 @@ img.chat-sheet-glyph {
         "is-pressing": isPressing.value,
         "is-editing": isEditorShown.value,
         "is-head": isHead.value,
-        "is-announcement": isAnnouncement.value,
         "is-jumbo": isJumbo.value,
-        // An announcement owns its own tint and edge; one naming the reader keeps them and the words.
-        "is-mention-me": !!readerMention.value && !isAnnouncement.value,
+        "is-mention-me": !!readerMention.value,
         "is-flashing": props.isFlashing,
         "is-greeting": isGreeting.value,
         "is-hot": isBarHere.value,

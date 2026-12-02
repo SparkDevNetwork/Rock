@@ -45,7 +45,6 @@
                            data-testid="sender-name"
                            @click="view.authorGuid && on.author($event)">{{ view.displayName }}</component>
                 <Badge v-if="isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
-                <Badge v-if="view.isAnnouncement" tone="brand" icon="speaker" label="Announcement" isSpoken class="chat-cm-pill" data-testid="announcement-pill" />
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>

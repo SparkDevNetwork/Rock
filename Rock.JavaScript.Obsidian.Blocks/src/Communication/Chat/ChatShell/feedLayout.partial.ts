@@ -453,8 +453,7 @@ function hasBlocks(message: TimelineMessage): boolean {
 
 /**
  * Whether a message joins the group of the one before it: the same sender within five minutes.
- * Community also starts a group at a quote or an announcement, so its reply line or label sits
- * on a head row, and after an announcement, so the label stays with its own text.
+ * Community also starts a group at a quote, so its reply line sits on a head row.
  */
 function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean {
     if (previous.sender !== entry.sender || entry.at.getTime() - previous.at.getTime() > groupWindowMs) {
@@ -465,10 +464,9 @@ function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean 
         return true;
     }
 
-    const isAnnouncement = (e: Entry): boolean => e.message?.message_type === "announcement";
     // a send not stored yet starts its group as its stored copy will, so the answer moves no head
     const isQuote = typeof (entry.message?.quoted_message_id ?? entry.pending?.quotedMessageId) === "number";
-    return !isAnnouncement(entry) && !isAnnouncement(previous) && !isQuote;
+    return !isQuote;
 }
 
 /** Marks each row with its place in the group, counting a typing row after the last as one more. */

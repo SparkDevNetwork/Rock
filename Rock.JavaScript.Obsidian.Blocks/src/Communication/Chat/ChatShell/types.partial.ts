@@ -128,7 +128,6 @@ export type SidebarRow = {
     is_favorite: boolean;
     notify_mode: string | null;
     is_leader: boolean;
-    can_post_announcements: boolean;
     can_mention_all: boolean;
     last_message_id: number | null;
     last_message_at: string | null;

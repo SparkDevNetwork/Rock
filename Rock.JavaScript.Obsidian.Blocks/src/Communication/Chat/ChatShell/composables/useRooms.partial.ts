@@ -362,7 +362,6 @@ function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url
         is_favorite: false,
         notify_mode: null,
         is_leader: false,
-        can_post_announcements: false,
         can_mention_all: false,
         last_message_id: null,
         last_message_at: null,
