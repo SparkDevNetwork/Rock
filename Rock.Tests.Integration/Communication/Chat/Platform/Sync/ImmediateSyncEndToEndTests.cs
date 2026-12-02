@@ -110,7 +110,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
-        public void AMemberWhoseRoleMayMentionEveryoneAndPostAnnouncementsCarriesBothOnThePlatform()
+        public void AMemberWhoseRoleMayMentionEveryoneCarriesItOnThePlatform()
         {
             var platform = LocalChatPlatform.FromEnvironment();
 
@@ -121,8 +121,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var configuration = platform.ProvisionChurch();
                 fixture.StoreConfiguration( configuration );
 
-                var roleId = fixture.AddRole( fixture.SharedGroupTypeId, "Announcer", false );
-                fixture.SetRoleCapabilitiesDirectly( roleId, true, true );
+                var roleId = fixture.AddRole( fixture.SharedGroupTypeId, "Mentioner", false );
+                fixture.SetRoleCanMentionAllDirectly( roleId, true );
 
                 var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Capable channel" );
                 var personId = fixture.AddPerson( "Capable" );
@@ -138,7 +138,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var row = platform.WaitForMember( configuration.TenantId.Value, channel, alias, r => r != null );
                 Assert.IsNotNull( row, "the membership saved in Rock never reached the platform" );
                 Assert.IsTrue( ( bool ) row["can_mention_all"], "the platform did not store that the member's role may mention everyone" );
-                Assert.IsTrue( ( bool ) row["can_post_announcements"], "the platform did not store that the member's role may post announcements" );
             }
         }
 

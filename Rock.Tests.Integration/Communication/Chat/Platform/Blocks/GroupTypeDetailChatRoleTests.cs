@@ -38,14 +38,15 @@ using Rock.Web.Cache;
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 {
     /// <summary>
-    /// Group Type Detail carries a role's two chat capabilities to the screen and back, and tells
-    /// the screen whether the Stream provider is the one running.
+    /// Group Type Detail carries whether a role may mention everyone in chat to the screen and back,
+    /// and tells the screen whether the Stream provider is the one running.
     /// </summary>
     /// <remarks>
     /// These drive the block's own load and save, not the role service, because the copy between
     /// the role and its bag is written out by hand one property at a time: a line left out or two
     /// lines crossed compiles and saves without complaint, and an administrator's change is lost.
-    /// Each role here holds one capability and not the other, so crossing the two is seen too.
+    /// One role here may mention everyone and the other may not, so a value copied from the wrong
+    /// role is seen too.
     /// </remarks>
     [TestClass]
     public class GroupTypeDetailChatRoleTests : DatabaseTestsBase
@@ -57,8 +58,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         {
             using ( var fixture = new ChatSyncProjectionFixture() )
             {
-                var mentionOnly = AddRole( fixture, "Mention Only", canMentionAll: true, canPostAnnouncements: false );
-                var announceOnly = AddRole( fixture, "Announce Only", canMentionAll: false, canPostAnnouncements: true );
+                var mentioner = AddRole( fixture, "Mentions Everyone", canMentionAll: true );
+                var plain = AddRole( fixture, "Mentions No One", canMentionAll: false );
 
                 using ( var rockContext = new RockContext() )
                 {
@@ -68,13 +69,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                     Assert.IsNull( box.ErrorMessage, box.ErrorMessage );
 
-                    var mentionOnlyBag = box.Entity.Roles.Single( r => r.Guid == mentionOnly );
-                    Assert.IsTrue( mentionOnlyBag.CanMentionAll, "a role that may mention everyone shows that it may" );
-                    Assert.IsFalse( mentionOnlyBag.CanPostAnnouncements, "a role that may not post announcements shows that it may not" );
-
-                    var announceOnlyBag = box.Entity.Roles.Single( r => r.Guid == announceOnly );
-                    Assert.IsFalse( announceOnlyBag.CanMentionAll, "a role that may not mention everyone shows that it may not" );
-                    Assert.IsTrue( announceOnlyBag.CanPostAnnouncements, "a role that may post announcements shows that it may" );
+                    Assert.IsTrue( box.Entity.Roles.Single( r => r.Guid == mentioner ).CanMentionAll, "a role that may mention everyone shows that it may" );
+                    Assert.IsFalse( box.Entity.Roles.Single( r => r.Guid == plain ).CanMentionAll, "a role that may not mention everyone shows that it may not" );
                 }
             }
         }
@@ -113,8 +109,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             {
                 // Each role is sent the opposite of what it holds, so a value the save did not copy
                 // stays behind where the assertions can see it.
-                var mentionOnly = AddRole( fixture, "Mention Only", canMentionAll: true, canPostAnnouncements: false );
-                var announceOnly = AddRole( fixture, "Announce Only", canMentionAll: false, canPostAnnouncements: true );
+                var mentioner = AddRole( fixture, "Mentions Everyone", canMentionAll: true );
+                var plain = AddRole( fixture, "Mentions No One", canMentionAll: false );
 
                 using ( var rockContext = new RockContext() )
                 {
@@ -126,24 +122,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     Assert.AreEqual( HttpStatusCode.OK, edit.StatusCode, edit.Error );
                     var box = ( ValidPropertiesBox<GroupTypeBag> ) edit.Content;
 
-                    var mentionOnlyBag = box.Bag.Roles.Single( r => r.Guid == mentionOnly );
-                    mentionOnlyBag.CanMentionAll = false;
-                    mentionOnlyBag.CanPostAnnouncements = true;
-
-                    var announceOnlyBag = box.Bag.Roles.Single( r => r.Guid == announceOnly );
-                    announceOnlyBag.CanMentionAll = true;
-                    announceOnlyBag.CanPostAnnouncements = false;
+                    box.Bag.Roles.Single( r => r.Guid == mentioner ).CanMentionAll = false;
+                    box.Bag.Roles.Single( r => r.Guid == plain ).CanMentionAll = true;
 
                     var save = block.Save( box );
                     Assert.AreEqual( HttpStatusCode.OK, save.StatusCode, save.Error );
                 }
 
-                var stored = StoredCapabilities( mentionOnly, announceOnly );
+                var stored = StoredCapabilities( mentioner, plain );
 
-                Assert.IsFalse( stored[mentionOnly].CanMentionAll, "mention everyone, turned off, is stored off" );
-                Assert.IsTrue( stored[mentionOnly].CanPostAnnouncements, "post announcements, turned on, is stored on" );
-                Assert.IsTrue( stored[announceOnly].CanMentionAll, "mention everyone, turned on, is stored on" );
-                Assert.IsFalse( stored[announceOnly].CanPostAnnouncements, "post announcements, turned off, is stored off" );
+                Assert.IsFalse( stored[mentioner].CanMentionAll, "mention everyone, turned off, is stored off" );
+                Assert.IsTrue( stored[plain].CanMentionAll, "mention everyone, turned on, is stored on" );
             }
         }
 
@@ -152,13 +141,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         #region Support
 
         /// <summary>
-        /// Adds a role to the fixture's group type holding the two capabilities given.
+        /// Adds a role to the fixture's group type that may or may not mention everyone.
         /// </summary>
         /// <returns>The role's guid, the key the block's bags carry.</returns>
-        private static Guid AddRole( ChatSyncProjectionFixture fixture, string name, bool canMentionAll, bool canPostAnnouncements )
+        private static Guid AddRole( ChatSyncProjectionFixture fixture, string name, bool canMentionAll )
         {
             var roleId = fixture.AddRole( fixture.SharedGroupTypeId, name, false );
-            fixture.SetRoleCapabilitiesDirectly( roleId, canMentionAll, canPostAnnouncements );
+            fixture.SetRoleCanMentionAllDirectly( roleId, canMentionAll );
 
             using ( var rockContext = new RockContext() )
             {
@@ -167,7 +156,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
-        /// Reads the two capabilities of each role from its row, past every cache.
+        /// Reads each role's row, past every cache.
         /// </summary>
         private static Dictionary<Guid, GroupTypeRole> StoredCapabilities( params Guid[] roleGuids )
         {

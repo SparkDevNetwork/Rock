@@ -122,54 +122,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
-        public void EachCapabilityComesFromTheMembersRole_AndNeitherStandsInForTheOther()
+        public void APersonInTwoRoles_MayMentionEveryoneIfEitherRoleMay()
         {
             using ( var fixture = new ChatSyncProjectionFixture() )
             {
                 var mentionRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Mentions everyone", false );
-                var announceRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Announces", false );
-                fixture.SetRoleCapabilitiesDirectly( mentionRoleId, true, false );
-                fixture.SetRoleCapabilitiesDirectly( announceRoleId, false, true );
-
-                var channelGuid = fixture.AddChannel( fixture.SharedGroupTypeId, "Capabilities channel" );
-                var mentionerId = fixture.AddPerson( "Mentioner" );
-                var announcerId = fixture.AddPerson( "Announcer" );
-
-                fixture.AddMember( channelGuid, mentionerId, member => member.GroupRoleId = mentionRoleId );
-                fixture.AddMember( channelGuid, announcerId, member => member.GroupRoleId = announceRoleId );
-
-                var payload = fixture.Project();
-                var mentioner = MembershipOf( payload, channelGuid, fixture.PrimaryAliasGuid( mentionerId ) );
-                var announcer = MembershipOf( payload, channelGuid, fixture.PrimaryAliasGuid( announcerId ) );
-
-                Assert.IsTrue( ( bool ) payload.Value( "members", mentioner, "can_mention_all" ), "a role that may mention everyone did not say so" );
-                Assert.IsFalse( ( bool ) payload.Value( "members", mentioner, "can_post_announcements" ), "a role that may only mention everyone was let post announcements" );
-                Assert.IsFalse( ( bool ) payload.Value( "members", announcer, "can_mention_all" ), "a role that may only post announcements was let mention everyone" );
-                Assert.IsTrue( ( bool ) payload.Value( "members", announcer, "can_post_announcements" ), "a role that may post announcements did not say so" );
-            }
-        }
-
-        [TestMethod]
-        public void APersonInTwoRoles_TakesEachCapabilityEitherRoleGrants()
-        {
-            using ( var fixture = new ChatSyncProjectionFixture() )
-            {
-                var mentionRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Mentions everyone", false );
-                var announceRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Announces", false );
-                fixture.SetRoleCapabilitiesDirectly( mentionRoleId, true, false );
-                fixture.SetRoleCapabilitiesDirectly( announceRoleId, false, true );
+                var plainRoleId = fixture.AddRole( fixture.SharedGroupTypeId, "Mentions no one", false );
+                fixture.SetRoleCanMentionAllDirectly( mentionRoleId, true );
+                fixture.SetRoleCanMentionAllDirectly( plainRoleId, false );
 
                 var channelGuid = fixture.AddChannel( fixture.SharedGroupTypeId, "Two capable roles channel" );
                 var personId = fixture.AddPerson( "TwoCapableRoles" );
 
                 fixture.AddMember( channelGuid, personId, member => member.GroupRoleId = mentionRoleId );
-                fixture.AddMember( channelGuid, personId, member => member.GroupRoleId = announceRoleId );
+                fixture.AddMember( channelGuid, personId, member => member.GroupRoleId = plainRoleId );
 
                 var payload = fixture.Project();
                 var membership = SingleMembership( payload, channelGuid );
 
                 Assert.IsTrue( ( bool ) payload.Value( "members", membership, "can_mention_all" ), "the role that may mention everyone was outvoted by the other role" );
-                Assert.IsTrue( ( bool ) payload.Value( "members", membership, "can_post_announcements" ), "the role that may post announcements was outvoted by the other role" );
             }
         }
 
@@ -192,27 +163,24 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     var row = MembershipOf( before, channelGuid, alias );
                     Assert.IsFalse( ( bool ) before.Value( "members", row, "can_mention_all" ), "a new role may mention everyone before anyone said so" );
-                    Assert.IsFalse( ( bool ) before.Value( "members", row, "can_post_announcements" ), "a new role may post announcements before anyone said so" );
                 }
 
-                fixture.SetRoleCapabilitiesDirectly( roleId, true, true );
+                fixture.SetRoleCanMentionAllDirectly( roleId, true );
 
                 var granted = fixture.Project();
                 foreach ( var alias in aliases )
                 {
                     var row = MembershipOf( granted, channelGuid, alias );
                     Assert.IsTrue( ( bool ) granted.Value( "members", row, "can_mention_all" ), "a member of the role was left out of mentioning everyone after the role was given it" );
-                    Assert.IsTrue( ( bool ) granted.Value( "members", row, "can_post_announcements" ), "a member of the role was left out of announcements after the role was given them" );
                 }
 
-                fixture.SetRoleCapabilitiesDirectly( roleId, false, false );
+                fixture.SetRoleCanMentionAllDirectly( roleId, false );
 
                 var withdrawn = fixture.Project();
                 foreach ( var alias in aliases )
                 {
                     var row = MembershipOf( withdrawn, channelGuid, alias );
                     Assert.IsFalse( ( bool ) withdrawn.Value( "members", row, "can_mention_all" ), "a member kept mentioning everyone after the role lost it" );
-                    Assert.IsFalse( ( bool ) withdrawn.Value( "members", row, "can_post_announcements" ), "a member kept posting announcements after the role lost it" );
                 }
             }
         }
@@ -234,7 +202,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     var role = new GroupTypeRoleService( rockContext ).Get( roleId );
                     role.CanMentionAll = true;
-                    role.CanPostAnnouncements = true;
                     rockContext.SaveChanges();
                 }
 
@@ -242,7 +209,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var membership = SingleMembership( payload, channelGuid );
 
                 Assert.IsTrue( ( bool ) payload.Value( "members", membership, "can_mention_all" ), "a role saved as able to mention everyone did not reach the reading" );
-                Assert.IsTrue( ( bool ) payload.Value( "members", membership, "can_post_announcements" ), "a role saved as able to post announcements did not reach the reading" );
             }
         }
 
@@ -268,7 +234,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             using ( var rockContext = new RockContext() )
             {
                 var roles = rockContext.Database.SqlQuery<SeededRole>(
-                    "SELECT [Guid], [ChatRole], [CanMentionAll], [CanPostAnnouncements] FROM [GroupTypeRole] "
+                    "SELECT [Guid], [ChatRole], [CanMentionAll] FROM [GroupTypeRole] "
                     + "WHERE [Guid] IN ( @p0, @p1, @p2, @p3, @p4, @p5 )",
                     elevated[0], elevated[1], elevated[2], elevated[3], ordinary[0], ordinary[1] )
                     .ToList()
@@ -280,14 +246,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     Assert.AreNotEqual( 0, roles[guid].ChatRole, $"the seeded role {guid} was expected to hold an elevated chat role" );
                     Assert.IsTrue( roles[guid].CanMentionAll, $"the seeded role {guid}, a chat moderator or administrator, may not mention everyone" );
-                    Assert.IsTrue( roles[guid].CanPostAnnouncements, $"the seeded role {guid}, a chat moderator or administrator, may not post announcements" );
                 }
 
                 foreach ( var guid in ordinary )
                 {
                     Assert.AreEqual( 0, roles[guid].ChatRole, $"the seeded role {guid} was expected to hold the ordinary chat role" );
                     Assert.IsFalse( roles[guid].CanMentionAll, $"the seeded member role {guid} may mention everyone" );
-                    Assert.IsFalse( roles[guid].CanPostAnnouncements, $"the seeded member role {guid} may post announcements" );
                 }
             }
         }
@@ -304,8 +268,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public int ChatRole { get; set; }
 
             public bool CanMentionAll { get; set; }
-
-            public bool CanPostAnnouncements { get; set; }
         }
 
         /// <summary>
