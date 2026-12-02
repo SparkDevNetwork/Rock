@@ -99,6 +99,7 @@ namespace Rock.Blocks.Reporting
                 .AddField( "id", r => r.Id )
                 .AddTextField( "name", r => r.Name )
                 .AddTextField( "structure", r => r.Structure )
+                .AddTextField( "structureText", r => r.StructureText )
                 .AddTextField( "url", r => r.Url );
         }
 
@@ -153,56 +154,49 @@ namespace Rock.Blocks.Reporting
             */
 
             return reports
-                .Select( r => new ReportSearchResultBag
+                .Select( r =>
                 {
-                    Id = r.Id,
-                    Name = r.Name,
-                    Structure = ParentStructure( r.Category ),
-                    Url = ResolveReportDetailsUrl( r, commonMergeFields )
+                    var categoryPath = GetCategoryPath( r.Category );
+
+                    return new ReportSearchResultBag
+                    {
+                        Id = r.Id,
+                        Name = r.Name,
+                        Structure = string.Join( " <i class='ti ti-chevron-right'></i> ", categoryPath.Select( categoryName => categoryName.EncodeHtml() ) ),
+                        StructureText = string.Join( " > ", categoryPath ),
+                        Url = ResolveReportDetailsUrl( r, commonMergeFields )
+                    };
                 } )
                 .ToList();
         }
 
         /// <summary>
-        /// Builds the category structure display text used by the search grid.
+        /// Gets the category names shown before the report link, starting with
+        /// the report's own category and walking up through its parents.
         /// </summary>
         /// <param name="category">The category to inspect.</param>
-        /// <param name="parentIds">The categories already visited while building the tree path.</param>
-        /// <returns>A formatted category structure string.</returns>
-        private string ParentStructure( Category category, List<int> parentIds = null )
+        /// <returns>The raw (not encoded) category names.</returns>
+        private List<string> GetCategoryPath( Category category )
         {
-            if ( category == null )
-            {
-                return string.Empty;
-            }
+            var names = new List<string>();
+            var visitedIds = new List<int>();
 
-            string prefix = category.Name;
-
-            // Create or add this node to the history stack for this tree walk.
-            if ( parentIds == null )
-            {
-                parentIds = new List<int>();
-            }
-            else
+            while ( category != null )
             {
                 // If we have encountered this node before during this tree walk, we have found an infinite recursion in the tree.
                 // Truncate the path with an error message and exit.
-                if ( parentIds.Contains( category.Id ) )
+                if ( visitedIds.Contains( category.Id ) )
                 {
-                    return "#Invalid-Parent-Reference#";
+                    names.Add( "#Invalid-Parent-Reference#" );
+                    break;
                 }
+
+                visitedIds.Add( category.Id );
+                names.Add( category.Name );
+                category = category.ParentCategory;
             }
 
-            parentIds.Add( category.Id );
-
-            var parentStructure = ParentStructure( category.ParentCategory, parentIds );
-
-            if ( !string.IsNullOrWhiteSpace( parentStructure ) )
-            {
-                prefix += " <i class='ti ti-chevron-right'></i> " + parentStructure;
-            }
-
-            return prefix;
+            return names;
         }
 
         /// <summary>
