@@ -690,7 +690,9 @@ namespace Rock.Blocks.Finance
                         var binaryFile = BinaryFileService.Get( fileGuid );
                         if ( binaryFile != null )
                         {
-                            if ( !existingDocumentIds.Contains( binaryFile.Id ) && !documentBag.IsMarkedForDeletion )
+                            if ( !existingDocumentIds.Contains( binaryFile.Id )
+                                && !documentBag.IsMarkedForDeletion
+                                && BinaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFile.Id, null, RequestContext.CurrentPerson ) )
                             {
                                 var currentPersonAlias = RequestContext.CurrentPerson.PrimaryAlias;
                                 var benevolenceDocument = new BenevolenceRequestDocument
