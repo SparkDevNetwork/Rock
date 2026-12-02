@@ -244,10 +244,17 @@ namespace Rock.Lava.Shortcodes
                 {
                     var currentPerson = GetCurrentPerson( context );
 
+                    if ( currentPerson == null )
+                    {
+                        return;
+                    }
+
                     var isInRole = new GroupMemberService( rockContext ).Queryable()
                                     .Where( m =>
                                                 m.GroupId == roleId
                                                 && m.PersonId == currentPerson.Id
+                                                && m.GroupMemberStatus == GroupMemberStatus.Active
+                                                && m.Group.IsActive
                                             )
                                     .Any();
 
