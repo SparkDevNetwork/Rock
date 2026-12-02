@@ -397,7 +397,7 @@ namespace Rock.Blocks.Finance
                 return message;
             }
 
-            var registrationNames = " To prevent this choose a different payment gateway for these registrations: <b>'" + string.Join( "', '", activeRegistrations.Select( r => r.Name ) ).Trim().TrimEnd( ',' ) + "'</b>";
+            var registrationNames = " To prevent this choose a different payment gateway for these registrations: <b>'" + string.Join( "', '", activeRegistrations.Select( r => r.Name.EncodeHtml() ) ).Trim().TrimEnd( ',' ) + "'</b>";
             message += registrationNames;
 
             return message;
