@@ -614,6 +614,8 @@ describe("a previewed room", () => {
 
         expect(s.channels.rows.map(r => r.channel_id)).toEqual([team, volunteers]);
         expect(s.channels.rows[1]).toEqual(expect.objectContaining({ name: "Volunteers", is_member: false, is_public: true, channel_type: "shared", is_unread: false, mention_count: 0 }));
+        // Chat has no announcements, so the row carries no right to post one.
+        expect(s.channels.rows[1]).not.toHaveProperty("can_post_announcements");
         expect(s.channels.previewChannelId).toBe(volunteers);
     });
 

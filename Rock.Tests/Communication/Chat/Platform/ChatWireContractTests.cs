@@ -452,8 +452,9 @@ namespace Rock.Tests.Communication.Chat.Platform
         /// <summary>
         /// The final refusals the clients share: every code named is an error code the contract
         /// lists, a final code is never also passable, every authz code is decided one way, and the
-        /// door codes and the two GIF refusals sit in the final list, and a direct message closed
-        /// by a block or by the other person being unavailable closes the room to posting.
+        /// door codes and the two GIF refusals sit in the final list, a direct message closed by a
+        /// block or by the other person being unavailable closes the room to posting, and the
+        /// refusal for posting an announcement, which chat no longer has, is gone from every list.
         /// </summary>
         [TestMethod]
         public void FinalRefusals_AreListedCodes_AndEveryAuthzCodeIsDecidedOnce()
@@ -481,20 +482,22 @@ namespace Rock.Tests.Communication.Chat.Platform
 
             CollectionAssert.IsSubsetOf( new[] { "door.bad_request", "door.not_allowed", "door.not_found", "door.not_member", "door.self", "door.target_not_eligible", "rpc.bad_gif", "rpc.gifs_off" }, final );
             CollectionAssert.AreEqual( new[] { "authz.dm_blocked", "authz.dm_unavailable" }, room );
+            CollectionAssert.DoesNotContain( listed, "authz.no_announcement_right" );
+            CollectionAssert.DoesNotContain( final, "authz.no_announcement_right" );
         }
 
         /// <summary>
         /// The sentences a direct message or a group is refused in say conversation and never
-        /// channel; the clients carry the same five as a constant and compare it to this copy.
+        /// channel; the clients carry the same four as a constant and compare it to this copy.
         /// </summary>
         [TestMethod]
-        public void ConversationTexts_TheFiveRefusals_SayConversation()
+        public void ConversationTexts_TheFourRefusals_SayConversation()
         {
             var texts = (JObject) ReadEmbeddedContract()["conversation_texts"];
 
             Assert.IsNotNull( texts, "the contract carries no conversation texts" );
             CollectionAssert.AreEquivalent(
-                new[] { "authz.no_announcement_right", "authz.no_mention_all_right", "authz.not_member", "authz.not_readable", "rt.read_revoked" },
+                new[] { "authz.no_mention_all_right", "authz.not_member", "authz.not_readable", "rt.read_revoked" },
                 texts.Properties().Select( p => p.Name ).ToArray() );
 
             foreach ( var property in texts.Properties() )

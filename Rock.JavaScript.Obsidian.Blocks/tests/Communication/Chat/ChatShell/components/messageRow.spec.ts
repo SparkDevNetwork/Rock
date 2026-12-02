@@ -360,11 +360,14 @@ describe("the states, in Conversational", () => {
         expect(wrapper.get("[data-testid='message-body']").text()).toBe(notice);
     });
 
-    test("announcement: the Announcement pill on its own line above the text", () => {
-        const wrapper = draw({ message: message({ message_type: "announcement", body: "Doors open at 6" }) });
+    // Chat has no announcements, so a row still typed one is a type this client does not know:
+    // its text drawn plainly, with no pill, tint or ring, in either layout.
+    test.each([false, true])("a row typed announcement draws as an unknown type, no pill and no tint (channel layout: %s)", isChannel => {
+        const wrapper = draw({ message: message({ message_type: "announcement", body: "Doors open at 6" }), isChannel, position: "single" });
 
-        expect(root(wrapper).classList.contains("is-announcement")).toBe(true);
-        expect(wrapper.get("[data-testid='announcement-pill']").text()).toBe("Announcement");
+        expect(root(wrapper).getAttribute("data-state")).toBe("unknown");
+        expect(root(wrapper).classList.contains("is-announcement")).toBe(false);
+        expect(wrapper.find("[data-testid='announcement-pill']").exists()).toBe(false);
         expect(wrapper.get("[data-testid='message-body']").text()).toBe("Doors open at 6");
     });
 

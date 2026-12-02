@@ -41,6 +41,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
     public class ProjectionMemberRoleTests : DatabaseTestsBase
     {
         [TestMethod]
+        public void TheMembersSection_IsTheSixColumnsOfTheContractInItsOrder()
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                // Rows travel as positional arrays, so the procedure's columns are the wire's columns
+                // in the wire's order, and a role right chat no longer has is not among them.
+                CollectionAssert.AreEqual(
+                    new[] { "channel_id", "person_alias_guid", "is_leader", "can_mention_all", "is_banned", "ban_expires_at" },
+                    fixture.ProjectedColumnNames( "members" ).ToArray() );
+            }
+        }
+
+        [TestMethod]
         public void APersonWhoIsBothMemberAndLeader_IsOneMembershipAndALeader()
         {
             using ( var fixture = new ChatSyncProjectionFixture() )

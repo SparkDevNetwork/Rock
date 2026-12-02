@@ -218,9 +218,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg": "rgba(255, 121, 29, 0.11)",
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
             "mn-bg-own": "rgba(255, 121, 29, 0.16)",
-            "announcement-ring": "#EFB999",
             "thread-unread-line": "#F0B48F",
-            "row-announcement": "#FDF5F0",
             "row-mention": "rgba(255, 121, 29, 0.12)",
             "focus-line": "#F3A97A",
             "composer-line": "#F4A470",
@@ -240,9 +238,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg": "rgba(255, 121, 29, 0.11)",
             "mn-bg-hover": "rgba(255, 121, 29, 0.18)",
             "mn-bg-own": "rgba(255, 121, 29, 0.16)",
-            "announcement-ring": "#7A4828",
             "thread-unread-line": "#854C27",
-            "row-announcement": "#1C1717",
             "row-mention": "rgba(255, 121, 29, 0.20)",
             "focus-line": "#9C5425",
             "composer-line": "#A75824",
@@ -255,10 +251,9 @@ describe("the tokens drawn from the church color", () => {
     // Worked out with the design's mixes (ink 58% with black in oklab light, 62% with white in
     // srgb dark; tint 13% over the light surface in srgb, 24% over the dark bubble base in oklab;
     // wash 10% and 15% over the sidebar in srgb). The message row's mixes, all in srgb: a mention
-    // chip at 11%, 18% on hover and 16% inside the person's own bubble, and the announcement pill
-    // at 13%, each as alpha over whatever is under it; the announcement bubble's ring 40% over the
-    // line (#E4E4EC, #22272F), and an unread thread's border 45% over it; Community's announcement row 6% over the surface (#FDFDFD,
-    // #0D1117); a muted room's quiet badge 14% over the sidebar (#F8F8FC, #0A0C10); the open room's
+    // chip at 11%, 18% on hover and 16% inside the person's own bubble, each as alpha over whatever
+    // is under it; an unread thread's border 45% over the line (#E4E4EC, #22272F); a muted room's
+    // quiet badge 14% over the sidebar (#F8F8FC, #0A0C10); the open room's
     // icon box 30% and the focused search box 55% over the line; the focused composer's border 60% over
     // the line, and its glow the church color at 60% alpha. A pressed
     // pill's border is the church color at 45% alpha, over whatever is under it. A row that mentions
@@ -278,9 +273,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg": "rgba(30, 138, 84, 0.11)",
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
             "mn-bg-own": "rgba(30, 138, 84, 0.16)",
-            "announcement-ring": "#95C0AF",
             "thread-unread-line": "#8BBCA8",
-            "row-announcement": "#F0F6F3",
             "row-mention": "rgba(30, 138, 84, 0.12)",
             "focus-line": "#77B398",
             "composer-line": "#6DAE91",
@@ -300,9 +293,7 @@ describe("the tokens drawn from the church color", () => {
             "mn-bg": "rgba(30, 138, 84, 0.11)",
             "mn-bg-hover": "rgba(30, 138, 84, 0.18)",
             "mn-bg-own": "rgba(30, 138, 84, 0.16)",
-            "announcement-ring": "#204F3E",
             "thread-unread-line": "#205440",
-            "row-announcement": "#0E181B",
             "row-mention": "rgba(30, 138, 84, 0.20)",
             "focus-line": "#205D43",
             "composer-line": "#206245",

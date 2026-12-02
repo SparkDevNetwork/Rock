@@ -467,6 +467,12 @@ describe("the refusals and sentences the wire contract publishes", () => {
     const contractPath = resolve(__dirname, "../../../../../Rock/Communication/Chat/Platform/Contract/chat-wire-contract.json");
     const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract;
 
+    // Chat has no announcements, so the refusal for posting one is a code nobody can meet.
+    test("no list carries the refusal for posting an announcement", () => {
+        expect(finalRefusals.codes).not.toContain("authz.no_announcement_right");
+        expect(conversationTexts).not.toHaveProperty(["authz.no_announcement_right"]);
+    });
+
     test("the constants are the contract's lists, both ways", () => {
         expect(finalRefusals.codes).toEqual(contract.final_refusals.codes);
         expect(finalRefusals.passable).toEqual(contract.final_refusals.passable);
@@ -503,7 +509,6 @@ describe("the refusals and sentences the wire contract publishes", () => {
 
     test.each([
         "authz.not_member",
-        "authz.no_announcement_right",
         "authz.no_mention_all_right",
         "authz.not_readable",
         "rt.read_revoked"

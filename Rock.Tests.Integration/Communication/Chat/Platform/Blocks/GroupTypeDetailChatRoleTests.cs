@@ -138,6 +138,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
         #endregion Save
 
+        #region Removed
+
+        [TestMethod]
+        public void TheRoleColumnForPostingAnnouncements_IsGoneOnceMigrated()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var length = rockContext.Database.SqlQuery<short?>( "SELECT COL_LENGTH( 'GroupTypeRole', 'CanPostAnnouncements' )" ).Single();
+
+                Assert.IsNull( length, "a role still stores a right to post announcements, which chat no longer has" );
+            }
+        }
+
+        [TestMethod]
+        public void TheRoleBag_CarriesMentioningEveryoneAndNoAnnouncementRight()
+        {
+            Assert.IsNotNull( typeof( GroupTypeRoleBag ).GetProperty( "CanMentionAll" ), "the screen lost whether a role may mention everyone" );
+            Assert.IsNull( typeof( GroupTypeRoleBag ).GetProperty( "CanPostAnnouncements" ), "the screen still carries a right to post announcements, which chat no longer has" );
+        }
+
+        #endregion Removed
+
         #region Support
 
         /// <summary>

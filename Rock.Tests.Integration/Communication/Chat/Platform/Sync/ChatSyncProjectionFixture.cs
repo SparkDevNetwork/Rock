@@ -831,6 +831,44 @@ DROP TABLE #Seeded;",
         }
 
         /// <summary>
+        /// The names of the columns the procedure returns for one section, in the order it returns them.
+        /// </summary>
+        /// <param name="section">The payload section, such as "members".</param>
+        /// <returns>The result set's column names.</returns>
+        /// <remarks>
+        /// The sync reads a section's columns by name and ignores any the contract does not list, so
+        /// a column the procedure still returns after the contract dropped it is read by nothing and
+        /// shows in no payload. Only the result set itself shows it.
+        /// </remarks>
+        public IList<string> ProjectedColumnNames( string section )
+        {
+            var parameters = ChatPlatformSyncHelper.ProjectionParameters( Configuration() );
+            var sections = JObject.Parse( ChatWireContract.Json )["payload"]["sections"].Select( s => ( string ) s ).ToList();
+
+            using ( var rockContext = new RockContext() )
+            {
+                return ChatPlatformSyncHelper.ReadProjection( rockContext, parameters, ChatPlatformSync.ProjectionTimeoutSeconds, reader =>
+                {
+                    // The moment and the identity marks come first, then one result set per section
+                    // in the contract's order.
+                    for ( var skipped = 0; skipped <= sections.IndexOf( section ); skipped++ )
+                    {
+                        reader.NextResult();
+                    }
+
+                    var names = new List<string>();
+
+                    for ( var column = 0; column < reader.FieldCount; column++ )
+                    {
+                        names.Add( reader.GetName( column ) );
+                    }
+
+                    return ( IList<string> ) names;
+                } );
+            }
+        }
+
+        /// <summary>
         /// Reads back only what one save touched, as the immediate sync does after the save commits.
         /// </summary>
         /// <param name="changes">The keys the save touched.</param>
