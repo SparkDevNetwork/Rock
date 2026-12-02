@@ -111,7 +111,7 @@ namespace RockWeb.Blocks.Reporting
                     {
                         g.Id,
                         Name = g.Name,
-                        Structure = string.Format( ParentStructure( g.Category ), $"<a href='{ResolveDataViewDetailsUrl( g )}'>{g.Name}</a>" ),
+                        Structure = string.Format( ParentStructure( g.Category ), $"<a href='{ResolveDataViewDetailsUrl( g )}'>{g.Name.EncodeHtml()}</a>" ),
                     } )
                     .ToList();
                 gGroups.DataBind();
@@ -125,7 +125,7 @@ namespace RockWeb.Blocks.Reporting
                 return "{0}";
             }
 
-            string prefix = category.Name;
+            string prefix = category.Name.EncodeHtml().Replace( "{", "{{" ).Replace( "}", "}}" );
             // Create or add this node to the history stack for this tree walk.
             if ( parentIds == null )
             {

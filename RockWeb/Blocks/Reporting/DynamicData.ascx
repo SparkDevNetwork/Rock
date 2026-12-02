@@ -146,6 +146,10 @@
                                         <Rock:RockTextBox ID="tbEncryptedFields" runat="server" Label="Encrypted Fields" TextMode="MultiLine" Rows="1" CssClass="input-xlarge"
                                             Help="Any fields that need to be decrypted before displaying their value." />
                                     </div>
+                                    <div class="col-md-6">
+                                        <Rock:RockTextBox ID="tbHtmlColumns" runat="server" Label="Html Columns" TextMode="MultiLine" Rows="1" CssClass="input-xlarge"
+                                            Help="Columns whose values may contain HTML, such as links built in the query. Separate names with commas. All other text columns are HTML encoded." />
+                                    </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-md-12">
