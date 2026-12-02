@@ -579,6 +579,63 @@ namespace Rock.Model
                                 result = false;
                             }
                         }
+
+                        // validate that the parent group does not make the group its own ancestor
+                        var groupId = this.Id;
+                        var parentGroupId = this.ParentGroupId;
+                        if ( groupId != 0 && parentGroupId.HasValue )
+                        {
+                            var groupService = new GroupService( rockContext );
+                            var storedParentGroupId = groupService.AsNoFilter().AsNoTracking().Where( g => g.Id == groupId ).Select( g => g.ParentGroupId ).FirstOrDefault();
+                            if ( storedParentGroupId != parentGroupId )
+                            {
+                                if ( parentGroupId.Value == groupId )
+                                {
+                                    ValidationResults.Add( new ValidationResult( "Group cannot be a Parent Group of itself." ) );
+                                    result = false;
+                                }
+                                else if ( groupService.AsNoFilter().Any( g => g.ParentGroupId == groupId ) )
+                                {
+                                    var visitedGroupIds = new HashSet<int> { parentGroupId.Value };
+                                    var currentGroupId = parentGroupId;
+                                    var isWalkComplete = false;
+                                    for ( int depth = 0; depth < 100; depth++ )
+                                    {
+                                        var currentId = currentGroupId.Value;
+                                        currentGroupId = groupService.AsNoFilter().AsNoTracking().Where( g => g.Id == currentId ).Select( g => g.ParentGroupId ).FirstOrDefault();
+                                        if ( currentGroupId == groupId )
+                                        {
+                                            ValidationResults.Add( new ValidationResult( "The selected parent group would create a circular reference." ) );
+                                            result = false;
+                                            isWalkComplete = true;
+                                            break;
+                                        }
+
+                                        if ( !currentGroupId.HasValue || !visitedGroupIds.Add( currentGroupId.Value ) )
+                                        {
+                                            isWalkComplete = true;
+                                            break;
+                                        }
+                                    }
+
+                                    /*
+                                        12/02/2026 - MSE
+
+                                        If the walk stops at the depth limit with ancestors still left, the group
+                                        could be one of them, so the save is refused instead of allowed.
+                                        GroupService.GetAllAncestorIds already fails past 100 levels (SQL's default
+                                        MAXRECURSION), so no working group tree is that deep.
+
+                                        Reason: A chain deeper than the limit must not bypass the circular reference check.
+                                    */
+                                    if ( !isWalkComplete )
+                                    {
+                                        ValidationResults.Add( new ValidationResult( "The selected parent group's hierarchy is too deep (more than 100 levels)." ) );
+                                        result = false;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
