@@ -137,7 +137,7 @@ namespace Rock.Workflow.Action
             errorMessages = new List<string>();
 
             var mergeFields = GetMergeFields( action );
-            string businessName = GetAttributeValue( action, AttributeKey.BusinessName, true ).ResolveMergeFields( mergeFields );
+            string businessName = GetTextOrAttributeValue( action, AttributeKey.BusinessName, mergeFields );
             if ( businessName.IsNullOrWhiteSpace() )
             {
                 errorMessages.Add( "Business Name is required and could not be found." );
@@ -145,8 +145,8 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            var email = GetAttributeValue( action, AttributeKey.Email, true ).ResolveMergeFields( mergeFields );
-            var phoneNumber = GetAttributeValue( action, AttributeKey.PhoneNumber, true ).ResolveMergeFields( mergeFields ) ?? string.Empty;
+            var email = GetTextOrAttributeValue( action, AttributeKey.Email, mergeFields );
+            var phoneNumber = GetTextOrAttributeValue( action, AttributeKey.PhoneNumber, mergeFields ) ?? string.Empty;
             var address = GetLocationFromSelectedAttribute( AttributeKey.Address, rockContext, action );
 
             if ( email.IsNullOrWhiteSpace() && phoneNumber.IsNullOrWhiteSpace() && address == null )
