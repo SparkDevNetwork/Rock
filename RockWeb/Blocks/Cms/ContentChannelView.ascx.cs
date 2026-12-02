@@ -1049,7 +1049,8 @@ $(document).ready(function() {
                         var tagQuery = new TaggedItemService( rockContext )
                             .Queryable()
                             .AsNoTracking()
-                            .Include( ti => ti.Tag );
+                            .Include( ti => ti.Tag )
+                            .Where( ti => ti.Tag.OwnerPersonAliasId == null );
 
                         var contentChannelItemTagQuery = tagQuery
                             .Where( ti => contentChannelItemQuery.Any( cci => cci.Guid == ti.EntityGuid ) )
