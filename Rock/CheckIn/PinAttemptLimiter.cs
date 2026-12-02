@@ -64,12 +64,6 @@ namespace Rock.CheckIn
         public const int MaxFailuresPerIpAddress = 10;
 
         /// <summary>
-        /// The longest client IP address that is used as a key. Longer values
-        /// are cut to this length.
-        /// </summary>
-        internal const int MaxIpAddressKeyLength = 64;
-
-        /// <summary>
         /// Checks whether another PIN attempt is allowed from the client IP
         /// address and, if it is, counts it as a failed attempt in the same
         /// step. Call this before looking up the PIN. If the attempt turns out
@@ -80,7 +74,7 @@ namespace Rock.CheckIn
         /// <returns><c>true</c> if the attempt is allowed; <c>false</c> if too many failed attempts have been made.</returns>
         public static bool TryReserveAttempt( string ipAddress )
         {
-            return RateLimiterCache.TryRecordAction( Key, GetIpAddressKey( ipAddress ), Window, MaxFailuresPerIpAddress );
+            return RateLimiterCache.TryRecordAction( Key, ipAddress, Window, MaxFailuresPerIpAddress );
         }
 
         /// <summary>
@@ -91,7 +85,7 @@ namespace Rock.CheckIn
         /// <param name="ipAddress">The client IP address.</param>
         public static void ReleaseAttempt( string ipAddress )
         {
-            RateLimiterCache.ReleaseAction( Key, GetIpAddressKey( ipAddress ) );
+            RateLimiterCache.ReleaseAction( Key, ipAddress );
         }
 
         /// <summary>
@@ -101,25 +95,7 @@ namespace Rock.CheckIn
         /// <param name="ipAddress">The client IP address.</param>
         public static void Reset( string ipAddress )
         {
-            RateLimiterCache.ResetAction( Key, GetIpAddressKey( ipAddress ) );
-        }
-
-        /// <summary>
-        /// Gets the key used for the client IP address. The value is trimmed,
-        /// made lower case and cut to <see cref="MaxIpAddressKeyLength"/>
-        /// characters so the same address always uses one count and a long
-        /// forwarded header value cannot make a large cache key. A null or
-        /// empty value uses the empty key.
-        /// </summary>
-        /// <param name="ipAddress">The client IP address.</param>
-        /// <returns>The key to count attempts under.</returns>
-        internal static string GetIpAddressKey( string ipAddress )
-        {
-            var key = ipAddress?.Trim().ToLowerInvariant() ?? string.Empty;
-
-            return key.Length > MaxIpAddressKeyLength
-                ? key.Substring( 0, MaxIpAddressKeyLength )
-                : key;
+            RateLimiterCache.ResetAction( Key, ipAddress );
         }
     }
 }
