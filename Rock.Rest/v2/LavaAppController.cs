@@ -176,8 +176,21 @@ namespace Rock.Rest.v2
                 responseMessage.Content = new StringContent( context.EndpointResponse.Content, Encoding.UTF8, contentType );
             }
 
+            /*
+                12/02/2026 - MSE
+
+                A rate limited response is for one client only. It must not carry
+                the endpoint's own Cache-Control header, or a shared cache (CDN)
+                could store it and serve the 429 to every client of the endpoint.
+
+                Reason: Keep one client's rate limit from blocking everyone.
+            */
+            var isRateLimited = context.EndpointResponse.ResponseStatus == ( HttpStatusCode ) 429;
+
             // Add caching headers
-            var cacheHeader = context.LavaEndpoint?.CacheControlHeader.ToStringSafe();
+            var cacheHeader = isRateLimited
+                ? "no-store"
+                : context.LavaEndpoint?.CacheControlHeader.ToStringSafe();
 
             if ( cacheHeader.IsNotNullOrWhiteSpace() )
             {
@@ -212,6 +225,12 @@ namespace Rock.Rest.v2
 
             // Check Authorization
             if ( !IsAuthorized( context ) )
+            {
+                return context;
+            }
+
+            // Check Rate Limit
+            if ( !CheckRateLimit( context ) )
             {
                 return context;
             }
@@ -266,6 +285,39 @@ namespace Rock.Rest.v2
             }
 
             return isAuthorized;
+        }
+
+        /// <summary>
+        /// Determines if the request is within the endpoint's rate limit. The
+        /// limit is counted per client IP address and per endpoint. An endpoint
+        /// with no limit (or a zero value) is not limited.
+        /// </summary>
+        /// <param name="context"></param>
+        /// <returns><c>true</c> if the request may proceed; otherwise <c>false</c>.</returns>
+        private bool CheckRateLimit( EndpointExecutionContext context )
+        {
+            var maxRequests = context.LavaEndpoint.RateLimitRequestPerPeriod;
+            var periodSeconds = context.LavaEndpoint.RateLimitPeriodDurationSeconds;
+
+            if ( !maxRequests.HasValue || maxRequests.Value <= 0 || !periodSeconds.HasValue || periodSeconds.Value <= 0 )
+            {
+                return true;
+            }
+
+            var isAllowed = RateLimiterCache.TryRecordAction(
+                $"lava-endpoint-{context.LavaEndpoint.Id}",
+                RockRequestContext.ClientInformation.IpAddress,
+                TimeSpan.FromSeconds( periodSeconds.Value ),
+                maxRequests.Value );
+
+            if ( !isAllowed )
+            {
+                context.EndpointResponse.ResponseStatus = ( HttpStatusCode ) 429;
+                context.EndpointResponse.Message = "Too many requests. Try again later.";
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>
