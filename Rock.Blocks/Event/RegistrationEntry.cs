@@ -321,6 +321,28 @@ namespace Rock.Blocks.Event
                     return ActionStatusCode( System.Net.HttpStatusCode.PreconditionFailed );
                 }
 
+                /*
+                    12/01/26 - JMH
+
+                    Anyone who can open the page may call this check. The calls from
+                    one address, the calls from all addresses together, and the
+                    registrants in each call are limited so the early warning still
+                    works for people registering normally. The browser moves on when
+                    the check fails, and submit still refuses a person who is already
+                    registered.
+
+                    Reason: Limit repeated duplicate checks per visitor and per event.
+                */
+                if ( args.Registrants.Count > Math.Max( 1, registrationContext.RegistrationSettings.MaxRegistrants ?? 25 ) )
+                {
+                    return ActionBadRequest( "Too many registrants." );
+                }
+
+                if ( !TryCountDuplicateRegistrantCheck( registrationContext.RegistrationSettings.RegistrationInstanceId ) )
+                {
+                    return ActionBadRequest( DuplicateRegistrantCheckTooManyAttemptsMessage );
+                }
+
                 var registrarPerson = ResolveRegistrarPerson( args, registrationContext, RockContext ).Person;
 
                 var registrantPerson = ResolveRegistrantPerson( args, registrant, registrationContext, registrarPerson, RockContext ).Person;
@@ -330,11 +352,14 @@ namespace Rock.Blocks.Event
 
                 var registrationRegistrantService = new RegistrationRegistrantService( RockContext );
 
+                // The registrant Guid comes from the browser, so registrants are skipped by the current person's own saved registration, not by that Guid.
+                var currentRegistrationId = registrationContext.Registration?.Id;
+
                 var isAlreadyInAnotherRegistration = registrantPerson != null
                     && registrationRegistrantService.Queryable()
                         .Any( r =>
                             r.PersonAlias.PersonId == registrantPerson.Id
-                            && r.Guid != registrant.Guid
+                            && ( !currentRegistrationId.HasValue || r.RegistrationId != currentRegistrationId.Value )
                             && r.Registration.RegistrationInstanceId == registrationContext.RegistrationSettings.RegistrationInstanceId );
 
                 // If the registrant has already been registered, then skip this next step.
@@ -342,8 +367,22 @@ namespace Rock.Blocks.Event
                 var isAlreadyInCurrentRegistration = false;
                 if ( !isAlreadyInCurrentRegistration && registrantPerson != null )
                 {
+                    var currentPerson = GetCurrentPerson();
+                    var personService = new PersonService( RockContext );
+
                     foreach ( var otherRegistrant in args.Registrants.Where( r => r.Guid != registrant.Guid ) )
                     {
+                        // The person Guid comes from the browser, so it is only compared for people the current person can already see.
+                        if ( otherRegistrant.PersonGuid.HasValue )
+                        {
+                            var otherPerson = personService.Get( otherRegistrant.PersonGuid.Value );
+
+                            if ( otherPerson == null || !IsPersonAvailableForDefaultValues( RockContext, otherPerson, currentPerson, registrationContext.Registration ) )
+                            {
+                                otherRegistrant.PersonGuid = null;
+                            }
+                        }
+
                         if ( !otherRegistrant.PersonGuid.HasValue )
                         {
                             otherRegistrant.PersonGuid = ResolveRegistrantPerson( args, otherRegistrant, registrationContext, registrarPerson, RockContext )?.Person?.Guid;
@@ -6245,7 +6284,7 @@ namespace Rock.Blocks.Event
         private bool TryCountDiscountCodeAttempt( string attemptKey )
         {
             return RateLimiterCache.TryRecordAction( attemptKey,
-                Rock.CheckIn.PinAttemptLimiter.GetIpAddressKey( RequestContext.ClientInformation?.IpAddress ),
+                RequestContext.ClientInformation?.IpAddress,
                 DiscountCodeAttemptWindow,
                 DiscountCodeMaxFailedAttempts );
         }
@@ -6258,8 +6297,60 @@ namespace Rock.Blocks.Event
         /// <param name="attemptKey">The key from <see cref="GetDiscountCodeAttemptKey(int?)"/>.</param>
         private void ReleaseDiscountCodeAttempt( string attemptKey )
         {
-            RateLimiterCache.ReleaseAction( attemptKey,
-                Rock.CheckIn.PinAttemptLimiter.GetIpAddressKey( RequestContext.ClientInformation?.IpAddress ) );
+            RateLimiterCache.ReleaseAction( attemptKey, RequestContext.ClientInformation?.IpAddress );
+        }
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from one client
+        /// address for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttempts = 30;
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from all client
+        /// addresses together for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttemptsForInstance = 300;
+
+        /// <summary>
+        /// The period in which duplicate registrant checks are counted.
+        /// </summary>
+        private static readonly TimeSpan DuplicateRegistrantCheckWindow = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// The message returned when too many duplicate registrant checks were made.
+        /// </summary>
+        private static readonly string DuplicateRegistrantCheckTooManyAttemptsMessage = "Too many attempts. Please wait a few minutes and try again.";
+
+        /// <summary>
+        /// Checks whether another duplicate registrant check is allowed for the
+        /// registration instance, both from the client address and from all
+        /// addresses together, and, if it is, counts it.
+        /// </summary>
+        /// <param name="registrationInstanceId">The registration instance being checked.</param>
+        /// <returns><c>true</c> if the check is allowed; <c>false</c> if too many checks have been made.</returns>
+        private bool TryCountDuplicateRegistrantCheck( int registrationInstanceId )
+        {
+            var addressKey = $"registration-duplicate-registrant-check-instance-{registrationInstanceId}";
+            var clientIpAddress = RequestContext.ClientInformation?.IpAddress;
+
+            if ( !RateLimiterCache.TryRecordAction( addressKey, clientIpAddress, DuplicateRegistrantCheckWindow, DuplicateRegistrantCheckMaxAttempts ) )
+            {
+                return false;
+            }
+
+            // The client address can be set by the caller, so all addresses together also share one limit.
+            var isAllowedForInstance = RateLimiterCache.TryRecordAction( $"registration-duplicate-registrant-check-all-instance-{registrationInstanceId}",
+                string.Empty,
+                DuplicateRegistrantCheckWindow,
+                DuplicateRegistrantCheckMaxAttemptsForInstance );
+
+            if ( !isAllowedForInstance )
+            {
+                RateLimiterCache.ReleaseAction( addressKey, clientIpAddress );
+            }
+
+            return isAllowedForInstance;
         }
 
         /// <summary>
