@@ -62,7 +62,7 @@ describe("the badge", () => {
         expect(mount(Badge, { props: { count: 2 } }).attributes("aria-hidden")).toBe("true");
     });
 
-    // A role such as Leader or Announcement is words nothing else on the row says, so it is read
+    // A role such as Leader is words nothing else on the row says, so it is read
     // where it stands; a count or a GIF mark repeats what holds it, and stays hidden.
     test("reads its words when they say what nothing else does, as a role label's do", () => {
         const role = mount(Badge, { props: { label: "Leader", tone: "tag", isSpoken: true } });
