@@ -325,7 +325,7 @@ namespace Rock.Blocks.Core
             else
             {
                 bag.EntityId = entity.EntityId;
-                bag.EntityName = watchedEntity?.ToString();
+                bag.EntityName = watchedEntity?.ToString().EncodeHtml();
             }
 
             if ( entity.Note != null )
@@ -635,7 +635,7 @@ namespace Rock.Blocks.Core
                 }
                 else if ( watchedEntity != null )
                 {
-                    entityName = watchedEntity.ToString();
+                    entityName = watchedEntity.ToString().EncodeHtml();
                 }
                 else
                 {
