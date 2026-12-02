@@ -27,6 +27,7 @@ using Rock.Data;
 using Rock.Enums.Security;
 using Rock.Lava;
 using Rock.Security;
+using Rock.Utility.HtmlSanitization;
 
 namespace Rock.Model
 {
@@ -50,6 +51,29 @@ namespace Rock.Model
         public static string NeverScheduledCronExpression = "0 0 0 1 1 ? 2200";
 
         #endregion Constants
+
+        #region Fields
+
+        /*
+            12/01/26 - JMH
+
+            Status messages mix the job's own markup (status icons, line breaks,
+            lists) with text other people control, such as group names. The
+            presets are not used because they keep links, data attributes and
+            CSS that can draw over the page or load outside images. Only the
+            formatting jobs write is kept: no links, and only the color and
+            visibility CSS properties (ChatSync hides a spacer icon). Unknown
+            tags are unwrapped so a name like "Men <Tuesday> study" keeps the
+            rest of the message.
+
+            Reason: Keep job markup while removing anything active.
+        */
+        /// <summary>
+        /// The allow rules for job status message HTML.
+        /// </summary>
+        internal static readonly HtmlSanitizeOptions StatusMessageSanitizeOptions = CreateStatusMessageSanitizeOptions();
+
+        #endregion Fields
 
         #region Entity Properties
 
@@ -258,7 +282,7 @@ namespace Rock.Model
         {
             get
             {
-                return LastStatusMessage.ConvertCrLfToHtmlBr();
+                return LastStatusMessage.ConvertCrLfToHtmlBr().SanitizeHtml( StatusMessageSanitizeOptions );
             }
         }
 
@@ -304,6 +328,39 @@ namespace Rock.Model
         }
 
         #endregion
+
+        #region Private Methods
+
+        /// <summary>
+        /// Creates the allow rules for job status message HTML.
+        /// </summary>
+        /// <returns>The read-only allow rules.</returns>
+        private static HtmlSanitizeOptions CreateStatusMessageSanitizeOptions()
+        {
+            var options = new HtmlSanitizeOptions();
+            var tags = new[]
+            {
+                "span", "b", "strong", "i", "em", "u", "s", "small", "sub", "sup", "mark", "code",
+                "p", "br", "hr", "div", "pre",
+                "ul", "ol", "li", "dl", "dt", "dd"
+            };
+
+            foreach ( var tag in tags )
+            {
+                options.AllowTag( tag );
+            }
+
+            return options
+                .AllowAttribute( string.Empty, "class" )
+                .AllowAttribute( string.Empty, "title" )
+                .AllowAttribute( string.Empty, "style" )
+                .AllowCssProperty( "color" )
+                .AllowCssProperty( "visibility" )
+                .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+                .MakeReadOnly();
+        }
+
+        #endregion Private Methods
 
     }
 
