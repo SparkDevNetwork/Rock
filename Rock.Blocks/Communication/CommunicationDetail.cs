@@ -1368,6 +1368,48 @@ namespace Rock.Blocks.Communication
         }
 
         /// <summary>
+        /// Gets the person keys of the rows in the recipient grid for the communication in the page parameters.
+        /// </summary>
+        /// <param name="allowedEntityKeys">When this method returns <c>true</c>, the person keys of the recipient grid rows.</param>
+        /// <param name="errorResult">When this method returns <c>false</c>, the result to return to the client.</param>
+        /// <returns><c>true</c> if the communication was found and the current person may view it; otherwise, <c>false</c>.</returns>
+        private bool TryGetRecipientEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var communication = GetCommunicationQueryFromPageParameter()?.FirstOrDefault();
+            if ( communication == null )
+            {
+                errorResult = ActionBadRequest( $"Unable to find {CommunicationFriendlyName}." );
+                return false;
+            }
+
+            if ( !GetIsAuthorizedToView( communication ) )
+            {
+                errorResult = ActionUnauthorized( EditModeMessage.NotAuthorizedToView( CommunicationFriendlyName ) );
+                return false;
+            }
+
+            // Same recipients as GetRecipientGridData, whose rows are keyed by the person IdKey.
+            var personIds = new CommunicationRecipientService( RockContext )
+                .Queryable()
+                .AsNoTracking()
+                .Where( cr =>
+                    cr.CommunicationId == communication.Id
+                    && cr.PersonAliasId.HasValue
+                )
+                .Select( cr => cr.PersonAlias.PersonId )
+                .Distinct()
+                .ToList();
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<Person>().Id, personIds.Select( id => IdHasher.Instance.GetHash( id ) ) );
+
+            return true;
+        }
+
+        /// <summary>
         /// Creates an entity set for the subset of selected rows in the grid.
         /// </summary>
         /// <returns>An action result that contains identifier of the entity set.</returns>
@@ -1379,7 +1421,14 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() && !TryGetRecipientEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
