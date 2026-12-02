@@ -339,9 +339,6 @@ namespace Rock.Blocks.Core
             box.IfValidProperty( nameof( box.Bag.IconCssClass ),
                 () => entity.IconCssClass = box.Bag.IconCssClass );
 
-            box.IfValidProperty( nameof( box.Bag.IsSystem ),
-                () => entity.IsSystem = box.Bag.IsSystem );
-
             box.IfValidProperty( nameof( box.Bag.Name ),
                 () => entity.Name = box.Bag.Name );
 
@@ -475,6 +472,11 @@ namespace Rock.Blocks.Core
                 return actionError;
             }
 
+            if ( entity.Id != 0 && entity.IsSystem )
+            {
+                return ActionBadRequest( "System categories cannot be edited." );
+            }
+
             entity.LoadAttributes( RockContext );
 
             var bag = GetEntityBagForEdit( entity );
@@ -499,6 +501,20 @@ namespace Rock.Blocks.Core
             if ( !TryGetEntityForEditAction( box.Bag.IdKey, out var entity, out var actionError ) )
             {
                 return actionError;
+            }
+
+            /*
+                12/02/2026 - MSE
+
+                The screen hides Edit for system categories and the edit panel has no
+                IsSystem field, but block actions can be posted directly. Enforce the
+                lock on the server, and never take IsSystem from the bag.
+
+                Reason: Prevent changing or unlocking system categories by calling the block directly.
+            */
+            if ( entity.Id != 0 && entity.IsSystem )
+            {
+                return ActionBadRequest( "System categories cannot be edited." );
             }
 
             var originalParentCategoryId = entity.ParentCategoryId;
@@ -617,6 +633,11 @@ namespace Rock.Blocks.Core
             if ( !TryGetEntityForEditAction( key, out var entity, out var actionError ) )
             {
                 return actionError;
+            }
+
+            if ( entity.IsSystem )
+            {
+                return ActionBadRequest( "System categories cannot be deleted." );
             }
 
             if ( !entityService.CanDelete( entity, out var errorMessage ) )

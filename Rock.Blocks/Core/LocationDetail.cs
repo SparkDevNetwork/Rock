@@ -642,6 +642,8 @@ namespace Rock.Blocks.Core
             }
 
             var originalParentLocationId = entity.ParentLocationId;
+            var originalLocationTypeValueId = entity.LocationTypeValueId;
+            var originalPrinterDeviceId = entity.PrinterDeviceId;
 
             if ( box.IsValidProperty( nameof( box.Bag.Image ) ) && !new BinaryFileService( RockContext ).IsUploadedBinaryFileAllowedForPerson( box.Bag.Image.GetEntityId<BinaryFile>( RockContext ), entity.ImageId, RequestContext.CurrentPerson ) )
             {
@@ -673,6 +675,25 @@ namespace Rock.Blocks.Core
                 if ( parentLocation == null || !parentLocation.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( "You are not authorized to add a location to the selected parent location." );
+                }
+            }
+
+            // Only accept a changed location type or printer that the screen offers.
+            if ( entity.LocationTypeValueId.HasValue && entity.LocationTypeValueId != originalLocationTypeValueId )
+            {
+                var locationTypeGuid = Rock.SystemGuid.DefinedType.LOCATION_TYPE.AsGuid();
+
+                if ( !new DefinedValueService( RockContext ).Queryable().Any( v => v.Id == entity.LocationTypeValueId.Value && v.DefinedType.Guid == locationTypeGuid ) )
+                {
+                    return ActionBadRequest( "Invalid location type." );
+                }
+            }
+
+            if ( entity.PrinterDeviceId.HasValue && entity.PrinterDeviceId != originalPrinterDeviceId )
+            {
+                if ( !new DeviceService( RockContext ).GetByDeviceTypeGuid( Rock.SystemGuid.DefinedValue.DEVICE_TYPE_PRINTER.AsGuid() ).Any( d => d.Id == entity.PrinterDeviceId.Value ) )
+                {
+                    return ActionBadRequest( "Invalid printer." );
                 }
             }
 
