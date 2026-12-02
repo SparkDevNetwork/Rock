@@ -320,7 +320,7 @@ namespace Rock.Model
         /// </summary>
         /// <param name="registrationInstanceId">The registration instance identifier.</param>
         /// <param name="registrationGuid">The registration unique identifier to load into the context for verification.</param>
-        /// <param name="currentPerson">The current person.</param>
+        /// <param name="currentPerson">The current person. An existing registration is accepted only when this person is its registrar or created it, so a <c>null</c> person is always refused when <paramref name="registrationGuid"/> matches a registration.</param>
         /// <param name="discountCode">The discount code in use that should be verified.</param>
         /// <param name="errorMessage">The error result.</param>
         /// <returns></returns>
@@ -332,6 +332,20 @@ namespace Rock.Model
             {
                 var registrationService = new RegistrationService( rockContext );
                 registration = registrationService.Get( registrationGuid.Value );
+            }
+
+            // Verify the registration belongs to this person and instance before anything else uses it.
+            if ( registration != null )
+            {
+                var isOwnedByCurrentPerson = currentPerson != null
+                    && ( registration.PersonAlias?.PersonId == currentPerson.Id
+                        || registration.CreatedByPersonAlias?.PersonId == currentPerson.Id );
+
+                if ( !isOwnedByCurrentPerson || registration.RegistrationInstanceId != registrationInstanceId )
+                {
+                    errorMessage = "Your existing registration was not found";
+                    return null;
+                }
             }
 
             var context = GetRegistrationContext( registrationInstanceId, registration?.Id, out errorMessage );
@@ -385,24 +399,6 @@ namespace Rock.Model
                 {
                     errorMessage = "The registration was not found";
                     return null;
-                }
-
-                // Verify this registration is for the same person and instance.
-                if ( context.Registration != null )
-                {
-                    if ( ( context.Registration.PersonAlias != null && context.Registration.PersonAlias.PersonId != currentPerson.Id )
-                        && ( context.Registration.CreatedByPersonAlias != null && context.Registration.CreatedByPersonAlias.PersonId != currentPerson.Id ) )
-                    {
-                        // This existing registration does not belong to this person
-                        errorMessage = "Your existing registration was not found";
-                        return null;
-                    }
-                    else if ( context.Registration.RegistrationInstanceId != registrationInstanceId )
-                    {
-                        // This existing registration is not for this instance
-                        errorMessage = "Your existing registration was not found";
-                        return null;
-                    }
                 }
             }
 
