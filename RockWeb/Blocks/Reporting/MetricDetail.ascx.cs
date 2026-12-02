@@ -1384,12 +1384,12 @@ The Lava can include Lava merge fields:";
 
             DescriptionList descriptionListMain = new DescriptionList();
 
-            descriptionListMain.Add( "Subtitle", metric.Subtitle );
-            descriptionListMain.Add( "Description", metric.Description );
+            descriptionListMain.Add( "Subtitle", metric.Subtitle.EncodeHtml() );
+            descriptionListMain.Add( "Description", metric.Description.EncodeHtml() );
 
             if ( metric.MetricCategories != null && metric.MetricCategories.Any() )
             {
-                descriptionListMain.Add( "Categories", metric.MetricCategories.Select( s => s.Category.ToString() ).OrderBy( o => o ).ToList().AsDelimited( "," ) );
+                descriptionListMain.Add( "Categories", metric.MetricCategories.Select( s => s.Category.ToString() ).OrderBy( o => o ).ToList().AsDelimited( "," ).EncodeHtml() );
             }
 
             if ( metric.MetricPartitions.Count() == 1 )
@@ -1400,7 +1400,7 @@ The Lava can include Lava merge fields:";
                     var entityTypeCache = EntityTypeCache.Get( singlePartition.EntityTypeId.Value );
                     if ( entityTypeCache != null )
                     {
-                        descriptionListMain.Add( "Partitioned by ", singlePartition.Label ?? entityTypeCache.FriendlyName );
+                        descriptionListMain.Add( "Partitioned by ", ( singlePartition.Label ?? entityTypeCache.FriendlyName ).EncodeHtml() );
                     }
                 }
             }
@@ -1416,7 +1416,7 @@ The Lava can include Lava merge fields:";
                     };
                 } );
 
-                descriptionListMain.Add( "Partitioned by ", partitionNameList.Where( a => a != null ).Select( a => a.Label ?? a.EntityTypeFriendlyName ).ToList().AsDelimited( ", ", " and " ) );
+                descriptionListMain.Add( "Partitioned by ", partitionNameList.Where( a => a != null ).Select( a => ( a.Label ?? a.EntityTypeFriendlyName ).EncodeHtml() ).ToList().AsDelimited( ", ", " and " ) );
             }
 
             // only show LastRun and Schedule label if SourceValueType is not Manual
@@ -1473,7 +1473,7 @@ The Lava can include Lava merge fields:";
 
                 var queryParams = new Dictionary<string, string>();
                 queryParams.Add( "DataViewId", metric.DataViewId.ToString() );
-                hlDataView.Text = $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>Data View: {metric.DataView.Name.Truncate( 30, true )}</a>";
+                hlDataView.Text = $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>Data View: {metric.DataView.Name.Truncate( 30, true ).EncodeHtml()}</a>";
                 hlDataView.ToolTip = ( metric.DataView.Name.Length > 30 ) ? metric.DataView.Name : null;
             }
             else
