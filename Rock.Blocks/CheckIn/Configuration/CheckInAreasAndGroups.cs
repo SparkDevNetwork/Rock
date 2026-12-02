@@ -130,7 +130,17 @@ namespace Rock.Blocks.CheckIn.Configuration
                     }
 
                     var groupType = GroupTypeCache.Get( GroupTypeKeyFromPageParameter, !PageCache.Layout.Site.DisablePredictableIds );
-                    _groupTypeIdFromPageParameter = groupType?.Id;
+
+                    // This block only manages check-in templates, so a key for
+                    // any other group type is treated as not found.
+                    var templatePurposeId = DefinedValueCache.GetId( SystemGuid.DefinedValue.GROUPTYPE_PURPOSE_CHECKIN_TEMPLATE.AsGuid() );
+
+                    if ( groupType == null || !templatePurposeId.HasValue || groupType.GroupTypePurposeValueId != templatePurposeId.Value )
+                    {
+                        return null;
+                    }
+
+                    _groupTypeIdFromPageParameter = groupType.Id;
                 }
 
                 return _groupTypeIdFromPageParameter;
