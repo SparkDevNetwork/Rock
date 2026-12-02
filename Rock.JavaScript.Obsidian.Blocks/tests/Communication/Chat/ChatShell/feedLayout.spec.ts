@@ -206,18 +206,6 @@ describe("grouping", () => {
         expect(shape(list)).toEqual(["1", "card:2", "3"]);
     });
 
-    test("in Conversational an announcement stays in its sender's group", () => {
-        const list = [message(1, anna, at(9, 0)), message(2, anna, at(9, 1), { message_type: "announcement" }), message(3, anna, at(9, 2))];
-
-        expect(shape(list)).toEqual(["1,2,3"]);
-    });
-
-    test("in Community an announcement always starts a group of its own, and the next message starts another", () => {
-        const list = [message(1, anna, at(9, 0)), message(2, anna, at(9, 1), { message_type: "announcement" }), message(3, anna, at(9, 2))];
-
-        expect(shape(list, { layout: "community" })).toEqual(["1", "2", "3"]);
-    });
-
     test("in Community a quote starts a new group; in Conversational it does not", () => {
         const list = [message(1, anna, at(9, 0)), message(2, anna, at(9, 1), { quoted_message_id: 1 })];
 

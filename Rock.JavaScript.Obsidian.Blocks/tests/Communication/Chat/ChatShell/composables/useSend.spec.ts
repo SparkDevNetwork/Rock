@@ -488,7 +488,6 @@ describe("a send refused for good", () => {
     const refusals: Array<[string, ChatErrorSeverity, string]> = [
         ["authz.not_member", "permission", "You're not a member of this channel."],
         ["authz.no_mention_all_right", "permission", "You can't mention everyone in this channel."],
-        ["authz.no_announcement_right", "permission", "You can't post announcements in this channel."],
         ["authz.wrong_scope", "permission", "This sign-in can't be used for chat."],
         ["authz.not_eligible", "permission", "You can't use chat."],
         ["rpc.idempotency_mismatch", "failed", "This message could not be sent. Try sending it again."],

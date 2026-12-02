@@ -384,7 +384,7 @@ describe("the states, in Conversational", () => {
     test("a type this client does not know is reported by its type, and a known one is not", async () => {
         const report = jest.fn();
         const wrapper = mount(MessageRow, inSession({
-            props: { personAliasGuid: me, message: message({ message_type: "announcement", body: "Doors open at 6" }) },
+            props: { personAliasGuid: me, message: message({ message_type: "text", body: "Doors open at 6" }) },
             global: { provide: { [problemReportKey as symbol]: { report } } }
         }));
         expect(report).not.toHaveBeenCalled();
@@ -629,12 +629,10 @@ describe("Community, in a channel", () => {
         expect(wrapper.find("[aria-live]").exists()).toBe(false);
     });
 
-    test("tombstones and the announcement pill draw as in Conversational", () => {
+    test("tombstones draw as in Conversational", () => {
         const deleted = draw({ message: message({ deleted_at: nineOhTwo }), isChannel: true });
-        const announcement = draw({ message: message({ message_type: "announcement" }), isChannel: true, position: "single" });
 
         expect(deleted.get("[data-testid='message-body']").text()).toBe("This message was deleted.");
-        expect(announcement.get("[data-testid='announcement-pill']").text()).toBe("Announcement");
     });
 
     test("a mention of the reader by name washes the row and says so", () => {
@@ -734,20 +732,6 @@ describe("Community, in a channel", () => {
         expect(tag.attributes("aria-hidden")).toBe("true");
         expect(root(w).classList.contains("is-mention-me")).toBe(true);
         expect(plain(root(w).getAttribute("aria-label") ?? "")).toBe("Anna Reyes, 9:02 AM, mentions you");
-    });
-
-    // An announcement owns the brand tint and its edge; one that names the reader keeps them,
-    // and still says so in words.
-    test("an announcement that names the reader keeps its own look and still says Mentioned you", () => {
-        const w = draw({
-            message: message({ message_type: "announcement", body: `hi <@${me}>`, pieces: [{ type: "text", text: "hi " }, mentionMe] }),
-            isChannel: true,
-            position: "first"
-        });
-
-        expect(root(w).classList.contains("is-announcement")).toBe(true);
-        expect(root(w).classList.contains("is-mention-me")).toBe(false);
-        expect(w.get("[data-testid='mention-tag']").text()).toBe("Mentioned you");
     });
 
     // A system line is a quiet note of what happened and a card a post from the church; neither is
@@ -2437,13 +2421,6 @@ describe("the Leader pill", () => {
         expect(pill.text()).toBe("Leader");
         expect(pill.classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
         expect(pill.element.previousElementSibling?.getAttribute("data-testid")).toBe("sender-name");
-    });
-
-    test("the pill sits before an announcement's own pill", () => {
-        const w = draw({ message: message({ sender_is_leader: true, message_type: "announcement" }), isChannel: true });
-
-        const pills = w.findAll("[data-testid='message-head'] .chat-badge").map(p => p.text());
-        expect(pills).toEqual(["Leader", "Announcement"]);
     });
 
     test("a block card from a leader in a channel carries the pill too", () => {
