@@ -29,6 +29,7 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
+using Rock.Utility.HtmlSanitization;
 using Rock.ViewModels.Controls;
 using Rock.ViewModels.Reporting;
 using Rock.ViewModels.Rest.Controls;
@@ -793,7 +794,7 @@ namespace Rock.Workflow.Action
                 // the client displays it as raw HTML.
                 if ( formAttribute.IsReadOnly )
                 {
-                    var htmlValue = field.GetCondensedHtmlValue( value, attribute.ConfigurationValues );
+                    var htmlValue = GetReadOnlyHtmlValue( field, value, attribute.ConfigurationValues );
 
                     // If the field is a linkable field then we need to wrap the
                     // HTML value in the link to the URL. This is only done if
@@ -817,6 +818,38 @@ namespace Rock.Workflow.Action
             }
 
             return fieldValues;
+        }
+
+        /// <summary>
+        /// The sanitize options for a read only Html field: the Simple preset,
+        /// with every other element unwrapped so its text is kept. Headings,
+        /// lists and tables show as plain text, while elements that must never
+        /// pass, such as script, style, iframe and form, are still dropped with
+        /// their content.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions ReadOnlyHtmlSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Simple )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
+        /// <summary>
+        /// Gets the HTML to display for a read only field. The Html field type
+        /// returns the stored markup as-is, so it is sanitized before the client
+        /// displays it as raw HTML.
+        /// </summary>
+        /// <param name="field">The field logic for the attribute.</param>
+        /// <param name="value">The stored value of the attribute.</param>
+        /// <param name="configurationValues">The configuration values of the attribute.</param>
+        /// <returns>The HTML that is safe to display.</returns>
+        private static string GetReadOnlyHtmlValue( IFieldType field, string value, Dictionary<string, string> configurationValues )
+        {
+            var htmlValue = field.GetCondensedHtmlValue( value, configurationValues );
+
+            if ( field is Rock.Field.Types.HtmlFieldType )
+            {
+                htmlValue = htmlValue.SanitizeHtml( ReadOnlyHtmlSanitizeOptions );
+            }
+
+            return htmlValue;
         }
 
         /// <summary>
