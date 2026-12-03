@@ -1066,8 +1066,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onGifsOff: () => gifs.turnOff(),
         onHandBack: (row, notice) => {
             // The text goes back where it was written, with the quote and the also-send choice the
-            // send used up, and the tray says what to change, so nothing is retyped and no failed
-            // row waits for a Delete that mends nothing.
+            // send used up, and the tray says to pick the GIF again, so nothing is retyped and no
+            // failed row waits for a Delete that mends nothing.
             const place = quoteKey(row.channelId, row.parentId);
             drafts.append(place, row.body);
             drafts.setAlsoSent(place, row.isShownInChannel === true);
