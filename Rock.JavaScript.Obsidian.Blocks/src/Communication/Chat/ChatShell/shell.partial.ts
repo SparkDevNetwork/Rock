@@ -1076,6 +1076,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 messageActions.startQuote(place, quote);
             }
             attachments.trayFor(place, row.channelId).notice = notice;
+            // A hand-back is a failed send, so it is said at once and assertively, as a failed row
+            // is; the tray's notice is drawn, not spoken, and the box keeps focus.
+            options.announce?.(notice, "assertive");
             sender.discard(row.localId);
         }
     });
