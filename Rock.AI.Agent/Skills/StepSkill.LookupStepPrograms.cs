@@ -62,6 +62,7 @@ internal partial class StepSkill
                 Guid = sp.Guid,
                 Name = sp.Name,
                 StepTypes = sp.StepTypes
+                    .Where( st => st.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
                     .OrderBy( st => st.Order )
                     .Select( s => new StepTypeResult
                     {
