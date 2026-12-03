@@ -370,14 +370,30 @@
                 $searchFieldEmail.val('');
             }
 
-            $pickerSelect.on('click', function () {
+            /*
+                12/3/26 - ZK
+
+                The Select button's server-rendered inline onclick (__doPostBack) runs before
+                any handler bound directly to the button, and it builds the postback body right
+                away. Listening in the capture phase on the picker control lets us write the
+                selected person to the hidden fields before that postback is built. Previously
+                the button had no type, so a second (form submit) postback carried the correct
+                value and hid this ordering problem.
+
+                Reason: The single Select postback must carry the newly selected person.
+            */
+            $pickerControl[0].addEventListener('click', function (e) {
+                if (!$(e.target).closest('.js-personpicker-select').length) {
+                    return;
+                }
+
                 var $radInput = $pickerControl.find('input:checked'),
                     selectedValue = $radInput.val(),
                     selectedText = $radInput.closest('.js-picker-select-item').attr('data-person-name');
 
                 setSelectedPerson(selectedValue, selectedText);
                 clearSearchFields();
-            });
+            }, true);
 
             var toggleSearchFields = function () {
                 var expanded = $pickerExpandSearchFields.val();
