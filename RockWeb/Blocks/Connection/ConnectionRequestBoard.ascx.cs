@@ -731,7 +731,7 @@ namespace RockWeb.Blocks.Connection
             }
             else
             {
-                var causingControlClientId = Request["__EVENTTARGET"].ToStringSafe();
+                var causingControlClientId = Request.Form["__EVENTTARGET"].ToStringSafe();
                 var causingControl = Page.FindControl( causingControlClientId );
 
                 if ( causingControlClientId == lbJavaScriptCommand.ClientID )
@@ -790,7 +790,7 @@ namespace RockWeb.Blocks.Connection
         /// </summary>
         private void ProcessJavaScriptCommand()
         {
-            var argument = Request["__EVENTARGUMENT"].ToStringSafe();
+            var argument = Request.Form["__EVENTARGUMENT"].ToStringSafe();
 
             string action;
             int? newStatusId;

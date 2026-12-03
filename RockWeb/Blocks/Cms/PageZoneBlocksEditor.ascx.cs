@@ -103,7 +103,7 @@ namespace RockWeb.Blocks.Cms
             ShowDetail( pageId, zoneName );
 
             // handle sort events
-            string postbackArgs = Request.Params["__EVENTARGUMENT"];
+            string postbackArgs = Request.Form["__EVENTARGUMENT"];
             if ( !string.IsNullOrWhiteSpace( postbackArgs ) )
             {
                 string[] nameValue = postbackArgs.Split( new char[] { ':' } );
