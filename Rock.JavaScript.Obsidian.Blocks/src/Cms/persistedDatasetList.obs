@@ -98,7 +98,7 @@
         <NotificationBox v-if="refreshMaxLengthWarning" alertType="info">
             {{ refreshMaxLengthWarning }}
         </NotificationBox>
-        <div v-html="refreshErrorMessage"></div>
+        <pre>{{ refreshErrorMessage }}</pre>
     </Modal>
 </template>
 
