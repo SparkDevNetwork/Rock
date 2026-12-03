@@ -4682,31 +4682,32 @@ describe("a send whose GIF expired", () => {
     });
 });
 
-// A text message with a word chat does not allow is handed back the way a send whose GIF expired
-// is: the words go back in the box they were written in, with the quote and the also-send choice,
-// and the tray says the server's sentence, so the person changes the word rather than retyping.
-// Files cannot be handed back, so a message with them stays a failed row to delete.
+// A message with a word chat does not allow is refused for good, as every such refusal is: it
+// stays where it rose as a failed row with the server's sentence and only Delete, with or without
+// files. Nothing goes back to the box and the tray says nothing, since the row and the strip over
+// the box already say why.
 describe("a send with a word chat does not allow", () => {
     const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
     // as the platform answers it on either send route: its code in the message, its sentence in the hint
     const wordRefusal = { status: 400, body: { code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint: sentence } };
 
-    test("puts the text back in the box, says the server's sentence in the tray, and leaves no failed row or failure news", async () => {
+    test("stays a failed row with the server's sentence, leaves the box and the tray empty, and is told as a failure", async () => {
         const h = await started();
         h.sendRefusals.value = [wordRefusal];
 
         await h.shell.send("a listed word");
         await settle();
 
-        expect(h.shell.sender.pending(channelA)).toEqual([]);
-        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("a listed word");
-        expect(h.shell.trayOf(channelA).notice).toBe(sentence);
-        expect(h.shell.sender.lastFailure()).toBeNull();
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ status: "failed", body: "a listed word", refusal: { code: "rpc.word_not_allowed" } });
+        expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
+        expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("");
+        expect(h.shell.trayOf(channelA).notice).toBeNull();
+        expect(h.shell.sender.lastFailure()).toEqual({ localId: row.localId, count: 1 });
     });
 
-    // A hand-back is a failed send, so it is said at once and assertively, as a failed row is: the
-    // tray's notice is no live region, and a screen reader would otherwise hear nothing.
-    test("says the tray's sentence to a screen reader assertively", async () => {
+    // The composer's failure strip says a failed send aloud; the shell saying it too would be heard twice.
+    test("says nothing to a screen reader itself", async () => {
         const said: Array<{ text: string, politeness?: string }> = [];
         const h = await started({ announce: (text, politeness) => said.push({ text, politeness }) });
         h.sendRefusals.value = [wordRefusal];
@@ -4714,10 +4715,10 @@ describe("a send with a word chat does not allow", () => {
         await h.shell.send("a listed word");
         await settle();
 
-        expect(said).toContainEqual({ text: sentence, politeness: "assertive" });
+        expect(said.map(one => one.text)).not.toContain(sentence);
     });
 
-    test("puts a thread reply's quote and its also-send choice back under the thread", async () => {
+    test("a thread reply stays a failed reply under its thread, its box, quote and tray left empty", async () => {
         const h = await started();
         const quoted = page(10).messages[0];
         h.shell.messageActions.startQuote(quoteKey(channelA, 10), quoted);
@@ -4726,10 +4727,11 @@ describe("a send with a word chat does not allow", () => {
         await (h.shell as unknown as { sendReply: (rootId: number, body: string, isShownInChannel: boolean) => Promise<void> }).sendReply(10, "a listed word", true);
         await settle();
 
-        expect(h.shell.messageActions.state.quotes[quoteKey(channelA, 10)]).toEqual(quoted);
-        expect(h.shell.drafts.of(quoteKey(channelA, 10))).toMatchObject({ text: "a listed word", isAlsoSent: true });
-        expect(h.shell.trayOf(channelA, 10).notice).toBe(sentence);
-        expect(h.shell.trayOf(channelA).notice).toBeNull();
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ status: "failed", parentId: 10, isShownInChannel: true, refusal: { code: "rpc.word_not_allowed" } });
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelA, 10)]).toBeUndefined();
+        expect(h.shell.drafts.of(quoteKey(channelA, 10))).toMatchObject({ text: "", isAlsoSent: false });
+        expect(h.shell.trayOf(channelA, 10).notice).toBeNull();
     });
 
     test("with files, stays a failed row that keeps its text and files and can only be deleted", async () => {

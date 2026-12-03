@@ -1949,25 +1949,27 @@ describe("a send with a GIF", () => {
     });
 });
 
-// The same words can only meet the same list again, so a text message with a word chat does not
-// allow is handed back to be changed rather than left to delete; files cannot be handed back, so a
-// message with them stays a failed row like every other refused for good; and being slowed after
-// such refusals passes once the minute is up, so it stays a row to try again.
+// The same words can only meet the same list again, so a message with a word chat does not allow
+// is refused for good: it stays where it rose as a failed row with the server's sentence, to be
+// deleted, with or without files, as every other refusal for good is. Being slowed after such
+// refusals passes once the minute is up, so it stays a row to try again.
 describe("a send with a word chat does not allow", () => {
     const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
     const wordRefused: SendResult = { ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: sentence } };
     const photo: AttachmentItem = { id: "d0000000-0000-4000-8000-000000000001", key: "t/d1", kind: "image", name: "p.jpg", size: 900, type: "image/jpeg", width: 400, height: 300 };
 
-    test("a text message is handed back once, with its text and the server's sentence, and tells no failure", async () => {
+    test("a text message stays a failed row that can only be deleted, with the server's sentence, and is told once as a failure", async () => {
         const onHandBack = jest.fn();
         const { sender } = await setup([wordRefused], undefined, { onHandBack });
 
         await sender.send(channel, "a listed word");
 
-        expect(onHandBack).toHaveBeenCalledTimes(1);
-        expect(onHandBack.mock.calls[0][0]).toMatchObject({ channelId: channel, body: "a listed word", errorCode: "rpc.word_not_allowed" });
-        expect(onHandBack.mock.calls[0][1]).toBe(sentence);
-        expect(sender.lastFailure()).toBeNull();
+        expect(onHandBack).not.toHaveBeenCalled();
+        const [row] = sender.pending(channel);
+        expect(row).toMatchObject({ status: "failed", body: "a listed word", refusal: { code: "rpc.word_not_allowed" } });
+        expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
+        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 1, canRetry: false });
+        expect(sender.lastFailure()).toEqual({ localId: row.localId, count: 1 });
     });
 
     test("a message with files stays a failed row that can only be deleted, with the server's sentence", async () => {
