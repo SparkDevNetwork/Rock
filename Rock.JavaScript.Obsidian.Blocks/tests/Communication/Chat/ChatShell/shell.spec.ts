@@ -123,7 +123,9 @@ function build(options: {
     linkedChannelId?: string | null,
     // one tab's Web Locks and BroadcastChannel, which two builds of one person share as two tabs do
     locks?: ShellOptions["locks"],
-    channel?: ShellOptions["channel"]
+    channel?: ShellOptions["channel"],
+    // what the page says to a screen reader; nothing aloud unless a test listens
+    announce?: ShellOptions["announce"]
 } = {}): {
     shell: ReturnType<typeof createChatShell>,
     history: Record<string, Deferred<Response>[]>,
@@ -529,6 +531,7 @@ function build(options: {
         mentionViews: options.mentionViews,
         locks: options.locks,
         channel: options.channel,
+        announce: options.announce,
         notify: notice => toasts.push({ code: notice.code, text: notice.text }),
         reloadPage: () => {
             reloads.count++;
@@ -4699,6 +4702,19 @@ describe("a send with a word chat does not allow", () => {
         expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("a listed word");
         expect(h.shell.trayOf(channelA).notice).toBe(sentence);
         expect(h.shell.sender.lastFailure()).toBeNull();
+    });
+
+    // A hand-back is a failed send, so it is said at once and assertively, as a failed row is: the
+    // tray's notice is no live region, and a screen reader would otherwise hear nothing.
+    test("says the tray's sentence to a screen reader assertively", async () => {
+        const said: Array<{ text: string, politeness?: string }> = [];
+        const h = await started({ announce: (text, politeness) => said.push({ text, politeness }) });
+        h.sendRefusals.value = [wordRefusal];
+
+        await h.shell.send("a listed word");
+        await settle();
+
+        expect(said).toContainEqual({ text: sentence, politeness: "assertive" });
     });
 
     test("puts a thread reply's quote and its also-send choice back under the thread", async () => {
