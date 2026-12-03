@@ -557,6 +557,42 @@ describe("a send refused for good", () => {
 
         expect(sender.pending(channel)[0].refusal).toEqual(error);
     });
+
+    // The row stays where it failed, after the messages held in its place then, so a send after
+    // it and every later message draw below it. It is stamped by what the page held, never the
+    // browser's clock, whose drift from the server's would put a later message above it.
+    test("is stamped with the newest message held where it is drawn, the reply's thread for a reply", async () => {
+        const heldAt = "2026-12-03T10:00:00.000Z";
+        const newestHeldAt = jest.fn(() => Date.parse(heldAt));
+        const { sender } = await setup([
+            { ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: "Not allowed." } }
+        ], undefined, { newestHeldAt });
+
+        await sender.send(channel, "a listed word", undefined, { parentId: 7, isShownInChannel: true });
+
+        expect(newestHeldAt).toHaveBeenCalledWith(channel, 7);
+        expect(sender.pending(channel)[0].anchorAt).toBe(Date.parse(heldAt));
+    });
+
+    test("in a place that holds nothing yet is stamped before every message", async () => {
+        const { sender } = await setup([
+            { ok: false, error: { code: "authz.no_mention_all_right", severity: "permission", text: "No." } }
+        ], undefined, { newestHeldAt: () => null });
+
+        await sender.send(channel, "<@all>");
+
+        expect(sender.pending(channel)[0].anchorAt).toBe(0);
+    });
+
+    test("a failure that can be tried again is not stamped, so its row stays at the tail", async () => {
+        const newestHeldAt = jest.fn(() => 1);
+        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed", text: "Not now." } }], undefined, { newestHeldAt });
+
+        await sender.send(channel, "again");
+
+        expect(sender.pending(channel)[0].anchorAt).toBeUndefined();
+        expect(newestHeldAt).not.toHaveBeenCalled();
+    });
 });
 
 // A send's key is published on its live copy, so a guessable key would let another member of the

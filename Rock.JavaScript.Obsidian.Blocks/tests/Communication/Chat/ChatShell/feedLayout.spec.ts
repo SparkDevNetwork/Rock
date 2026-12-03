@@ -319,6 +319,76 @@ describe("pending and failed sends", () => {
     });
 });
 
+// A row refused for good stays where it failed: after the messages held when it failed, which is
+// the stamp it carries. The person's next send, rising after it, and every later message go below
+// it, so a corrected message sent under a Not sent row never jumps above it as it is stored.
+describe("a row refused for good", () => {
+    /** A send refused for good, stamped with the newest held message's time where it failed. */
+    function refusedRow(localId: string, anchorAt: string | number): PendingMessage {
+        return {
+            ...pendingRow(localId, "failed"),
+            errorCode: "rpc.word_not_allowed",
+            refusal: { code: "rpc.word_not_allowed", severity: "permission" },
+            anchorAt: typeof anchorAt === "number" ? anchorAt : Date.parse(anchorAt)
+        };
+    }
+
+    /** Every row in order, a message by its id and a pending row by its key. */
+    function rowOrder(messages: TimelineMessage[], pending: PendingMessage[]): string[] {
+        return items(messages, { pending })
+            .flatMap(item => item.kind === "group" ? item.rows.map(row => row.message ? String(row.message.id) : `p:${row.pending?.localId}`) : [`${item.kind}`]);
+    }
+
+    test("keeps its place above the next send, both while it rises and once it is stored", () => {
+        const held = [message(1, anna, at(14, 50))];
+        const refused = refusedRow("a", at(14, 50));
+
+        expect(rowOrder(held, [refused, pendingRow("b")])).toEqual(["1", "p:a", "p:b"]);
+        expect(rowOrder([...held, message(2, me, at(15, 0), { client_key: "b" })], [refused])).toEqual(["1", "p:a", "2"]);
+    });
+
+    test("keeps the next send's row and its stored copy as one row with one key", () => {
+        const held = [message(1, anna, at(14, 50))];
+        const refused = refusedRow("a", at(14, 50));
+        const keysOf = (sections: FeedSection[]): string[] => sections.flatMap(section => section.items)
+            .flatMap(item => item.kind === "group" ? item.rows.map(row => row.key) : [item.key]);
+
+        const rising = keysOf(lay(held, { pending: [refused, pendingRow("b")] }));
+        const stored = keysOf(lay([...held, message(2, me, at(15, 0), { client_key: "b" })], { pending: [refused] }));
+
+        expect(stored).toEqual(rising);
+    });
+
+    test("stays above someone else's message that lands after it failed", () => {
+        const held = [message(1, anna, at(14, 50))];
+
+        expect(rowOrder([...held, message(3, ben, at(14, 59))], [refusedRow("a", at(14, 50))])).toEqual(["1", "p:a", "3"]);
+    });
+
+    test("goes below a message held before it failed, an older page's included", () => {
+        const list = [message(1, anna, at(14, 40)), message(2, ben, at(14, 50)), message(3, anna, at(14, 55))];
+
+        expect(rowOrder(list, [refusedRow("a", at(14, 50))])).toEqual(["1", "2", "p:a", "3"]);
+    });
+
+    test("in a place that held nothing when it failed, stays above everything that came after", () => {
+        expect(rowOrder([message(1, anna, at(14, 59))], [refusedRow("a", 0)])).toEqual(["p:a", "1"]);
+    });
+
+    test("leaves every other pending and failed row at the tail, after later messages", () => {
+        const list = [message(1, anna, at(14, 50)), message(3, ben, at(14, 59))];
+
+        expect(rowOrder(list, [refusedRow("a", at(14, 50)), pendingRow("x", "failed"), pendingRow("y")])).toEqual(["1", "p:a", "3", "p:x", "p:y"]);
+    });
+
+    test("sits in today's section between messages, so a day never repeats", () => {
+        const list = [message(1, anna, at(9, 0, 0, 1)), message(2, ben, at(14, 59))];
+        const sections = lay(list, { pending: [refusedRow("a", at(9, 0, 0, 1))] });
+
+        expect(sections.map(section => section.label)).toEqual(["Yesterday", "Today"]);
+    });
+});
+
 describe("day sections", () => {
     test("each day is its own section, oldest first, so only that day's pill sticks", () => {
         const list = [message(1, anna, at(9, 0, 0, 2)), message(2, anna, at(9, 0, 0, 1)), message(3, ben, at(9, 0, 0, 1)), message(4, anna, at(9, 0))];
