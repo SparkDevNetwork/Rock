@@ -46,6 +46,21 @@ const panel = defineComponent({
     }
 });
 
+// A list draws straight into the body. A feed, whose tail glides its content as a message comes,
+// gets a clip of its own holding the body's padding, so the glide never changes the scroll range.
+test("a feed's body clips its content in a box of its own; a list's draws straight into the body", () => {
+    const feed = mount(PanelHost, { props: { title: "Thread", isFeed: true }, slots: { default: () => h("div", { class: "feed-content" }) }, global: { provide: providedSession() } });
+    const list = mount(PanelHost, { props: { title: "Threads" }, slots: { default: () => h("div", { class: "list-content" }) }, global: { provide: providedSession() } });
+
+    expect(feed.get(".feed-content").element.parentElement?.classList.contains("chat-panel-clip")).toBe(true);
+    expect(feed.get(".chat-panel-body").classes()).toContain("is-feed");
+    expect(list.get(".list-content").element.parentElement?.classList.contains("chat-panel-body")).toBe(true);
+    expect(list.find(".chat-panel-clip").exists()).toBe(false);
+
+    feed.unmount();
+    list.unmount();
+});
+
 function draw(keys: readonly string[] | null): VueWrapper {
     wrapper = mount(panel, { props: { keys }, attachTo: document.body });
     return wrapper;

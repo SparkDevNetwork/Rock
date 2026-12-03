@@ -256,6 +256,21 @@ afterEach(() => {
     animations.restore();
 });
 
+// The tail glides the content box as a message arrives. A transformed box counts toward its
+// scroller's range, so in a short room the glide would overflow the feed for a few frames and a
+// classic scrollbar would come and narrow the column. The box stands in a clip of the feed's own,
+// holding the feed's padding, so the glide is paint only and the range never moves.
+describe("the feed's clip", () => {
+    test("holds the moving content inside the scroller", () => {
+        const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 50))]) });
+
+        const content = wrapper.get("[data-testid='feed-content']").element;
+        const clip = wrapper.get("[data-testid='feed-clip']").element;
+        expect(content.parentElement).toBe(clip);
+        expect(clip.parentElement).toBe(wrapper.get("[data-testid='message-feed']").element);
+    });
+});
+
 describe("the timeline", () => {
     test("every message, pending and failed sends included, is drawn by the message row", () => {
         const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 50)), message(2, anna, at(14, 51))]), pending: [pendingRow("a"), pendingRow("b", "failed")] });

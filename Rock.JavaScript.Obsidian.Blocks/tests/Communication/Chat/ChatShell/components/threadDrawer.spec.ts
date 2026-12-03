@@ -419,6 +419,16 @@ describe("the header", () => {
 });
 
 describe("the body", () => {
+    // as the conversation's feed: the replies the tail glides stand in a clip that holds the
+    // panel body's padding, so a glide never changes the scroll range or flashes a scrollbar
+    test("stands in the panel body's clip, so its glide is paint only", () => {
+        const w = draw();
+
+        const clip = w.get(".chat-th-body").element.parentElement;
+        expect(clip?.classList.contains("chat-panel-clip")).toBe(true);
+        expect(clip?.parentElement?.classList.contains("chat-panel-body")).toBe(true);
+    });
+
     test("draws the root, then the replies, in the channel's look", () => {
         const w = draw();
 

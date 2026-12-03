@@ -1135,6 +1135,24 @@ describe("an also-sent reply", () => {
 });
 
 describe("the newest end", () => {
+    // A feed's padding sits in the clip its content stands in, not on the scroller, so the newest
+    // end counts the foot room of the box the content stands in.
+    test("counts the foot room of the box the content stands in", () => {
+        const scroller = document.createElement("div");
+        const clip = document.createElement("div");
+        const content = document.createElement("div");
+        clip.style.padding = "10px 0 18px";
+        clip.appendChild(content);
+        scroller.appendChild(clip);
+        document.body.appendChild(scroller);
+        Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 500 });
+        Object.defineProperty(content, "offsetTop", { configurable: true, get: () => 10 });
+        Object.defineProperty(content, "offsetHeight", { configurable: true, get: () => 600 });
+
+        expect(endOf(scroller, content)).toBe(10 + 600 + 18 - 500);
+        scroller.remove();
+    });
+
     // The drawer's body sits under the panel's header: the end is read from the scroller's own top.
     test.each([3, 14])("read from layout from the scroller's own top, it is where the scroll height puts it at rest, and stays put while the stack glides (%i rows)", async count => {
         const motion = createMessageMotion();
