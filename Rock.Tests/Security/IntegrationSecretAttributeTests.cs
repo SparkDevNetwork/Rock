@@ -45,7 +45,7 @@ namespace Rock.Tests.Security
         [DataRow( typeof( AmazonS3Component ), "AWSSecretKey" )]
         [DataRow( typeof( AzureBlobStorage ), "AccountKey" )]
         [DataRow( typeof( IndexRockSite ), "Password" )]
-        [DataRow( typeof( Elasticsearch ), "Password" )]
+        [DataRow( typeof( Rock.UniversalSearch.IndexComponents.Elasticsearch ), "Password" )]
         public void IntegrationSecret_IsEncryptedPasswordField( Type componentType, string attributeKey )
         {
             var attribute = componentType.GetCustomAttributes<FieldAttribute>()
