@@ -28,7 +28,9 @@ import { nearBottomPx, endSlackPx } from "../feedLayout.partial";
  * Where the newest end of a scroller is, read from layout so no motion in flight moves it: a
  * transform on the content grows the scroller's whole height while it plays, so a follow to that
  * height scrolls into the motion and the browser pulls it back frame by frame. The scroller is
- * its content's offset parent, so the content's offset is from the scroller's own top.
+ * its content's offset parent, so the content's offset is from the scroller's own top. The foot
+ * room is the padding of the box the content stands in: a feed's clip, which holds the feed's
+ * padding, or the scroller itself.
  *
  * @param scroller The view's scroller.
  * @param content The box that holds what it draws.
@@ -36,7 +38,7 @@ import { nearBottomPx, endSlackPx } from "../feedLayout.partial";
  * @returns The scroll top at the newest end.
  */
 export function endOf(scroller: HTMLElement, content: HTMLElement): number {
-    const padding = parseFloat(getComputedStyle(scroller).paddingBottom);
+    const padding = parseFloat(getComputedStyle(content.parentElement ?? scroller).paddingBottom);
     return Math.max(0, content.offsetTop + content.offsetHeight + (Number.isNaN(padding) ? 0 : padding) - scroller.clientHeight);
 }
 

@@ -36,10 +36,18 @@
         -->
         <div ref="bodyElement"
              class="chat-panel-body"
-             :class="{ 'is-entering': isEntering }"
+             :class="{ 'is-entering': isEntering, 'is-feed': isFeed }"
              data-chat-scroller
              @animationend="onAnimationEnd">
-            <slot />
+            <!--
+                A feed's tail moves its content, and a moved box counts toward the scroller's range,
+                so a glide in a short thread would bring a classic scrollbar for a few frames. Its
+                content stands in a clip holding the body's padding, so a glide is paint only.
+            -->
+            <div v-if="isFeed" class="chat-panel-clip">
+                <slot />
+            </div>
+            <slot v-else />
         </div>
 
         <!-- Under the scroller, so a thread's composer stays put while its replies scroll. -->
@@ -107,6 +115,19 @@
     scrollbar-width: thin;
 }
 
+/* A feed keeps its gutter, so its column's width never hangs on whether the thread overflows. */
+.chat-panel-body.is-feed {
+    padding: 0;
+    scrollbar-gutter: stable;
+}
+
+/* The body's padding, inside the clip, so the clip edge is the body's own padding edge and paint is as it was. */
+.chat-panel-clip {
+    padding: 4px 0 16px;
+    overflow-x: visible;
+    overflow-y: clip;
+}
+
 /* Clipped where the browser can, so a scroll into view never moves the body sideways. */
 @supports (overflow: clip) {
     .chat-panel-body {
@@ -137,6 +158,15 @@
         backLabel: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /**
+         * Whether the body is a feed, whose tail glides its content as a message comes: its content
+         * then stands in a clip of its own, so a glide never changes the scroll range.
+         */
+        isFeed: {
+            type: Boolean as PropType<boolean>,
+            default: false
         },
 
         /** What the X says to a screen reader and in its tooltip. */

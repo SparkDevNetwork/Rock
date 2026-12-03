@@ -42,109 +42,117 @@
              @focusin="actionBar.onFocusIn"
              @focusout="actionBar.onFocusOut">
             <!--
-                Everything the feed draws stands in one box, so the feed can watch its content grow: a
-                photo, a font or a reaction settling in rows already drawn changes no scroll and no
-                message count, and a reader at the newest message is kept there through it.
+                The feed's own clip, holding its padding: the tail moves the content inside it, and a
+                moved box counts toward its scroller's range, so in a short room a glide would
+                overflow the feed and bring a classic scrollbar for a few frames. Clipped here at the
+                scroller's own edge, a glide is paint only and the range never changes.
             -->
-            <div ref="content" class="chat-feed-content" data-testid="feed-content">
-                <!-- Older messages are asked for as this comes into view at the top; pressed, it asks too, and after a failure only a press asks again. -->
-                <LoadMoreRow v-if="isOlderShown"
-                             edge="start"
-                             name="feed-older"
-                             data-testid="feed-older"
-                             label="Load older messages"
-                             :load="loadOlderPage"
-                             :isFailed="isOlderFailed" />
-
-                <!-- What the channel is, at its very start: drawn once nothing older is left to load. -->
-                <ChannelIntro v-if="isIntroShown && facts"
-                              :facts="facts"
-                              :campuses="campuses"
-                              :notifyMode="notifyMode"
-                              :isEmpty="timeline.messages.length === 0 && pending.length === 0"
-                              :isJoinRefused="isJoinRefused" />
-
+            <div class="chat-feed-clip" data-testid="feed-clip">
                 <!--
-                    The room above the messages, so a short conversation sits at the bottom by the composer
-                    as a longer one does, while the intro keeps the top; it shrinks to nothing once the
-                    messages fill the feed, so scrolling is untouched.
+                    Everything the feed draws stands in one box, so the feed can watch its content grow: a
+                    photo, a font or a reaction settling in rows already drawn changes no scroll and no
+                    message count, and a reader at the newest message is kept there through it.
                 -->
-                <div class="chat-feed-fill" data-testid="feed-fill" aria-hidden="true"></div>
+                <div ref="content" class="chat-feed-content" data-testid="feed-content">
+                    <!-- Older messages are asked for as this comes into view at the top; pressed, it asks too, and after a failure only a press asks again. -->
+                    <LoadMoreRow v-if="isOlderShown"
+                                 edge="start"
+                                 name="feed-older"
+                                 data-testid="feed-older"
+                                 label="Load older messages"
+                                 :load="loadOlderPage"
+                                 :isFailed="isOlderFailed" />
 
-                <section v-for="section in sections" :key="section.key" class="chat-day" data-testid="day-section">
-                    <div class="chat-day-pill" :class="{ 'is-carried': section.key === carried?.key }" role="separator" data-testid="day-pill"><span>{{ section.label }}</span></div>
+                    <!-- What the channel is, at its very start: drawn once nothing older is left to load. -->
+                    <ChannelIntro v-if="isIntroShown && facts"
+                                  :facts="facts"
+                                  :campuses="campuses"
+                                  :notifyMode="notifyMode"
+                                  :isEmpty="timeline.messages.length === 0 && pending.length === 0"
+                                  :isJoinRefused="isJoinRefused" />
 
-                    <template v-for="item in section.items" :key="item.key">
-                        <div v-if="item.kind === 'divider'"
-                             :ref="setDivider"
-                             class="chat-new-divider"
-                             :class="{ 'is-read': isMarkedRead }"
-                             role="separator"
-                             data-testid="unread-divider">
-                            <span>New</span>
-                        </div>
+                    <!--
+                        The room above the messages, so a short conversation sits at the bottom by the composer
+                        as a longer one does, while the intro keeps the top; it shrinks to nothing once the
+                        messages fill the feed, so scrolling is untouched.
+                    -->
+                    <div class="chat-feed-fill" data-testid="feed-fill" aria-hidden="true"></div>
 
-                        <MessageRow v-else-if="item.kind === 'blocked'"
-                                    :message="item.messages[item.messages.length - 1]"
-                                    :blockedRun="item.messages"
-                                    :isChannel="isChannel"
-                                    :reactionHost="reactionHost"
-                                    :rowKey="item.key"
-                                    :data-row-key="item.key"
-                                    @openThread="emit('openThread', $event)"
-                                    @messageAction="emit('messageAction', $event)" />
+                    <section v-for="section in sections" :key="section.key" class="chat-day" data-testid="day-section">
+                        <div class="chat-day-pill" :class="{ 'is-carried': section.key === carried?.key }" role="separator" data-testid="day-pill"><span>{{ section.label }}</span></div>
 
-                        <MessageRow v-else-if="item.kind !== 'group'"
-                                    :message="item.message"
-                                    :isChannel="isChannel"
-                                    :isFlashing="item.message.id === flashingId"
-                                    :reactionHost="reactionHost"
-                                    :rowKey="item.key"
-                                    :data-row-key="item.key"
-                                    @messageAction="emit('messageAction', $event)" />
+                        <template v-for="item in section.items" :key="item.key">
+                            <div v-if="item.kind === 'divider'"
+                                 :ref="setDivider"
+                                 class="chat-new-divider"
+                                 :class="{ 'is-read': isMarkedRead }"
+                                 role="separator"
+                                 data-testid="unread-divider">
+                                <span>New</span>
+                            </div>
 
-                        <div v-else class="chat-grp" :class="{ 'is-own': item.isOwn }">
-                            <MessageRow v-for="row in item.rows"
-                                        :key="row.key"
-                                        :groupKey="item.key"
-                                        :message="row.message"
-                                        :pending="row.pending"
-                                        :isOwn="item.isOwn"
-                                        :isPersonLeader="isPersonLeader"
+                            <MessageRow v-else-if="item.kind === 'blocked'"
+                                        :message="item.messages[item.messages.length - 1]"
+                                        :blockedRun="item.messages"
                                         :isChannel="isChannel"
-                                        :position="row.position"
-                                        :isTypingNext="row.isTypingNext"
-                                        :isDirectMessage="isDirectMessage"
-                                        :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
-                                        :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
-                                        :isFlashing="!!row.message && row.message.id === flashingId"
-                                        :senderNames="senderNames"
-                                        :isPreviewing="isPreviewing"
-                                        :isEditing="!!row.message && row.message.id === editingId"
-                                        :editError="editError"
-                                        :isEditSaving="isEditSaving"
                                         :reactionHost="reactionHost"
-                                        :rowKey="row.key"
-                                        :data-row-key="row.key"
+                                        :rowKey="item.key"
+                                        :data-row-key="item.key"
                                         @openThread="emit('openThread', $event)"
-                                        @jump="emit('jump', $event)"
-                                        @messageAction="emit('messageAction', $event)"
-                                        @retry="emit('retry', $event)"
-                                        @discard="emit('discard', $event)" />
-                        </div>
-                    </template>
-                </section>
+                                        @messageAction="emit('messageAction', $event)" />
 
-                <!--
-                    Someone else typing, as the newest row the layout placed: inside the watched
-                    content, so a reader at the newest message follows it into view and one scrolled
-                    up is not moved. One element after the days rather than a row inside them, so it
-                    is the same row wherever it stands and can settle away once its row is gone.
-                -->
-                <TypingBubble :typing="drawnTyping"
-                              :isGroup="!isChannel && !isDirectMessage"
-                              :isInRun="laidOut.typing?.isInRun ?? false"
-                              :groupKey="laidOut.typing?.groupKey ?? 'typing'" />
+                            <MessageRow v-else-if="item.kind !== 'group'"
+                                        :message="item.message"
+                                        :isChannel="isChannel"
+                                        :isFlashing="item.message.id === flashingId"
+                                        :reactionHost="reactionHost"
+                                        :rowKey="item.key"
+                                        :data-row-key="item.key"
+                                        @messageAction="emit('messageAction', $event)" />
+
+                            <div v-else class="chat-grp" :class="{ 'is-own': item.isOwn }">
+                                <MessageRow v-for="row in item.rows"
+                                            :key="row.key"
+                                            :groupKey="item.key"
+                                            :message="row.message"
+                                            :pending="row.pending"
+                                            :isOwn="item.isOwn"
+                                            :isPersonLeader="isPersonLeader"
+                                            :isChannel="isChannel"
+                                            :position="row.position"
+                                            :isTypingNext="row.isTypingNext"
+                                            :isDirectMessage="isDirectMessage"
+                                            :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
+                                            :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
+                                            :isFlashing="!!row.message && row.message.id === flashingId"
+                                            :senderNames="senderNames"
+                                            :isPreviewing="isPreviewing"
+                                            :isEditing="!!row.message && row.message.id === editingId"
+                                            :editError="editError"
+                                            :isEditSaving="isEditSaving"
+                                            :reactionHost="reactionHost"
+                                            :rowKey="row.key"
+                                            :data-row-key="row.key"
+                                            @openThread="emit('openThread', $event)"
+                                            @jump="emit('jump', $event)"
+                                            @messageAction="emit('messageAction', $event)"
+                                            @retry="emit('retry', $event)"
+                                            @discard="emit('discard', $event)" />
+                            </div>
+                        </template>
+                    </section>
+
+                    <!--
+                        Someone else typing, as the newest row the layout placed: inside the watched
+                        content, so a reader at the newest message follows it into view and one scrolled
+                        up is not moved. One element after the days rather than a row inside them, so it
+                        is the same row wherever it stands and can settle away once its row is gone.
+                    -->
+                    <TypingBubble :typing="drawnTyping"
+                                  :isGroup="!isChannel && !isDirectMessage"
+                                  :isInRun="laidOut.typing?.isInRun ?? false"
+                                  :groupKey="laidOut.typing?.groupKey ?? 'typing'" />
+                </div>
             </div>
         </div>
 
@@ -264,14 +272,32 @@
     --chat-feed-bottom-mask: 64px;
 }
 
-/* Its content's offset parent, so where the newest end is reads from the feed's own top. */
+/*
+    Its content's offset parent, so where the newest end is reads from the feed's own top. Its
+    gutter is kept, so the column's width never hangs on whether this room overflows, at a glide
+    or when a short room first fills.
+*/
 .chat-feed {
     position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
-    padding: var(--chat-feed-top-room) 0 18px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+/*
+    The feed's padding, inside the clip, so the clip edge is the scroller's own padding edge and
+    paint is as it was. One axis clips, so the action bar still reaches past a row's sides; a clip
+    margin would be ignored with one axis, so the padding is the room instead.
+*/
+.chat-feed-clip {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    padding: var(--chat-feed-top-room) 0 18px;
+    overflow-x: visible;
+    overflow-y: clip;
 }
 
 /*

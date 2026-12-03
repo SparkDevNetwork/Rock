@@ -5,6 +5,7 @@
                :backLabel="isFromList ? `Back to ${listTitle}` : null"
                closeLabel="Close thread"
                :entranceKeys="entranceKeys"
+               isFeed
                @close="emit('close')"
                @back="emit('back')">
         <template #actions>
