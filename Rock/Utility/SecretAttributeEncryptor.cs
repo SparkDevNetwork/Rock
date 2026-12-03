@@ -81,6 +81,7 @@ namespace Rock.Utility
             EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_ACCESS_TOKEN.AsGuid(), rockContext );
             EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_REFRESH_TOKEN.AsGuid(), rockContext );
             EncryptSystemSetting( Rock.SystemKey.SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS );
+            EncryptGlobalAttribute( "GoogleApiKeyServer" );
         }
 
         /// <summary>
@@ -195,6 +196,30 @@ namespace Rock.Utility
                 }
 
                 Rock.Web.SystemSettings.SetValue( settingKey, Encryption.EncryptString( storedValue ) );
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+            }
+        }
+
+        /// <summary>
+        /// Encrypts the global attribute when it holds a plain text value. A
+        /// failure is logged and does not stop the other attributes.
+        /// </summary>
+        /// <param name="attributeKey">The global attribute key.</param>
+        private static void EncryptGlobalAttribute( string attributeKey )
+        {
+            try
+            {
+                var globalAttributes = GlobalAttributesCache.Get();
+                var storedValue = globalAttributes.GetValue( attributeKey );
+                if ( !ShouldEncrypt( storedValue, $"global attribute {attributeKey}" ) )
+                {
+                    return;
+                }
+
+                globalAttributes.SetValue( attributeKey, Encryption.EncryptString( storedValue ), true );
             }
             catch ( Exception ex )
             {
