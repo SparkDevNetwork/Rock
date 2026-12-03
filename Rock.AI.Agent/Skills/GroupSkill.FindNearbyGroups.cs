@@ -157,9 +157,9 @@ internal partial class GroupSkill
         };
 
         var filters = BuildGroupFinderFilters( campus?.Id, meetingStyle, daysOfWeek, earliestTime, latestTime );
-        var results = ExecuteGroupFinderSearch( options, filters, out var travelWarning );
+        var results = ExecuteGroupFinderSearch( options, filters, requireGroupView: true, out var travelWarning, out var isCandidateLimitReached );
 
-        return BuildFinderResult( results, travelWarning, maxResults, FindNearbyGroupsMaxResults );
+        return BuildFinderResult( results, travelWarning, maxResults, FindNearbyGroupsMaxResults, isCandidateLimitReached );
     }
 
     #endregion

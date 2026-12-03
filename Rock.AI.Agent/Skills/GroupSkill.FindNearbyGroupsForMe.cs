@@ -128,9 +128,9 @@ internal partial class GroupSkill
 
         // Campus comes from the current person's primary campus, when they have one.
         var filters = BuildGroupFinderFilters( currentPerson.PrimaryCampusId, meetingStyle, daysOfWeek, earliestTime, latestTime );
-        var results = ExecuteGroupFinderSearch( options, filters, out var travelWarning );
+        var results = ExecuteGroupFinderSearch( options, filters, requireGroupView: false, out var travelWarning, out _ );
 
-        return BuildFinderResult( results, travelWarning, maxResults, FindNearbyGroupsForMeMaxResults );
+        return BuildFinderResult( results, travelWarning, maxResults, FindNearbyGroupsForMeMaxResults, isCandidateLimitReached: false );
     }
 
     #endregion
