@@ -68,6 +68,18 @@ namespace Rock.Utility
             EncryptComponentAttribute( "Rock.Communication.Transport.RockMobilePush", "ServiceAccountJson", rockContext );
             EncryptComponentAttribute( "Rock.Communication.Transport.SMTP", "Password", rockContext );
             EncryptComponentAttribute( "Rock.Communication.Transport.MandrillSmtp", "Password", rockContext );
+            EncryptComponentAttribute( "Rock.Security.Authentication.Auth0.Auth0Authentication", "ClientSecret", rockContext );
+            EncryptComponentAttribute( "Rock.Communication.Transport.SendGridHttp", "APIKey", rockContext );
+            EncryptComponentAttribute( "Rock.Address.SmartyStreets", "AuthToken", rockContext );
+            EncryptComponentAttribute( "Rock.IpAddress.IpRegistry", "APIKey", rockContext );
+            EncryptComponentAttribute( "Rock.Storage.Provider.AzureBlobStorage", "AccountKey", rockContext );
+            EncryptComponentAttribute( "Rock.UniversalSearch.IndexComponents.Elasticsearch", "Password", rockContext );
+            EncryptQualifiedAttribute( "Rock.Model.AssetStorageProvider", "EntityTypeId", EntityTypeCache.Get( "Rock.Storage.AssetStorage.AmazonS3Component", false, rockContext )?.Id.ToString(), "AWSSecretKey", rockContext );
+            EncryptQualifiedAttribute( "Rock.Model.ServiceJob", "Class", "Rock.Jobs.IndexRockSite", "Password", rockContext );
+            EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_CLIENT_SECRET.AsGuid(), rockContext );
+            EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_ACCESS_TOKEN.AsGuid(), rockContext );
+            EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_REFRESH_TOKEN.AsGuid(), rockContext );
+            EncryptSystemSetting( Rock.SystemKey.SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS );
         }
 
         /// <summary>
@@ -105,6 +117,119 @@ namespace Rock.Utility
         }
 
         /// <summary>
+        /// Encrypts the plain text values of an entity attribute that is
+        /// limited by a qualifier, such as the attributes of one job class.
+        /// A failure is logged and does not stop the other attributes.
+        /// </summary>
+        /// <param name="entityTypeName">The full name of the entity type the attribute belongs to.</param>
+        /// <param name="qualifierColumn">The entity type qualifier column.</param>
+        /// <param name="qualifierValue">The entity type qualifier value. Nothing is done when empty.</param>
+        /// <param name="attributeKey">The attribute key.</param>
+        /// <param name="rockContext">The rock context.</param>
+        private static void EncryptQualifiedAttribute( string entityTypeName, string qualifierColumn, string qualifierValue, string attributeKey, RockContext rockContext )
+        {
+            try
+            {
+                var entityType = EntityTypeCache.Get( entityTypeName, false, rockContext );
+                if ( entityType == null || qualifierValue.IsNullOrWhiteSpace() )
+                {
+                    return;
+                }
+
+                var attributeIds = new AttributeService( rockContext )
+                    .Get( entityType.Id, qualifierColumn, qualifierValue )
+                    .Where( a => a.Key == attributeKey )
+                    .Select( a => a.Id )
+                    .ToList();
+
+                foreach ( var attributeId in attributeIds )
+                {
+                    EncryptAttributeValues( attributeId, rockContext );
+                }
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+            }
+        }
+
+        /// <summary>
+        /// Encrypts the plain text values of the attribute with the given
+        /// unique identifier. A failure is logged and does not stop the other
+        /// attributes.
+        /// </summary>
+        /// <param name="attributeGuid">The attribute unique identifier.</param>
+        /// <param name="rockContext">The rock context.</param>
+        private static void EncryptAttribute( Guid attributeGuid, RockContext rockContext )
+        {
+            try
+            {
+                var attributeId = AttributeCache.GetId( attributeGuid );
+                if ( !attributeId.HasValue )
+                {
+                    return;
+                }
+
+                EncryptAttributeValues( attributeId.Value, rockContext );
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+            }
+        }
+
+        /// <summary>
+        /// Encrypts the system setting when it holds a plain text value. A
+        /// failure is logged and does not stop the other settings.
+        /// </summary>
+        /// <param name="settingKey">The system setting key.</param>
+        private static void EncryptSystemSetting( string settingKey )
+        {
+            try
+            {
+                var storedValue = Rock.Web.SystemSettings.GetValue( settingKey );
+                if ( !ShouldEncrypt( storedValue, $"system setting {settingKey}" ) )
+                {
+                    return;
+                }
+
+                Rock.Web.SystemSettings.SetValue( settingKey, Encryption.EncryptString( storedValue ) );
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+            }
+        }
+
+        /// <summary>
+        /// Determines whether a stored value is plain text that should be
+        /// encrypted. A value that looks encrypted but does not decrypt was
+        /// most likely encrypted with a key this server lacks; it is logged and
+        /// skipped, because encrypting it again would wrap it twice and lose it.
+        /// </summary>
+        /// <param name="storedValue">The stored value.</param>
+        /// <param name="description">Names where the value is stored, for the log. Never the value itself.</param>
+        /// <returns><c>true</c> if the value should be encrypted; otherwise <c>false</c>.</returns>
+        private static bool ShouldEncrypt( string storedValue, string description )
+        {
+            if ( storedValue.IsNullOrWhiteSpace() || Encryption.DecryptString( storedValue ) != null )
+            {
+                return false;
+            }
+
+            if ( AIProviderContainer.IsRockCiphertextShape( storedValue ) )
+            {
+                var message = $"Skipped encrypting the value of {description} because it looks encrypted but could not be decrypted. Check the DataEncryptionKey and OldDataEncryptionKeys settings.";
+
+                RockLogger.LoggerFactory.CreateLogger( typeof( SecretAttributeEncryptor ).FullName ).LogWarning( message );
+                ExceptionLogService.LogException( new Exception( message ) );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Encrypts every plain text value of the attribute.
         /// </summary>
         /// <param name="attributeId">The attribute identifier.</param>
@@ -127,20 +252,8 @@ namespace Rock.Utility
 
             foreach ( var attributeValue in attributeValues )
             {
-                if ( Encryption.DecryptString( attributeValue.Value ) != null )
+                if ( !ShouldEncrypt( attributeValue.Value, $"attribute {attributeId} for entity {attributeValue.EntityId}" ) )
                 {
-                    continue;
-                }
-
-                // A value that looks encrypted but does not decrypt was most
-                // likely encrypted with a key this server lacks. Encrypting it
-                // again would wrap it twice and lose it.
-                if ( AIProviderContainer.IsRockCiphertextShape( attributeValue.Value ) )
-                {
-                    var message = $"Skipped encrypting the value of attribute {attributeId} for entity {attributeValue.EntityId} because it looks encrypted but could not be decrypted. Check the DataEncryptionKey and OldDataEncryptionKeys settings.";
-
-                    RockLogger.LoggerFactory.CreateLogger( typeof( SecretAttributeEncryptor ).FullName ).LogWarning( message );
-                    ExceptionLogService.LogException( new Exception( message ) );
                     continue;
                 }
 
