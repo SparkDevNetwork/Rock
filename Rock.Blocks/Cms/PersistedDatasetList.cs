@@ -259,7 +259,7 @@ namespace Rock.Blocks.Cms
 
                     var response = new
                     {
-                        RefreshJson = ( string.Format( "<pre>{0}</pre>", result?.WarningMessage?.TruncateHtml( maxPreviewSizeLength ) ) ),
+                        RefreshJson = result?.WarningMessage?.Truncate( maxPreviewSizeLength ),
                         RefreshMaxLengthWarning = refreshMaxLengthWarning,
                     };
 
