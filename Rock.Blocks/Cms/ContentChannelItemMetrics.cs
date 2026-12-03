@@ -728,6 +728,64 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
+        /// Builds the Viewer Details grid data for the content channel item using the date range
+        /// and filters saved in the current person's block preferences.
+        /// </summary>
+        /// <param name="contentChannelItemId">The content channel item identifier.</param>
+        /// <returns>The grid data for the viewer list.</returns>
+        private GridDataBag BuildViewerDataFromPreferences( int contentChannelItemId )
+        {
+            var preferences = GetBlockPersonPreferences();
+            var dateRange = preferences.GetValue( PersonPreferenceKey.DateRange );
+
+            var filters = new ViewerFilterValues
+            {
+                CampusGuid = preferences.GetValue( PersonPreferenceKey.FilterCampus ).AsGuidOrNull(),
+                ConnectionStatusGuid = preferences.GetValue( PersonPreferenceKey.FilterConnectionStatus ).AsGuidOrNull(),
+                Source = preferences.GetValue( PersonPreferenceKey.FilterSource )
+            };
+
+            return BuildViewerData( contentChannelItemId, dateRange, filters );
+        }
+
+        /// <summary>
+        /// Gets the person keys of the Viewer Details rows the current person may see.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the person keys found in the viewer rows.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the viewer rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetViewerGridEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var contentChannelItem = GetContentChannelItem();
+
+            if ( contentChannelItem == null )
+            {
+                errorResult = ActionNotFound( "Content channel item not found." );
+                return false;
+            }
+
+            if ( !contentChannelItem.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                errorResult = ActionBadRequest( $"Not authorized to view {ContentChannelItem.FriendlyTypeName}." );
+                return false;
+            }
+
+            var gridData = BuildViewerDataFromPreferences( contentChannelItem.Id );
+
+            allowedEntityKeys = new GridEntityKeys();
+            GridHelper.AddGridEntityKeys( allowedEntityKeys, gridData, new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.Get<Person>().Id,
+                RowKeyFieldPaths = new[] { "idKey" }
+            } );
+
+            return true;
+        }
+
+        /// <summary>
         /// Gets the grid builder that maps a viewer row to the columns shown in the Viewer Details grid.
         /// </summary>
         /// <returns>The viewer grid builder.</returns>
@@ -863,17 +921,7 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( $"Not authorized to view {ContentChannelItem.FriendlyTypeName}." );
             }
 
-            var preferences = GetBlockPersonPreferences();
-            var dateRange = preferences.GetValue( PersonPreferenceKey.DateRange );
-
-            var filters = new ViewerFilterValues
-            {
-                CampusGuid = preferences.GetValue( PersonPreferenceKey.FilterCampus ).AsGuidOrNull(),
-                ConnectionStatusGuid = preferences.GetValue( PersonPreferenceKey.FilterConnectionStatus ).AsGuidOrNull(),
-                Source = preferences.GetValue( PersonPreferenceKey.FilterSource )
-            };
-
-            return ActionOk( BuildViewerData( contentChannelItem.Id, dateRange, filters ) );
+            return ActionOk( BuildViewerDataFromPreferences( contentChannelItem.Id ) );
         }
 
         /// <summary>
@@ -890,7 +938,14 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetViewerGridEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -914,7 +969,12 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( "No communication data was provided." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            if ( !TryGetViewerGridEntityKeys( out var allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, allowedEntityKeys );
 
             if ( rockCommunication == null )
             {
