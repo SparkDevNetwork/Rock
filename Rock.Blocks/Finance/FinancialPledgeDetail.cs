@@ -657,6 +657,20 @@ namespace Rock.Blocks.Finance
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                /*
+                    12/03/2026 - MSE
+
+                    Only the edit panel calls this action, but it can be called
+                    directly with any person alias Guid. Require block edit access
+                    so a view-only user cannot list another person's groups.
+
+                    Reason: Prevent view-only users from reading other people's groups.
+                */
+                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to edit {FinancialPledge.FriendlyTypeName}." );
+                }
+
                 var groups = LoadGroups( personAliasGuid, rockContext );
                 return ActionOk( groups );
             }
