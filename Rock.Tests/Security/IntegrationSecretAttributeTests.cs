@@ -41,6 +41,7 @@ namespace Rock.Tests.Security
         [DataTestMethod]
         [DataRow( typeof( SendGridHttp ), "APIKey" )]
         [DataRow( typeof( SmartyStreets ), "AuthToken" )]
+        [DataRow( typeof( SmartyStreetsInternational ), "AuthToken" )]
         [DataRow( typeof( IpRegistry ), "APIKey" )]
         [DataRow( typeof( AmazonS3Component ), "AWSSecretKey" )]
         [DataRow( typeof( AzureBlobStorage ), "AccountKey" )]
