@@ -387,7 +387,24 @@ namespace RockWeb.Blocks.Cms
         private void RenderComponentAttributeControls( MediaAccount mediaAccount, bool setValues )
         {
             mediaAccount.LoadAttributes();
-            avcComponentAttributes.ExcludedAttributes = mediaAccount.Attributes.Values.Where( a => a.Key == "Order" || a.Key == "Active" ).ToArray();
+
+            /*
+                12/03/2026 - MSE
+
+                Only rules on the attribute itself are checked. IsAuthorized would
+                fall through to the entity type's defaults (Edit is only allowed to
+                Rock Administration), which would hide every attribute from people
+                the block already allows. Attributes left out here get no control,
+                so they are not saved and a denied attribute keeps its stored value.
+
+                Reason: Honor attribute-level View and Edit security.
+            */
+            avcComponentAttributes.ExcludedAttributes = mediaAccount.Attributes.Values
+                .Where( a => a.Key == "Order"
+                    || a.Key == "Active"
+                    || !( Authorization.AuthorizedForEntity( a, Authorization.VIEW, CurrentPerson ) ?? true )
+                    || !( Authorization.AuthorizedForEntity( a, Authorization.EDIT, CurrentPerson ) ?? true ) )
+                .ToArray();
             avcComponentAttributes.AddEditControls( mediaAccount, setValues );
         }
 
