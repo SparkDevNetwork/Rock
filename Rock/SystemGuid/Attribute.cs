@@ -61,6 +61,11 @@ namespace Rock.SystemGuid
         public const string GLOBAL_GOOGLE_RECAPTCHA_SECRET_KEY = "D36E5760-05FF-479F-AD1D-C048AE2E99E9";
 
         /// <summary>
+        /// The Google API key used for server-side requests
+        /// </summary>
+        public const string GLOBAL_GOOGLE_API_KEY_SERVER = "B2CAB2A1-BFFD-ADB4-4DEC-7D762BC2793F";
+
+        /// <summary>
         /// The Google reCaptcha secret key
         /// </summary>
         public const string GLOBAL_PUBLIC_APPLICATION_ROOT = "49AD7AD6-9BAC-4743-B1E8-B917F6271924";
