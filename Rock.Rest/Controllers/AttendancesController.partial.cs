@@ -327,6 +327,12 @@ namespace Rock.Rest.Controllers
             var rockContext = new RockContext();
             var attendanceService = new AttendanceService( rockContext );
 
+            EnsureCanScheduleOccurrence( rockContext, attendanceOccurrenceId );
+            if ( fromAttendanceOccurrenceId.HasValue )
+            {
+                EnsureCanScheduleOccurrence( rockContext, fromAttendanceOccurrenceId.Value );
+            }
+
             var attendanceOccurrenceInfo = new AttendanceOccurrenceService( rockContext ).GetSelect( attendanceOccurrenceId, s => new
             {
                 s.ScheduleId,
