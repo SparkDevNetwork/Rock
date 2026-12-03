@@ -147,7 +147,9 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
                     category = CategoryCache.Get( wt.CategoryId.Value );
                 }
 
-                if ( category == null )
+                // The list only shows forms under a category the person can open, so
+                // a form in a category they can't view would only expose that category.
+                if ( category == null || !category.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 {
                     continue;
                 }
@@ -501,7 +503,7 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             if ( categoryGuid.HasValue )
             {
                 var category = CategoryCache.Get( categoryGuid.Value );
-                if ( category != null )
+                if ( category != null && category.EntityTypeId == EntityTypeCache.GetId<WorkflowType>() )
                 {
                     canEdit = category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
                     canDelete = category.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
