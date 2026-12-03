@@ -350,7 +350,7 @@ namespace RockWeb.Blocks.WorkFlow
         {
             var breadCrumbs = new List<BreadCrumb>();
 
-            var workflowType = GetWorkflowType();
+            var workflowType = GetViewableWorkflowType();
 
             if ( workflowType != null && !WorkflowTypeDeterminedByBlockAttribute )
             {
@@ -945,6 +945,22 @@ namespace RockWeb.Blocks.WorkFlow
             }
 
             return _workflowType;
+        }
+
+        /// <summary>
+        /// Gets the workflow type when the current person may view it, for use in the page title, breadcrumb and block title.
+        /// </summary>
+        /// <returns>The workflow type, or <c>null</c> when there is none or the current person may not view it.</returns>
+        private WorkflowTypeCache GetViewableWorkflowType()
+        {
+            var workflowType = GetWorkflowType();
+
+            if ( workflowType == null || !workflowType.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return workflowType;
         }
 
         /// <summary>
@@ -2702,7 +2718,7 @@ namespace RockWeb.Blocks.WorkFlow
         {
             // If the block title is specified by a configuration setting, use it.
             var blockTitle = GetAttributeValue( AttributeKey.BlockTitleTemplate );
-            var workflowType = GetWorkflowType();
+            var workflowType = GetViewableWorkflowType();
 
             if ( !string.IsNullOrWhiteSpace( blockTitle ) )
             {
