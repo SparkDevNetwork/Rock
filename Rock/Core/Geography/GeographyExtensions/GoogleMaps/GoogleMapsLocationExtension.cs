@@ -44,7 +44,9 @@ namespace Rock.Core.Geography.GeographyExtensions.GoogleMaps
         #region Constructors
         public GoogleMapsLocationExtension()
         {
-            _apiKey = GlobalAttributesCache.Get().GetValue( "GoogleApiKeyServer" );
+            // A plain text value is still stored until start-up encrypts it.
+            var storedApiKey = GlobalAttributesCache.Get().GetValue( "GoogleApiKeyServer" );
+            _apiKey = Rock.Security.Encryption.DecryptString( storedApiKey ) ?? storedApiKey;
 
             if ( _apiKey.IsNullOrWhiteSpace() )
             {
@@ -161,12 +163,13 @@ namespace Rock.Core.Geography.GeographyExtensions.GoogleMaps
 
                 var requestJson = JsonConvert.SerializeObject( body );
 
-                var url = $"https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix?key={_apiKey}";
+                var url = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix";
                 var request = new HttpRequestMessage( HttpMethod.Post, url )
                 {
                     Content = new StringContent( requestJson, Encoding.UTF8, "application/json" )
                 };
 
+                request.Headers.Add( "X-Goog-Api-Key", _apiKey );
                 request.Headers.Add( "X-Goog-FieldMask", "*" );
 
                 var response = await httpClient.SendAsync( request );
