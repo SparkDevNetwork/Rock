@@ -345,6 +345,56 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A workflow's post under a person's name is held to the words chat allows, as the
+        /// person's own message would be, so a workflow is no way around them. A system line has
+        /// no sender and is the church's own words, so it is not held to them.
+        /// </summary>
+        [TestMethod]
+        public void AWorkflowPostUnderAPersonWithAWordChatDoesNotAllowIsRefusedAndNothingIsPosted()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Word room", g => g.IsChatChannelPublicOverride = false );
+                var member = scene.Fixture.AddPerson( "Member" );
+
+                // The room reaches the platform the ordinary way, through a save inside a request.
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var group = new GroupService( rockContext ).Queryable( "GroupType" ).Single( g => g.Guid == room );
+                    new GroupMemberService( rockContext ).Add( new GroupMember
+                    {
+                        GroupId = group.Id,
+                        GroupTypeId = group.GroupTypeId,
+                        PersonId = member,
+                        GroupRoleId = group.GroupType.DefaultGroupRoleId.Value,
+                        GroupMemberStatus = GroupMemberStatus.Active
+                    } );
+                    rockContext.SaveChanges();
+                    ChatPlatformSyncHelper.FlushAsync( rockContext ).GetAwaiter().GetResult();
+                }
+
+                Assert.IsNotNull( scene.Platform.WaitForChannel( scene.TenantId, room, r => r != null ), "the room is on the platform" );
+
+                // A word on the platform's message list, which every route refuses.
+                const body = "Reminder: this shit starts at ten";
+                var staff = scene.Fixture.AddPerson( "Staff" );
+                var post = ChatDoorHelper.SendWorkflowChannelMessage( room, staff, body, scene.Configuration );
+
+                Assert.AreEqual( "rpc.word_not_allowed", post.Code, post.Message );
+                Assert.IsFalse( string.IsNullOrWhiteSpace( post.Message ), "with the platform's sentence for the workflow log" );
+                Assert.IsFalse( post.Message.Contains( "shit" ), "the sentence never names the word" );
+                Assert.IsNull( post.MessageId );
+                Assert.AreEqual( 0, scene.Platform.WaitForMessageCount( scene.TenantId, room, n => n == 0 ), "nothing was posted" );
+
+                var line = ChatDoorHelper.SendWorkflowChannelMessage( room, null, body, scene.Configuration );
+                Assert.AreEqual( "ok", line.Code, line.Message );
+                Assert.AreEqual( "system", ( string ) scene.Platform.ReadMessage( scene.TenantId, line.MessageId.Value )["message_type"] );
+            }
+        }
+
         #endregion Workflow posts
 
         #region Person merge
