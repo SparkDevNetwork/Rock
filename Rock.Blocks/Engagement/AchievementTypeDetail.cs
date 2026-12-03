@@ -336,16 +336,16 @@ namespace Rock.Blocks.Engagement
             }
 
             box.IfValidProperty( nameof( box.Bag.AchievementFailureWorkflowType ),
-                () => entity.AchievementFailureWorkflowTypeId = box.Bag.AchievementFailureWorkflowType.GetEntityId<WorkflowType>( RockContext ) );
+                () => entity.AchievementFailureWorkflowTypeId = GetAllowedWorkflowTypeId( box.Bag.AchievementFailureWorkflowType, entity.AchievementFailureWorkflowTypeId ) );
 
             box.IfValidProperty( nameof( box.Bag.AchievementIconCssClass ),
                 () => entity.AchievementIconCssClass = box.Bag.AchievementIconCssClass );
 
             box.IfValidProperty( nameof( box.Bag.AchievementStartWorkflowType ),
-                () => entity.AchievementStartWorkflowTypeId = box.Bag.AchievementStartWorkflowType.GetEntityId<WorkflowType>( RockContext ) );
+                () => entity.AchievementStartWorkflowTypeId = GetAllowedWorkflowTypeId( box.Bag.AchievementStartWorkflowType, entity.AchievementStartWorkflowTypeId ) );
 
             box.IfValidProperty( nameof( box.Bag.AchievementSuccessWorkflowType ),
-                () => entity.AchievementSuccessWorkflowTypeId = box.Bag.AchievementSuccessWorkflowType.GetEntityId<WorkflowType>( RockContext ) );
+                () => entity.AchievementSuccessWorkflowTypeId = GetAllowedWorkflowTypeId( box.Bag.AchievementSuccessWorkflowType, entity.AchievementSuccessWorkflowTypeId ) );
 
             box.IfValidProperty( nameof( box.Bag.AllowOverAchievement ),
                 () => entity.AllowOverAchievement = box.Bag.AllowOverAchievement );
@@ -707,6 +707,13 @@ namespace Rock.Blocks.Engagement
             if ( box.Bag.ImageBinaryFile != null )
             {
                 var binaryFileId = box.Bag.ImageBinaryFile.GetEntityId<BinaryFile>( RockContext );
+
+                // Only allow the current file or a new upload by this person.
+                if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileId, entity.ImageBinaryFileId, RequestContext.CurrentPerson ) )
+                {
+                    return;
+                }
+
                 MarkOldImageAsTemporary( entity.ImageBinaryFileId, binaryFileId, binaryFileService );
                 entity.ImageBinaryFileId = binaryFileId;
                 // Ensure that the Image is not set as IsTemporary=True
@@ -726,6 +733,13 @@ namespace Rock.Blocks.Engagement
             if ( box.Bag.AlternateImageBinaryFile != null )
             {
                 var binaryFileId = box.Bag.AlternateImageBinaryFile.GetEntityId<BinaryFile>( RockContext );
+
+                // Only allow the current file or a new upload by this person.
+                if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileId, entity.AlternateImageBinaryFileId, RequestContext.CurrentPerson ) )
+                {
+                    return;
+                }
+
                 MarkOldImageAsTemporary( entity.AlternateImageBinaryFileId, binaryFileId, binaryFileService );
                 entity.AlternateImageBinaryFileId = binaryFileId;
                 // Ensure that the Image is not set as IsTemporary=True
@@ -795,7 +809,7 @@ namespace Rock.Blocks.Engagement
             var stepTypeId = box.Bag.AchievementStepType.GetEntityId<StepType>( RockContext );
             var stepStatusId = box.Bag.AchievementStepStatus.GetEntityId<StepStatus>( RockContext );
 
-            if ( box.Bag.AddStepOnSuccess && stepTypeId.HasValue && stepStatusId.HasValue )
+            if ( box.Bag.AddStepOnSuccess && IsStepPairAllowed( stepTypeId, stepStatusId, entity ) )
             {
                 entity.AchievementStepTypeId = stepTypeId;
                 entity.AchievementStepStatusId = stepStatusId;
@@ -805,6 +819,71 @@ namespace Rock.Blocks.Engagement
                 entity.AchievementStepTypeId = null;
                 entity.AchievementStepStatusId = null;
             }
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            The pickers only offer workflow types, step types and step statuses
+            that the person can view, and only statuses from the step type's
+            program. The saves repeat that check so a posted value cannot store
+            something the pickers would not offer. A value that is not changed
+            is kept, so re-saving a record never loses its stored value.
+
+            Reason: Saves must not trust posted references.
+        */
+
+        /// <summary>
+        /// Gets the workflow type identifier to store for a posted workflow type.
+        /// </summary>
+        /// <param name="postedWorkflowType">The workflow type sent by the client.</param>
+        /// <param name="currentWorkflowTypeId">The workflow type identifier currently stored.</param>
+        /// <returns>The posted identifier if it is empty, unchanged or viewable by the person; otherwise the current identifier.</returns>
+        private int? GetAllowedWorkflowTypeId( ListItemBag postedWorkflowType, int? currentWorkflowTypeId )
+        {
+            var workflowTypeId = postedWorkflowType.GetEntityId<WorkflowType>( RockContext );
+
+            if ( !workflowTypeId.HasValue || workflowTypeId == currentWorkflowTypeId )
+            {
+                return workflowTypeId;
+            }
+
+            var workflowType = WorkflowTypeCache.Get( workflowTypeId.Value );
+
+            return workflowType != null && workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson )
+                ? workflowTypeId
+                : currentWorkflowTypeId;
+        }
+
+        /// <summary>
+        /// Determines whether the posted step type and status may be stored.
+        /// </summary>
+        /// <param name="stepTypeId">The posted step type identifier.</param>
+        /// <param name="stepStatusId">The posted step status identifier.</param>
+        /// <param name="entity">The achievement type being saved.</param>
+        /// <returns><c>true</c> if both exist, the status belongs to the step type's program, and the pair is unchanged or viewable by the person.</returns>
+        private bool IsStepPairAllowed( int? stepTypeId, int? stepStatusId, AchievementType entity )
+        {
+            if ( !stepTypeId.HasValue || !stepStatusId.HasValue )
+            {
+                return false;
+            }
+
+            var stepType = new StepTypeService( RockContext ).Get( stepTypeId.Value );
+            var stepStatus = new StepStatusService( RockContext ).Get( stepStatusId.Value );
+
+            if ( stepType == null || stepStatus == null || stepStatus.StepProgramId != stepType.StepProgramId )
+            {
+                return false;
+            }
+
+            if ( stepTypeId == entity.AchievementStepTypeId && stepStatusId == entity.AchievementStepStatusId )
+            {
+                return true;
+            }
+
+            return stepType.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson )
+                && stepStatus.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson );
         }
 
         #endregion
