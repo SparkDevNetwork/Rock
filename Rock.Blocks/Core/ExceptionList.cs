@@ -322,7 +322,11 @@ namespace Rock.Blocks.Core
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            // The summary rows are grouped exception types, not records of one
+            // entity type, so every key of a typed set is dropped.
+            var allowedEntityKeys = entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() ? new GridEntityKeys() : null;
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {

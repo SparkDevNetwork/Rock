@@ -70,6 +70,7 @@
               :data="gridDataSource"
               keyField="guid"
               :entityTypeGuid="EntityType.ContentChannelItem"
+              :gridActionArgs="gridActionArgs"
               :title="`${channelName} Items`"
               :itemTerm="'Item'"
               liveUpdates
@@ -281,6 +282,13 @@
     const showTagsColumn = computed((): boolean => {
         return gridDefinition.value?.fields?.some(f => f.name === "tags") ?? false;
     });
+
+    /**
+     * The extra arguments sent with the grid actions, which identify the selected channel.
+     */
+    const gridActionArgs = computed((): Record<string, unknown> => ({
+        request: { channelGuid: selectedChannelGuid.value }
+    }));
 
     // #endregion Computed Values
 

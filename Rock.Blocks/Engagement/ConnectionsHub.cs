@@ -1636,6 +1636,37 @@ namespace Rock.Blocks.Engagement
             return completionMetricsComparison;
         }
 
+        /// <summary>
+        /// Gets the connection request and requester person keys of the grid rows
+        /// the current person may see.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys found in the grid rows.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the grid rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetGridEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var gridData = ( GetGridData()?.Content as ConnectionsHubGridDataBag )?.GridData;
+
+            if ( gridData == null )
+            {
+                errorResult = ActionBadRequest( "The grid data is not available." );
+                return false;
+            }
+
+            allowedEntityKeys = new GridEntityKeys();
+            GridHelper.AddGridEntityKeys( allowedEntityKeys, gridData, new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.Get<Rock.Model.ConnectionRequest>().Id,
+                RowKeyFieldPaths = new[] { "idKey" },
+                PersonKeyFieldPaths = new[] { "personIdKey" }
+            } );
+
+            return true;
+        }
+
         #endregion Helper Methods
 
         #region Connection Workflow Methods
@@ -7897,7 +7928,14 @@ WHERE 1 = 1" );
                     return ActionBadRequest( "No entity set data was provided." );
                 }
 
-                var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+                GridEntityKeys allowedEntityKeys = null;
+                if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                    && !TryGetGridEntityKeys( out allowedEntityKeys, out var errorResult ) )
+                {
+                    return errorResult;
+                }
+
+                var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
                 if ( rockEntitySet == null )
                 {
@@ -7930,7 +7968,12 @@ WHERE 1 = 1" );
                 return ActionBadRequest( "No communication data was provided." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            if ( !TryGetGridEntityKeys( out var allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, allowedEntityKeys );
 
             if ( rockCommunication == null )
             {

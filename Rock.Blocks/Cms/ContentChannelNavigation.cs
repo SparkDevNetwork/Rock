@@ -615,6 +615,50 @@ namespace Rock.Blocks.Cms
             return itemTags;
         }
 
+        /// <summary>
+        /// Gets the content channel item keys of the grid rows the current person
+        /// may see for the selected channel.
+        /// </summary>
+        /// <param name="request">The request the grid was last loaded with, which identifies the selected channel.</param>
+        /// <param name="allowedEntityKeys">On success, the keys of the items listed in the grid.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the grid rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetChannelItemEntityKeys( ContentChannelNavigationGetGridDataRequestBag request, out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            if ( request == null || !request.ChannelGuid.HasValue )
+            {
+                errorResult = ActionBadRequest( "A channel must be selected." );
+                return false;
+            }
+
+            var channel = new ContentChannelService( RockContext ).Queryable()
+                .Include( c => c.ContentChannelType )
+                .FirstOrDefault( c => c.Guid == request.ChannelGuid.Value );
+
+            if ( channel == null )
+            {
+                errorResult = ActionNotFound( "The selected content channel was not found." );
+                return false;
+            }
+
+            if ( !channel.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                errorResult = ActionUnauthorized( "You are not authorized to view this content channel." );
+                return false;
+            }
+
+            // The grid key is the guid text column, so the keys are the item Guid strings.
+            var items = GetFilteredItems( channel, GetGridAttributes( channel ), out _, out _ );
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<ContentChannelItem>().Id, items.Select( i => i.Guid.ToString() ) );
+
+            return true;
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -805,16 +849,24 @@ namespace Rock.Blocks.Cms
         /// Creates an entity set for the subset of selected rows in the grid.
         /// </summary>
         /// <param name="entitySet">The entity set data from the grid.</param>
+        /// <param name="request">The request the grid was last loaded with, which identifies the selected channel.</param>
         /// <returns>An action result that contains the identifier of the entity set.</returns>
         [BlockAction]
-        public BlockActionResult CreateGridEntitySet( GridEntitySetBag entitySet )
+        public BlockActionResult CreateGridEntitySet( GridEntitySetBag entitySet, ContentChannelNavigationGetGridDataRequestBag request = null )
         {
             if ( entitySet == null )
             {
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetChannelItemEntityKeys( request, out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
