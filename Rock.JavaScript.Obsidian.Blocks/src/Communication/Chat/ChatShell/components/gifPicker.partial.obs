@@ -89,6 +89,12 @@
                             text="Try another word, like Thanks or Amen."
                             data-testid="gif-empty" />
 
+                <EmptyState v-else-if="view === 'refused'"
+                            icon="search"
+                            :title="refusedTitle"
+                            text="Try different words."
+                            data-testid="gif-refused" />
+
                 <!--
                     A busy search says KLIPY's own sentence; any other failure, a search's or the
                     topics', says why in general, and Try again asks the same again.
@@ -278,7 +284,7 @@
     import Skeleton from "../ui/skeleton.partial.obs";
     import { isHoverless } from "../ui/viewport.partial";
     import { usePagingTrigger } from "../composables/usePagingTrigger.partial";
-    import { createGifSearch, GifCover, gifHeight, Gifs, masonry, MasonryTile, nextInMasonry } from "../composables/useGifs.partial";
+    import { createGifSearch, GifCover, gifHeight, Gifs, GifSearchStatus, masonry, MasonryTile, nextInMasonry } from "../composables/useGifs.partial";
     import { GifResult } from "../types.partial";
 
     const props = defineProps({
@@ -316,6 +322,13 @@
 
     /** What a failed search says, drawn and heard alike. */
     const failedTitle = "GIFs can't load right now";
+
+    /**
+     * What a search refused for a word chat does not allow in GIFs says, drawn and heard alike. It
+     * reads as nothing found does, never naming the word, and asks for other words rather than a
+     * Try again, since the same words are refused again.
+     */
+    const refusedTitle = "No GIFs for that search";
 
     /** The shapes the loading tiles take, two columns of GIF-like sizes, so the wait looks like what comes. */
     const loadingColumns = [["16 / 9", "1 / 1", "4 / 3"], ["3 / 4", "16 / 10", "1 / 1"]];
@@ -385,7 +398,7 @@
     const topicColumns = computed((): MasonryTile<GifCover>[][] => masonry(topics.value ?? [], cover => cover.width > 0 ? Math.min(1.1, Math.max(0.6, cover.height / cover.width)) : 0.6));
 
     /** What the body shows: the topics before anything is typed, else where the search stands. */
-    const view = computed((): "topics" | "loading" | "results" | "empty" | "error" | "busy" => {
+    const view = computed((): "topics" | Exclude<GifSearchStatus, "idle"> => {
         if (search.status !== "idle") {
             return search.status;
         }
@@ -410,6 +423,8 @@
                 return `${search.items.length} ${search.items.length === 1 ? "GIF" : "GIFs"}`;
             case "empty":
                 return "No GIFs found";
+            case "refused":
+                return refusedTitle;
             case "busy":
                 return search.busyText ?? "";
             case "error":

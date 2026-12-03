@@ -42,7 +42,14 @@ const busySentence = "GIF search is busy. Try again in a moment.";
 
 /** The refusals the search acts on itself. */
 const gifsOffCode = "rpc.gifs_off";
-const busyCode = "rpc.gif_search_busy";
+const wordNotAllowedCode = "rpc.word_not_allowed";
+
+/**
+ * The refusals that say to wait and search again: KLIPY's own limit, and the platform's limit on
+ * how many searches a person makes in a minute, which also keeps the GIF word list from being
+ * probed. Both are busy to the person, whose own typing is what asked.
+ */
+const busyCodes = new Set(["rpc.gif_search_busy", "rpc.rate_limited"]);
 
 /** One page of a search: GIFs in KLIPY's order and whether more follow, or the refusal. */
 export type GifSearchAnswer =
@@ -178,8 +185,11 @@ export function createGifs(dependencies: GifDependencies): Gifs {
     };
 }
 
-/** Where a picker's search stands: the topics, waiting, GIFs, none, a failure or busy. */
-export type GifSearchStatus = "idle" | "loading" | "results" | "empty" | "error" | "busy";
+/**
+ * Where a picker's search stands: the topics, waiting, GIFs, none, refused for a word chat does
+ * not allow in GIFs, a failure or busy.
+ */
+export type GifSearchStatus = "idle" | "loading" | "results" | "empty" | "refused" | "error" | "busy";
 
 /** A picker's search, read reactively. */
 export type GifSearch = {
@@ -259,9 +269,16 @@ export function createGifSearch(gifs: Gifs): GifSearch {
                 return;
             }
 
-            if (answer.error.code === busyCode) {
+            if (busyCodes.has(answer.error.code)) {
                 state.status = "busy";
                 state.busyText = answer.error.text ?? busySentence;
+                return;
+            }
+
+            // The same words meet the same list again, so the picker asks for other words rather
+            // than offering a Try again.
+            if (answer.error.code === wordNotAllowedCode) {
+                state.status = "refused";
                 return;
             }
 
