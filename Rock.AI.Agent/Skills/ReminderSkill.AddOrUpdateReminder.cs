@@ -66,7 +66,7 @@ internal sealed partial class ReminderSkill
                 helper.AddError( $"{nameof( entityIdKey )} can only be specified when adding a reminder." );
             }
 
-            if ( reminder.PersonAlias.PersonId != AgentRequestContext.CurrentPerson?.Id )
+            if ( reminder != null && reminder.PersonAlias.PersonId != AgentRequestContext.CurrentPerson?.Id )
             {
                 helper.AddError( "You can only update reminders that are assigned to you." );
             }
@@ -181,6 +181,11 @@ internal sealed partial class ReminderSkill
     /// <returns>An instance of <see cref="IEntity"/> or <c>null</c>.</returns>
     private IEntity GetReminderEntity( AgentToolHelper helper, ReminderType reminderType, string entityIdKey, RockContext rockContext )
     {
+        if ( reminderType == null )
+        {
+            return null;
+        }
+
         var targetEntityType = EntityTypeCache.Get( reminderType.EntityTypeId, rockContext );
         var personAliasEntityType = EntityTypeCache.Get<PersonAlias>( true, rockContext );
 
