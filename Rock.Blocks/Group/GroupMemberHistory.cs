@@ -25,6 +25,7 @@ using Rock;
 using Rock.Attribute;
 using Rock.Model;
 using Rock.Obsidian.UI;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Group.GroupHistory;
@@ -109,9 +110,10 @@ namespace Rock.Blocks.Group
             var groupMember = GetGroupMember();
             var group = GetGroup( groupMember );
 
-            // Without a group whose group type keeps history, the block
-            // renders nothing.
-            if ( group == null || !IsGroupHistoryEnabled( group ) )
+            // Without a group whose group type keeps history and that the
+            // current person may view, the block renders nothing. When a
+            // member is given, this is the member's own group.
+            if ( !CanViewGroup( group ) || !IsGroupHistoryEnabled( group ) )
             {
                 return box;
             }
@@ -199,6 +201,26 @@ namespace Rock.Blocks.Group
         private bool IsGroupHistoryEnabled( Rock.Model.Group group )
         {
             return GroupTypeCache.Get( group.GroupTypeId )?.EnableGroupHistory == true;
+        }
+
+        /// <summary>
+        /// Determines whether the current person may view the group's history.
+        /// </summary>
+        /// <param name="group">The group to check.</param>
+        /// <returns><c>true</c> if the group exists and the current person may view it; otherwise, <c>false</c>.</returns>
+        private bool CanViewGroup( Rock.Model.Group group )
+        {
+            /*
+                12/03/2026 - MSE
+
+                Every entry point (the GroupId and GroupMemberId page parameters
+                and the grid actions that read the GroupId page parameter) can
+                name any group, so each one checks VIEW on the group before
+                returning its members or member history.
+
+                Reason: Group history shows the group's members, so it requires VIEW on the group.
+            */
+            return group != null && group.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -556,6 +578,11 @@ namespace Rock.Blocks.Group
                 return ActionBadRequest( "Group not found." );
             }
 
+            if ( !CanViewGroup( group ) )
+            {
+                return ActionForbidden( "You are not authorized to view this group." );
+            }
+
             if ( !IsGroupHistoryEnabled( group ) )
             {
                 return ActionBadRequest( "Group history is not available for this group." );
@@ -591,6 +618,11 @@ namespace Rock.Blocks.Group
             if ( group == null )
             {
                 return ActionBadRequest( "Group not found." );
+            }
+
+            if ( !CanViewGroup( group ) )
+            {
+                return ActionForbidden( "You are not authorized to view this group." );
             }
 
             if ( !IsGroupHistoryEnabled( group ) )
