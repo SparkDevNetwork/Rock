@@ -560,6 +560,45 @@ describe("a tray's GIF", () => {
     });
 });
 
+// A tray's notice speaks of the box's last act, so it ends at the box's next: a send from the
+// place, whether or not the tray had media to give it, or the box ending it as its text changes or
+// it leaves the place.
+describe("a tray's notice", () => {
+    test("ends at a send with no media, which takes nothing", () => {
+        const attachments = createAttachments(harness().dependencies);
+        const tray = attachments.trayFor(channel, channel);
+        tray.stageGif(result("thanks"));
+        tray.removeGif("GIFs were turned off, so the GIF was taken out.");
+
+        expect(attachments.take(channel)).toBeNull();
+        expect(tray.notice).toBeNull();
+    });
+
+    test("ends at a send whose files are still going, which takes nothing and keeps them", async () => {
+        const h = harness();
+        const attachments = createAttachments(h.dependencies);
+        const tray = attachments.trayFor(channel, channel);
+        tray.add(Array.from({ length: 11 }, (_, index) => picked(`f${index}.pdf`, "application/pdf")));
+        await settle();
+        expect(tray.notice).toBe("A message can carry up to 10 files.");
+
+        expect(attachments.take(channel)).toBeNull();
+        expect(tray.notice).toBeNull();
+        expect(tray.files).toHaveLength(10);
+    });
+
+    test("ends when its box ends it", () => {
+        const attachments = createAttachments(harness().dependencies);
+        const tray = attachments.trayFor(channel, channel);
+        tray.stageGif(result("thanks"));
+        tray.removeGif("GIFs were turned off, so the GIF was taken out.");
+
+        tray.endNotice();
+
+        expect(tray.notice).toBeNull();
+    });
+});
+
 describe("download links", () => {
     test("links asked for together are signed in one call to the platform's signing function, which picks their length, and read as full addresses", async () => {
         const h = harness();

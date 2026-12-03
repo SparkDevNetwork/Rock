@@ -20,7 +20,7 @@
 // thread are each given who else is typing there, for their typing bubbles. A box handing back the
 // text it already holds is not the person typing. The drawer's reply composer is filled by the
 // block, so its reply's send, its key and the strip of its failed replies are worked out here.
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useComposers } from "../../../../../src/Communication/Chat/ChatShell/composables/useComposers.partial";
 import { quoteKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import type { Typing } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresence.partial";
@@ -42,7 +42,16 @@ function build() {
         [group]: { typists: [{ alias: "anna", person: null }], names: "Anna", sentence: "Anna is typing…" },
         [quoteKey(otherRoom, 40)]: { typists: [{ alias: "sam", person: null }], names: "Sam", sentence: "Sam is typing…" }
     };
+    // each place's tray, as the shell keeps one per place for the page
+    const trays: Record<string, { notice: string | null, endNotice: () => void }> = {};
+    const trayAt = (channelId: string, rootId?: number): { notice: string | null, endNotice: () => void } => {
+        const place = quoteKey(channelId, rootId);
+        const tray = trays[place] ?? (trays[place] = { notice: null, endNotice: () => tray.notice = null });
+        return tray;
+    };
     const shell = ref({
+        state: { limits: { attachment_max_files: 10, attachment_max_bytes: 1000, attachment_types: ["application/pdf"] }, isComposerOpen: true },
+        trayOf: trayAt,
         drafts: {
             of: (place: string) => ({ text: drafts[place] ?? "", mentions: [], isAlsoSent: false }),
             write: (place: string, text: string) => {
@@ -73,7 +82,7 @@ function build() {
         conversationQuoteKey: computed(() => activeChannelId.value ? quoteKey(activeChannelId.value) : null),
         threadQuoteKey: computed(() => quoteKey(drawnThread.value.channelId, drawnThread.value.rootId))
     });
-    return { composers, drafts, typed, pending, sent, sender };
+    return { composers, drafts, typed, pending, sent, sender, trayAt, activeChannelId, drawnThread };
 }
 
 test("a change in the conversation's box is kept as its draft and told as typing in the open conversation", () => {
@@ -101,6 +110,67 @@ test("a box handing back the text its draft already holds, as a send that keeps 
     h.composers.onDraftText(quoteKey(group), "Kept");
 
     expect(h.typed).toEqual([]);
+});
+
+// A tray's notice speaks of the box's last act, so the box ends it as the person changes its text
+// and as it stops drawing that tray, at a room switch or a thread closed or changed.
+describe("a tray's notice", () => {
+    test("ends when the person changes its box's text, in the conversation or the drawer", () => {
+        const h = build();
+        h.trayAt(group).notice = "That GIF expired. Pick it again to send it.";
+        h.trayAt(otherRoom, 40).notice = "GIFs were turned off, so the GIF was taken out.";
+
+        h.composers.onDraftText(quoteKey(group), "Hi");
+        h.composers.onDraftText(quoteKey(otherRoom, 40), "On it");
+
+        expect(h.trayAt(group).notice).toBeNull();
+        expect(h.trayAt(otherRoom, 40).notice).toBeNull();
+    });
+
+    test("stays when the box hands back the text its draft already holds", () => {
+        const h = build();
+        h.drafts[group] = "Kept";
+        h.trayAt(group).notice = "That GIF expired. Pick it again to send it.";
+
+        h.composers.onDraftText(quoteKey(group), "Kept");
+
+        expect(h.trayAt(group).notice).toBe("That GIF expired. Pick it again to send it.");
+    });
+
+    test("ends when the conversation's box leaves its room, so coming back finds none", async () => {
+        const h = build();
+        expect(h.composers.conversationTray.value).toBe(h.trayAt(group));
+        h.trayAt(group).notice = "That GIF expired. Pick it again to send it.";
+
+        h.activeChannelId.value = otherRoom;
+        await nextTick();
+        h.activeChannelId.value = group;
+        await nextTick();
+
+        expect(h.trayAt(group).notice).toBeNull();
+    });
+
+    test("ends when the drawer's box leaves its thread", async () => {
+        const h = build();
+        expect(h.composers.threadTray.value).toBe(h.trayAt(otherRoom, 40));
+        h.trayAt(otherRoom, 40).notice = "That GIF expired. Pick it again to send it.";
+
+        h.drawnThread.value = { channelId: otherRoom, rootId: 41, root: { id: 41 } } as OpenThreadState;
+        await nextTick();
+
+        expect(h.trayAt(otherRoom, 40).notice).toBeNull();
+    });
+
+    test("stays while its box still draws it", async () => {
+        const h = build();
+        expect(h.composers.conversationTray.value).toBe(h.trayAt(group));
+        h.trayAt(group).notice = "That GIF expired. Pick it again to send it.";
+
+        h.drawnThread.value = { channelId: otherRoom, rootId: 41, root: { id: 41 } } as OpenThreadState;
+        await nextTick();
+
+        expect(h.trayAt(group).notice).toBe("That GIF expired. Pick it again to send it.");
+    });
 });
 
 test("the conversation and the open thread are each given who else is typing in their place", () => {
