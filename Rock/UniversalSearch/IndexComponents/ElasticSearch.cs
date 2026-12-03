@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 
 using Elasticsearch.Net;
 
@@ -103,6 +104,12 @@ namespace Rock.UniversalSearch.IndexComponents
             public const string CertificateFingerprint = "CertificateFingerprint";
             public const string IncludeExplain = "IncludeExplain";
         }
+
+        /// <summary>
+        /// The characters that have a meaning in Elasticsearch query_string syntax
+        /// and must be escaped with a backslash to match literally.
+        /// </summary>
+        private const string QueryStringReservedCharacters = "\\+-=&|!(){}[]^\"~*?:/";
 
         /// <summary>
         /// Keep the created client around so we don't have to keep recreating it.
@@ -598,6 +605,17 @@ namespace Rock.UniversalSearch.IndexComponents
             }
 
             var searchFields = GetSearchFields( query, indexModelTypes, entityTypeList );
+
+            // Escape after picking the search fields so a typed date or number
+            // still selects the date and number fields. A typed quote would stay
+            // part of the term and match nothing, so drop it.
+            query = EscapeQueryString( query.Replace( "\"", " " ) ).Trim();
+
+            if ( query.IsNullOrWhiteSpace() )
+            {
+                return documents;
+            }
+
             var emailSearchField = searchFields.FindBySearchFieldByName( nameof( PersonIndex.Email ) );
             var phoneNumbersSearchField = searchFields.FindBySearchFieldByName( nameof( PersonIndex.PhoneNumbers ) );
             var firstNameSearchField = searchFields.FindBySearchFieldByName( nameof( PersonIndex.FirstName ) );
@@ -973,6 +991,56 @@ namespace Rock.UniversalSearch.IndexComponents
                 // ignore if the result if an exception resulted (most likely cause is getting a result from a non-rock index)
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Escapes text so Elasticsearch query_string syntax treats it as literal search text.
+        /// </summary>
+        /// <param name="text">The text to escape.</param>
+        /// <returns>The escaped text, or an empty string when <paramref name="text"/> is <c>null</c>.</returns>
+        private static string EscapeQueryString( string text )
+        {
+            if ( text == null )
+            {
+                return string.Empty;
+            }
+
+            var escapedText = new StringBuilder( text.Length * 2 );
+
+            foreach ( var character in text )
+            {
+                // The query_string syntax has no escape for these two.
+                if ( character == '<' || character == '>' )
+                {
+                    continue;
+                }
+
+                // Terms are split on spaces, so other whitespace must not join them.
+                if ( char.IsWhiteSpace( character ) )
+                {
+                    escapedText.Append( ' ' );
+                    continue;
+                }
+
+                if ( QueryStringReservedCharacters.IndexOf( character ) >= 0 )
+                {
+                    escapedText.Append( '\\' );
+                }
+
+                escapedText.Append( character );
+            }
+
+            var terms = escapedText.ToString().Split( ' ' );
+
+            for ( var i = 0; i < terms.Length; i++ )
+            {
+                if ( terms[i] == "AND" || terms[i] == "OR" || terms[i] == "NOT" )
+                {
+                    terms[i] = "\\" + terms[i];
+                }
+            }
+
+            return string.Join( " ", terms );
         }
 
         /// <summary>

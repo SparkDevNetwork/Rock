@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
 
 using Elasticsearch.Net;
@@ -88,6 +89,12 @@ namespace Rock.Cms.ContentCollection.IndexComponents
         /// <c>true</c> if debugging and what an Explain field are included in the search results.
         /// </summary>
         private bool _includeExplain;
+
+        /// <summary>
+        /// The characters that have a meaning in Elasticsearch query_string syntax
+        /// and must be escaped with a backslash to match literally.
+        /// </summary>
+        private const string QueryStringReservedCharacters = "\\+-=&|!(){}[]^\"~*?:/";
 
         #endregion
 
@@ -345,6 +352,11 @@ namespace Rock.Cms.ContentCollection.IndexComponents
 
                     var searchString = GetSearchString( searchTerm.Text, searchTerm.IsPhrase, searchTerm.IsWildcard );
 
+                    if ( searchString == null )
+                    {
+                        continue;
+                    }
+
                     // Main WildCard Query, search all indexable fields.
                     var qry = new QueryStringQuery
                     {
@@ -371,13 +383,17 @@ namespace Rock.Cms.ContentCollection.IndexComponents
                         continue;
                     }
 
-                    // Break each search term into a separate query terms.
-                    var searchString = GetSearchString( searchField.Value, searchField.IsPhrase, searchField.IsWildcard );
+                    var fieldQueryText = EscapeQueryString( searchField.Value );
+
+                    if ( fieldQueryText.IsNullOrWhiteSpace() )
+                    {
+                        continue;
+                    }
 
                     // Add field filter
                     var qry = new QueryStringQuery
                     {
-                        Query = searchField.Value,
+                        Query = fieldQueryText,
                         MinimumShouldMatch = "100%",
                         Rewrite = MultiTermQueryRewrite.ScoringBoolean,
                         Fields = new Nest.Field( searchField.Name, searchField.Boost )
@@ -436,14 +452,20 @@ namespace Rock.Cms.ContentCollection.IndexComponents
         /// <param name="needle">The needle text to search for.</param>
         /// <param name="isPhrase">if set to <c>true</c> the <paramref name="needle"/> is considered a whole phrase and will not be broken up by words.</param>
         /// <param name="isWildcard">if set to <c>true</c> the <paramref name="needle"/> is considered wildcard and will match words or phrases that begin with this value.</param>
-        /// <returns>A string that is properly formatted for using in the query.</returns>
+        /// <returns>A string that is properly formatted for using in the query, or <c>null</c> if <paramref name="needle"/> has nothing to search for.</returns>
         private static string GetSearchString( string needle, bool isPhrase, bool isWildcard )
         {
-            // Break each search term into a separate query terms.
-            var queryTerms = needle.Split( ' ' )
+            // Break each search term into a separate query terms. A typed quote
+            // would stay part of the term and match nothing, so drop it.
+            var queryTerms = EscapeQueryString( needle?.Replace( "\"", " " ) ).Split( ' ' )
                 .Select( p => p.Trim() )
                 .Where( a => a.IsNotNullOrWhiteSpace() )
                 .ToList();
+
+            if ( queryTerms.Count == 0 )
+            {
+                return null;
+            }
 
             if ( isPhrase )
             {
@@ -459,6 +481,56 @@ namespace Rock.Cms.ContentCollection.IndexComponents
                     ? $"+{queryTerms.JoinStrings( "* +" )}*"
                     : $"+{queryTerms.JoinStrings( " +" )}";
             }
+        }
+
+        /// <summary>
+        /// Escapes text so Elasticsearch query_string syntax treats it as literal search text.
+        /// </summary>
+        /// <param name="text">The text to escape.</param>
+        /// <returns>The escaped text, or an empty string when <paramref name="text"/> is <c>null</c>.</returns>
+        private static string EscapeQueryString( string text )
+        {
+            if ( text == null )
+            {
+                return string.Empty;
+            }
+
+            var escapedText = new StringBuilder( text.Length * 2 );
+
+            foreach ( var character in text )
+            {
+                // The query_string syntax has no escape for these two.
+                if ( character == '<' || character == '>' )
+                {
+                    continue;
+                }
+
+                // Terms are split on spaces, so other whitespace must not join them.
+                if ( char.IsWhiteSpace( character ) )
+                {
+                    escapedText.Append( ' ' );
+                    continue;
+                }
+
+                if ( QueryStringReservedCharacters.IndexOf( character ) >= 0 )
+                {
+                    escapedText.Append( '\\' );
+                }
+
+                escapedText.Append( character );
+            }
+
+            var terms = escapedText.ToString().Split( ' ' );
+
+            for ( var i = 0; i < terms.Length; i++ )
+            {
+                if ( terms[i] == "AND" || terms[i] == "OR" || terms[i] == "NOT" )
+                {
+                    terms[i] = "\\" + terms[i];
+                }
+            }
+
+            return string.Join( " ", terms );
         }
 
         #endregion
