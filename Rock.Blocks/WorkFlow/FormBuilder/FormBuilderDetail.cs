@@ -714,7 +714,7 @@ namespace Rock.Blocks.Workflow.FormBuilder
                 // Default section type is the "No Style" value.
                 DefaultSectionType = "85CA07EE-6888-43FD-B8BF-24E4DD35C725".AsGuid(),
 
-                LinkToFormOptions = workflowTypeId.HasValue ? GetLinkToFormOptions( rockContext, WorkflowTypeCache.Get( workflowTypeId.Value )?.Slug ) : null,
+                LinkToFormOptions = GetEditableFormLinkToFormOptions( rockContext, workflowTypeId ),
 
                 ConnectionTypeOptions = new ConnectionTypeService( rockContext ).Queryable()
                     .Where( ct => ct.IsActive )
@@ -729,6 +729,29 @@ namespace Rock.Blocks.Workflow.FormBuilder
                     } )
                     .ToList()
             };
+        }
+
+        /// <summary>
+        /// Gets the link to form options for the form when the current person may edit it.
+        /// </summary>
+        /// <param name="rockContext">The database context to use for data lookups.</param>
+        /// <param name="workflowTypeId">The identifier of the form's workflow type.</param>
+        /// <returns>The link to form options, or <c>null</c> when there is no form or the current person may not edit it.</returns>
+        private List<FormBuilderDetailLinkToFormBag> GetEditableFormLinkToFormOptions( RockContext rockContext, int? workflowTypeId )
+        {
+            if ( !workflowTypeId.HasValue )
+            {
+                return null;
+            }
+
+            var workflowType = new WorkflowTypeService( rockContext ).Get( workflowTypeId.Value );
+
+            if ( workflowType == null || !workflowType.IsFormBuilder || !CanEditWorkflowType( workflowType ) )
+            {
+                return null;
+            }
+
+            return GetLinkToFormOptions( rockContext, workflowType.Slug );
         }
 
         /// <summary>
