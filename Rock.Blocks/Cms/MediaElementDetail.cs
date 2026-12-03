@@ -576,8 +576,7 @@ namespace Rock.Blocks.Cms
         public BlockActionResult GetPlayCount( int duration )
         {
             var rockContext = new RockContext();
-            var mediaElementId = PageParameter( PageParameterKey.MediaElementId ).AsInteger();
-            var mediaElement = new MediaElementService( rockContext ).Get( mediaElementId );
+            var mediaElement = new MediaElementService( rockContext ).Get( PageParameter( PageParameterKey.MediaElementId ), !PageCache.Layout.Site.DisablePredictableIds );
 
             if ( mediaElement == null )
             {
