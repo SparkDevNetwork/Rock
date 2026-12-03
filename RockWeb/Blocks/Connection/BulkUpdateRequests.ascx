@@ -11,9 +11,9 @@
 
             <div class="panel-body">
 
-                <asp:Panel ID="pnlEntry" runat="server">
+                <Rock:NotificationBox ID="nbBulkUpdateNotification" runat="server" Visible="false"></Rock:NotificationBox>
 
-                    <Rock:NotificationBox ID="nbBulkUpdateNotification" runat="server" Visible="false"></Rock:NotificationBox>
+                <asp:Panel ID="pnlEntry" runat="server">
 
                     <asp:ValidationSummary ID="ValidationSummary" runat="server" HeaderText="Please correct the following:" CssClass="alert alert-validation" />
 
