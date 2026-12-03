@@ -152,7 +152,7 @@ namespace Rock.Blocks.Workflow
                 CanView = GetCanView(),
                 IsWorkflowIdColumnVisible = workflowType?.WorkflowIdPrefix.IsNotNullOrWhiteSpace() == true,
                 IsGridVisible = GetCanView() && workflowType != null,
-                ItemTerm = workflowType?.WorkTerm,
+                ItemTerm = workflowType != null && IsWorkflowTypeVisible( workflowType ) ? workflowType.WorkTerm : null,
                 WorkflowTypeIdKey = workflowType?.IdKey,
             };
 
@@ -174,6 +174,21 @@ namespace Rock.Blocks.Workflow
             var workflowType = GetWorkflowType();
             return workflowType != null && ( GetIsAddDeleteEnabled()
                 || ( workflowType.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) && workflowType.IsAuthorized( Rock.Security.Authorization.VIEW_LIST, GetCurrentPerson() ) ) );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may see the workflow type's name and work term.
+        /// </summary>
+        /// <param name="workflowType">The workflow type.</param>
+        /// <returns><c>true</c> if the person can edit the block or can view or edit the workflow type; otherwise <c>false</c>.</returns>
+        private bool IsWorkflowTypeVisible( WorkflowTypeCache workflowType )
+        {
+            // Breadcrumbs are built on a block instance that has no RequestContext.
+            var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+
+            return BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                || workflowType.IsAuthorized( Authorization.EDIT, currentPerson )
+                || workflowType.IsAuthorized( Authorization.VIEW, currentPerson );
         }
 
         /// <summary>
@@ -294,7 +309,7 @@ namespace Rock.Blocks.Workflow
             var availableAttributes = new List<AttributeCache>();
             var workflowType = GetWorkflowType();
 
-            if ( workflowType != null )
+            if ( workflowType != null && GetCanView() )
             {
                 int entityTypeId = new Rock.Model.Workflow().TypeId;
                 string workflowQualifier = workflowType.Id.ToString();
@@ -360,7 +375,7 @@ namespace Rock.Blocks.Workflow
 
             var breadCrumbs = new List<IBreadCrumb>();
 
-            if ( workflowType != null )
+            if ( workflowType != null && IsWorkflowTypeVisible( workflowType ) )
             {
                 var pageParameters = new Dictionary<string, string>();
 

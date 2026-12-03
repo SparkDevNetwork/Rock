@@ -1788,7 +1788,10 @@ namespace Rock.Blocks.Workflow
 
             var workflowType = LoadWorkflowTypeCache();
 
-            if ( workflowType != null )
+            // Breadcrumbs are built on a block instance that has no RequestContext.
+            var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+
+            if ( workflowType != null && workflowType.IsAuthorized( Authorization.VIEW, currentPerson ) )
             {
                 result.BreadCrumbs.Add( new BreadCrumbLink( workflowType.Name, pageReference ) );
             }
