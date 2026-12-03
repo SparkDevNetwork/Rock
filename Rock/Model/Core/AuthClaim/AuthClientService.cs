@@ -19,13 +19,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using Newtonsoft.Json;
 
 using Rock.Attribute;
+using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
@@ -38,6 +38,10 @@ namespace Rock.Model
     public partial class AuthClientService
     {
         private const string ScopeCookiePrefix = ".ROCK-OidcScopeApproval-";
+
+        private static readonly int MaxCachedMetadataClients = 1000;
+
+        private static readonly int MetadataCacheMinutes = 60;
 
         /// <summary>
         /// The OAuth scopes that are allowed for dynamically registered clients.
@@ -185,36 +189,14 @@ namespace Rock.Model
             // AuthClient on the fly.
             if ( clientId != null && clientId.StartsWith( "https://" ) )
             {
-                var cache = GetMetadataCache();
-
-                if ( cache.TryGetValue( clientId, out AuthClient authClient ) )
+                if ( TryGetCachedMetadataClient( clientId, out var cachedClient ) )
                 {
-                    return authClient;
+                    return cachedClient;
                 }
 
-                using ( var httpClient = new HttpClient() )
-                {
-                    var response = await httpClient.GetAsync( clientId );
+                var json = await RemoteMetadataDownloader.TryDownloadJsonAsync( clientId );
 
-                    if ( !response.IsSuccessStatusCode )
-                    {
-                        return null;
-                    }
-
-                    var json = await response.Content.ReadAsStringAsync();
-                    var payload = json.FromJsonOrNull<ClientMetadata>();
-
-                    if ( payload == null )
-                    {
-                        return null;
-                    }
-
-                    authClient = GetAuthClientFromMetadata( payload, clientId );
-
-                    cache.AddOrReplace( clientId, authClient );
-
-                    return authClient;
-                }
+                return GetAndCacheMetadataClient( json, clientId );
             }
 
             return await Queryable().AsNoTracking().FirstOrDefaultAsync( ac => ac.ClientId == clientId && ac.IsActive );
@@ -232,36 +214,14 @@ namespace Rock.Model
             // AuthClient on the fly.
             if ( clientId != null && clientId.StartsWith( "https://" ) )
             {
-                var cache = GetMetadataCache();
-
-                if ( cache.TryGetValue( clientId, out AuthClient authClient ) )
+                if ( TryGetCachedMetadataClient( clientId, out var cachedClient ) )
                 {
-                    return authClient;
+                    return cachedClient;
                 }
 
-                using ( var httpClient = new HttpClient() )
-                {
-                    var response = httpClient.GetAsync( clientId ).GetAwaiter().GetResult();
+                RemoteMetadataDownloader.TryDownloadJson( clientId, out var json );
 
-                    if ( !response.IsSuccessStatusCode )
-                    {
-                        return null;
-                    }
-
-                    var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                    var payload = json.FromJsonOrNull<ClientMetadata>();
-
-                    if ( payload == null )
-                    {
-                        return null;
-                    }
-
-                    authClient = GetAuthClientFromMetadata( payload, clientId );
-
-                    cache.AddOrReplace( clientId, authClient );
-
-                    return authClient;
-                }
+                return GetAndCacheMetadataClient( json, clientId );
             }
 
             return Queryable().AsNoTracking().FirstOrDefault( ac => ac.ClientId == clientId && ac.IsActive );
@@ -393,6 +353,22 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// A client built from CIMD metadata, held in the metadata cache until it expires.
+        /// </summary>
+        private class CachedAuthClient
+        {
+            /// <summary>
+            /// The client built from the metadata document.
+            /// </summary>
+            public AuthClient Client { get; set; }
+
+            /// <summary>
+            /// The time after which the metadata must be downloaded again.
+            /// </summary>
+            public DateTime ExpiresDateTime { get; set; }
+        }
+
+        /// <summary>
         /// Determines whether a redirect URI is one of the client's registered redirect URIs. URIs must match exactly,
         /// except that the port is ignored when both are loopback addresses, since native apps listen on a port they
         /// pick at startup (RFC 8252 section 7.3: https://www.rfc-editor.org/rfc/rfc8252#section-7.3). A registered
@@ -452,9 +428,95 @@ namespace Rock.Model
         /// Get the cache object used to store dynamically registered client metadata.
         /// </summary>
         /// <returns>A <see cref="ConcurrentDictionary{TKey, TValue}"/> used to store dynamically registered client metadata.</returns>
-        private static ConcurrentDictionary<string, AuthClient> GetMetadataCache()
+        private static ConcurrentDictionary<string, CachedAuthClient> GetMetadataCache()
         {
-            return RockCache.GetOrAddExisting( "core.AuthClient.MetadataLookup", () => new ConcurrentDictionary<string, AuthClient>() ) as ConcurrentDictionary<string, AuthClient>;
+            return RockCache.GetOrAddExisting( "core.AuthClient.MetadataLookup.v2", () => new ConcurrentDictionary<string, CachedAuthClient>() ) as ConcurrentDictionary<string, CachedAuthClient>;
+        }
+
+        /// <summary>
+        /// Gets an unexpired client built from CIMD metadata out of the cache.
+        /// </summary>
+        /// <param name="clientId">The client identifier, which is the address of the metadata document.</param>
+        /// <param name="authClient">On success, the cached client.</param>
+        /// <returns><c>true</c> if an unexpired client was found; otherwise <c>false</c>.</returns>
+        private static bool TryGetCachedMetadataClient( string clientId, out AuthClient authClient )
+        {
+            var cache = GetMetadataCache();
+
+            if ( cache.TryGetValue( clientId, out var cachedClient ) )
+            {
+                if ( cachedClient.ExpiresDateTime > RockDateTime.Now )
+                {
+                    authClient = cachedClient.Client;
+                    return true;
+                }
+
+                RemoveCachedEntry( cache, new KeyValuePair<string, CachedAuthClient>( clientId, cachedClient ) );
+            }
+
+            authClient = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Removes an entry from the metadata cache only if it has not been replaced since it was read.
+        /// </summary>
+        /// <param name="cache">The metadata cache.</param>
+        /// <param name="entry">The entry that was read from the cache.</param>
+        private static void RemoveCachedEntry( ConcurrentDictionary<string, CachedAuthClient> cache, KeyValuePair<string, CachedAuthClient> entry )
+        {
+            ( ( ICollection<KeyValuePair<string, CachedAuthClient>> ) cache ).Remove( entry );
+        }
+
+        /// <summary>
+        /// Builds a client from downloaded CIMD metadata and caches it when it is valid.
+        /// </summary>
+        /// <param name="json">The downloaded metadata document, or <c>null</c> if the download was rejected.</param>
+        /// <param name="clientId">The client identifier, which is the address of the metadata document.</param>
+        /// <returns>The client described by the metadata, or <c>null</c> if the metadata is missing or invalid.</returns>
+        private static AuthClient GetAndCacheMetadataClient( string json, string clientId )
+        {
+            var payload = json?.FromJsonOrNull<ClientMetadata>();
+
+            if ( payload == null )
+            {
+                return null;
+            }
+
+            var authClient = GetAuthClientFromMetadata( payload, clientId );
+
+            // Failed lookups are not cached, and the entry count is capped,
+            // so unique metadata addresses cannot grow the cache without limit.
+            if ( authClient != null )
+            {
+                var cache = GetMetadataCache();
+
+                if ( cache.Count >= MaxCachedMetadataClients )
+                {
+                    var now = RockDateTime.Now;
+
+                    foreach ( var entry in cache )
+                    {
+                        if ( entry.Value.ExpiresDateTime <= now )
+                        {
+                            RemoveCachedEntry( cache, entry );
+                        }
+                    }
+
+                    if ( cache.Count >= MaxCachedMetadataClients )
+                    {
+                        cache.Clear();
+                    }
+                }
+
+                cache.AddOrReplace( clientId, new CachedAuthClient
+                {
+                    Client = authClient,
+                    ExpiresDateTime = RockDateTime.Now.AddMinutes( MetadataCacheMinutes )
+                } );
+            }
+
+            return authClient;
         }
 
         /// <summary>
