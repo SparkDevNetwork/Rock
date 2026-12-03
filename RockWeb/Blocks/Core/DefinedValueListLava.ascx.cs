@@ -144,6 +144,11 @@ namespace RockWeb.Blocks.Core
             {
                 var dtItem = DefinedTypeCache.Get( Guid.Parse( selectedDefinedType ) );
 
+                if ( dtItem == null )
+                {
+                    return;
+                }
+
                 foreach ( var item in dtItem.DefinedValues )
                 {
                     if ( !item.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
