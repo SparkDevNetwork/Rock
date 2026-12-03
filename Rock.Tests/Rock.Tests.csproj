@@ -321,6 +321,7 @@
     <Compile Include="Rest\UploadedBinaryFileOnlyAttributeTests.cs" />
     <Compile Include="Rest\RelatedEntityGraphTests.cs" />
     <Compile Include="Security\EncryptionTests.cs" />
+    <Compile Include="Security\IntegrationSecretAttributeTests.cs" />
     <Compile Include="Security\PasswordlessAuthenticationStateTests.cs" />
     <Compile Include="Security\SecurityGrantTests.cs" />
     <Compile Include="Security\PersonTokenScopeTests.cs" />

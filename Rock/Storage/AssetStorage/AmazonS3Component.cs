@@ -76,9 +76,10 @@ namespace Rock.Storage.AssetStorage
         Order = 5,
         Key = AttributeKeys.AWSAccessKey )]
 
-    [TextField( "AWS Secret Key",
+    [EncryptedTextField( "AWS Secret Key",
         Description = "The seceret key for the user. Amazon only gives this when the user is created. If lost then a new user will need to be created.",
         IsRequired = true,
+        IsPassword = true,
         Order = 6,
         Key = AttributeKeys.AWSSecretKey )]
 
@@ -1060,7 +1061,10 @@ namespace Rock.Storage.AssetStorage
         {
 
             string awsAccessKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSAccessKey );
-            string awsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedAwsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+            string awsSecretKey = Rock.Security.Encryption.DecryptString( storedAwsSecretKey ) ?? storedAwsSecretKey;
             string awsRegion = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSRegion );
             RegionEndpoint regionEndPoint = Amazon.RegionEndpoint.GetBySystemName( awsRegion );
 

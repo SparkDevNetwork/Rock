@@ -167,7 +167,11 @@ namespace Rock.Cms.ContentCollection.IndexComponents
 
             _nodeUrl = component.GetAttributeValue( AttributeKey.NodeURL );
             _userName = component.GetAttributeValue( AttributeKey.UserName );
-            _password = component.GetAttributeValue( AttributeKey.Password );
+
+            // A plain text value is still stored until start-up encrypts it.
+            var storedPassword = component.GetAttributeValue( AttributeKey.Password );
+            _password = Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
+
             _certificateFingerprint = component.GetAttributeValue( AttributeKey.CertificateFingerprint );
             _shardCount = component.GetAttributeValue( AttributeKey.ShardCount ).AsInteger();
             _includeExplain = component.GetAttributeValue( AttributeKey.IncludeExplain ).AsBoolean();

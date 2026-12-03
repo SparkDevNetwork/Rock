@@ -154,6 +154,30 @@ namespace Rock.Observability
         }
 
         /// <summary>
+        /// Gets the endpoint headers setting, decrypted.
+        /// </summary>
+        /// <returns>The endpoint headers, in their stored key and value format.</returns>
+        internal static string GetEndpointHeaders()
+        {
+            // A plain text value is still stored until start-up encrypts it.
+            var storedHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS );
+            return Rock.Security.Encryption.DecryptString( storedHeaders ) ?? storedHeaders;
+        }
+
+        /// <summary>
+        /// Saves the endpoint headers setting, encrypted.
+        /// </summary>
+        /// <param name="headers">The endpoint headers, in their stored key and value format.</param>
+        internal static void SetEndpointHeaders( string headers )
+        {
+            var storedHeaders = headers.IsNullOrWhiteSpace()
+                ? string.Empty
+                : Rock.Security.Encryption.EncryptString( headers );
+
+            Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS, storedHeaders );
+        }
+
+        /// <summary>
         /// Configures the trace provider.
         /// </summary>
         /// <returns></returns>
@@ -167,7 +191,7 @@ namespace Rock.Observability
             _currentTracerProvider = null;
 
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
-            var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
+            var endpointHeaders = GetEndpointHeaders()?.Replace( "^", "=" ).Replace( "|", "," );
             var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
             var serviceName = ObservabilityHelper.ServiceName;
 
@@ -219,7 +243,7 @@ namespace Rock.Observability
             _currentMeterProvider = null;
 
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
-            var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
+            var endpointHeaders = GetEndpointHeaders()?.Replace( "^", "=" ).Replace( "|", "," );
             var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
             var serviceName = ObservabilityHelper.ServiceName;
 
@@ -253,7 +277,7 @@ namespace Rock.Observability
         public static void ConfigureLogExporter()
         {
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
-            var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
+            var endpointHeaders = GetEndpointHeaders()?.Replace( "^", "=" ).Replace( "|", "," );
             var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
 
             if ( endpointUri != null && endpointProtocol == OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf )
