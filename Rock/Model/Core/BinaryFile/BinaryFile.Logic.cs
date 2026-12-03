@@ -129,7 +129,7 @@ namespace Rock.Model
         /// <summary>
         /// Checks the parent entity to see if the user has view access.
         /// </summary>
-        /// <returns><c>true</c> if allow, <c>false</c> if not allowed, <c>null</c> if there is no parent that can be checked (none set, or it no longer exists).</returns>
+        /// <returns><c>true</c> if allow, <c>false</c> if not allowed, <c>null</c> if there is no parent that can be checked (none set, or it no longer exists) or the parent defers to the file type security.</returns>
         public bool? ParentEntityAllowsView( Person person )
         {
             if ( !this.ParentEntityTypeId.HasValue || !this.ParentEntityId.HasValue )
@@ -156,6 +156,23 @@ namespace Rock.Model
             if ( parentEntity == null )
             {
                 return null;
+            }
+
+            /*
+                12/02/26 - JMH
+
+                A signature document template is shared by every document signed from it.
+                Access to a signed document depends on who signed it and which registration,
+                group or workflow it belongs to, so the template alone does not decide it.
+
+                Reason: Signed documents need access checks beyond the template.
+            */
+            if ( parentEntity is SignatureDocumentTemplate signatureDocumentTemplate )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return new SignatureDocumentService( rockContext ).GetSignedFileViewAuthorization( this.Id, signatureDocumentTemplate, person );
+                }
             }
 
             return parentEntity.IsAuthorized( Rock.Security.Authorization.VIEW, person );
