@@ -29,6 +29,7 @@ using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;
+using Rock.Utility.HtmlSanitization;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
@@ -51,6 +52,17 @@ namespace RockWeb.Blocks.WorkFlow
         private bool _canView = false;
         private PersonAliasService _personAliasService = null;
         private GroupService _groupService = null;
+
+        /// <summary>
+        /// The sanitize options for a read only Html field: the Simple preset,
+        /// with every other element unwrapped so its text is kept. Headings,
+        /// lists and tables show as plain text, while elements that must never
+        /// pass, such as script, style, iframe and form, are still dropped with
+        /// their content.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions _readOnlyHtmlSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Simple )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
 
         #endregion
 
@@ -554,6 +566,13 @@ namespace RockWeb.Blocks.WorkFlow
                         var field = attribute.FieldType.Field;
                         string formattedValue = field.FormatValueAsHtml( phActivityAttributes, attribute.EntityTypeId, activity.Id, value, attribute.QualifierValues );
 
+                        // The Html field returns the stored markup as-is, so clean it
+                        // before it is written into the page.
+                        if ( field is Rock.Field.Types.HtmlFieldType )
+                        {
+                            formattedValue = formattedValue.SanitizeHtml( _readOnlyHtmlSanitizeOptions );
+                        }
+
                         if ( field is Rock.Field.ILinkableFieldType )
                         {
                             var linkableField = field as Rock.Field.ILinkableFieldType;
@@ -758,6 +777,36 @@ namespace RockWeb.Blocks.WorkFlow
             ShowReadonlyDetails();
         }
 
+        /// <summary>
+        /// Gets a copy of the attribute values in which every Html field value is sanitized. All other
+        /// entries are the same objects as in the original.
+        /// </summary>
+        private Dictionary<string, AttributeValueCache> GetHtmlSanitizedAttributeValues( Dictionary<string, AttributeValueCache> attributeValues )
+        {
+            if ( attributeValues == null )
+            {
+                return null;
+            }
+
+            var sanitizedValues = new Dictionary<string, AttributeValueCache>( attributeValues.Count );
+            foreach ( var keyValue in attributeValues )
+            {
+                var attributeValue = keyValue.Value;
+                var attribute = attributeValue != null ? AttributeCache.Get( attributeValue.AttributeId ) : null;
+                if ( attribute != null && attribute.FieldType.Field is Rock.Field.Types.HtmlFieldType )
+                {
+                    var sanitized = attributeValue.Value.SanitizeHtml( _readOnlyHtmlSanitizeOptions );
+                    sanitizedValues.Add( keyValue.Key, new AttributeValueCache( attributeValue.AttributeId, attributeValue.EntityId, sanitized, sanitized, sanitized, sanitized, sanitized, true ) );
+                }
+                else
+                {
+                    sanitizedValues.Add( keyValue.Key, attributeValue );
+                }
+            }
+
+            return sanitizedValues;
+        }
+
         private void ShowReadonlyDetails()
         {
             hfMode.Value = "View";
@@ -772,7 +821,38 @@ namespace RockWeb.Blocks.WorkFlow
                     {
                         var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, this.CurrentPerson );
                         mergeFields.Add( "Workflow", Workflow );
-                        lSummary.Text = Workflow.WorkflowType.SummaryViewText.ResolveMergeFields( mergeFields, CurrentPerson );
+
+                        /*
+                            12/03/2026 - MSE
+
+                            The summary template reads attribute values from the workflow and its activities,
+                            and an Html attribute value can hold markup that came from form input. Render the
+                            template against sanitized copies, then put the originals back because the
+                            workflow is saved to ViewState and to the database from these dictionaries.
+
+                            Reason: Prevent stored cross-site scripting through the workflow summary.
+                        */
+                        var activities = Workflow.Activities.ToList();
+                        var originalWorkflowValues = Workflow.AttributeValues;
+                        var originalActivityValues = activities.Select( a => a.AttributeValues ).ToList();
+                        try
+                        {
+                            Workflow.AttributeValues = GetHtmlSanitizedAttributeValues( originalWorkflowValues );
+                            for ( int i = 0; i < activities.Count; i++ )
+                            {
+                                activities[i].AttributeValues = GetHtmlSanitizedAttributeValues( originalActivityValues[i] );
+                            }
+
+                            lSummary.Text = Workflow.WorkflowType.SummaryViewText.ResolveMergeFields( mergeFields, CurrentPerson );
+                        }
+                        finally
+                        {
+                            Workflow.AttributeValues = originalWorkflowValues;
+                            for ( int i = 0; i < activities.Count; i++ )
+                            {
+                                activities[i].AttributeValues = originalActivityValues[i];
+                            }
+                        }
                     }
 
                     /*
@@ -966,6 +1046,13 @@ namespace RockWeb.Blocks.WorkFlow
 
                 var field = attribute.FieldType.Field;
                 string formattedValue = field.FormatValueAsHtml( phViewAttributes, attribute.EntityTypeId, Workflow.Id, value, attribute.QualifierValues );
+
+                // The Html field returns the stored markup as-is, so clean it
+                // before it is written into the page.
+                if ( field is Rock.Field.Types.HtmlFieldType )
+                {
+                    formattedValue = formattedValue.SanitizeHtml( _readOnlyHtmlSanitizeOptions );
+                }
 
                 if ( field is Rock.Field.ILinkableFieldType )
                 {
