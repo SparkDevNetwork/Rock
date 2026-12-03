@@ -75,9 +75,6 @@ export type RealtimeOptions = ReturnType<typeof realtimeOptions>;
 /** How many of the found conversation's newest messages New message shows, as the design draws them. */
 const foundHistoryLimit = 16;
 
-/** What the tray says where a GIF waited so long its token ran out and the send was handed back. */
-const expiredGifNotice = "That GIF expired. Pick it again to send it.";
-
 /** Everything the shell reaches outside itself. */
 export type ShellOptions = {
     /** The gate outcome and public settings Rock sent when the block loaded. */
@@ -1067,10 +1064,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
             can_post_reason: messageForError(error)
         }),
         onGifsOff: () => gifs.turnOff(),
-        onGifExpired: row => {
+        onHandBack: (row, notice) => {
             // The text goes back where it was written, with the quote and the also-send choice the
-            // send used up, and the person is told to pick again, so nothing is retyped and no
-            // failed row waits for a Delete that mends nothing.
+            // send used up, and the tray says what to change, so nothing is retyped and no failed
+            // row waits for a Delete that mends nothing.
             const place = quoteKey(row.channelId, row.parentId);
             drafts.append(place, row.body);
             drafts.setAlsoSent(place, row.isShownInChannel === true);
@@ -1078,7 +1075,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (quote && quote.id === row.quotedMessageId) {
                 messageActions.startQuote(place, quote);
             }
-            attachments.trayFor(place, row.channelId).notice = expiredGifNotice;
+            attachments.trayFor(place, row.channelId).notice = notice;
             sender.discard(row.localId);
         }
     });
@@ -1102,7 +1099,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     function takeQuote(key: string): number | undefined {
         const quoted = messageActions.state.quotes[key];
         messageActions.cancelQuote(key);
-        // kept for the place's latest send only, so an expired GIF can give the quote back whole
+        // kept for the place's latest send only, so a hand-back can give the quote back whole
         if (quoted) {
             takenQuotes.set(key, quoted);
         }

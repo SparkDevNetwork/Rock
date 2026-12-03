@@ -61,6 +61,36 @@ const gifsOffCode = "rpc.gifs_off";
 /** The refusal of a GIF whose signed token ran out before the send, which only a new pick can mend. */
 const badGifCode = "rpc.bad_gif";
 
+/** What the tray says when a send's GIF expired, which the client knows how to mend: pick it again. */
+const expiredGifNotice = "That GIF expired. Pick it again to send it.";
+
+/** The refusal of text with a word chat does not allow, which only changing the words can mend. */
+const wordNotAllowedCode = "rpc.word_not_allowed";
+
+/**
+ * What the tray says for a refused send whose text goes back to its box, or null where the row
+ * stays: a GIF that expired, which only a new pick mends, and text with a word chat does not
+ * allow, in the server's sentence, which only changing the words mends. Neither can pass as it
+ * was, and no failed row would mend anything, so the words go back to be changed. Only text and
+ * the quote can be handed back, so a message with files stays a failed row to delete.
+ *
+ * @param row The refused row.
+ * @param error The refusal.
+ *
+ * @returns The tray's notice, or null.
+ */
+function handBackNotice(row: PendingMessage, error: ChatError): string | null {
+    if (error.code === badGifCode) {
+        return expiredGifNotice;
+    }
+
+    if (error.code === wordNotAllowedCode && !row.attachments?.length) {
+        return messageForError(error);
+    }
+
+    return null;
+}
+
 /** A try that reached nothing: a call that threw, or one a stopped sender never made. */
 const notSent: SendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
 
@@ -422,11 +452,13 @@ export type SenderDependencies = {
     onGifsOff?: () => void;
 
     /**
-     * A send's GIF was refused as expired. The shell puts the send's text back in the box and
-     * drops the row, since the same token under the same key can only be refused again. No
-     * failure is told for a row it dropped.
+     * A send was refused in a way only changing it can mend: its GIF expired, or its text has a
+     * word chat does not allow. The shell puts the send's text back in the box it was written in,
+     * with its quote and also-send choice, says the notice in that box's tray and drops the row,
+     * since the same send under the same key can only be refused again. No failure is told for a
+     * row it dropped.
      */
-    onGifExpired?: (row: PendingMessage) => void;
+    onHandBack?: (row: PendingMessage, notice: string) => void;
 };
 
 /** How one try of a message that is tried again on its own is sent. */
@@ -670,8 +702,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             row.status = "failed";
             row.errorCode = result.error.code;
             // The hand-back drops the row, so no news may name it: it comes before the failure is told.
-            if (result.error.code === badGifCode && dependencies.onGifExpired) {
-                dependencies.onGifExpired(row);
+            const notice = dependencies.onHandBack ? handBackNotice(row, result.error) : null;
+            if (notice !== null) {
+                dependencies.onHandBack?.(row, notice);
                 return false;
             }
             failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1 };
