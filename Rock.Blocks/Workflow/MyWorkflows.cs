@@ -26,6 +26,7 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Obsidian.UI;
 using Rock.Security;
+using Rock.Utility;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Workflow.MyWorkflows;
 using Rock.ViewModels.Core.Grid;
@@ -408,6 +409,62 @@ namespace Rock.Blocks.Workflow
                 .AddAttributeFields( gridAttributes );
         }
 
+        /// <summary>
+        /// Gets the workflow keys the grid can show the current person, across
+        /// every active workflow type they can view and both role filters.
+        /// </summary>
+        /// <returns>The entity keys allowed in an entity set created from the grid.</returns>
+        private GridEntityKeys GetAuthorizedGridEntityKeys()
+        {
+            var person = RequestContext.CurrentPerson;
+            var personId = person?.Id ?? 0;
+            var workflowTypes = WorkflowTypeCache.All()
+                .Where( t => t.IsActive == true && t.IsAuthorized( Authorization.VIEW, person ) )
+                .ToList();
+            var workflowTypeIds = workflowTypes.Select( t => t.Id ).ToList();
+
+            // Uses the same filters as GetGridWorkflows, across all viewable types at once.
+            var initiatedWorkflowIds = new WorkflowService( RockContext ).Queryable()
+                .Where( w =>
+                    workflowTypeIds.Contains( w.WorkflowTypeId ) &&
+                    w.ActivatedDateTime.HasValue &&
+                    !w.CompletedDateTime.HasValue &&
+                    w.InitiatorPersonAlias.PersonId == personId )
+                .Select( w => w.Id )
+                .ToList();
+
+            // Each activity type belongs to one workflow type, so this also limits the workflow type.
+            var authorizedActivityTypeIds = GetAuthorizedActivityTypes( workflowTypes, person )
+                .Select( a => a.Id )
+                .ToList();
+
+            var assignedWorkflowIds = new WorkflowActionService( RockContext ).Queryable()
+                .Where( a =>
+                    a.ActionType.WorkflowFormId.HasValue &&
+                    !a.CompletedDateTime.HasValue &&
+                    a.Activity.ActivatedDateTime.HasValue && !a.Activity.CompletedDateTime.HasValue &&
+                    a.Activity.Workflow.ActivatedDateTime.HasValue && !a.Activity.Workflow.CompletedDateTime.HasValue &&
+                    authorizedActivityTypeIds.Contains( a.ActionType.ActivityTypeId ) &&
+                    (
+                        ( a.Activity.AssignedPersonAlias != null && a.Activity.AssignedPersonAlias.PersonId == personId ) ||
+                        ( a.Activity.AssignedGroup != null && a.Activity.AssignedGroup.Members.Any( m => m.PersonId == personId && m.GroupMemberStatus != GroupMemberStatus.Inactive ) )
+                    ) )
+                .Select( a => a.Activity.WorkflowId )
+                .Distinct()
+                .ToList();
+
+            var workflowKeys = initiatedWorkflowIds
+                .Union( assignedWorkflowIds )
+                .Select( id => IdHasher.Instance.GetHash( id ) )
+                .ToList();
+
+            var keys = new GridEntityKeys();
+
+            keys.AddKeys( EntityTypeCache.Get<Rock.Model.Workflow>().Id, workflowKeys );
+
+            return keys;
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -484,7 +541,10 @@ namespace Rock.Blocks.Workflow
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            var allowedEntityKeys = entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                ? GetAuthorizedGridEntityKeys()
+                : null;
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
