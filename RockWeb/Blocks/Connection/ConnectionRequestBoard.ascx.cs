@@ -924,7 +924,7 @@ ORDER BY ct.[Name], cs.[Name]",
             }
             else
             {
-                var causingControlClientId = Request["__EVENTTARGET"].ToStringSafe();
+                var causingControlClientId = Request.Form["__EVENTTARGET"].ToStringSafe();
                 var causingControl = Page.FindControl( causingControlClientId );
 
                 if ( causingControlClientId == lbJavaScriptCommand.ClientID )
@@ -983,7 +983,7 @@ ORDER BY ct.[Name], cs.[Name]",
         /// </summary>
         private void ProcessJavaScriptCommand()
         {
-            var argument = Request["__EVENTARGUMENT"].ToStringSafe();
+            var argument = Request.Form["__EVENTARGUMENT"].ToStringSafe();
 
             string action;
             int? newStatusId;

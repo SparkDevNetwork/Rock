@@ -108,7 +108,7 @@ namespace RockWeb.Blocks.CheckIn.Config
                 if ( Page.IsPostBack )
                 {
                     // handle sort events
-                    string postbackArgs = Request.Params["__EVENTARGUMENT"];
+                    string postbackArgs = Request.Form["__EVENTARGUMENT"];
                     if ( !string.IsNullOrWhiteSpace( postbackArgs ) )
                     {
                         string[] nameValue = postbackArgs.Split( new char[] { ':' } );
