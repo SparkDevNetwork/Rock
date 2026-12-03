@@ -496,6 +496,19 @@ describe("the refusals and sentences the wire contract publishes", () => {
         expect(isRefusedForGood({ code: "rpc.block_limit", severity: "failed" })).toBe(true);
     });
 
+    // The same words can only meet the same list again, so a message or edit with a word chat does
+    // not allow offers no Try again and says the server's sentence; the slowing after five of them
+    // passes once the minute is up, as every send limit does.
+    test("a word that isn't allowed is refused for good in the server's words, and being slowed after it is not", () => {
+        const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+        const refused = classifyPlatformError({ code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint: sentence });
+
+        expect(contract.final_refusals.codes).toContain("rpc.word_not_allowed");
+        expect(isRefusedForGood(refused)).toBe(true);
+        expect(failureWords(refused)).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
+        expect(isRefusedForGood({ code: "rpc.rate_limited", severity: "failed" })).toBe(false);
+    });
+
     test("Rock refusing one of the block's own actions with 403 is refused for good, though no platform call answers it", () => {
         expect(isRefusedForGood(classifyActionFailure(403))).toBe(true);
         expect(isRefusedForGood(classifyActionFailure(500))).toBe(false);
