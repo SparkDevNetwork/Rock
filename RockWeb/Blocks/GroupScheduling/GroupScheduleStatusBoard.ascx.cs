@@ -203,10 +203,10 @@ namespace RockWeb.Blocks.GroupScheduling
             var group = GetGroupFromParameter( groupService );
             if ( group != null )
             {
-                // If a Group Guid was passed in, make sure the user has permission to schedule the
+                // If a Group Guid was passed in, make sure the user has permission to edit or schedule the
                 // group (and that scheduling is enabled), and put only that group in the
                 // selectedGroupIds list.
-                bool isAuthorized = group.IsAuthorized( Authorization.SCHEDULE, CurrentPerson );
+                bool isAuthorized = group.IsAuthorized( Authorization.EDIT, CurrentPerson ) || group.IsAuthorized( Authorization.SCHEDULE, CurrentPerson );
                 if ( !isAuthorized )
                 {
                     groupsWarningText = $"You are not authorized to schedule this group.";
@@ -531,7 +531,23 @@ namespace RockWeb.Blocks.GroupScheduling
         {
             var preferences = GetBlockPersonPreferences();
 
-            return preferences.GetValue( UserPreferenceKey.GroupIds ).SplitDelimitedValues().AsIntegerList();
+            /*
+                12/03/2026 - MSE
+
+                The group ids come from the person's saved preference, which the group picker
+                posts. Only use groups the person can EDIT or SCHEDULE, the same rule the Group
+                Scheduler uses, so the board does not show another group's roster.
+
+                Reason: Prevent viewing schedules of groups the person cannot schedule.
+            */
+            return preferences.GetValue( UserPreferenceKey.GroupIds ).SplitDelimitedValues().AsIntegerList()
+                .Where( id =>
+                {
+                    var groupCache = GroupCache.Get( id );
+                    return groupCache != null
+                        && ( groupCache.IsAuthorized( Authorization.EDIT, CurrentPerson ) || groupCache.IsAuthorized( Authorization.SCHEDULE, CurrentPerson ) );
+                } )
+                .ToList();
         }
 
         /// <summary>
