@@ -58,7 +58,7 @@ namespace Rock.UniversalSearch.IndexComponents
         IsRequired = false,
         Order = 1 )]
 
-    [TextField(
+    [EncryptedTextField(
         "Password",
         Key = AttributeKey.Password,
         Description = "If security is enabled, the password for login.",
@@ -222,7 +222,10 @@ namespace Rock.UniversalSearch.IndexComponents
                     config.DisableDirectStreaming();
 
                     var userName = GetAttributeValue( AttributeKey.UserName );
-                    var password = GetAttributeValue( AttributeKey.Password );
+
+                    // A plain text value is still stored until start-up encrypts it.
+                    var storedPassword = GetAttributeValue( AttributeKey.Password );
+                    var password = Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
                     if ( userName.IsNotNullOrWhiteSpace() )
                     {
                         config.BasicAuthentication( userName, password );

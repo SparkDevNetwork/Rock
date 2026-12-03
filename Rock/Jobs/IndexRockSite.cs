@@ -42,12 +42,12 @@ namespace Rock.Jobs
         IsRequired = false,
         Order = 1,
         Key = "LoginId" )]
-    [TextField( "Password",
+    [EncryptedTextField( "Password",
         Description = "The password associated with the Login Id.",
         IsRequired = false,
+        IsPassword = true,
         Order = 2,
-        Key = "Password",
-        IsPassword = true )]
+        Key = "Password" )]
 
     public class IndexRockSite : RockJob
     {
@@ -70,7 +70,10 @@ namespace Rock.Jobs
         {
             var siteId = GetAttributeValue( "Site" ).AsIntegerOrNull();
             string loginId = GetAttributeValue( "LoginId" );
-            string password = GetAttributeValue( "Password" );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedPassword = GetAttributeValue( "Password" );
+            string password = Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
 
             Uri startingUri;
 

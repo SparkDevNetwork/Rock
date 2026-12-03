@@ -56,8 +56,9 @@ namespace Rock.Security.Authentication.Auth0
         Key = AttributeKey.ClientID,
         Order = 2 )]
 
-    [TextField( "Client Secret",
+    [EncryptedTextField( "Client Secret",
         Description = "The Auth0 Client Secret.",
+        IsPassword = true,
         Key = AttributeKey.ClientSecret,
         Order = 3 )]
 
@@ -446,7 +447,10 @@ namespace Rock.Security.Authentication.Auth0
             var customDomain = this.GetAttributeValue( AttributeKey.CustomDomain );
 
             var clientId = this.GetAttributeValue( AttributeKey.ClientID );
-            var clientSecret = this.GetAttributeValue( AttributeKey.ClientSecret );
+
+            // A plain text value is still stored until start-up encrypts it.
+            var storedClientSecret = this.GetAttributeValue( AttributeKey.ClientSecret );
+            var clientSecret = Rock.Security.Encryption.DecryptString( storedClientSecret ) ?? storedClientSecret;
 
             var result = new ExternalRedirectAuthenticationResult
             {

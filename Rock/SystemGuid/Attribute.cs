@@ -517,6 +517,21 @@ namespace Rock.SystemGuid
         public const string DEFINED_TYPE_TRANSACTION_SOURCE_ICONCSSCLASS = "CB1E9401-E1FD-4DBB-B15F-4E6994602723";
 
         /// <summary>
+        /// The Power BI Accounts DefinedType > Client Secret DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_CLIENT_SECRET = "7DEF24AA-C538-88BB-4781-10E161FE448C";
+
+        /// <summary>
+        /// The Power BI Accounts DefinedType > Access Token DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_ACCESS_TOKEN = "61D179A4-122A-99AF-4FA3-F21618E48CEE";
+
+        /// <summary>
+        /// The Power BI Accounts DefinedType > Refresh Token DefinedValue Attribute Guid
+        /// </summary>
+        public const string DEFINED_TYPE_POWERBI_ACCOUNTS_REFRESH_TOKEN = "6693F13D-54A3-408C-4CFE-3F57AF8BBD52";
+
+        /// <summary>
         /// The Financial Frequency DefinedType > Interval Days DefinedValue Attribute Guid
         /// </summary>
         public const string DEFINED_TYPE_FINANCIAL_FREQUENCY_INTERVAL_DAYS = "E18CB1D2-08A9-4D12-BCEA-33369193C869";
