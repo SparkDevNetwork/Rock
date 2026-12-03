@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Net.Http;
+using System.Web.Http;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Data;
 using Rock.Rest.Controllers;
+using Rock.Tests.Integration.Core;
 using Rock.Tests.Shared;
 using Rock.Tests.Shared.TestFramework;
 
@@ -11,6 +15,24 @@ namespace Rock.Tests.Integration.Rest.ControllersTests
     [TestClass]
     public class AttendanceControllerTests : DatabaseTestsBase
     {
+        /// <summary>
+        /// Creates the controller with a request whose current person is an administrator,
+        /// since recording attendance checks the current person's rights.
+        /// </summary>
+        private static AttendancesController CreateControllerAsAdmin()
+        {
+            var controller = new AttendancesController();
+            controller.Request = new HttpRequestMessage();
+            controller.Configuration = new HttpConfiguration();
+
+            using ( var rockContext = new RockContext() )
+            {
+                controller.Request.Properties["Person"] = CoreDataManager.Current.GetAdminPersonOrThrow( rockContext );
+            }
+
+            return controller;
+        }
+
         [TestMethod]
         public void AddAttendance()
         {
@@ -21,7 +43,7 @@ namespace Rock.Tests.Integration.Rest.ControllersTests
             int? personId = 4;
             int? personAliasId = null;
 
-            var attendancesController = new AttendancesController();
+            var attendancesController = CreateControllerAsAdmin();
 
             var attendance = attendancesController.AddAttendance( groupId, locationId, scheduleId, occurrenceDate, personId, personAliasId );
             Assert.That.IsNotNull( attendance );
@@ -37,7 +59,7 @@ namespace Rock.Tests.Integration.Rest.ControllersTests
             int? personId = null;
             int? personAliasId = null;
 
-            var attendancesController = new AttendancesController();
+            var attendancesController = CreateControllerAsAdmin();
             Rock.Model.Attendance attendance = new Rock.Model.Attendance();
             System.Web.Http.HttpResponseException exception = null;
 
