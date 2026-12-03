@@ -105,7 +105,7 @@ namespace RockWeb.Blocks.Communication
             }
             else
             {
-                if ( Request["__EVENTTARGET"].ToStringSafe() == lbDragCommand.ClientID )
+                if ( Request.Form["__EVENTTARGET"].ToStringSafe() == lbDragCommand.ClientID )
                 {
                     ProcessDragEvents();
                 }
@@ -295,7 +295,7 @@ namespace RockWeb.Blocks.Communication
         /// </summary>
         private void ProcessDragEvents()
         {
-            string argument = Request["__EVENTARGUMENT"].ToStringSafe();
+            string argument = Request.Form["__EVENTARGUMENT"].ToStringSafe();
             var segments = argument.SplitDelimitedValues();
             var smsPipelineId = GetSmsPipelineId();
 

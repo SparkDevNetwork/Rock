@@ -145,7 +145,7 @@ namespace RockWeb.Blocks.Mobile
                     BindZones();
                 }
 
-                if ( Request["__EVENTTARGET"].ToStringSafe() == lbDragCommand.ClientID )
+                if ( Request.Form["__EVENTTARGET"].ToStringSafe() == lbDragCommand.ClientID )
                 {
                     ProcessDragEvents();
                 }
@@ -211,7 +211,7 @@ namespace RockWeb.Blocks.Mobile
         /// </summary>
         private void ProcessDragEvents()
         {
-            string argument = Request["__EVENTARGUMENT"].ToStringSafe();
+            string argument = Request.Form["__EVENTARGUMENT"].ToStringSafe();
             var segments = argument.Split( new[] { '|' } );
 
             //
