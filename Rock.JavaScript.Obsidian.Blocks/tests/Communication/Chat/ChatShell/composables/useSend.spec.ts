@@ -1826,7 +1826,7 @@ describe("a send with a GIF", () => {
     const staged: GifItem = { id: "g-local", kind: "gif", slug: "thank-you-dance", title: "Thank you dance", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "signed.token" };
     const stored: GifItem = { id: "d0000000-0000-4000-8000-0000000000f1", kind: "gif", slug: "thank-you-dance", title: "Thank you dance", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280 };
 
-    async function gifSetup(answers: SendResult[], onGifsOff?: () => void, onGifExpired?: (row: PendingMessage) => void): Promise<{
+    async function gifSetup(answers: SendResult[], onGifsOff?: () => void, onHandBack?: (row: PendingMessage, notice: string) => void): Promise<{
         sender: ReturnType<typeof createSender>,
         timelines: ReturnType<typeof createTimelines>,
         sent: Array<Record<string, unknown>>
@@ -1846,7 +1846,7 @@ describe("a send with a GIF", () => {
             personAliasGuid: me,
             newLocalId: () => `local-${++next}`,
             ...(onGifsOff ? { onGifsOff } : {}),
-            ...(onGifExpired ? { onGifExpired } : {})
+            ...(onHandBack ? { onHandBack } : {})
         });
         return { sender, timelines, sent };
     }
@@ -1905,23 +1905,37 @@ describe("a send with a GIF", () => {
         expect(row.refusal?.code).toBe("rpc.bad_gif");
     });
 
-    test("a GIF whose token ran out is handed back once, with the text it was sent with", async () => {
-        const onGifExpired = jest.fn();
-        const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.bad_gif", severity: "failed", text: "That GIF can't be sent. Search again." } }], undefined, onGifExpired);
+    test("a GIF whose token ran out is handed back once, with the text it was sent with and the word to pick again", async () => {
+        const onHandBack = jest.fn();
+        const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.bad_gif", severity: "failed", text: "That GIF can't be sent. Search again." } }], undefined, onHandBack);
 
         await sender.send(channel, "yay", undefined, undefined, undefined, [staged]);
 
-        expect(onGifExpired).toHaveBeenCalledTimes(1);
-        expect(onGifExpired.mock.calls[0][0]).toMatchObject({ channelId: channel, body: "yay", errorCode: "rpc.bad_gif" });
+        expect(onHandBack).toHaveBeenCalledTimes(1);
+        expect(onHandBack.mock.calls[0][0]).toMatchObject({ channelId: channel, body: "yay", errorCode: "rpc.bad_gif" });
+        expect(onHandBack.mock.calls[0][1]).toBe("That GIF expired. Pick it again to send it.");
     });
 
     test("other refusals of a GIF are not handed back", async () => {
-        const onGifExpired = jest.fn();
-        const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.gifs_off", severity: "failed" } }], undefined, onGifExpired);
+        const onHandBack = jest.fn();
+        const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.gifs_off", severity: "failed" } }], undefined, onHandBack);
 
         await sender.send(channel, "yay", undefined, undefined, undefined, [staged]);
 
-        expect(onGifExpired).not.toHaveBeenCalled();
+        expect(onHandBack).not.toHaveBeenCalled();
+    });
+
+    test("a GIF sent with a word chat does not allow is not handed back, since the hand-back cannot give the GIF back", async () => {
+        const onHandBack = jest.fn();
+        const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+        const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: sentence } }], undefined, onHandBack);
+
+        await sender.send(channel, "listed", undefined, undefined, undefined, [staged]);
+
+        expect(onHandBack).not.toHaveBeenCalled();
+        const [row] = sender.pending(channel);
+        expect(row).toMatchObject({ status: "failed", refusal: { code: "rpc.word_not_allowed" }, attachments: [staged] });
+        expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
     });
 
     test("a church that turned GIFs off says so once, so the button goes at once", async () => {
@@ -1932,6 +1946,57 @@ describe("a send with a GIF", () => {
 
         expect(onGifsOff).toHaveBeenCalledTimes(1);
         expect(sender.pending(channel)[0].refusal?.code).toBe("rpc.gifs_off");
+    });
+});
+
+// The same words can only meet the same list again, so a text message with a word chat does not
+// allow is handed back to be changed rather than left to delete; files cannot be handed back, so a
+// message with them stays a failed row like every other refused for good; and being slowed after
+// such refusals passes once the minute is up, so it stays a row to try again.
+describe("a send with a word chat does not allow", () => {
+    const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+    const wordRefused: SendResult = { ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: sentence } };
+    const photo: AttachmentItem = { id: "d0000000-0000-4000-8000-000000000001", key: "t/d1", kind: "image", name: "p.jpg", size: 900, type: "image/jpeg", width: 400, height: 300 };
+
+    test("a text message is handed back once, with its text and the server's sentence, and tells no failure", async () => {
+        const onHandBack = jest.fn();
+        const { sender } = await setup([wordRefused], undefined, { onHandBack });
+
+        await sender.send(channel, "a listed word");
+
+        expect(onHandBack).toHaveBeenCalledTimes(1);
+        expect(onHandBack.mock.calls[0][0]).toMatchObject({ channelId: channel, body: "a listed word", errorCode: "rpc.word_not_allowed" });
+        expect(onHandBack.mock.calls[0][1]).toBe(sentence);
+        expect(sender.lastFailure()).toBeNull();
+    });
+
+    test("a message with files stays a failed row that can only be deleted, with the server's sentence", async () => {
+        const onHandBack = jest.fn();
+        const { sender } = await setup([wordRefused], undefined, { onHandBack });
+
+        await sender.send(channel, "a listed word", undefined, undefined, undefined, [photo]);
+
+        expect(onHandBack).not.toHaveBeenCalled();
+        const [row] = sender.pending(channel);
+        expect(row).toMatchObject({ status: "failed", refusal: { code: "rpc.word_not_allowed" }, attachments: [photo] });
+        expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
+        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 1, canRetry: false });
+    });
+
+    test("being slowed after such refusals stays a failed row with Try again, and is never handed back", async () => {
+        const onHandBack = jest.fn();
+        const slowed: SendResult = { ok: false, error: { code: "rpc.rate_limited", severity: "failed", text: "You're sending messages too quickly. Wait a moment and try again." } };
+        const { sender, sent } = await setup([slowed, { ok: true, id: 90, createdAt: "2026-12-02T10:00:00Z" }], undefined, { onHandBack });
+
+        await sender.send(channel, "a listed word");
+
+        expect(onHandBack).not.toHaveBeenCalled();
+        const [row] = sender.pending(channel);
+        expect(row.status).toBe("failed");
+        expect(row.refusal).toBeUndefined();
+        expect(row.reason).toMatchObject({ besideRetry: "You're sending messages too quickly.", canRetry: true });
+        expect(await sender.retryAll([row.localId])).toBe(true);
+        expect(sent).toEqual(["a listed word", "a listed word"]);
     });
 });
 
