@@ -218,11 +218,11 @@ namespace Rock.Field.Types
 
             if ( condensed )
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
+                return $"<img src='{thumbnailUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
             }
             else
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
+                return $"<img src='{thumbnailUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
             }
         }
 
