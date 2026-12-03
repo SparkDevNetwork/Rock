@@ -192,6 +192,7 @@ export const finalRefusals = {
         "rpc.idempotency_mismatch",
         "rpc.block_limit",
         "rpc.typing_not_here",
+        "rpc.word_not_allowed",
         "door.bad_request",
         "door.not_allowed",
         "door.not_found",
