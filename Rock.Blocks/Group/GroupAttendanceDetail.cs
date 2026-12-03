@@ -1893,23 +1893,11 @@ namespace Rock.Blocks.Group
             }
 
             IQueryable<PersonAliasAttendanceBagDto> prospectiveAttendeesQuery = null;
-            var entitySetId = this.EntitySetIdPageParameter.AsIntegerOrNull();
-            var entitySetGuid = this.EntitySetIdPageParameter.AsGuidOrNull();
-            if ( entitySetId.HasValue || entitySetGuid.HasValue )
+            var personEntitySetQuery = GetOwnedPersonEntitySetQuery( rockContext );
+            if ( personEntitySetQuery != null )
             {
                 // Get the prospective attendees from a Person EntitySet.
                 // These may or may not be group members.
-                var entitySetService = new EntitySetService( rockContext );
-                IQueryable<Person> personEntitySetQuery;
-
-                if ( entitySetId.HasValue )
-                {
-                    personEntitySetQuery = entitySetService.GetEntityQuery<Person>( entitySetId.Value );
-                }
-                else
-                {
-                    personEntitySetQuery = entitySetService.GetEntityQuery<Person>( entitySetGuid.Value );
-                }
 
                 prospectiveAttendeesQuery = personEntitySetQuery
                     .AsNoTracking()
@@ -2058,6 +2046,65 @@ namespace Rock.Blocks.Group
             }
 
             return schedule.ToFriendlyScheduleText();
+        }
+
+        /// <summary>
+        /// Gets the people in the person entity set named by the page parameter when the current person created it.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The query of people in the entity set, or <c>null</c> when there is no set, it holds another entity type or another person created it.</returns>
+        private IQueryable<Person> GetOwnedPersonEntitySetQuery( RockContext rockContext )
+        {
+            /*
+                12/02/26 - JMH
+
+                Grids create the entity set while the person is signed in, so the
+                creator is the person who should be able to take attendance for the
+                people in it. The person Id is compared instead of the alias Id so a
+                merged person still matches. Sets with no creator are rejected.
+
+                Reason: Only open entity sets created by the current person.
+            */
+            var entitySetId = EntitySetIdPageParameter.AsIntegerOrNull();
+            var entitySetGuid = EntitySetIdPageParameter.AsGuidOrNull();
+            var currentPerson = GetCurrentPerson();
+
+            if ( ( !entitySetId.HasValue && !entitySetGuid.HasValue ) || currentPerson == null )
+            {
+                return null;
+            }
+
+            var entitySetService = new EntitySetService( rockContext );
+            var entitySetQuery = entitySetService.Queryable().AsNoTracking();
+
+            entitySetQuery = entitySetId.HasValue
+                ? entitySetQuery.Where( es => es.Id == entitySetId.Value )
+                : entitySetQuery.Where( es => es.Guid == entitySetGuid.Value );
+
+            var entitySet = entitySetQuery
+                .Select( es => new
+                {
+                    es.Id,
+                    es.EntityTypeId,
+                    es.CreatedByPersonAliasId
+                } )
+                .FirstOrDefault();
+
+            if ( entitySet == null
+                || entitySet.EntityTypeId != EntityTypeCache.GetId<Person>()
+                || !entitySet.CreatedByPersonAliasId.HasValue )
+            {
+                return null;
+            }
+
+            var creatorPersonId = new PersonAliasService( rockContext ).GetPersonId( entitySet.CreatedByPersonAliasId.Value );
+
+            if ( !creatorPersonId.HasValue || creatorPersonId.Value != currentPerson.Id )
+            {
+                return null;
+            }
+
+            return entitySetService.GetEntityQuery<Person>( entitySet.Id );
         }
 
         #endregion
@@ -2253,18 +2300,12 @@ namespace Rock.Blocks.Group
                     return true;
                 }
 
-                var entitySetId = _block.EntitySetIdPageParameter.AsIntegerOrNull();
-                var entitySetGuid = _block.EntitySetIdPageParameter.AsGuidOrNull();
+                var entitySetPersonQuery = _block.GetOwnedPersonEntitySetQuery( _rockContext );
 
-                if ( !entitySetId.HasValue && !entitySetGuid.HasValue )
+                if ( entitySetPersonQuery == null )
                 {
                     return false;
                 }
-
-                var entitySetService = new EntitySetService( _rockContext );
-                var entitySetPersonQuery = entitySetId.HasValue
-                    ? entitySetService.GetEntityQuery<Person>( entitySetId.Value )
-                    : entitySetService.GetEntityQuery<Person>( entitySetGuid.Value );
 
                 var entitySetPersonCount = entitySetPersonQuery
                     .Where( p => notOnRosterPersonIds.Contains( p.Id ) )
