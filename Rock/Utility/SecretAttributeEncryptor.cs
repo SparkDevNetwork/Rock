@@ -71,6 +71,7 @@ namespace Rock.Utility
             EncryptComponentAttribute( "Rock.Security.Authentication.Auth0.Auth0Authentication", "ClientSecret", rockContext );
             EncryptComponentAttribute( "Rock.Communication.Transport.SendGridHttp", "APIKey", rockContext );
             EncryptComponentAttribute( "Rock.Address.SmartyStreets", "AuthToken", rockContext );
+            EncryptComponentAttribute( "Rock.Address.SmartyStreetsInternational", "AuthToken", rockContext );
             EncryptComponentAttribute( "Rock.IpAddress.IpRegistry", "APIKey", rockContext );
             EncryptComponentAttribute( "Rock.Storage.Provider.AzureBlobStorage", "AccountKey", rockContext );
             EncryptComponentAttribute( "Rock.UniversalSearch.IndexComponents.Elasticsearch", "Password", rockContext );
