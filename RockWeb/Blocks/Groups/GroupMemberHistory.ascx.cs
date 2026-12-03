@@ -25,6 +25,7 @@ using Rock.Attribute;
 using Rock.Web.Cache;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
 
@@ -226,11 +227,17 @@ namespace RockWeb.Blocks.Groups
             hfGroupId.Value = groupId.ToString();
             hfGroupMemberId.Value = groupMemberId.ToString();
             pnlMembers.Visible = !groupMemberId.HasValue;
-            int groupTypeId = new GroupService( new RockContext() ).GetSelect( groupId, a => a.GroupTypeId );
+            var group = new GroupService( new RockContext() ).Get( groupId );
+            if ( !CanViewGroup( group ) )
+            {
+                this.Visible = false;
+                return;
+            }
+
             bool showMembersGrid = this.GetAttributeValue( "ShowMembersGrid" ).AsBoolean();
 
             // only show this block if GroupHistory is enabled
-            var groupType = GroupTypeCache.Get( groupTypeId );
+            var groupType = GroupTypeCache.Get( group.GroupTypeId );
             if ( groupType != null && groupType.EnableGroupHistory == false )
             {
                 this.Visible = false;
@@ -263,6 +270,14 @@ namespace RockWeb.Blocks.Groups
             var rockContext = new RockContext();
             int groupId = hfGroupId.Value.AsInteger();
             var group = new GroupService( rockContext ).Get( groupId );
+
+            // ClearFilterClick reaches this with the posted group id, so check it again here.
+            if ( !CanViewGroup( group ) )
+            {
+                this.Visible = false;
+                return;
+            }
+
             var groupTypeCache = GroupTypeCache.Get( group.GroupTypeId );
             gfGroupMembers.PreferenceKeyPrefix = string.Format( "{0}-", groupId );
 
@@ -300,10 +315,15 @@ namespace RockWeb.Blocks.Groups
             var groupMemberService = new GroupMemberService( rockContext );
             var groupService = new GroupService( rockContext );
             var group = groupService.Get( groupId );
-            if ( group != null )
+
+            // Grid postbacks (sort, page, export, filter) read the posted group id, so check it again here.
+            if ( !CanViewGroup( group ) )
             {
-                lGroupTitle.Text = group.Name.FormatAsHtmlTitle();
+                this.Visible = false;
+                return;
             }
+
+            lGroupTitle.Text = group.Name.FormatAsHtmlTitle();
 
             lGroupGridTitle.Visible = true;
             lGroupMemberPreHtml.Visible = false;
@@ -391,7 +411,9 @@ namespace RockWeb.Blocks.Groups
         private void ShowGroupMemberHistory( int groupMemberId )
         {
             var groupMember = new GroupMemberService( new RockContext() ).Get( groupMemberId );
-            if ( groupMember == null )
+
+            // GroupId and GroupMemberId are separate page parameters, so the member may belong to another group: check the member's own group.
+            if ( groupMember == null || !CanViewGroup( groupMember.Group ) )
             {
                 this.Visible = false;
                 return;
@@ -414,6 +436,25 @@ namespace RockWeb.Blocks.Groups
 
             string timelineHtml = historyService.GetTimelineHtml( timelineLavaTemplate, EntityTypeCache.Get<Rock.Model.GroupMember>(), groupMemberId, null, additionalMergeFields, CurrentPerson );
             lTimelineHtml.Text = "<div class='panel-body'>" + timelineHtml + "</div>";
+        }
+
+        /// <summary>
+        /// Determines whether the current person may view the group's history.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the group exists and the current person may view it; otherwise, <c>false</c>.</returns>
+        private bool CanViewGroup( Group group )
+        {
+            /*
+                12/03/2026 - MSE
+
+                Every entry point (the GroupId and GroupMemberId page parameters and the grid and
+                filter postbacks that read the posted hfGroupId) can name any group, so each one
+                checks VIEW on the group before showing its members or member history.
+
+                Reason: Group history shows the group's members, so it requires VIEW on the group.
+            */
+            return group != null && group.IsAuthorized( Authorization.VIEW, CurrentPerson );
         }
 
         #region ISecondaryBlock
