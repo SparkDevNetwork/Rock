@@ -171,6 +171,38 @@ describe("the wire text", () => {
     });
 });
 
+// Text loaded while the box has focus, as refused text handed back after Enter is: the next key
+// lands where typing carries on, never at the start of the box.
+describe("text loaded into the focused box", () => {
+    /** Types at the live caret, as a keystroke would. */
+    function typeAtCaret(text: string): void {
+        window.getSelection()!.getRangeAt(0).insertNode(document.createTextNode(text));
+    }
+
+    test("into an empty box leaves the caret at the end", async () => {
+        const w = draw("", null);
+        editor(w).focus();
+        caretAtEnd(w);
+
+        await w.setProps({ text: "handed back" });
+        typeAtCaret("!");
+
+        expect(await sent(w)).toBe("handed back!");
+    });
+
+    test("after what the person has started typing leaves the caret where it was", async () => {
+        const w = draw("", null);
+        editor(w).focus();
+        await w.setProps({ text: "next" });
+        caretAtEnd(w);
+
+        await w.setProps({ text: "next\n\nhanded back" });
+        typeAtCaret("!");
+
+        expect(await sent(w)).toBe("next!\n\nhanded back");
+    });
+});
+
 describe("a chip is deleted whole", () => {
     test("Backspace right after a chip removes the chip and its token, and nothing else", async () => {
         const w = draw(`Hi <@${lee}> there`, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
