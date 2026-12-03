@@ -519,6 +519,11 @@ namespace Rock.Blocks.Workflow
             // Set initial values from the page parameters.
             foreach ( var pageParameter in RequestContext.PageParameters )
             {
+                if ( !IsAttributeValueAllowed( workflow, pageParameter.Key, pageParameter.Value ) )
+                {
+                    continue;
+                }
+
                 ValidateAttributeValue( workflow, pageParameter.Key, pageParameter.Value );
                 workflow.SetAttributeValue( pageParameter.Key, pageParameter.Value );
             }
@@ -528,10 +533,57 @@ namespace Rock.Blocks.Workflow
             {
                 foreach ( var field in fields )
                 {
+                    if ( !IsAttributeValueAllowed( workflow, field.Key, field.Value ) )
+                    {
+                        continue;
+                    }
+
                     ValidateAttributeValue( workflow, field.Key, field.Value );
                     workflow.SetAttributeValue( field.Key, field.Value );
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether a value sent by the client may be stored in the
+        /// workflow attribute. Values for file attributes are only allowed
+        /// when they are the file already stored or a file this person just
+        /// uploaded.
+        /// </summary>
+        /// <param name="workflow">The workflow that will hold the value.</param>
+        /// <param name="key">The key of the attribute.</param>
+        /// <param name="value">The value sent by the client.</param>
+        /// <returns><c>true</c> if the value may be stored; otherwise <c>false</c>.</returns>
+        private bool IsAttributeValueAllowed( Model.Workflow workflow, string key, string value )
+        {
+            if ( workflow.Attributes == null || !workflow.Attributes.TryGetValue( key, out var attribute ) )
+            {
+                return true;
+            }
+
+            var fieldType = attribute.FieldType.Field;
+
+            if ( !( fieldType is Rock.Field.Types.FileFieldType || fieldType is Rock.Field.Types.ImageFieldType || fieldType is Rock.Field.Types.BackgroundCheckFieldType ) )
+            {
+                return true;
+            }
+
+            /*
+                12/03/2026 - MSE
+
+                Workflow actions such as Entity Document Add and Send Email use
+                the file in this attribute. Without this check a visitor could
+                pass the Guid of any existing file and have the workflow attach
+                or move a file they are not allowed to see. The field types and
+                value parsing match PublicAttributeHelper.IsPostedBinaryFileAllowed
+                (a Background Check value is "<provider id>,<file guid>"). The
+                base Binary File field type is left out on purpose, since its
+                picker lists existing permanent files of the configured type,
+                so picking one is expected.
+
+                Reason: Only the stored file or the person's own new upload may be used.
+            */
+            return new BinaryFileService( RockContext ).IsUploadedBinaryFileAllowedForPerson( PublicAttributeHelper.ParseBinaryFileGuid( value ), PublicAttributeHelper.ParseBinaryFileGuid( workflow.GetAttributeValue( key ) ), RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -1876,7 +1928,7 @@ namespace Rock.Blocks.Workflow
                     }
                 }
 
-                Rock.Workflow.Action.UserEntryForm.SetFormFieldValues( action, ConvertFromLegacyMobileFieldList( formFields ), RockContext );
+                Rock.Workflow.Action.UserEntryForm.SetFormFieldValues( action, ConvertFromLegacyMobileFieldList( formFields ), RockContext, RequestContext.CurrentPerson );
                 var actionData = Rock.Workflow.Action.UserEntryForm.CompleteEntryFormAction( action, formAction, RockContext, RequestContext );
 
                 WriteInteraction( true, workflow, action.ActionTypeId, null );

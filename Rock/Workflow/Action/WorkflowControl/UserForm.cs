@@ -276,7 +276,7 @@ namespace Rock.Workflow.Action
                 }
             }
 
-            SetFormFieldValues( action, fieldValues, rockContext );
+            SetFormFieldValues( action, fieldValues, rockContext, requestContext.CurrentPerson );
 
             var actionData = CompleteEntryFormAction( action, button, rockContext, requestContext );
 
@@ -831,7 +831,8 @@ namespace Rock.Workflow.Action
         /// <param name="action">The action that is processing the updates.</param>
         /// <param name="values">The form fields holding the data from the client..</param>
         /// <param name="rockContext">The context to use if access to the database is required.</param>
-        internal static void SetFormFieldValues( WorkflowAction action, Dictionary<Guid, string> values, RockContext rockContext )
+        /// <param name="currentPerson">The person submitting the form, used to verify uploaded files.</param>
+        internal static void SetFormFieldValues( WorkflowAction action, Dictionary<Guid, string> values, RockContext rockContext, Person currentPerson )
         {
             var activity = action.Activity;
             var workflow = activity.Workflow;
@@ -858,13 +859,42 @@ namespace Rock.Workflow.Action
                         item = activity;
                     }
 
+                    var previousValue = item?.GetAttributeValue( attribute.Key );
+
                     item?.SetPublicAttributeValue( attribute.Key, formFieldValue, null, false );
+
+                    /*
+                        12/03/2026 - MSE
+
+                        SetPublicAttributeValue only refuses files that are not
+                        temporary, so a temporary file uploaded by somebody else
+                        would still be accepted. Workflow actions such as Entity
+                        Document Add and Send Email use the file in this attribute.
+                        The field types and value parsing match
+                        PublicAttributeHelper.IsPostedBinaryFileAllowed. The base
+                        Binary File field type is left out on purpose, since its
+                        picker lists existing permanent files of the configured
+                        type, so picking one is expected.
+
+                        Reason: Only the stored file or the person's own new upload may be used.
+                    */
+                    var field = attribute.FieldType.Field;
+                    var isBinaryFileAttribute = field is Rock.Field.Types.FileFieldType
+                        || field is Rock.Field.Types.ImageFieldType
+                        || field is Rock.Field.Types.BackgroundCheckFieldType;
+
+                    if ( item != null
+                        && isBinaryFileAttribute
+                        && !new BinaryFileService( rockContext ).IsUploadedBinaryFileAllowedForPerson( PublicAttributeHelper.ParseBinaryFileGuid( item.GetAttributeValue( attribute.Key ) ), PublicAttributeHelper.ParseBinaryFileGuid( previousValue ), currentPerson ) )
+                    {
+                        item.SetAttributeValue( attribute.Key, previousValue );
+                        continue;
+                    }
 
                     var value = item?.GetAttributeValue( attribute.Key );
 
                     if ( value.IsNotNullOrWhiteSpace() )
                     {
-                        var field = attribute.FieldType.Field;
                         var rules = field.GetValidationRules( attribute.ConfigurationValues );
 
                         try

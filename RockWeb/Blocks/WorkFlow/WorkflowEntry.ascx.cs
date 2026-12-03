@@ -617,6 +617,21 @@ namespace RockWeb.Blocks.WorkFlow
 
                         if ( param.Value != null && param.Value.ToString().IsNotNullOrWhiteSpace() )
                         {
+                            /*
+                                12/03/2026 - MSE
+
+                                Workflow actions such as Entity Document Add and Send Email use
+                                the file in this attribute. Without this check a visitor could
+                                pass any existing file and have the workflow attach or move a
+                                file they are not allowed to see.
+
+                                Reason: Only the stored file or the person's own new upload may be used.
+                            */
+                            if ( !IsBinaryFileValueAllowed( attribute, value, _workflow.GetAttributeValue( param.Key ) ) )
+                            {
+                                continue;
+                            }
+
                             try
                             {
                                 StringValueValidator.Validate( value, rules, typeof( AttributeValue ), nameof( AttributeValue.Value ) );
@@ -2116,6 +2131,12 @@ namespace RockWeb.Blocks.WorkFlow
                         var rules = field.GetValidationRules( attribute.ConfigurationValues );
                         var value = field.GetEditValue( attribute.GetControl( control ), attribute.QualifierValues );
 
+                        // See the note in HydrateObjects: only the stored file or the person's own new upload may be used.
+                        if ( !IsBinaryFileValueAllowed( attribute, value, item.GetAttributeValue( attribute.Key ) ) )
+                        {
+                            continue;
+                        }
+
                         try
                         {
                             StringValueValidator.Validate( value, rules, typeof( AttributeValue ), nameof( AttributeValue.Value ) );
@@ -2142,6 +2163,45 @@ namespace RockWeb.Blocks.WorkFlow
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether a value sent by the client may be stored in a
+        /// workflow attribute. Values for file attributes are only allowed when
+        /// they are the file already stored or a file this person just uploaded.
+        /// </summary>
+        /// <param name="attribute">The attribute that will hold the value.</param>
+        /// <param name="value">The value sent by the client.</param>
+        /// <param name="currentValue">The value currently stored in the attribute.</param>
+        /// <returns><c>true</c> if the value may be stored; otherwise <c>false</c>.</returns>
+        private bool IsBinaryFileValueAllowed( AttributeCache attribute, string value, string currentValue )
+        {
+            // Same field types as PublicAttributeHelper.IsPostedBinaryFileAllowed. The base
+            // Binary File field type is left out on purpose, since its picker lists existing
+            // permanent files of the configured type, so picking one is expected.
+            var fieldType = attribute.FieldType.Field;
+
+            if ( !( fieldType is Rock.Field.Types.FileFieldType || fieldType is Rock.Field.Types.ImageFieldType || fieldType is Rock.Field.Types.BackgroundCheckFieldType ) )
+            {
+                return true;
+            }
+
+            return new BinaryFileService( _workflowRockContext ).IsUploadedBinaryFileAllowedForPerson( ParseBinaryFileGuid( value ), ParseBinaryFileGuid( currentValue ), CurrentPerson );
+        }
+
+        /// <summary>
+        /// Parses the binary file unique identifier out of a file attribute value.
+        /// The value is either a Guid or, for a Background Check, the provider
+        /// entity type id and the binary file Guid separated by a comma. Same as
+        /// the internal PublicAttributeHelper.ParseBinaryFileGuid.
+        /// </summary>
+        /// <param name="value">The attribute value.</param>
+        /// <returns>The binary file unique identifier or <c>null</c>.</returns>
+        private static Guid? ParseBinaryFileGuid( string value )
+        {
+            var parts = ( value ?? string.Empty ).Split( ',' );
+
+            return value.AsGuidOrNull() ?? ( parts.Length > 1 ? parts[1].AsGuidOrNull() : null );
         }
 
         /// <summary>
