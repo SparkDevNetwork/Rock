@@ -53,6 +53,11 @@ internal partial class StepSkill
             .Select( sp => sp.Id )
             .ToList();
 
+        var stepTypeIds = StepTypeCache.All( AgentRequestContext.RockContext )
+            .Where( st => st.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
+            .Select( st => st.Id )
+            .ToList();
+
         var qry = new StepProgramCompletionService( AgentRequestContext.RockContext )
             .Queryable()
             .Where( spc => stepProgramIds.Contains( spc.StepProgramId ) );
@@ -83,6 +88,7 @@ internal partial class StepSkill
                 },
                 Person = PersonResult.NameOnly( spc.PersonAlias ),
                 Steps = spc.Steps
+                    .Where( s => stepTypeIds.Contains( s.StepTypeId ) )
                     .OrderBy( s => s.StepType.Order )
                     .Select( s => new StepResult
                     {
