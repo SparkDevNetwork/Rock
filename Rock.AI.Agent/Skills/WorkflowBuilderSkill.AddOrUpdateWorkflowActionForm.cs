@@ -168,7 +168,7 @@ internal sealed partial class WorkflowBuilderSkill
 
         if ( buttons != null )
         {
-            var actionsValue = BuildFormActions( buttons, workflowTypeId.Value, helper, rockContext );
+            var actionsValue = BuildFormActions( buttons, workflowTypeId.Value, AgentRequestContext.CurrentPerson, helper, rockContext );
 
             if ( helper.HasErrors )
             {
@@ -363,10 +363,11 @@ internal sealed partial class WorkflowBuilderSkill
     /// </remarks>
     /// <param name="buttons">The buttons the caller supplied.</param>
     /// <param name="workflowTypeId">The workflow type whose activities a button may activate.</param>
+    /// <param name="currentPerson">The person making the change, who must be able to view each button style.</param>
     /// <param name="helper">The helper to record errors on.</param>
     /// <param name="rockContext">The context to read through.</param>
     /// <returns>The serialized buttons.</returns>
-    private static string BuildFormActions( List<WorkflowFormButtonInput> buttons, int workflowTypeId, AgentToolHelper helper, RockContext rockContext )
+    private static string BuildFormActions( List<WorkflowFormButtonInput> buttons, int workflowTypeId, Model.Person currentPerson, AgentToolHelper helper, RockContext rockContext )
     {
         var activityTypes = new WorkflowActivityTypeService( rockContext ).Queryable()
             .Where( at => at.WorkflowTypeId == workflowTypeId )
@@ -390,8 +391,11 @@ internal sealed partial class WorkflowBuilderSkill
             {
                 var buttonStyleId = IdHasher.Instance.GetId( button.ButtonStyleDefinedValueIdKey );
                 var buttonStyle = buttonStyleId.HasValue ? DefinedValueCache.Get( buttonStyleId.Value, rockContext ) : null;
+                var isUsableButtonStyle = buttonStyle != null
+                    && buttonStyle.DefinedTypeId == DefinedTypeCache.GetId( Rock.SystemGuid.DefinedType.BUTTON_HTML.AsGuid() )
+                    && buttonStyle.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson );
 
-                if ( buttonStyle == null )
+                if ( !isUsableButtonStyle )
                 {
                     helper.AddError( $"The button style for '{button.Name}' was not found." );
 
