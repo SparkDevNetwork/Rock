@@ -399,6 +399,10 @@ namespace RockWeb.Blocks.Mobile
 
             ShowStylesTabDetails( site );
 
+            var canEdit = IsUserAuthorized( Authorization.EDIT );
+            lbDeploy.Visible = canEdit;
+            lbStylesEditSave.Visible = canEdit;
+
             pnlContent.Visible = true;
             pnlOverview.Visible = true;
             pnlEdit.Visible = false;
@@ -1212,6 +1216,12 @@ namespace RockWeb.Blocks.Mobile
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void lbStylesEditSave_Click( object sender, EventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                nbError.Text = Rock.Constants.EditModeMessage.NotAuthorizedToEdit( "mobile application" );
+                return;
+            }
+
             // Perform the edit save here
             using ( var rockContext = new RockContext() )
             {
@@ -1380,6 +1390,12 @@ namespace RockWeb.Blocks.Mobile
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected async void lbDeploy_Click( object sender, EventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                nbError.Text = Rock.Constants.EditModeMessage.NotAuthorizedToEdit( "mobile application" );
+                return;
+            }
+
             var applicationId = PageParameter( "SiteId" ).AsInteger();
 
             using ( var rockContext = new RockContext() )
