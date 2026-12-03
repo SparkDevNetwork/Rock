@@ -334,15 +334,33 @@
         return editorElement.value ? serialize(editorElement.value, true) : "";
     }
 
-    /** Replaces what the box holds with a wire text, drawing each admitted mention as a chip. */
+    /**
+     * Replaces what the box holds with a wire text, drawing each admitted mention as a chip. While
+     * the box has focus, as when refused text comes back after Enter, the caret is placed where
+     * typing carries on: where it was when the new text continues what the box held, else at the
+     * end. Left alone, the browser would collapse it to the start of the box with the old nodes.
+     */
     function setText(text: string): void {
         const element = editorElement.value;
         if (!element) {
             return;
         }
 
+        const isFocused = document.activeElement === element;
+        const held = isFocused ? getText() : "";
+        const caret = isFocused ? caretRange(element) : null;
+        const heldAt = caret ? offsetOf(element, caret.startContainer, caret.startOffset, false) : 0;
+
         element.replaceChildren(...nodesFor(text));
         lastRange = null;
+        if (isFocused) {
+            const at = held !== "" && text.startsWith(held) ? Math.min(heldAt, text.length) : text.length;
+            const range = document.createRange();
+            range.setStart(...pointAt(element, at));
+            range.collapse(true);
+            placeCaret(element, range);
+        }
+
         // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
         emit("mentionQuery", null);
     }
