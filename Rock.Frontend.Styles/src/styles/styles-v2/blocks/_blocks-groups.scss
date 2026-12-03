@@ -9,6 +9,7 @@
 //  + Group Viewer v2 - styles for the new group viewer block.
 //  + Group Scheduler v2 - styles for the Obsidian group scheduler block.
 //  + Legacy Group Schedule Status Board (WebForms) - Remove when the status board and roster .ascx blocks are chopped
+//  + Legacy Group Scheduler (WebForms) - Remove when the GroupScheduler.ascx block is chopped
 //  + Group Finder - styles for the Obsidian group finder block.
 // =============================================================
 
@@ -751,6 +752,548 @@
 
 
 // ====================== END LEGACY GROUP SCHEDULE STATUS BOARD (WEBFORMS) ======================
+
+// ====================== LEGACY GROUP SCHEDULER (WEBFORMS) ======================
+
+/*
+    12/3/26 - CLAUDE
+
+    The WebForms Group Scheduler used to load its layout rules from
+    ~/Themes/Rock/Styles/group-scheduler.css. That theme was removed in v20, so the
+    scheduler-specific rules now live here.
+
+    Everything is scoped under .group-scheduler-legacy, which is added to pnlView in
+    RockWeb/Blocks/GroupScheduling/GroupScheduler.ascx. .panel-groupscheduler cannot be the
+    scope because the Group Schedule Status Board shares it. The block also reuses global class
+    names (.resource-list, .board-column, .board-heading, .board-cards, .dropzone) that other
+    blocks style, so the overrides below only apply inside the scope and the globals stay as is.
+
+    This section serves only GroupScheduler.ascx and no Obsidian block uses these selectors.
+    Delete the whole section, and the group-scheduler-legacy class in the .ascx, when that block
+    is chopped. The Status Board owns .schedule-status-board, .location-scheduled-list and the
+    .scrollable rules, so they are intentionally not repeated.
+
+    Reason: Restore the legacy scheduler layout after the old Rock theme was removed.
+*/
+
+.group-scheduler-legacy {
+  $scheduler-grid-height: 51px;
+
+  // The sidebar and the board each scroll on their own, so the panel body fills the block.
+  &.panel.panel-block {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  // The panel body sits inside .panel-body-parent, so the wrapper and the body must both take the remaining height
+  // as flex items. Otherwise the 1px resource list height becomes the intrinsic height of the whole board.
+  > .panel-body-parent {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: var(--block-min-height, calc(100vh - 290px));
+    min-width: 0;
+
+    > .panel-body {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-height: 0;
+
+      > .row-eq-height {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 0;
+      }
+    }
+  }
+
+  > .panel-heading {
+    display: flex;
+    align-items: center;
+    line-height: 1.1;
+
+    > .panel-title {
+      margin-right: auto;
+    }
+
+    > .panel-labels {
+      margin-left: auto;
+      text-align: right;
+    }
+  }
+
+  .sidebar-border {
+    border-right: 1px solid var(--color-interface-soft);
+  }
+
+  .resource-filter-options,
+  .group-schedule-filter-options {
+    background: var(--color-interface-softer);
+  }
+
+  // Resource list (sidebar). Without a bounded height the search box and the list stretch with their content.
+  .group-scheduler-resourcelist {
+    height: 1px;
+  }
+
+  // The search box is an .input-group, which the global styles give height: 100%. Now that the sidebar column has a definite height, that would stretch the search box to fill it.
+  .resource-search {
+    flex: 0 0 auto;
+    height: auto;
+    border-bottom: 1px solid var(--color-interface-soft);
+  }
+
+  .resource-list {
+    position: relative;
+    top: auto;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    width: 100%;
+    max-height: none;
+    overflow: hidden;
+
+    .scroll-list {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 0;
+      overflow-y: scroll;
+      background-color: var(--color-interface-softer);
+
+      .resource-container {
+        min-height: 100%;
+        padding: var(--spacing-medium);
+      }
+    }
+  }
+
+  // The resource list is a flat list of people, so the status dot and the overflow menu only apply on the board.
+  .group-scheduler-resourcelist .resource .flex {
+    &::before,
+    .btn {
+      display: none;
+    }
+  }
+
+  .dropzone:empty {
+    position: relative;
+  }
+
+  .js-scheduler-source-container.dropzone:empty::after {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    display: block;
+    width: 100%;
+    font-size: var(--font-size-small);
+    color: var(--color-interface-medium);
+    text-align: center;
+    content: "No People Available";
+    transform: translateY(-50%);
+  }
+
+  // Board (right side).
+  .board-scroll {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    padding: var(--spacing-small) 0;
+    overflow-x: auto;
+    overflow-y: scroll;
+
+    .panel.panel-block {
+      height: auto;
+      overflow: visible !important;
+    }
+  }
+
+  // The base .col-* parents need a positioning context for the absolutely positioned board.
+  .row-eq-height > [class*="col-"] {
+    position: relative;
+  }
+
+  // The theme only defines the col-md-* and col-lg-* widths from the medium and large breakpoints up, so below them
+  // the board column collapses to 0px wide. The board column fills what is left and the visible sidebar keeps its
+  // medium width. The sidebar stays hidden on extra small screens through .hidden-xs.
+  .row-eq-height > .col-md-8 {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .row-eq-height > .col-md-4 {
+    flex: 0 0 auto;
+
+    @media (max-width: ($screen-medium - 1)) {
+      width: 33.33333333%;
+    }
+  }
+
+  .board-column {
+    flex: 0 0 345px;
+    width: 345px;
+    max-width: 345px;
+    height: 100%;
+    padding: 0;
+    margin: 0 var(--spacing-small);
+    overflow: hidden;
+    background: var(--color-interface-softer);
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+    transition: box-shadow 250ms;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  .occurrence-column-selected {
+    background: var(--color-interface-softest);
+    border-radius: var(--rounded-xsmall);
+    box-shadow: var(--box-shadow);
+  }
+
+  .board-heading {
+    padding: 0 var(--spacing-medium);
+  }
+
+  .board-column-title {
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+
+  .board-column-schedule-name {
+    margin-left: var(--spacing-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .board-heading-pill {
+    height: 4px;
+    margin: var(--spacing-xsmall) 0 var(--spacing-medium);
+    border-radius: var(--rounded-tiny);
+  }
+
+  .board-cards {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    padding: 1px var(--spacing-medium) 130px;
+    overflow-x: hidden;
+    overflow-y: scroll;
+
+    .tooltip-inner {
+      max-width: 200px;
+    }
+  }
+
+  // Occurrence (location) cards.
+  .location {
+    > .panel-heading,
+    > .panel-header {
+      height: 48px;
+      padding: var(--spacing-small) var(--spacing-medium);
+      background-color: var(--color-interface-softer);
+
+      .panel-title {
+        line-height: 24px;
+      }
+    }
+
+    > .panel-body {
+      padding: 0;
+    }
+  }
+
+  .group-scheduler-resourcelist .panel-heading,
+  .group-scheduler-resourcelist .panel-header {
+    height: 48px;
+    padding: var(--spacing-small) var(--spacing-medium);
+    background-color: var(--color-interface-softer);
+  }
+
+  // Stacked occurrence cards. The old theme gave every .panel.panel-block a 24px bottom margin, which the v2 panel no longer has.
+  .board-cards > .occurrence + .occurrence {
+    margin-top: var(--spacing-large);
+  }
+
+  .occurrence {
+    &[data-status="below-minimum"] {
+      border-top: 4px solid var(--color-danger-strong) !important;
+    }
+
+    &[data-status="below-desired"] {
+      border-top: 4px solid var(--color-warning-strong) !important;
+    }
+
+    &[data-status="meets-desired"] {
+      border-top: 4px solid var(--color-success-strong) !important;
+    }
+  }
+
+  .scheduler-target-container {
+    $border-start: $scheduler-grid-height - 1px;
+    $border-end: $scheduler-grid-height + 1px;
+
+    // One 51px row per desired spot, drawn as faint divider lines.
+    min-height: calc(#{$scheduler-grid-height} * var(--desiredSpots, 2));
+    background-image: linear-gradient(0deg, transparent $border-start, var(--color-interface-soft) $border-start, var(--color-interface-soft) $border-end, transparent $border-end);
+    background-position: 0 -1px;
+    background-size: $scheduler-grid-height $scheduler-grid-height;
+
+    &:empty::after {
+      content: "";
+    }
+
+    // Assigned people fill a grid row instead of looking like free-standing cards.
+    .resource {
+      display: inline-block;
+      width: 100%;
+      max-width: 100% !important;
+      margin: 0;
+      border-width: 0 0 1px;
+      border-radius: 0;
+      box-shadow: none;
+
+      .resource-meta,
+      .resource-preferences,
+      .resource-scheduled,
+      .resource-lastattendeddate {
+        display: none;
+      }
+    }
+  }
+
+  // Progress bar in the occurrence header.
+  .scheduling-status {
+    $progress-height: 14px;
+
+    .progress {
+      height: $progress-height;
+      margin-bottom: 0;
+      background: var(--color-interface-soft);
+      box-shadow: none;
+    }
+
+    .scheduling-status-progress {
+      width: 100%;
+
+      .scheduling-progress-confirmed {
+        background-color: var(--color-success-strong);
+      }
+
+      .scheduling-progress-pending {
+        background-color: var(--color-warning-strong);
+      }
+
+      .scheduling-progress-declined {
+        background-color: var(--color-danger-strong);
+      }
+
+      .minimum-indicator {
+        position: relative;
+        width: 1px;
+        height: 100%;
+        background-color: var(--color-interface-softest);
+      }
+
+      .desired-indicator {
+        position: relative;
+        top: -$progress-height;
+        width: 1px;
+        height: 100%;
+        background-color: var(--color-success-shade);
+      }
+    }
+  }
+
+  // Person card, used both in the resource list and on the board.
+  .resource {
+    display: block;
+    padding: 16px var(--spacing-medium);
+    margin-bottom: var(--spacing-medium);
+    line-height: 1;
+    color: var(--color-interface-stronger);
+    cursor: grab;
+    background-color: var(--color-interface-softest);
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-xsmall);
+    box-shadow: 0 1px 0 var(--color-interface-soft);
+
+    &:hover {
+      background-color: var(--color-interface-softer);
+    }
+
+    .flex {
+      display: flex !important;
+      flex-flow: row nowrap !important;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: space-between !important;
+
+      // Status dot, colored by data-status below.
+      &::before {
+        display: block;
+        flex-shrink: 0;
+        margin-right: var(--spacing-xsmall);
+        font-family: "tabler-icons";
+        font-style: normal;
+        color: var(--color-interface-softest);
+        content: "\f671"; // ti-circle-filled
+      }
+    }
+
+    .resource-meta {
+      margin-left: auto;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    .btn {
+      height: 16px;
+      padding: 0 4px 0 var(--spacing-xsmall);
+      line-height: 16px;
+      color: var(--color-interface-soft);
+      border: 0;
+
+      &:hover,
+      &:focus,
+      &:active:focus {
+        color: var(--color-interface-medium);
+        outline: none;
+      }
+    }
+
+    .dropdown-menu {
+      font-size: var(--font-size-regular);
+    }
+
+    .resource-name {
+      margin-right: 20px;
+      overflow: hidden;
+      font-weight: var(--font-weight-semibold);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .resource-header {
+      display: block;
+      margin-top: 6px;
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .resource-preference,
+    .resource-scheduled {
+      margin-top: var(--spacing-xsmall);
+    }
+
+    .resource-blackout-status,
+    .resource-requirements-conflict,
+    .resource-scheduling-conflict,
+    .resource-lastattendeddate {
+      margin-left: 5px;
+    }
+
+    .resource-member-role,
+    .resource-lastattendeddate {
+      font-size: 75%;
+    }
+
+    .resource-note {
+      display: -webkit-box;
+      max-height: 32px;
+      margin-top: var(--spacing-xsmall);
+      overflow: hidden;
+      font-size: var(--font-size-xsmall);
+      line-height: 16px;
+      text-overflow: ellipsis;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    &[data-state="unscheduled"][data-is-scheduled="true"] {
+      background-color: var(--color-danger-soft);
+    }
+
+    &[data-has-scheduling-conflict="true"],
+    &[data-has-requirements-conflict="true"] {
+      background-color: var(--color-warning-soft);
+    }
+
+    &[data-has-blackout-conflict="true"] {
+      cursor: default;
+      background-color: var(--color-warning-soft);
+
+      .resource-blackout-status {
+        display: inline;
+      }
+    }
+
+    &[data-has-requirements-conflict="true"] .resource-requirements-conflict {
+      display: block;
+    }
+
+    &[data-matches-preference="not-matches-preference"] .flex::before {
+      content: "\ea68"; // ti-circle-minus
+    }
+
+    &[data-matches-preference="matches-preference"] .flex::before {
+      content: "\ea67"; // ti-circle-check
+    }
+
+    &[data-status="pending"] .flex::before {
+      color: var(--color-warning-strong);
+    }
+
+    &[data-status="confirmed"] .flex::before {
+      color: var(--color-success-strong);
+    }
+
+    &[data-status="declined"] .flex::before {
+      color: var(--color-danger-strong);
+    }
+  }
+
+  // Drag and drop (dragula). Workaround for https://github.com/bevacqua/dragula/issues/421
+  .gu-transit .container {
+    display: none;
+  }
+}
+
+// The dragged mirror is moved to the body by dragula, so it cannot be scoped to the block. These
+// selectors are narrow enough to only match the scheduler's own person cards.
+.js-resource.resource.gu-mirror,
+.group-scheduler-legacy .scheduler-target-container .resource.gu-transit {
+  max-width: 270px;
+  height: 51px;
+  max-height: 51px;
+
+  .hide-dragging,
+  .hide-transit {
+    display: none;
+  }
+}
+
+.group-scheduler-legacy .scheduler-target-container .resource.gu-transit {
+  padding-right: 32px;
+}
+
+.js-resource.resource.gu-mirror {
+  background: color-mix(in srgb, var(--color-interface-softest) 80%, transparent);
+  box-shadow: var(--box-shadow-strong);
+  opacity: 1;
+
+  .flex::before {
+    display: none;
+  }
+}
+
+// ==================== END LEGACY GROUP SCHEDULER (WEBFORMS) ====================
 
 
 // ======================== GROUP FINDER ========================
