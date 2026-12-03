@@ -160,7 +160,9 @@ export function isOwnMessage(message: Pick<TimelineMessage, "is_own" | "person_a
 /**
  * Lays the feed out in day sections of groups, system lines, block posts and the New divider.
  * The person's pending and failed sends go after the newest stored message, today, as their own
- * rows, so a send settles in place.
+ * rows, so a send settles in place. A send refused for good is the one exception: it can never
+ * go, so it stays where it failed, after the messages held then, and a send after it and every
+ * later message draw below it rather than rising under it and jumping above it when stored.
  *
  * A row is keyed by the send's key wherever the message has one, else by its id, and a pending
  * row by its own key, which is that send's key. The answer, the live copy and every page of a
@@ -200,12 +202,31 @@ export function layoutFeed(options: FeedLayoutOptions): FeedLayoutResult {
         return { key: rowKey(message), message, pending: null, sender, at: lastAt };
     });
 
+    const tail: Entry[] = [];
     for (const pending of options.pending) {
         const key = sendKey(pending.localId);
-        if (!sentKeys.has(key ?? "")) {
-            entries.push({ key: `k:${key}`, message: null, pending, sender: me, at: options.now });
+        if (sentKeys.has(key ?? "")) {
+            continue;
         }
+
+        const entry: Entry = { key: `k:${key}`, message: null, pending, sender: me, at: options.now };
+        if (typeof pending.anchorAt !== "number") {
+            tail.push(entry);
+            continue;
+        }
+
+        // A row refused for good goes before the first message newer than where it failed, after
+        // any refused before it there. Its time is now, held between its neighbours, so it sits
+        // in today's section until a later message names the day and no day is ever split.
+        const anchorAt = pending.anchorAt;
+        let index = entries.findIndex(other => other.message !== null && other.at.getTime() > anchorAt);
+        index = index < 0 ? entries.length : index;
+        const after = entries[index - 1]?.at.getTime() ?? -Infinity;
+        const before = entries[index]?.at.getTime() ?? Infinity;
+        entry.at = new Date(Math.max(after, Math.min(options.now.getTime(), before)));
+        entries.splice(index, 0, entry);
     }
+    entries.push(...tail);
 
     for (const entry of entries) {
         const dayKey = localDayKey(entry.at);

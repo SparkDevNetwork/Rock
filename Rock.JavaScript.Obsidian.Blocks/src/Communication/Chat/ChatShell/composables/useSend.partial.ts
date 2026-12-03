@@ -398,6 +398,13 @@ export type SenderDependencies = {
     quoteTaken?: (channelId: string, parentId: number | undefined) => TimelineMessage | undefined;
 
     /**
+     * The time of the newest message held where a send's row is drawn, in epoch milliseconds, or
+     * null where none is: the conversation, and a reply's open thread. A send refused for good is
+     * stamped with it, so its row stays where it failed. Without it the row stays last.
+     */
+    newestHeldAt?: (channelId: string, parentId: number | undefined) => number | null;
+
+    /**
      * The mention pieces of the chips in a place's box as it is sent, read as the send's row goes
      * up so the row draws each chip's look. Without it a mention is drawn as plain text.
      */
@@ -629,6 +636,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         markSending(row);
         row.errorCode = null;
         delete row.refusal;
+        delete row.anchorAt;
         delete row.reason;
 
         let endTry!: () => void;
@@ -700,6 +708,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const isFinal = isFinalRefusal(error, row.isFirstMessage === true);
             if (isFinal) {
                 row.refusal = error;
+                // It can never go, so it keeps its place in time from here on; a row that can
+                // still go stays last, so no message landing mid-try or Try again moves it.
+                if (dependencies.newestHeldAt) {
+                    row.anchorAt = dependencies.newestHeldAt(row.channelId, row.parentId ?? undefined) ?? 0;
+                }
             }
             const reason = failureReason(error, isFinal, dependencies.isOffline?.());
             if (reason) {

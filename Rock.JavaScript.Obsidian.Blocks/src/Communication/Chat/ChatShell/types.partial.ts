@@ -1270,6 +1270,15 @@ export type PendingMessage = {
     refusal?: ChatError;
 
     /**
+     * Where a send refused for good stays, set with its refusal: the time of the newest message
+     * held where it is drawn as it failed, in epoch milliseconds, or 0 where none was. The row
+     * keeps its place after those messages, so a send after it and every later message draw
+     * below it. It is the server's time the page held, not the browser's clock, whose drift from
+     * the server's would draw a later message above it.
+     */
+    anchorAt?: number;
+
+    /**
      * Why the last try failed, in words the person can read, where anything was said: a refusal's
      * sentence, being offline when nothing could be reached, or the server's own sentence.
      */

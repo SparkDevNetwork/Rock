@@ -1051,6 +1051,17 @@ export function createChatShell(options: ShellOptions): ChatShell {
             computeBackoff(attempt, session.settings().limits.reconnect_base_ms, session.settings().limits.reconnect_cap_ms, Math.random))),
         // the quote and the chips of the place's box, read as the send's row goes up
         quoteTaken: (channelId, parentId) => takenQuotes.get(quoteKey(channelId, parentId)),
+        // The newest message either place drawing the row holds: the conversation, and a reply's
+        // thread while it is open. Anything held there is older, so it stays above the row.
+        newestHeldAt: (channelId, parentId) => {
+            const thread = threads.state.thread;
+            const replies = parentId !== undefined && thread?.channelId === channelId && thread.rootId === parentId ? thread.replies : [];
+            const messages = timelines.state(channelId).messages;
+            const times = [messages[messages.length - 1], replies[replies.length - 1]]
+                .map(message => message ? Date.parse(message.created_at) : NaN)
+                .filter(time => !isNaN(time));
+            return times.length > 0 ? Math.max(...times) : null;
+        },
         mentionsTyped: (channelId, parentId) => drafts.of(quoteKey(channelId, parentId)).mentions,
         personAliasGuid,
         statusSaving: prefs.statusSaving,
