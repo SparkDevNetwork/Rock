@@ -1324,7 +1324,14 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetRelatedItemsEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -2086,6 +2093,33 @@ namespace Rock.Blocks.Cms
             }
 
             return rows.OrderByDescending( r => r.StartDateTime ).ToList();
+        }
+
+        /// <summary>
+        /// Gets the content channel item keys of the child and parent items grid rows
+        /// the current person may see for the item in the page parameters.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys of the related items listed in the grids.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the related item rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetRelatedItemsEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+
+            if ( !TryGetEntityForViewAction( PageParameter( PageParameterKey.ContentItemId ), out var entity, out errorResult ) )
+            {
+                return false;
+            }
+
+            var itemKeys = BuildChildItemRows( entity, out _ )
+                .Select( r => r.IdKey )
+                .Concat( BuildParentItemRows( entity ).Select( r => r.IdKey ) )
+                .ToList();
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<ContentChannelItem>().Id, itemKeys );
+
+            return true;
         }
 
         /// <summary>
