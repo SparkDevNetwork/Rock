@@ -191,7 +191,7 @@ btnCopyToClipboard.ClientID );
         /// </summary>
         private void HandleCustomPostbackEvents()
         {
-            string postbackArgs = Request.Params["__EVENTARGUMENT"];
+            string postbackArgs = Request.Form["__EVENTARGUMENT"];
             if ( !string.IsNullOrWhiteSpace( postbackArgs ) )
             {
                 // var postbackArgument = 'update-preference|attendanceId:' + attendanceId|groupMemberId: + groupMemberId;
