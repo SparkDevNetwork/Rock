@@ -1757,11 +1757,22 @@ namespace Rock.Blocks.Workflow
         public BlockActionResult SaveNote( SaveNoteRequestBag note, Guid workflowGuid )
         {
             var noteClientService = new NoteClientService( RockContext, RequestContext.CurrentPerson );
-            var contextEntity = new WorkflowService( RockContext ).Get( workflowGuid );
+            var contextEntity = LoadWorkflow( null, workflowGuid, out _ );
 
-            if ( contextEntity == null )
+            if ( contextEntity == null || contextEntity.GetNextInteractiveAction( RequestContext.CurrentPerson, null, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) ) == null )
             {
                 return ActionBadRequest( "Invalid workflow." );
+            }
+
+            // Make sure an existing note belongs to this workflow.
+            if ( note != null && note.IsValidProperty( nameof( note.Bag.IdKey ) ) && note.Bag.IdKey.IsNotNullOrWhiteSpace() )
+            {
+                var existingNote = new NoteService( RockContext ).Get( note.Bag.IdKey, false );
+
+                if ( existingNote == null || existingNote.EntityId != contextEntity.Id || NoteTypeCache.Get( existingNote.NoteTypeId )?.EntityTypeId != contextEntity.TypeId )
+                {
+                    return ActionBadRequest( "Note not found." );
+                }
             }
 
             var noteBag = noteClientService.SaveNote( note, contextEntity, PageCache.Id, this.GetCurrentPageUrl(), RequestContext, out var errorMessage );
