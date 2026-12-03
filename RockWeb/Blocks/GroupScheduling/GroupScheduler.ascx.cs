@@ -354,7 +354,16 @@ btnCopyToClipboard.ClientID );
                 group = new GroupService( rockContext ).GetNoTracking( groupId.Value );
             }
 
-            return group;
+            /*
+                12/03/2026 - MSE
+
+                The selected group id comes from a hidden field the browser posts back, so only
+                return the group when the person can EDIT or SCHEDULE it, the same rule the group
+                list uses. Auto Schedule and Send Now act on this group.
+
+                Reason: Prevent acting on groups the person cannot schedule.
+            */
+            return IsAuthorizedToScheduleGroup( group ) ? group : null;
         }
 
         /// <summary>
@@ -519,6 +528,13 @@ btnCopyToClipboard.ClientID );
             SetStateForShowChildGroupsButton( showChildGroups );
 
             hfSelectedGroupId.Value = selectedGroupId.ToString();
+
+            // The selected group can come from the URL or a saved preference. GetCurrentlySelectedGroup
+            // returns null when the person cannot edit or schedule it, so don't start with that group.
+            if ( selectedGroupId.HasValue && GetCurrentlySelectedGroup() == null )
+            {
+                hfSelectedGroupId.Value = string.Empty;
+            }
 
             var authorizedListedGroups = GetAuthorizedListedGroups();
 
@@ -1288,6 +1304,13 @@ btnCopyToClipboard.ClientID );
 
             var selectedGroupId = hfSelectedGroupId.Value.AsInteger();
 
+            // The selected group id is posted back by the browser. Only use it for the
+            // "No Location Preference" occurrences when it is one of the authorized listed groups.
+            if ( !authorizedListedGroups.Any( g => g.Id == selectedGroupId ) )
+            {
+                selectedGroupId = 0;
+            }
+
             var attendanceOccurrencesOrderedList = attendanceOccurrencesList.OrderBy( a => a.ScheduledDateTime ).ThenBy( a => a.GroupLocationOrder ).ThenBy( a => a.LocationName ).ToList();
 
             // limit to occurrences where the GroupLocation has the schedule configured
@@ -1990,7 +2013,10 @@ btnCopyToClipboard.ClientID );
             var rockContext = new RockContext();
 
             var displayedAttendanceOccurrenceIdList = hfDisplayedOccurrenceIds.Value.SplitDelimitedValues().AsIntegerList();
-            var groupIds = groups.Select( a => a.Id ).ToList();
+
+            // Only auto schedule groups the person can edit or schedule. This also limits the
+            // posted occurrence ids to those groups.
+            var groupIds = groups.Where( g => IsAuthorizedToScheduleGroup( g ) ).Select( a => a.Id ).ToList();
 
             var attendanceOccurrenceIdList = new AttendanceOccurrenceService( rockContext )
                 .Queryable()
@@ -2047,7 +2073,10 @@ btnCopyToClipboard.ClientID );
             var rockContext = new RockContext();
 
             var displayedAttendanceOccurrenceIdList = hfDisplayedOccurrenceIds.Value.SplitDelimitedValues().AsIntegerList();
-            var groupIds = groups.Select( a => a.Id ).ToList();
+
+            // Only send confirmations for groups the person can edit or schedule. This also limits
+            // the posted occurrence ids to those groups.
+            var groupIds = groups.Where( g => IsAuthorizedToScheduleGroup( g ) ).Select( a => a.Id ).ToList();
 
             var attendanceOccurrenceIdList = new AttendanceOccurrenceService( rockContext )
                 .Queryable()
