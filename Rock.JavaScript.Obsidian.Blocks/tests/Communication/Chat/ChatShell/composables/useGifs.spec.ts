@@ -308,6 +308,44 @@ describe("a picker's search", () => {
         expect(search.busyText).toBe("GIF search is busy. Try again in a moment.");
     });
 
+    // A search with a word chat does not allow in GIFs is refused before KLIPY is asked. The same
+    // words are refused again, so there is nothing to try again: the picker asks for other words.
+    test("a search refused for its words has its own state, with no GIFs and no Try again", async () => {
+        const gifs = fakeGifs();
+        const search = createGifSearch(gifs);
+
+        search.setQuery("a listed word", true);
+        gifs.asked[0].answer({ ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: "No GIFs for that search. Try different words." }, retryAfterSeconds: null });
+        await settle();
+
+        expect(search.status).toBe("refused");
+        expect(search.items).toEqual([]);
+        expect(search.busyText).toBeNull();
+        expect(gifs.isOn()).toBe(true);
+
+        search.setQuery("thanks", true);
+        expect(search.status).toBe("loading");
+    });
+
+    // Past the searches a person may make in a minute the platform slows them as KLIPY's own limit
+    // does, with the wait, so the picker says busy either way.
+    test("being slowed by the platform is busy, as KLIPY's limit is", async () => {
+        const gifs = fakeGifs();
+        const search = createGifSearch(gifs);
+
+        search.setQuery("thanks", true);
+        gifs.asked[0].answer({ ok: false, error: { code: "rpc.rate_limited", severity: "failed", text: "GIF search is busy. Try again in a moment." }, retryAfterSeconds: 30 });
+        await settle();
+        expect(search.status).toBe("busy");
+        expect(search.busyText).toBe("GIF search is busy. Try again in a moment.");
+
+        search.setQuery("amen", true);
+        gifs.asked[1].answer({ ok: false, error: { code: "rpc.rate_limited", severity: "failed" }, retryAfterSeconds: 30 });
+        await settle();
+        expect(search.status).toBe("busy");
+        expect(search.busyText).toBe("GIF search is busy. Try again in a moment.");
+    });
+
     test("busy with no sentence from the server says the client's own", async () => {
         const gifs = fakeGifs();
         const search = createGifSearch(gifs);

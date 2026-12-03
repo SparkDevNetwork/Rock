@@ -307,6 +307,41 @@ describe("the GIF picker", () => {
         expect(picker().querySelector("[data-testid='gif-error']")?.textContent).toContain("GIF search is busy. Try again in a moment.");
     });
 
+    // A search with a word chat does not allow in GIFs says so as nothing found does, in the same
+    // empty state with the search mark, asking for other words; it is no failure, so no Try again.
+    test("a search refused for its words asks for different words, with no Try again, and is heard", async () => {
+        const gifs = fakeGifs();
+        await open(gifs);
+        const live = (): string => document.querySelector("[data-testid='announcer-polite']")?.textContent?.trim() ?? "";
+
+        search().value = "a listed word";
+        search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        await nextTick();
+        gifs.asked[gifs.asked.length - 1].answer({ ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: "No GIFs for that search. Try different words." }, retryAfterSeconds: null });
+        await flushPromises();
+
+        const refused = picker().querySelector("[data-testid='gif-refused']");
+        expect(refused?.querySelector(".chat-empty-title")?.textContent).toBe("No GIFs for that search");
+        expect(refused?.querySelector(".chat-empty-text")?.textContent).toBe("Try different words.");
+        expect(refused?.querySelector(".chat-empty-tile")).not.toBeNull();
+        expect(picker().querySelector("[data-testid='gif-retry']")).toBeNull();
+        expect(picker().querySelector("[data-testid='gif-error']")).toBeNull();
+        expect(live()).toBe("No GIFs for that search");
+    });
+
+    test("being slowed by the platform draws the busy view, as KLIPY's limit does", async () => {
+        const gifs = fakeGifs();
+        await open(gifs);
+
+        search().value = "thanks";
+        search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        await nextTick();
+        gifs.asked[gifs.asked.length - 1].answer({ ok: false, error: { code: "rpc.rate_limited", severity: "failed" }, retryAfterSeconds: 30 });
+        await flushPromises();
+
+        expect(picker().querySelector("[data-testid='gif-error']")?.textContent).toContain("GIF search is busy. Try again in a moment.");
+    });
+
     test("a screen reader hears a failure and a busy search, not only results", async () => {
         const gifs = fakeGifs();
         await open(gifs);
