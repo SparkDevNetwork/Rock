@@ -73,6 +73,16 @@ export function useComposers(dependencies: ComposersDependencies) {
     /** The open conversation's files waiting to go, or null where its composer takes none. */
     const conversationTray = computed((): AttachmentTray | null => isJoinBarShown.value ? null : trayOf(activeChannelId.value));
 
+    /** The drawn thread's files waiting to go, or null where its composer takes none. */
+    const threadTray = computed((): AttachmentTray | null => drawnThread.value ? trayOf(drawnThread.value.channelId, drawnThread.value.rootId) : null);
+
+    // A tray's notice speaks of its box's last act, so it ends once no box draws that tray: the
+    // room switched or the thread closed, so coming back finds a box with nothing stale over it.
+    // Trays are kept for the page, so without this one would wait there until a reload.
+    watch([conversationTray, threadTray], (drawn, before) => {
+        before.filter(tray => tray && !drawn.includes(tray)).forEach(tray => tray?.endNotice());
+    });
+
     /** Each box's text, kept by the shell for its place, so text typed in one never shows in another. */
     const conversationDraft = computed((): ComposerDraft | null => conversationQuoteKey.value ? shell.value.drafts.of(conversationQuoteKey.value) : null);
     const threadDraft = computed((): ComposerDraft | null => threadQuoteKey.value ? shell.value.drafts.of(threadQuoteKey.value) : null);
@@ -152,9 +162,9 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     /**
-     * A box's text changed: it is kept as its place's draft, and told as typing in that place. A box
-     * handing back the text its draft already holds, as a send that keeps its text does, is not
-     * the person typing.
+     * A box's text changed: it is kept as its place's draft, told as typing in that place, and ends
+     * the notice over the box, which spoke of what the box held before. A box handing back the
+     * text its draft already holds, as a send that keeps its text does, is not the person typing.
      */
     function onDraftText(place: string | null, text: string): void {
         if (!place) {
@@ -169,9 +179,11 @@ export function useComposers(dependencies: ComposersDependencies) {
         // the drawer's thread can be of a room other than the open one
         const thread = drawnThread.value;
         if (place === conversationQuoteKey.value && activeChannelId.value) {
+            conversationTray.value?.endNotice();
             shell.value.presence.typed(activeChannelId.value, null, text);
         }
         else if (place === threadQuoteKey.value && thread) {
+            threadTray.value?.endNotice();
             shell.value.presence.typed(thread.channelId, thread.rootId, text);
         }
     }
@@ -254,8 +266,8 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     return {
-        conversationTray, conversationDraft, threadDraft, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onComposerBlur, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
-        onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, trayOf, mentionSourceFor
+        onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     };
 }

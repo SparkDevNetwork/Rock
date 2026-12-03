@@ -507,7 +507,7 @@
                                           :conversationKey="threadComposerKey"
                                           :sendFailure="threadFailure"
                                           :lastFailure="shell.sender.lastFailure()"
-                                          :tray="trayOf(drawnThread.channelId, drawnThread.rootId)"
+                                          :tray="threadTray"
                                           :busyPerson="threadPair"
                                           @send="onSendReply"
                                           @retryFailed="onRetryFailed(threadSends)"
@@ -1249,9 +1249,9 @@
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
 
     const {
-        conversationTray, conversationDraft, threadDraft, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onComposerBlur, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
-        onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, trayOf, mentionSourceFor
+        onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
 
     // What the whole session shares, read by any part however deep: whether the chat is at a

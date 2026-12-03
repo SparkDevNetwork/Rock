@@ -392,8 +392,15 @@ export type AttachmentTray = {
     /** In the order picked. */
     files: TrayFile[];
 
-    /** What the tray said about the last pick as a whole, such as files past the most a message carries. */
+    /**
+     * What the tray said about the box's last act, such as files past the most a message carries
+     * or a GIF taken out. It ends at the box's next act: a send, a change of its text, or the box
+     * leaving its place.
+     */
     notice: string | null;
+
+    /** Ends the notice, as the box acts again. */
+    endNotice: () => void;
 
     /** Adds picked files, each uploading at once. */
     add: (files: File[]) => void;
@@ -757,6 +764,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
         const tray: AttachmentTray = reactive({
             files: [],
             notice: null,
+            endNotice: (): void => {
+                tray.notice = null;
+            },
             add: (picked: File[]): void => {
                 // one or the other goes with a message, so a GIF waiting turns files away
                 if (tray.gif) {
@@ -1082,6 +1092,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
 
         take: (placeKey: string): AttachmentItem[] | null => {
             const tray = trays.get(placeKey);
+            // a send is the box's next act whatever it carries, so the notice ends before the
+            // media is read, as a send of text alone takes nothing
+            tray?.endNotice();
             if (!tray || !isTrayReady(tray)) {
                 return null;
             }
@@ -1089,7 +1102,6 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             if (tray.gif) {
                 const gif = tray.gif;
                 tray.gif = null;
-                tray.notice = null;
                 return [gif];
             }
 
@@ -1117,7 +1129,6 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 return item;
             });
             tray.files.splice(0);
-            tray.notice = null;
 
             return items;
         },
