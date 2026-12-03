@@ -1463,7 +1463,24 @@ namespace RockWeb.Blocks.Engagement.SignUp
                     : default;
 
                 groupRequirement.AppliesToAgeClassification = rblAppliesToAgeClassification.SelectedValue.ConvertToEnum<AppliesToAgeClassification>();
-                groupRequirement.AppliesToDataViewId = dvpAppliesToDataView.SelectedValueAsId();
+                /*
+                    12/03/2026 - MSE
+
+                    The data view picker only offers data views the person can
+                    view. Keep the stored data view unless the posted one is
+                    empty, unchanged or viewable.
+
+                    Reason: Saves must not trust posted references.
+                */
+                var appliesToDataViewId = dvpAppliesToDataView.SelectedValueAsId();
+                var isAppliesToDataViewAllowed = !appliesToDataViewId.HasValue
+                    || appliesToDataViewId == groupRequirement.AppliesToDataViewId
+                    || DataViewCache.Get( appliesToDataViewId.Value )?.IsAuthorized( Authorization.VIEW, CurrentPerson ) == true;
+
+                if ( isAppliesToDataViewAllowed )
+                {
+                    groupRequirement.AppliesToDataViewId = appliesToDataViewId;
+                }
 
                 if ( groupRequirement.GroupRequirementType.DueDateType == DueDateType.GroupAttribute )
                 {
@@ -3827,7 +3844,40 @@ namespace RockWeb.Blocks.Engagement.SignUp
             }
 
             // Ensure a valid Location was selected.
-            parsed.NewLocationId = lpLocation.Location?.Id;
+            var newLocation = lpLocation.Location;
+
+            /*
+                12/03/2026 - MSE
+
+                The named location picker only offers named locations the person
+                can view. Drop any other location posted in that mode, unless it
+                is the location the edited opportunity already has. The picker
+                reads the named picker for any mode that is not Address, Point
+                or Polygon, so check every other mode too.
+
+                Reason: Saves must not trust posted references.
+            */
+            var pickerMode = lpLocation.CurrentPickerMode;
+            var isNamedPickerMode = pickerMode != LocationPickerMode.Address
+                && pickerMode != LocationPickerMode.Point
+                && pickerMode != LocationPickerMode.Polygon;
+
+            if ( newLocation != null && isNamedPickerMode )
+            {
+                var currentLocationId = this.EditGroupLocationId > 0
+                    ? this.OpportunitiesState.FirstOrDefault( o => o.GroupLocationId == this.EditGroupLocationId )?.LocationId
+                    : null;
+
+                var isAllowed = newLocation.Id == currentLocationId
+                    || ( newLocation.Name.IsNotNullOrWhiteSpace() && newLocation.IsAuthorized( Authorization.VIEW, CurrentPerson ) );
+
+                if ( !isAllowed )
+                {
+                    newLocation = null;
+                }
+            }
+
+            parsed.NewLocationId = newLocation?.Id;
             if ( !lpLocation.IsValid || !parsed.NewLocationId.HasValue )
             {
                 parsed.ErrorMessages.Add( "Location is required." );

@@ -578,8 +578,8 @@ namespace RockWeb.Blocks.Steps
             }
 
             // Update Advanced Settings
-            stepType.AutoCompleteDataViewId = dvpAutocomplete.SelectedValueAsId();
-            stepType.AudienceDataViewId = dvpAudience.SelectedValueAsId();
+            stepType.AutoCompleteDataViewId = GetAllowedDataViewId( dvpAutocomplete.SelectedValueAsId(), stepType.AutoCompleteDataViewId );
+            stepType.AudienceDataViewId = GetAllowedDataViewId( dvpAudience.SelectedValueAsId(), stepType.AudienceDataViewId );
             stepType.AllowManualEditing = cbAllowEdit.Checked;
             stepType.CardLavaTemplate = ceCardTemplate.Text;
 
@@ -628,6 +628,37 @@ namespace RockWeb.Blocks.Steps
         protected void Block_BlockUpdated( object sender, EventArgs e )
         {
             this.NavigateToCurrentPageReference();
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            The data view pickers only offer data views the person can view.
+            The save repeats that check so a posted value cannot store a data
+            view the picker would not offer. A value that is not changed is
+            kept, so re-saving never loses the stored value.
+
+            Reason: Saves must not trust posted references.
+        */
+
+        /// <summary>
+        /// Gets the data view identifier to store from a posted data view picker value.
+        /// </summary>
+        /// <param name="postedDataViewId">The data view identifier posted by the client.</param>
+        /// <param name="currentDataViewId">The data view identifier currently on the step type.</param>
+        /// <returns>The posted identifier when it is empty, unchanged or a data view the current person can view; otherwise the current identifier.</returns>
+        private int? GetAllowedDataViewId( int? postedDataViewId, int? currentDataViewId )
+        {
+            if ( !postedDataViewId.HasValue || postedDataViewId == currentDataViewId )
+            {
+                return postedDataViewId;
+            }
+
+            var dataView = DataViewCache.Get( postedDataViewId.Value );
+
+            return dataView?.IsAuthorized( Authorization.VIEW, CurrentPerson ) == true
+                ? postedDataViewId
+                : currentDataViewId;
         }
 
         #endregion

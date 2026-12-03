@@ -560,9 +560,9 @@ namespace RockWeb.Blocks.Streaks
             achievementType.AchievementIconCssClass = tbIconCssClass.Text;
             achievementType.MaxAccomplishmentsAllowed = cbAllowOverachievement.Checked ? 1 : nbMaxAccomplishments.IntegerValue;
             achievementType.AllowOverAchievement = cbAllowOverachievement.Checked;
-            achievementType.AchievementStartWorkflowTypeId = wtpStartWorkflowType.SelectedValueAsInt();
-            achievementType.AchievementSuccessWorkflowTypeId = wtpSuccessWorkflowType.SelectedValueAsInt();
-            achievementType.AchievementFailureWorkflowTypeId = wtpFailureWorkflowType.SelectedValueAsInt();
+            achievementType.AchievementStartWorkflowTypeId = GetAllowedWorkflowTypeId( wtpStartWorkflowType.SelectedValueAsInt(), achievementType.AchievementStartWorkflowTypeId );
+            achievementType.AchievementSuccessWorkflowTypeId = GetAllowedWorkflowTypeId( wtpSuccessWorkflowType.SelectedValueAsInt(), achievementType.AchievementSuccessWorkflowTypeId );
+            achievementType.AchievementFailureWorkflowTypeId = GetAllowedWorkflowTypeId( wtpFailureWorkflowType.SelectedValueAsInt(), achievementType.AchievementFailureWorkflowTypeId );
             achievementType.BadgeLavaTemplate = ceBadgeLava.Text;
             achievementType.ResultsLavaTemplate = ceResultsLava.Text;
             achievementType.HighlightColor = cpHighlightColor.Text;
@@ -736,6 +736,37 @@ namespace RockWeb.Blocks.Streaks
                     oldImageTemplatePreview.IsTemporary = true;
                 }
             }
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            The workflow type pickers only offer workflow types the person can
+            view. The save repeats that check so a posted value cannot store a
+            workflow type the picker would not offer. A value that is not
+            changed is kept, so re-saving never loses the stored value.
+
+            Reason: Saves must not trust posted references.
+        */
+
+        /// <summary>
+        /// Gets the workflow type identifier to store from a posted workflow type picker value.
+        /// </summary>
+        /// <param name="postedWorkflowTypeId">The workflow type identifier posted by the client.</param>
+        /// <param name="currentWorkflowTypeId">The workflow type identifier currently on the achievement type.</param>
+        /// <returns>The posted identifier when it is empty, unchanged or a workflow type the current person can view; otherwise the current identifier.</returns>
+        private int? GetAllowedWorkflowTypeId( int? postedWorkflowTypeId, int? currentWorkflowTypeId )
+        {
+            if ( !postedWorkflowTypeId.HasValue || postedWorkflowTypeId == currentWorkflowTypeId )
+            {
+                return postedWorkflowTypeId;
+            }
+
+            var workflowType = WorkflowTypeCache.Get( postedWorkflowTypeId.Value );
+
+            return workflowType?.IsAuthorized( Authorization.VIEW, CurrentPerson ) == true
+                ? postedWorkflowTypeId
+                : currentWorkflowTypeId;
         }
 
         /// <summary>
