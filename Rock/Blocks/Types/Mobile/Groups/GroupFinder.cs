@@ -799,8 +799,16 @@ namespace Rock.Blocks.Types.Mobile.Groups
 
                 foreach ( var groupLocation in groupLocations )
                 {
+#if REVIEW_NET
+                    var geoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
+                    {
+                        SRID = 4326
+                    };
+                    double meters = groupLocation.Location.GeoPoint.Distance( geoPoint );
+#else
                     var geoPoint = System.Data.Entity.Spatial.DbGeography.FromText( string.Format( "POINT({0} {1})", longitude, latitude ) );
                     double meters = groupLocation.Location.GeoPoint.Distance( geoPoint ) ?? 0.0D;
+#endif
                     double miles = meters * Location.MilesPerMeter;
 
                     // If this group already has a distance calculated, see if this location is closer and if so, use it instead

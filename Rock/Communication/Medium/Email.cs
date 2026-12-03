@@ -21,7 +21,9 @@ using System.ComponentModel.Composition;
 using Rock.Attribute;
 using Rock.Model;
 using Rock.Web.UI.Controls;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.UI.Controls.Communication;
+#endif
 
 using CommunicationType = Rock.Model.CommunicationType;
 
@@ -124,6 +126,7 @@ You can view an online version of this email here:
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the control.
         /// </summary>
@@ -133,6 +136,7 @@ You can view an online version of this email here:
         {
             return new Rock.Web.UI.Controls.Communication.Email( useSimpleMode );
         }
+#endif
 
         /// <summary>
         /// Checks whether the bulk email threshold has been exceeded.

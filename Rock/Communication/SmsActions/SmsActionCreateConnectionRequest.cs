@@ -178,7 +178,12 @@ namespace Rock.Communication.SmsActions
                     .Queryable()
                     .AsNoTracking()
                     .Include( o => o.ConnectionType.ConnectionStatuses )
+#if REVIEW_NET
+                    .Include( o => o.ConnectionOpportunityCampuses )
+                        .ThenInclude( c => c.DefaultConnectorPersonAlias )
+#else
                     .Include( o => o.ConnectionOpportunityCampuses.Select( c => c.DefaultConnectorPersonAlias ) )
+#endif
                     .FirstOrDefault( o => o.Guid == opportunityGuid.Value );
 
                 if ( opportunity == null || !opportunity.IsActive || !opportunity.ConnectionType.IsActive )

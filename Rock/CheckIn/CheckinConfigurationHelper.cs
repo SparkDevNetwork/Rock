@@ -28,6 +28,7 @@ namespace Rock.CheckIn
     /// </summary>
     public static class CheckinConfigurationHelper
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Determines if the device is "mobile" and if it is no longer valid.
         /// </summary>
@@ -167,6 +168,7 @@ namespace Rock.CheckIn
                 return CheckinStatus.Active;
             }
         }
+#endif
 
         /// <summary>
         /// 

@@ -1463,6 +1463,7 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
 
         #region Save Attributes
 
+#if NETFRAMEWORK
         /// <summary>
         /// Saves any attribute edits made using an Attribute Editor control
         /// </summary>
@@ -1502,6 +1503,7 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
 
             return SaveAttributeEdits( newAttribute, entityTypeId, entityTypeQualifierColumn, entityTypeQualifierValue, rockContext );
         }
+#endif
 
         /// <summary>
         /// Saves any attribute edits made using a view model.
@@ -3122,6 +3124,7 @@ INSERT INTO [AttributeValueReferencedEntity] ([AttributeValueId], [EntityTypeId]
             }
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Adds edit controls for each of the item's attributes
         /// </summary>
@@ -3677,6 +3680,7 @@ INSERT INTO [AttributeValueReferencedEntity] ([AttributeValueId], [EntityTypeId]
 
             return result;
         }
+#endif
 
         /// <summary>
         /// Gets the attribute value expression.

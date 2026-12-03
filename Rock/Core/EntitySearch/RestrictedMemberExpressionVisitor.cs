@@ -31,7 +31,22 @@ namespace Rock.Core.EntitySearch
     /// Expression visitor that rejects entity search expressions that use
     /// entity members which create sign-in tokens or other credentials.
     /// </summary>
+    /*
+        11/18/26 - CLAUDE
+
+        On .NET Core a DynamicExpression only calls VisitDynamic when the
+        visitor derives from DynamicExpressionVisitor. Any other visitor gets
+        the reduced form of the node, which no longer has the binder, so the
+        VisitDynamic check below never ran. DynamicExpressionVisitor does not
+        exist on .NET Framework, where ExpressionVisitor calls VisitDynamic.
+
+        Reason: Make the VisitDynamic check run on .NET Core.
+    */
+#if NET
+    internal sealed class RestrictedMemberExpressionVisitor : DynamicExpressionVisitor
+#else
     internal sealed class RestrictedMemberExpressionVisitor : ExpressionVisitor
+#endif
     {
         /*
             10/9/2026 - MSE

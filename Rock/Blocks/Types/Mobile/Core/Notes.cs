@@ -758,7 +758,11 @@ namespace Rock.Blocks.Types.Mobile.Core
                         return ActionForbidden( "Not authorized to add note." );
                     }
 
+#if REVIEW_NET
+                    note = rockContext.Set<Note>().CreateProxy();
+#else
                     note = rockContext.Set<Note>().Create();
+#endif
                     note.IsSystem = false;
                     note.EntityId = entity.Id;
                     note.ParentNoteId = parentNote?.Id;

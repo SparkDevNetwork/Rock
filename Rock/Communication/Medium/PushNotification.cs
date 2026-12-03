@@ -19,7 +19,9 @@ using System.ComponentModel;
 using System.ComponentModel.Composition;
 
 using Rock.Model;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.UI.Controls.Communication;
+#endif
 
 using CommunicationType = Rock.Model.CommunicationType;
 
@@ -41,6 +43,7 @@ namespace Rock.Communication.Medium
         /// <value>The type of the communication.</value>
         public override CommunicationType CommunicationType { get { return CommunicationType.PushNotification; } }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the control.
         /// </summary>
@@ -53,5 +56,6 @@ namespace Rock.Communication.Medium
                 Transport = Transport
             };
         }
+#endif
     }
 }

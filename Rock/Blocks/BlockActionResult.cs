@@ -19,12 +19,20 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+#if REVIEW_NETFRAMEWORK
 using System.Net.Http.Formatting;
+#endif
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Http;
 using System.Web.Http.Results;
+#endif
+
+#if REVIEW_NET
+using Microsoft.AspNetCore.Mvc;
+#endif
 
 namespace Rock.Blocks
 {
@@ -109,6 +117,7 @@ namespace Rock.Blocks
 
         #region Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Executes the result and returns an object understood by the API controller.
         /// </summary>
@@ -161,6 +170,42 @@ namespace Rock.Blocks
                 return Task.FromResult<IHttpActionResult>( new StatusCodeResult( StatusCode, controller ) );
             }
         }
+#else
+        /// <summary>
+        /// Executes the result and returns an object understood by the API controller.
+        /// </summary>
+        /// <param name="cancellationToken">A token that specifies when the request was aborted.</param>
+        /// <returns>A result that describes the HTTP response.</returns>
+        internal virtual Task<IActionResult> ExecuteAsync( CancellationToken cancellationToken )
+        {
+            var isErrorStatusCode = ( int ) StatusCode >= 400;
+
+            if ( isErrorStatusCode && Content is string )
+            {
+                return Task.FromResult<IActionResult>( new ObjectResult( Content.ToString() ) { StatusCode = ( int ) StatusCode } );
+            }
+            else if ( Error != null )
+            {
+                return Task.FromResult<IActionResult>( new ObjectResult( Error ) { StatusCode = (int) StatusCode } );
+            }
+            else if ( Content is HttpContent httpContent )
+            {
+                throw new NotImplementedException( "HttpContent is not supported in this context." );
+            }
+            else if ( Content is Stream stream )
+            {
+                return Task.FromResult<IActionResult>( new FileStreamResult( stream, "application/octet-stream" ) );
+            }
+            else if ( ContentClrType != null )
+            {
+                return Task.FromResult<IActionResult>( new ObjectResult( Content ) { StatusCode = ( int ) StatusCode } );
+            }
+            else
+            {
+                return Task.FromResult<IActionResult>( new StatusCodeResult( ( int ) StatusCode ) );
+            }
+        }
+#endif
 
         #endregion
     }

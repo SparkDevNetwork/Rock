@@ -24,7 +24,9 @@ using Rock.Attribute;
 using Rock.Extension;
 using Rock.Model;
 using Rock.Web.Cache;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.UI.Controls.Communication;
+#endif
 
 using CommunicationType = Rock.Model.CommunicationType;
 
@@ -83,12 +85,14 @@ namespace Rock.Communication
         /// </value>
         public abstract CommunicationType CommunicationType { get; }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the control.
         /// </summary>
         /// <param name="useSimpleMode">if set to <c>true</c> [use simple mode].</param>
         /// <returns></returns>
         public abstract MediumControl GetControl( bool useSimpleMode );
+#endif
 
         /// <summary>
         /// Sends the specified rock message.
@@ -113,7 +117,9 @@ namespace Rock.Communication
 
                 if ( rockMessage.CurrentPerson == null )
                 {
+#if REVIEW_NETFRAMEWORK
                     rockMessage.CurrentPerson = HttpContext.Current?.Items["CurrentPerson"] as Person;
+#endif
                 }
 
                 // Use the transport to send communication

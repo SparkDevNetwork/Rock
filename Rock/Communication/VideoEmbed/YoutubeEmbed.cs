@@ -46,6 +46,9 @@ namespace Rock.Communication.VideoEmbed
         /// <returns>Thumbnail url</returns>
         public override string GetThumbnail( string videoUrl )
         {
+#if REVIEW_NET
+            return string.Empty;
+#else
             var match = Regex.Match( videoUrl, RegexFilter );
             var videoId = match.Groups[5].Value;
 
@@ -75,6 +78,7 @@ namespace Rock.Communication.VideoEmbed
                     }
                 }
             }
+#endif
         }
     }
 }

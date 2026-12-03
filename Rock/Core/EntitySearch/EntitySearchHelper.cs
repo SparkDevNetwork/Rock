@@ -64,7 +64,11 @@ namespace Rock.Core.EntitySearch
         /// <param name="rockContext">The database context that <paramref name="queryable"/> is valid for. This may be <c>null</c> but will disable certain features.</param>
         /// <returns>A list of dynamic objects that represents the results.</returns>
         public static EntitySearchResultsBag GetSearchResults<TEntity>( IQueryable<TEntity> queryable, EntitySearchSystemQuery systemQuery, EntitySearchQueryBag userQuery, RockContext rockContext )
+#if NETFRAMEWORK
             where TEntity : IEntity
+#else
+            where TEntity : class, IEntity
+#endif
         {
             /*
                 10/9/2026 - MSE
@@ -92,7 +96,11 @@ namespace Rock.Core.EntitySearch
         /// <param name="rockContext">The database context that <paramref name="queryable"/> is valid for. This may be <c>null</c> but will disable certain features.</param>
         /// <returns>A list of dynamic objects that represents the results.</returns>
         private static EntitySearchResultsBag GetSearchResultsInternal<TEntity>( IQueryable<TEntity> queryable, EntitySearchSystemQuery systemQuery, EntitySearchQueryBag userQuery, RockContext rockContext )
+#if NETFRAMEWORK
             where TEntity : IEntity
+#else
+            where TEntity : class, IEntity
+#endif
         {
             var config = _parsingConfig;
             var takeCount = systemQuery?.MaximumResultsPerQuery;

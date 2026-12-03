@@ -16,7 +16,11 @@
 //
 
 using System;
+#if REVIEW_NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#else
 using System.Data.Entity.Spatial;
+#endif
 
 using Newtonsoft.Json;
 
@@ -111,12 +115,21 @@ namespace Rock.Core.Geography.Classes
                 throw new ArgumentNullException( nameof( dbGeography ) );
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( !dbGeography.Latitude.HasValue || !dbGeography.Longitude.HasValue )
             {
                 throw new ArgumentException( "The DbGeography must have both Latitude and Longitude values." );
             }
 
             return new GeographyPoint( dbGeography.Latitude.Value, dbGeography.Longitude.Value );
+#else
+            if ( dbGeography.Coordinate?.Y == null || dbGeography.Coordinate?.X == null )
+            {
+                throw new ArgumentException( "The DbGeography must have both Latitude and Longitude values." );
+            }
+
+            return new GeographyPoint( dbGeography.Coordinate.Y, dbGeography.Coordinate.X );
+#endif
         }
 
         #endregion
@@ -249,8 +262,15 @@ namespace Rock.Core.Geography.Classes
                 throw new ArgumentOutOfRangeException( "Latitude or Longitude are out of valid range." );
             }
 
+#if REVIEW_NETFRAMEWORK
             string wkt = $"POINT({Longitude} {Latitude})";
             return DbGeography.PointFromText( wkt, 4326 );
+#else
+            return new NetTopologySuite.Geometries.Point( Longitude, Latitude )
+            {
+                SRID = 4326
+            };
+#endif
         }
         #endregion
     }

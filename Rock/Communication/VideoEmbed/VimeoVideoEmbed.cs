@@ -77,6 +77,9 @@ namespace Rock.Communication.VideoEmbed
                 return string.Empty;
             }
 
+#if REVIEW_NET
+            return string.Empty;
+#else
             string imageUrl = restResponse.Data.ThumbnailUrl;
 
             // Download thumbnail image from Vimeo
@@ -92,6 +95,7 @@ namespace Rock.Communication.VideoEmbed
                     }
                 }
             }
+#endif
         }
     }
 
