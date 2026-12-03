@@ -97,6 +97,8 @@ namespace Rock.Rest.Controllers
         {
             using ( var rockContext = new RockContext() )
             {
+                EnsureCanRecordAttendance( new int?[] { groupId } );
+
                 // If personId is provided set the personAliasId to the primary alias of the person.
                 if ( personId != null )
                 {
@@ -117,6 +119,46 @@ namespace Rock.Rest.Controllers
                 var attendance = new AttendanceService( rockContext ).AddOrUpdate( personAliasId.Value, occurrenceDate, groupId, locationId, scheduleId, null );
                 rockContext.SaveChanges();
                 return attendance;
+            }
+        }
+
+        /// <summary>
+        /// Ensures the current person may record attendance for every group given, otherwise responds with a 403.
+        /// A person with Edit on Attendance may record any attendance, the same as a POST to api/Attendances.
+        /// Otherwise each group needs Manage Members, Edit or Take Attendance, like the Group Attendance Detail
+        /// block, and a row with no group (or a group that does not exist) is refused.
+        /// </summary>
+        /// <param name="groupIds">The group identifiers of the attendance being recorded.</param>
+        private void EnsureCanRecordAttendance( IEnumerable<int?> groupIds )
+        {
+            /*
+                12/03/2026 - MSE
+
+                REST Edit on these actions only says the caller may use the endpoint. Recording
+                attendance also needs the rights the Group Attendance Detail block asks for on
+                each group, unless the caller can already edit any attendance through
+                api/Attendances (Edit on the Attendance entity type).
+
+                Reason: Any person allowed on these actions could record attendance for any group.
+            */
+            var person = GetPerson();
+            if ( new Attendance().IsAuthorized( Rock.Security.Authorization.EDIT, person ) )
+            {
+                return;
+            }
+
+            foreach ( var groupId in groupIds.Distinct() )
+            {
+                var group = groupId.HasValue ? GroupCache.Get( groupId.Value ) : null;
+                var canRecord = group != null
+                    && ( group.IsAuthorized( Rock.Security.Authorization.MANAGE_MEMBERS, person )
+                        || group.IsAuthorized( Rock.Security.Authorization.EDIT, person )
+                        || group.IsAuthorized( Rock.Security.Authorization.TAKE_ATTENDANCE, person ) );
+
+                if ( !canRecord )
+                {
+                    throw new HttpResponseException( ControllerContext.Request.CreateErrorResponse( HttpStatusCode.Forbidden, "Not authorized to record attendance for this group." ) );
+                }
             }
         }
 
@@ -579,6 +621,8 @@ namespace Rock.Rest.Controllers
 
                 throw new HttpResponseException( response );
             }
+
+            EnsureCanRecordAttendance( attendancesImport.Attendances?.Select( a => a.GroupId ) ?? Enumerable.Empty<int?>() );
 
             AttendanceService.BulkAttendanceImport( attendancesImport );
         }
