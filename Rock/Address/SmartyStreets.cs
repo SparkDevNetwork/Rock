@@ -37,7 +37,7 @@ namespace Rock.Address
 
     [BooleanField( "Use Managed API Key", "Enable this to use the Auth ID and Auth Token that is managed by Spark.", true, "", 1 )]
     [TextField( "Auth ID", "The Smarty Streets Authorization ID. NOTE: This can be left blank and will be ignored if 'Use Managed API Key' is enabled.", false, "", "", 2 )]
-    [TextField( "Auth Token", "The Smarty Streets Authorization Token. NOTE: This can be left blank and will be ignored if 'Use Managed API Key' is enabled.", false, "", "", 3 )]
+    [EncryptedTextField( "Auth Token", Description = "The Smarty Streets Authorization Token. NOTE: This can be left blank and will be ignored if 'Use Managed API Key' is enabled.", IsRequired = false, IsPassword = true, Order = 3, Key = "AuthToken" )]
     [TextField( "Acceptable DPV Codes", "The Smarty Streets Delivery Point Validation (DPV) match code values that are considered acceptable levels of standardization (see http://smartystreets.com/kb/liveaddress-api/field-definitions#dpvmatchcode for details).", false, "Y,S,D", "", 4 )]
     [TextField( "Acceptable Precisions", "The Smarty Streets latitude & longitude precision values that are considered acceptable levels of geocoding (see http://smartystreets.com/kb/liveaddress-api/field-definitions#precision for details).", false, "Zip7,Zip8,Zip9", "", 5 )]
     [Rock.SystemGuid.EntityTypeGuid( "4278E7EF-221B-45E6-B9C6-5D11884389EF")]
@@ -181,7 +181,10 @@ namespace Rock.Address
             {
                 apiKey = new SmartyStreetsAPIKey();
                 apiKey.AuthID = GetAttributeValue( "AuthID" );
-                apiKey.AuthToken = GetAttributeValue( "AuthToken" );
+
+                // A plain text value is still stored until start-up encrypts it.
+                var storedAuthToken = GetAttributeValue( "AuthToken" );
+                apiKey.AuthToken = Rock.Security.Encryption.DecryptString( storedAuthToken ) ?? storedAuthToken;
             }
 
             return apiKey;

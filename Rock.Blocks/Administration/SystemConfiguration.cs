@@ -178,7 +178,7 @@ namespace Rock.Blocks.Administration
             {
                 EnabledFeatures = enabledFeatures,
                 Endpoint = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ),
-                EndpointHeaders = GetKeyValueListItems( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS ) ),
+                EndpointHeaders = GetKeyValueListItems( ObservabilityHelper.GetEndpointHeaders() ),
                 EndpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ),
                 TraceLevel = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_TRACE_LEVEL ).ConvertToEnum<TraceLevel>( TraceLevel.Minimal ),
                 IncludeQueryStatements = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_INCLUDE_QUERY_STATEMENTS ).AsBoolean(),
@@ -632,7 +632,7 @@ namespace Rock.Blocks.Administration
 
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENABLED, bag.EnabledFeatures.ConvertToInt().ToString() );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL, bag.EndpointProtocol );
-            Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS, JoinKeyValueListItems( bag.EndpointHeaders ) );
+            ObservabilityHelper.SetEndpointHeaders( JoinKeyValueListItems( bag.EndpointHeaders ) );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_ENDPOINT, bag.Endpoint );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_TRACE_LEVEL, bag.TraceLevel.ConvertToInt().ToString() );
             Rock.Web.SystemSettings.SetValue( SystemSetting.OBSERVABILITY_SPAN_COUNT_LIMIT, bag.SpanCountLimit?.ToString() );
