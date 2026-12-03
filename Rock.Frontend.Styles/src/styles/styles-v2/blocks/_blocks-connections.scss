@@ -1360,6 +1360,14 @@
     align-items: center;
     width: 100%;
   }
+
+  // Read-only footer: right-align the status button and size it like the editable footer's
+  // status track (minmax(150px, 25%) in .docked-footer-grid) so its label is not truncated.
+  .docked-status-btn {
+    width: 25%;
+    min-width: 150px;
+    margin-left: auto;
+  }
 }
 
 .request-list {
