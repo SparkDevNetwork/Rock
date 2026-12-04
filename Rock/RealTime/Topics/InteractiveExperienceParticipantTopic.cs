@@ -89,6 +89,21 @@ namespace Rock.RealTime.Topics
                 throw new RealTimeException( "Invalid experience token." );
             }
 
+            /*
+                12/04/2026 - CH
+
+                Moderator tokens carry the person they were issued to, the block
+                that issued them and an expiry. Before a moderator joins, check
+                that the token has not expired, belongs to the person on this
+                connection, and that the person can still view the issuing block.
+
+                Reason: Moderator access follows the current person and block security.
+            */
+            if ( token.IsModerator )
+            {
+                EnsureModeratorTokenIsValid( token );
+            }
+
             var occurrenceState = new ExperienceOccurrenceState
             {
                 InteractiveExperienceOccurrenceId = occurrenceId.Value,
@@ -126,8 +141,11 @@ namespace Rock.RealTime.Topics
                     the person on this connection. RealTime identifies the person
                     from the .ROCK cookie, which the mobile app's WebView also has
                     (signed in through rckipid). People who can edit the experience
-                    may join anyway, same as the blocks. Moderator and visualizer
-                    tokens are skipped because only secured blocks issue them.
+                    may join anyway, same as the blocks. Moderator tokens are
+                    skipped here because they carry the issuing person, block and
+                    an expiry, and JoinExperience checks those plus VIEW on the
+                    issuing block before joining. Visualizer tokens are skipped
+                    and are not checked.
 
                     Reason: Enforce the schedule group and data view requirement at join.
                 */
@@ -227,6 +245,36 @@ namespace Rock.RealTime.Topics
             }
 
             return response;
+        }
+
+        /// <summary>
+        /// Ensures the moderator token has not expired, was issued to the
+        /// current person and that the person can still view the block that
+        /// issued it.
+        /// </summary>
+        /// <param name="token">The decrypted moderator token.</param>
+        private void EnsureModeratorTokenIsValid( ExperienceToken token )
+        {
+            if ( !token.ExpiresAt.HasValue
+                || token.ExpiresAt.Value < DateTimeOffset.UtcNow
+                || !token.BlockId.HasValue
+                || token.IssuedToPersonId != Context.CurrentPersonId )
+            {
+                throw new RealTimeException( "Invalid experience token." );
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var person = Context.CurrentPersonId.HasValue
+                    ? new PersonService( rockContext ).Get( Context.CurrentPersonId.Value )
+                    : null;
+                var block = BlockCache.Get( token.BlockId.Value );
+
+                if ( block == null || !block.IsAuthorized( Security.Authorization.VIEW, person ) )
+                {
+                    throw new RealTimeException( "You are not authorized to moderate this experience." );
+                }
+            }
         }
 
         /// <summary>
