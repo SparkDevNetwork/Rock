@@ -686,7 +686,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // a room marked unread while not open here takes the platform's line on the page it holds
         markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount),
         // the open room's visit, held at a mark unread, reads nothing that arrives in it
-        isHeld: channelId => tracker.isHeld(channelId)
+        isAwayFromNewest: channelId => tracker.isHeld(channelId)
     });
 
     // The count of what waits, and the tab's title drawn from it while the page is hidden.

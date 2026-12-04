@@ -744,6 +744,79 @@ describe("createChatShell", () => {
         expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
     });
 
+    // What arrives while a window far back shows is neither drawn nor saved, so the sidebar must
+    // not read it as read: the row is bold with its mention once the person leaves.
+    describe("what arrives while a window far back shows", () => {
+        function sidebarRow(channelId: string): Partial<SidebarRow> {
+            return { channel_id: channelId, name: channelId, room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 };
+        }
+
+        async function inWindow(): Promise<{ h: ReturnType<typeof build>, opening: Promise<string> }> {
+            const h = build();
+            h.bootstrap.value = { channels: [sidebarRow(channelA), sidebarRow(channelB)] };
+            const starting = h.shell.start();
+            await settle();
+            answerHistory(h, channelA, 10);
+            await starting;
+            await settle();
+
+            const opening = h.shell.timelines.openWindow(channelA, 5);
+            await settle();
+            return { h, opening };
+        }
+
+        async function holdWindow(h: ReturnType<typeof build>, opening: Promise<string>): Promise<void> {
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(5), has_more: true }));
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(6), has_more: true }));
+            expect(await opening).toBe("held");
+        }
+
+        async function leaveForB(h: ReturnType<typeof build>): Promise<void> {
+            const toB = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await toB;
+            await settle();
+        }
+
+        test("leaves the row unread with its mention counted, bold with its badge after leaving", async () => {
+            const { h, opening } = await inWindow();
+            await holdWindow(h, opening);
+
+            personal(h, "channel.unread", { channel_id: channelA, message_id: 11, id: "5e0000b1-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+            await settle();
+            await leaveForB(h);
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+        });
+
+        // The feed is not drawn until the window holds its message, so an arrival while the open
+        // is on its way is no more seen than one after it.
+        test("counts an arrival while the window's open is still on its way", async () => {
+            const { h, opening } = await inWindow();
+
+            personal(h, "channel.unread", { channel_id: channelA, message_id: 11, id: "5e0000b2-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+            await settle();
+            await holdWindow(h, opening);
+            await leaveForB(h);
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+        });
+
+        test("reads what arrives as before once the window is left for the newest", async () => {
+            const { h, opening } = await inWindow();
+            await holdWindow(h, opening);
+            h.shell.timelines.closeWindow(channelA);
+
+            personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 0 }));
+        });
+    });
+
     test("a message seen while the open's catch-up is still out is saved on leaving", async () => {
         const h = build();
         const starting = h.shell.start();

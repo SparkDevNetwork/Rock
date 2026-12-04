@@ -62,10 +62,12 @@ export type ChannelStoreDependencies = {
     markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
 
     /**
-     * Whether the open visit of a room holds a position marked unread: the read tracker's answer,
-     * never a copy. A held visit saves nothing, so what arrives in it stays unread.
+     * Whether the open visit of a room reads nothing that arrives in it: it holds a position marked
+     * unread, or it shows a window far back, which draws none of the newest end and saves nothing
+     * above an unseen gap. The tracker's and the timelines' answer, never a copy, so what arrives
+     * then stays unread.
      */
-    isHeld?: (channelId: string) => boolean;
+    isAwayFromNewest?: (channelId: string) => boolean;
 };
 
 /** The sidebar a shell holds. */
@@ -240,12 +242,14 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     }
 
     /**
-     * Whether what arrives in a room is read as it arrives: the room is on screen and its visit
-     * saves what is seen. A visit held at a mark unread saves nothing, not even on leaving, so no
-     * answer would put the row right later; it keeps the platform's unread and counts its mentions.
+     * Whether what arrives in a room is read as it arrives: the room is on screen at its newest and
+     * its visit saves what is seen. A visit held at a mark unread, or showing a window far back,
+     * saves nothing of what arrives, not even on leaving, so no answer would put the row right
+     * later; it keeps the platform's unread and counts its mentions. The one rule every signal and
+     * answer reads.
      */
     function isReadOnArrival(channelId: string): boolean {
-        return channelId === store.activeChannelId && dependencies.isHeld?.(channelId) !== true;
+        return channelId === store.activeChannelId && dependencies.isAwayFromNewest?.(channelId) !== true;
     }
 
     /**
