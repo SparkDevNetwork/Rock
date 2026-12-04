@@ -159,6 +159,7 @@
                                  :editError="editErrorIn(activeChannelId)"
                                  :isEditSaving="isEditSavingIn(activeChannelId)"
                                  :landOnId="landingMessageId"
+                                 :isNewestFocused="isNewestFocused"
                                  :reactionHost="reactionHost"
                                  :typing="conversationTyping"
                                  :typingPlace="conversationQuoteKey"
@@ -171,7 +172,7 @@
                                  @messageAction="onMessageAction($event, null)"
                                  @retry="onRetry"
                                  @discard="onDiscardRow($event, 'main')"
-                                 @leaveWindow="leaveWindow(activeChannelId)" />
+                                 @leaveWindow="leaveWindow(activeChannelId, $event)" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
                         {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}
@@ -1164,7 +1165,7 @@
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
-        landingReplyId, landingMessageId, onJump, landInConversation, leaveWindow,
+        landingReplyId, landingMessageId, onJump, landInConversation, leaveWindow, isNewestFocused,
         openSearch, openActivitySearch, onSearchOpen, onActivityQuery,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,

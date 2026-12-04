@@ -91,11 +91,18 @@ export type Landings = {
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
 
     /**
-     * Leaves the conversation's window for its newest messages: Jump to latest and a send. The
-     * landing goes with it, so the feed drawn for the live timeline never waits for a message it
-     * will not hold.
+     * Leaves the conversation's window for its newest messages: Jump to latest, a send, and Up's
+     * edit. The landing goes with it, so the feed drawn for the live timeline never waits for a
+     * message it will not hold. Left from the keyboard, the focus goes to the newest row.
      */
-    leaveWindow: (channelId: string) => void;
+    leaveWindow: (channelId: string, isFocusKept?: boolean) => void;
+
+    /**
+     * Whether the feed drawn at the newest gives its newest row focus as it paints: Jump to latest
+     * had focus as it left the window, and goes with the feed it was drawn in. Until the next
+     * landing, leave or room.
+     */
+    isNewestFocused: Ref<boolean>;
 };
 
 // #endregion Types
@@ -124,6 +131,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
 
     const landingReplyId = ref<number | null>(null);
     const landingMessageId = ref<number | null>(null);
+    const isNewestFocused = ref(false);
 
     /** The conversation the newest landing was asked in, which it belongs to. */
     let landingChannelId: string | null = null;
@@ -135,6 +143,8 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     // message goes, so coming back before its look finishes, or a feed drawn for the conversation
     // again later, neither waits for it nor lands on it.
     watch(activeChannelId, channelId => {
+        // a focus handed to one conversation's newest row is not another's
+        isNewestFocused.value = false;
         if (landingChannelId !== null && channelId !== landingChannelId) {
             landingCount++;
             landingMessageId.value = null;
@@ -150,6 +160,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     function beginLanding(channelId: string | null): number {
         landingChannelId = channelId;
         landingMessageId.value = null;
+        isNewestFocused.value = false;
         return ++landingCount;
     }
 
@@ -300,15 +311,16 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         return check;
     }
 
-    function leaveWindow(channelId: string): void {
+    function leaveWindow(channelId: string, isFocusKept: boolean = false): void {
         // ends a landing still looking too, so it never names its message after the window went
         landingCount++;
         landingMessageId.value = null;
         landingChannelId = null;
+        isNewestFocused.value = isFocusKept;
         shell.value.timelines.closeWindow(channelId);
     }
 
-    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, leaveWindow };
+    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, leaveWindow, isNewestFocused };
 }
 
 /**

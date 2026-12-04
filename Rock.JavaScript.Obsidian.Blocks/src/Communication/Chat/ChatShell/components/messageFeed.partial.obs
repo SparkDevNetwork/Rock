@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-feed-frame" :class="{ 'is-community': layout === 'community', 'is-phone': isPhone, 'has-strip': isStripShown, 'has-strip-room': isStripRoomKept, 'has-jump': isJumpShown,'is-scrolled': isScrolled, 'is-top-open': isTopOpen }">
+    <div class="chat-feed-frame" :class="{ 'is-community': layout === 'community', 'is-phone': isPhone, 'has-strip': isStripShown, 'has-strip-room': isStripRoomKept, 'has-jump': isJumpShown, 'has-newer': isNewerShown, 'is-scrolled': isScrolled, 'is-top-open': isTopOpen }">
         <!-- Always drawn, so it fades out the way it came in; out of reach while it is off. -->
         <div class="chat-unread-strip"
              :class="{ 'is-on': isStripShown }"
@@ -307,6 +307,14 @@
     padding: var(--chat-feed-top-room) 0 18px;
     overflow-x: visible;
     overflow-y: clip;
+}
+
+/*
+    A window far back always shows Jump to latest over its foot, so while it pages newer messages
+    the row that loads them, its Try again included, stands above the pill and the fade under it.
+*/
+.chat-feed-frame.has-newer .chat-feed-clip {
+    padding-bottom: var(--chat-feed-bottom-mask);
 }
 
 /*
@@ -760,6 +768,16 @@
             default: null
         },
 
+        /**
+         * Whether the feed gives its newest row focus as it paints: it was drawn afresh at the
+         * newest by Jump to latest pressed from the keyboard in a window far back, whose pill went
+         * with the feed it was drawn in.
+         */
+        isNewestFocused: {
+            type: Boolean,
+            default: false
+        },
+
         /** The favorites each row's bar and sheet draw, who reacted, and the message the picker is open on. */
         reactionHost: {
             type: Object as PropType<ReactionHost | null>,
@@ -815,8 +833,8 @@
         (e: "retry", localIds: string[]): void,
         /** Drop one failed send, by its key, from its own Not sent marker. */
         (e: "discard", localId: string): void,
-        /** Leave the window far back for the newest messages: Jump to latest pressed in one. */
-        (e: "leaveWindow"): void
+        /** Leave the window far back for the newest messages: Jump to latest pressed in one, saying whether it had focus. */
+        (e: "leaveWindow", isFocusKept: boolean): void
     }>();
 
     // #region Values
@@ -1191,20 +1209,21 @@
     }
 
     function onJump(event: Event): void {
-        // a window's end is not the newest: the window goes, and the feed is drawn again at the newest
+        // The button hides once the feed is at the bottom, which would drop a keyboard's focus
+        // to the page, so focus goes where the person jumped to: the newest message.
+        const isFocused = document.activeElement === event.currentTarget;
+
+        // a window's end is not the newest: the window goes, and the feed drawn again at the newest
+        // gives the focus on, since this button goes with this feed
         if (props.feedWindow) {
-            emit("leaveWindow");
+            emit("leaveWindow", isFocused);
             return;
         }
 
         reader.moveTo(reader.endOf());
         newCount.value = 0;
-
-        // The button hides once the feed is at the bottom, which would drop a keyboard's focus
-        // to the page, so focus goes where the person jumped to: the newest message.
-        if (document.activeElement === event.currentTarget) {
-            const rows = feed.value?.querySelectorAll<HTMLElement>(".chat-msg") ?? [];
-            rows[rows.length - 1]?.focus({ preventScroll: true });
+        if (isFocused) {
+            focusNewest();
         }
     }
 
@@ -1245,12 +1264,21 @@
      * The rows drawn and the reader placed: at the newest message, or, opened at a landing, where
      * the landing puts them. The page the rows came with is not news, and the rows are watched.
      */
+    /** Gives the newest message drawn focus, without moving the reader. */
+    function focusNewest(): void {
+        const rows = feed.value?.querySelectorAll<HTMLElement>(".chat-msg") ?? [];
+        rows[rows.length - 1]?.focus({ preventScroll: true });
+    }
+
     function paint(): void {
         isPainted = true;
         newestSeenInTimeline = liveNewestId();
         observeRows();
         if (props.landOnId === null) {
             reader.toNewest();
+            if (props.isNewestFocused) {
+                focusNewest();
+            }
         }
 
         if (drawnMessages.value.length > 0) {
