@@ -119,6 +119,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, null, false );
         }
@@ -147,6 +148,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, AssetType.File, false );
         }
@@ -175,6 +177,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, AssetType.Folder, false );
         }
@@ -201,6 +204,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             using ( var client = GetStorageClient( assetStorageProvider ) )
             {
@@ -249,6 +253,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             // https://stackoverflow.com/a/38417397
             // Google storage doesn't actually have folders, so we just upload an empty object ending with
@@ -269,6 +274,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             var bucketName = GetBucketName( assetStorageProvider );
             var accountKeyJson = GetServiceAccountKeyJson( assetStorageProvider );
@@ -297,6 +303,7 @@ namespace Rock.Storage.AssetStorage
 
             var path = GetPathFromKey( originalAsset.Key );
             newAsset.Key = $"{path}{newName}";
+            VerifyKeyIsWithinRoot( assetStorageProvider, newAsset.Key );
 
             UploadObject( assetStorageProvider, newAsset );
             DeleteAsset( assetStorageProvider, originalAsset );
@@ -337,6 +344,7 @@ namespace Rock.Storage.AssetStorage
         {
             var rootFolder = GetRootFolder( assetStorageProvider );
             FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             return GetAssetsFromGoogle( assetStorageProvider, asset.Key, null, false );
         }
