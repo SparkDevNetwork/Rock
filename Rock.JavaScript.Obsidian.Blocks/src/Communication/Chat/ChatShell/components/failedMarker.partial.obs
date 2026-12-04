@@ -28,7 +28,11 @@
             default: true
         },
 
-        /** Why the send failed, where anything was said: the marker's tooltip and its description for a screen reader. */
+        /**
+         * Why the send failed, where anything was said: the marker's description for a screen
+         * reader, and its tooltip only where the message can go again, since a message refused
+         * for good says it on the line under it.
+         */
         reason: {
             type: String as PropType<string | null>,
             default: null

@@ -1312,9 +1312,11 @@
 
     /**
      * A failed row's own Delete: the send goes, and focus, which was on the row's marker and goes
-     * with it, is put in the box of the place it was written in, or on the line saying why that box
-     * is locked. The frame's focus owner skips the box on a phone, so no keyboard rises unasked, and focus goes on to the column's
-     * title, or the drawer's back chevron, rather than falling to the page's body.
+     * with it, is put in the box of the column the row was deleted from, or on the line saying why
+     * that box is locked. A reply also sent to the conversation can be deleted from either feed, so
+     * its copy in the conversation's feed hands focus to the conversation's box, not the thread's.
+     * The frame's focus owner skips the box on a phone, so no keyboard rises unasked, and focus
+     * goes on to the conversation's title, or the drawer's back chevron, rather than to the body.
      *
      * @param localId The failed send's key.
      * @param within The column the row was in: the conversation's, or the thread drawer's panel.
