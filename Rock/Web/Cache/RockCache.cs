@@ -23,6 +23,8 @@ using Newtonsoft.Json;
 
 using Rock.Attribute;
 using Rock.Configuration;
+using Rock.Model;
+using Rock.Security;
 using Rock.Utility.ExtensionMethods;
 
 namespace Rock.Web.Cache
@@ -254,20 +256,51 @@ namespace Rock.Web.Cache
         }
 
         /// <summary>
+        /// Determines whether the current request asks to bypass the cache. The CACHE_CONTROL_COOKIE
+        /// is honored only for a signed-in person who can administrate the current page.
+        /// </summary>
+        /// <returns><c>true</c> if cached values should be ignored for this request; otherwise <c>false</c>.</returns>
+        internal static bool IsCacheBypassRequested()
+        {
+            var httpContext = System.Web.HttpContext.Current;
+            if ( httpContext == null )
+            {
+                return false;
+            }
+
+            var cookie = httpContext.Request.Cookies.Get( CACHE_CONTROL_COOKIE );
+            if ( cookie == null || cookie.Value.AsBoolean() )
+            {
+                return false;
+            }
+
+            var person = httpContext.Items["CurrentPerson"] as Person;
+            var pageId = httpContext.Items["Rock:PageId"] as int?;
+            if ( person == null || pageId == null )
+            {
+                return false;
+            }
+
+            var page = PageCache.Get( pageId.Value );
+            if ( page == null )
+            {
+                return false;
+            }
+
+            return page.IsAuthorized( Authorization.ADMINISTRATE, person );
+        }
+
+        /// <summary>
         /// Gets or adds an item from cache using the specified args. If allowCacheBypass is true the CACHE_CONTROL_COOKIE will be
-        /// inspected to see if cached value should be ignored.
+        /// inspected to see if cached value should be ignored. The cookie is honored only for a person who can administrate the current page.
         /// </summary>
         /// <param name="args">The arguments.</param>
         /// <returns></returns>
         public static object GetOrAddExisting( RockCacheGetOrAddExistingArgs args )
         {
-            if ( args.AllowCacheBypass && System.Web.HttpContext.Current != null )
+            if ( args.AllowCacheBypass && IsCacheBypassRequested() )
             {
-                var isCachedEnabled = System.Web.HttpContext.Current.Request.Cookies.Get( CACHE_CONTROL_COOKIE );
-                if ( isCachedEnabled != null && !isCachedEnabled.Value.AsBoolean() )
-                {
                     return null;
-                }
             }
 
             var value = args.Region.IsNotNullOrWhiteSpace() ?
