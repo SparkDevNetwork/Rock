@@ -85,6 +85,18 @@ describe("the Not sent marker", () => {
         expect(document.body.querySelector("[title]")).toBeNull();
     });
 
+    // A message refused for good shows its sentence on the line under it, so a pointer resting on
+    // the marker is not shown it again; a screen reader still hears it from the marker, once.
+    test("refused for good, carries its reason as its description alone, with no tooltip", () => {
+        const reason = "This message has a word that isn't allowed in chat.";
+        const wrapper = draw({ canRetry: false, reason });
+        const described = button(wrapper).getAttribute("aria-describedby");
+
+        expect(described).toBeTruthy();
+        expect(document.getElementById(described as string)?.textContent).toBe(reason);
+        expect(wrapper.findComponent(IconButton).props("tooltip")).toBe("");
+    });
+
     test("has no description or tooltip of its own where nothing was said", () => {
         const wrapper = draw();
 

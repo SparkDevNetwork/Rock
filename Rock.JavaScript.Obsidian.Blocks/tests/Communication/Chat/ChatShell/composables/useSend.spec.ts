@@ -503,7 +503,9 @@ describe("a send refused for good", () => {
         expect(await sender.send(channel, "hello <@all>")).toBe(false);
 
         expect(sender.pending(channel)[0]).toMatchObject({ status: "failed", errorCode: code, refusal: error });
-        expect(sendFailure(sender.pending(channel))).toMatchObject({ canRetry: false, reason: { canRetry: false } });
+        // the row says why; the strip over the box counts only sends that can still go
+        expect(sender.pending(channel)[0].reason).toMatchObject({ canRetry: false });
+        expect(sendFailure(sender.pending(channel))).toEqual({ count: 0, reason: null, canRetry: false, localIds: ["local-1"] });
         expect(await sender.retryAll(["local-1"])).toBe(false);
         expect(sent).toHaveLength(1);
         expect(sender.pending(channel)[0].status).toBe("failed");
@@ -1295,8 +1297,10 @@ describe("a failed send's reason", () => {
     });
 });
 
-// The strip over a composer speaks for every failed send in the place the box types into: how
-// many, the newest one's reason, and whether any can be tried again.
+// The strip over a composer speaks for the failed sends in the place the box types into that can
+// still go: how many, the newest one's reason, and whether any can be tried again. A send refused
+// for good says why on its own row, so the strip neither counts it nor speaks for it, though it
+// still knows its key, so the box can tell a failure it holds as it happens.
 describe("sendFailure", () => {
     const row = (localId: string, extra: Partial<PendingMessage> = {}): PendingMessage =>
         ({ localId, channelId: channel, body: localId, status: "failed", errorCode: "rpc.transport", ...extra });
@@ -1316,19 +1320,23 @@ describe("sendFailure", () => {
         expect(sendFailure([row("a", { reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }), row("b")])).toEqual({ count: 2, reason: null, canRetry: true, localIds: ["a", "b"] });
     });
 
-    test("one refused for good offers no Try again and says why", () => {
-        expect(sendFailure([row("a", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } })])).toEqual({ count: 1, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false }, canRetry: false, localIds: ["a"] });
+    test("ones refused for good alone count none and say nothing, their keys still known", () => {
+        const refused = (localId: string): PendingMessage => row(localId, { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } });
+
+        expect(sendFailure([refused("a")])).toEqual({ count: 0, reason: null, canRetry: false, localIds: ["a"] });
+        expect(sendFailure([refused("a"), refused("b")])).toEqual({ count: 0, reason: null, canRetry: false, localIds: ["a", "b"] });
     });
 
-    test("any one that can pass keeps Try again beside one refused for good", () => {
-        expect(sendFailure([row("a"), row("b", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } })])).toEqual({ count: 2, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false }, canRetry: true, localIds: ["a", "b"] });
+    test("one that can pass beside one refused for good is counted alone, with Try again", () => {
+        expect(sendFailure([row("a"), row("b", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } })])).toEqual({ count: 1, reason: null, canRetry: true, localIds: ["a", "b"] });
     });
 
-    // A refusal can only be deleted, so the person must read why; a newer failure that can pass
-    // keeps its own reason on its marker.
-    test("a refusal's sentence over a newer failure's, said or not", () => {
-        expect(sendFailure([row("a", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } }), row("b")])?.reason?.alone).toBe(refusal.text);
-        expect(sendFailure([row("a", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } }), row("b", { reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } })])?.reason?.alone).toBe(refusal.text);
+    // Each refusal says why on its own row; the strip's reason is the newest send it can try again.
+    test("two refused for good and one nothing reached: one counted, the offline words, Try again", () => {
+        const offline = { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true };
+        const refused = { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } };
+
+        expect(sendFailure([row("r1", refused), row("a", { reason: offline }), row("r2", refused)])).toEqual({ count: 1, reason: offline, canRetry: true, localIds: ["r1", "a", "r2"] });
     });
 });
 
@@ -1514,11 +1522,31 @@ describe("lastFailure", () => {
 
         expect(sender.lastFailure()).toBeNull();
         await sender.send(channel, "one");
-        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 1 });
+        expect(sender.lastFailure()).toMatchObject({ localId: "local-1", count: 1 });
         await sender.send(channel, "two");
-        expect(sender.lastFailure()).toEqual({ localId: "local-2", count: 2 });
+        expect(sender.lastFailure()).toMatchObject({ localId: "local-2", count: 2 });
         await sender.retryAll(["local-1"]);
-        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 3 });
+        expect(sender.lastFailure()).toMatchObject({ localId: "local-1", count: 3 });
+    });
+
+    // A refusal for good is told from its row, not the strip, so the news carries its words.
+    test("carries the failed row's words and whether it was refused for good", async () => {
+        const refusal = { code: "authz.no_mention_all_right", severity: "permission" as const, text: "You can't mention everyone in this channel." };
+        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }, { ok: false, error: refusal }]);
+
+        await sender.send(channel, "one");
+        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 1, reason: "You're offline. Try again when you're back.", isRefused: false });
+
+        await sender.send(channel, "hello <@all>");
+        expect(sender.lastFailure()).toEqual({ localId: "local-2", count: 2, reason: refusal.text, isRefused: true });
+    });
+
+    test("a failure that said nothing carries no words", async () => {
+        const { sender } = await setup([{ ok: false, error: { code: "rpc.unknown", severity: "unknown" } }]);
+
+        await sender.send(channel, "one");
+
+        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 1, reason: null, isRefused: false });
     });
 });
 
@@ -1963,7 +1991,7 @@ describe("a send with a GIF", () => {
 
     test("a GIF sent with a word chat does not allow is not handed back, since the hand-back cannot give the GIF back", async () => {
         const onHandBack = jest.fn();
-        const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+        const sentence = "This message has a word that isn't allowed in chat.";
         const { sender } = await gifSetup([{ ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: sentence } }], undefined, onHandBack);
 
         await sender.send(channel, "listed", undefined, undefined, undefined, [staged]);
@@ -1990,7 +2018,7 @@ describe("a send with a GIF", () => {
 // deleted, with or without files, as every other refusal for good is. Being slowed after such
 // refusals passes once the minute is up, so it stays a row to try again.
 describe("a send with a word chat does not allow", () => {
-    const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+    const sentence = "This message has a word that isn't allowed in chat.";
     const wordRefused: SendResult = { ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: sentence } };
     const photo: AttachmentItem = { id: "d0000000-0000-4000-8000-000000000001", key: "t/d1", kind: "image", name: "p.jpg", size: 900, type: "image/jpeg", width: 400, height: 300 };
 
@@ -2004,8 +2032,8 @@ describe("a send with a word chat does not allow", () => {
         const [row] = sender.pending(channel);
         expect(row).toMatchObject({ status: "failed", body: "a listed word", refusal: { code: "rpc.word_not_allowed" } });
         expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
-        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 1, canRetry: false });
-        expect(sender.lastFailure()).toEqual({ localId: row.localId, count: 1 });
+        expect(sendFailure(sender.pending(channel))).toEqual({ count: 0, reason: null, canRetry: false, localIds: [row.localId] });
+        expect(sender.lastFailure()).toEqual({ localId: row.localId, count: 1, reason: sentence, isRefused: true });
     });
 
     test("a message with files stays a failed row that can only be deleted, with the server's sentence", async () => {
@@ -2018,7 +2046,7 @@ describe("a send with a word chat does not allow", () => {
         const [row] = sender.pending(channel);
         expect(row).toMatchObject({ status: "failed", refusal: { code: "rpc.word_not_allowed" }, attachments: [photo] });
         expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
-        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 1, canRetry: false });
+        expect(sendFailure(sender.pending(channel))).toEqual({ count: 0, reason: null, canRetry: false, localIds: [row.localId] });
     });
 
     test("being slowed after such refusals stays a failed row with Try again, and is never handed back", async () => {
@@ -2045,7 +2073,7 @@ describe("a send refused in a room of a kind", () => {
     const channelWords = "You're not a member of this channel.";
     const refused = (code: string, text = channelWords): SendResult => ({ ok: false, error: { code, severity: "permission", text } });
 
-    test.each(["person", "group"] as const)("a refusal in a %s conversation says conversation on the row and the strip", async roomKind => {
+    test.each(["person", "group"] as const)("a refusal in a %s conversation says conversation on the row and in its news", async roomKind => {
         const { sender } = await setup([refused("authz.not_member")], undefined, { roomKind: () => roomKind });
 
         await sender.send(channel, "hello");
@@ -2053,7 +2081,7 @@ describe("a send refused in a room of a kind", () => {
         const [row] = sender.pending(channel);
         expect(row.refusal).toMatchObject({ code: "authz.not_member", roomKind });
         expect(row.reason).toEqual({ alone: "You're not in this conversation.", besideRetry: "You're not in this conversation.", canRetry: false });
-        expect(sendFailure(sender.pending(channel))?.reason?.alone).toBe("You're not in this conversation.");
+        expect(sender.lastFailure()).toMatchObject({ reason: "You're not in this conversation.", isRefused: true });
     });
 
     test("a refusal in a channel, or in a room of no known kind, keeps the server's words", async () => {

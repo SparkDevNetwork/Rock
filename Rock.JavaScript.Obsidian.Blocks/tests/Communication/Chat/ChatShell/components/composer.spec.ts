@@ -30,6 +30,7 @@ import InlineNotice from "../../../../../src/Communication/Chat/ChatShell/ui/inl
 import { AttachmentTray, createAttachments } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { Gifs, gifsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useGifs.partial";
 import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresenceStatus.partial";
+import { SendFailure, SendFailureNews } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { ChatPerson, FaceStatus, GifResult } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { harness, Harness, picked, settle } from "../attachmentFakes";
 import { providedSession } from "../sessionShapes";
@@ -985,11 +986,13 @@ describe("the composer's strip for a failed send", () => {
         expect(strip(wrapper).findAll("button").map(button => button.text())).toEqual(["Try again", "Delete all"]);
     });
 
-    test("a send refused for good shows its sentence and Delete alone", () => {
-        const wrapper = mountComposer({ props: { sendFailure: { count: 1, reason: { alone: "You can't mention everyone in this channel.", besideRetry: "You can't mention everyone in this channel.", canRetry: false }, canRetry: false, localIds: ["k1"] } } });
+    // A send refused for good says why on its own row and is deleted there, so the box below stays
+    // clean: the strip is drawn only while a send that can still go failed.
+    test("is not drawn for sends refused for good, whose keys it still holds", () => {
+        const wrapper = mountComposer({ props: { sendFailure: { count: 0, reason: null, canRetry: false, localIds: ["k1", "k2"] } } });
 
-        expect(strip(wrapper).get("[data-testid='composer-failed-reason']").text()).toBe("You can't mention everyone in this channel.");
-        expect(strip(wrapper).findAll("button").map(button => button.text())).toEqual(["Delete"]);
+        expect(wrapper.find("[data-testid='composer-failed']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='composer-failed-retry']").exists()).toBe(false);
     });
 
     // Beside Try again the button asks, so the reason only says what happened; where the box is
@@ -1124,6 +1127,75 @@ describe("the composer's strip for a failed send", () => {
         await wrapper.setProps({ lastFailure: { localId: "elsewhere", count: 2 } });
 
         expect(announced(wrapper)).toBe("");
+    });
+
+    // A send refused for good draws no strip, so the box whose place holds its row says it from
+    // the news, in the row's own sentence; each refusal is said, so seven in a row are heard seven times.
+    describe("a send refused for good", () => {
+        const sentence = "This message has a word that isn't allowed in chat.";
+        const refused = (localIds: string[]): SendFailure => ({ count: 0, reason: null, canRetry: false, localIds });
+        const news = (localId: string, count: number): SendFailureNews => ({ localId, count, reason: sentence, isRefused: true });
+
+        test("is said once, assertively, in the row's sentence, with no strip drawn", async () => {
+            const wrapper = mountComposer({ props: { conversationKey: "c1" } });
+
+            await wrapper.setProps({ sendFailure: refused(["k1"]), lastFailure: news("k1", 1) });
+
+            expect(document.querySelector("[data-testid='announcer-assertive']")?.getAttribute("aria-live")).toBe("assertive");
+            expect(announced(wrapper)).toBe(`Your message wasn't sent. ${sentence}`);
+            expect(wrapper.find("[data-testid='composer-failed']").exists()).toBe(false);
+        });
+
+        test("each one is said, the same words written afresh", async () => {
+            const wrapper = mountComposer({ props: { conversationKey: "c1" } });
+            await wrapper.setProps({ sendFailure: refused(["k1"]), lastFailure: news("k1", 1) });
+            const writes: string[] = [];
+            const observer = new MutationObserver(() => {
+                const text = announced(wrapper);
+                if (text) {
+                    writes.push(text);
+                }
+            });
+            observer.observe(document.querySelector("[data-testid='announcer-assertive']")!, { childList: true, characterData: true, subtree: true });
+
+            await wrapper.setProps({ sendFailure: refused(["k1", "k2"]), lastFailure: news("k2", 2) });
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await wrapper.setProps({ sendFailure: refused(["k1", "k2", "k3"]), lastFailure: news("k3", 3) });
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            observer.disconnect();
+            expect(writes).toEqual([`Your message wasn't sent. ${sentence}`, `Your message wasn't sent. ${sentence}`]);
+        });
+
+        test("beside a failure that can still go, says the refusal alone and leaves the strip counting the other", async () => {
+            const wrapper = mountComposer({ props: { conversationKey: "c1", sendFailure: { ...offline, localIds: ["k1"] }, lastFailure: { localId: "k1", count: 1, reason: "You're offline. Try again when you're back.", isRefused: false } } });
+
+            await wrapper.setProps({ sendFailure: { ...offline, localIds: ["k1", "k2"] }, lastFailure: news("k2", 2) });
+
+            expect(announced(wrapper)).toBe(`Your message wasn't sent. ${sentence}`);
+            expect(strip(wrapper).get("[data-testid='composer-failed-lead']").text()).toBe("Your message wasn't sent");
+            expect(strip(wrapper).get("[data-testid='composer-failed-reason']").text()).toBe("You're offline.");
+        });
+
+        test("is not said again when the box comes back to its room", async () => {
+            const wrapper = mountComposer({ props: { conversationKey: "c1", sendFailure: refused(["k1"]), lastFailure: news("k1", 1) } });
+            expect(announced(wrapper)).toBe("");
+
+            await wrapper.setProps({ conversationKey: "c2", sendFailure: null });
+            await wrapper.setProps({ conversationKey: "c1", sendFailure: refused(["k1"]) });
+
+            expect(announced(wrapper)).toBe("");
+        });
+
+        test("that happened in another room is not said here, nor on coming back to it", async () => {
+            const wrapper = mountComposer({ props: { conversationKey: "c2" } });
+
+            await wrapper.setProps({ lastFailure: news("k1", 1) });
+            expect(announced(wrapper)).toBe("");
+
+            await wrapper.setProps({ conversationKey: "c1", sendFailure: refused(["k1"]) });
+            expect(announced(wrapper)).toBe("");
+        });
     });
 
     // Its going takes the space it held back smoothly, so the feed above does not jump. Under

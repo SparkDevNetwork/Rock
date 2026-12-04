@@ -4684,10 +4684,9 @@ describe("a send whose GIF expired", () => {
 
 // A message with a word chat does not allow is refused for good, as every such refusal is: it
 // stays where it rose as a failed row with the server's sentence and only Delete, with or without
-// files. Nothing goes back to the box and the tray says nothing, since the row and the strip over
-// the box already say why.
+// files. Nothing goes back to the box and the tray says nothing, since the row already says why.
 describe("a send with a word chat does not allow", () => {
-    const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+    const sentence = "This message has a word that isn't allowed in chat.";
     // as the platform answers it on either send route: its code in the message, its sentence in the hint
     const wordRefusal = { status: 400, body: { code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint: sentence } };
 
@@ -4703,7 +4702,7 @@ describe("a send with a word chat does not allow", () => {
         expect(row.reason).toEqual({ alone: sentence, besideRetry: sentence, canRetry: false });
         expect(h.shell.drafts.of(quoteKey(channelA)).text).toBe("");
         expect(h.shell.trayOf(channelA).notice).toBeNull();
-        expect(h.shell.sender.lastFailure()).toEqual({ localId: row.localId, count: 1 });
+        expect(h.shell.sender.lastFailure()).toEqual({ localId: row.localId, count: 1, reason: sentence, isRefused: true });
     });
 
     // The composer's failure strip says a failed send aloud; the shell saying it too would be heard twice.

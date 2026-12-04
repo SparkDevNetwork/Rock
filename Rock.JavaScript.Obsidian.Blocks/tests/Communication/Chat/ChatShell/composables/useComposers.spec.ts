@@ -219,15 +219,19 @@ describe("the drawer's reply composer", () => {
         expect(h.composers.threadFailure.value?.reason?.besideRetry).toBe("You're offline.");
     });
 
-    test("Try again asks for each that can go, oldest first, in one go so they are sent in turn, and Delete drops each", () => {
+    // The strip speaks only for sends that can still go, so its Delete drops only those: a reply
+    // refused for good keeps its row and its sentence until its own marker deletes it.
+    test("Try again asks for each that can go, oldest first, in one go so they are sent in turn, and Delete drops each of those, never one refused for good", () => {
         const h = build();
         h.pending.push(failed("a"), failed("refused", { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } }), failed("b"));
+
+        expect(h.composers.threadFailure.value).toMatchObject({ count: 2, canRetry: true, localIds: ["a", "refused", "b"] });
 
         h.composers.onRetryFailed(h.composers.threadSends.value);
         expect(h.sender.retryAll.mock.calls).toEqual([[["a", "b"]]]);
 
         h.composers.onDiscardFailed(h.composers.threadSends.value);
-        expect(h.sender.discard.mock.calls).toEqual([["a"], ["refused"], ["b"]]);
+        expect(h.sender.discard.mock.calls).toEqual([["a"], ["b"]]);
     });
 
     test("draws no strip while every reply is on its way", () => {

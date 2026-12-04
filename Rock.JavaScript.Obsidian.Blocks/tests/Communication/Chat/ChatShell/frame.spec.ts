@@ -746,7 +746,7 @@ function entryFor(element: Element): ResizeObserverEntry {
 let wrapper: VueWrapper | null = null;
 
 /** The sender's latest failure, as the fake shell's sender answers it. */
-const mockFailureNews = reactive<{ last: { localId: string, count: number } | null }>({ last: null });
+const mockFailureNews = reactive<{ last: { localId: string, count: number, reason?: string | null, isRefused?: boolean } | null }>({ last: null });
 
 /** The rules a component's styles give under reduced motion, selector and body, read from its source. */
 function reducedMotionRules(relativePath: string): Array<{ selector: string, body: string }> {
@@ -1786,8 +1786,9 @@ describe("the reader's own send in a channel", () => {
     });
 });
 
-// The conversation's failed sends are marked on their rows and offered in the strip over its
-// composer: a reply shown only in its thread is the thread's, so it is neither counted nor sent.
+// The conversation's failed sends are marked on their rows, and those that can still go are offered
+// in the strip over its composer: a reply shown only in its thread is the thread's, so it is neither
+// counted nor sent, and a send refused for good says why on its own row and is deleted there.
 describe("the conversation's failed sends", () => {
     const sends = (): unknown[] => [
         { localId: "l1", channelId: team.channel_id, body: "On my way", status: "failed", errorCode: "rpc.transport", reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } },
@@ -1796,15 +1797,16 @@ describe("the conversation's failed sends", () => {
         { localId: "l4", channelId: team.channel_id, body: "Still going", status: "sending", errorCode: null }
     ];
 
-    test("are counted over the composer, with the newest reason", async () => {
+    test("those that can still go are counted over the composer, with their reason; one refused for good says its own on its row", async () => {
         const w = await mountBlock(1200);
         (mockShell!.sender as { pending: () => unknown[] }).pending = sends;
 
         await openRow(w, team.channel_id);
 
         const strip = w.get("[data-testid='frame-main'] [data-testid='composer-failed']");
-        expect(strip.get("[data-testid='composer-failed-lead']").text()).toBe("2 messages weren't sent");
-        expect(strip.get("[data-testid='composer-failed-reason']").text()).toBe("You do not have access to that.");
+        expect(strip.get("[data-testid='composer-failed-lead']").text()).toBe("Your message wasn't sent");
+        expect(strip.get("[data-testid='composer-failed-reason']").text()).toBe("You're offline.");
+        expect(w.findAll("[data-testid='frame-main'] [data-testid='message-refusal']").map(line => line.text())).toEqual(["You do not have access to that."]);
     });
 
     test("Try again asks the sender for each that can go, in one go so they land in order, and Delete drops each, the thread's own left alone", async () => {
@@ -1817,7 +1819,43 @@ describe("the conversation's failed sends", () => {
         await strip.get("[data-testid='composer-failed-discard']").trigger("click");
 
         expect((mockShell!.sender as { retryAll: jest.Mock }).retryAll.mock.calls).toEqual([[["l1"]]]);
-        expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["l1"], ["l3"]]);
+        // the strip speaks for what can still go, so its Delete leaves the refused row and its line
+        expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["l1"]]);
+    });
+
+    /** Chooses Delete on the marker of the refused row in a column. */
+    async function deleteRefusedRow(w: VueWrapper, column: "frame-main" | "frame-panel"): Promise<void> {
+        const row = w.findAll(`[data-testid='${column}'] [data-testid='pending-row']`).find(one => one.find("[data-testid='message-refusal']").exists());
+        await row!.get("[data-testid='message-failed-actions']").trigger("click");
+        await settle();
+        Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']")).find(item => item.textContent?.trim() === "Delete")!.click();
+        await fadeOut();
+    }
+
+    // The marker's menu closes as its Delete is chosen and the row goes, so focus is put where the
+    // person goes on: the box of the place they were writing in, never the page's body.
+    test("a refused row's Delete drops it and puts focus in the conversation's box", async () => {
+        const w = await mountBlock(1200);
+        (mockShell!.sender as { pending: () => unknown[] }).pending = sends;
+        await openRow(w, team.channel_id);
+
+        await deleteRefusedRow(w, "frame-main");
+
+        expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["l3"]]);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='composer-input']").element);
+    });
+
+    test("a refused row's Delete over a locked box puts focus on the line that says why it is locked", async () => {
+        const w = await mountBlock(1200);
+        (mockShell!.sender as { pending: () => unknown[] }).pending = sends;
+        await openRow(w, team.channel_id);
+        (mockShell!.state as { isComposerOpen: boolean }).isComposerOpen = false;
+        await settle();
+
+        await deleteRefusedRow(w, "frame-main");
+
+        expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["l3"]]);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='composer-locked']").element);
     });
 
     /** Every failure said aloud on the page, by any strip, through the announcer. */
@@ -1894,6 +1932,51 @@ describe("the conversation's failed sends", () => {
             expect([...writes, ...region.takeRecords()]).toHaveLength(0);
             region.disconnect();
         });
+
+        // Refused for good with its thread open: the line under it in both feeds, no strip in
+        // either, said once, by the drawer, and its Delete there leaves focus in the drawer's box.
+        test("refused for good with its thread open has its line in both feeds, no strip, and is said once by the drawer", async () => {
+            const sentence = "This message has a word that isn't allowed in chat.";
+            const refused = { ...reply, errorCode: "rpc.word_not_allowed", refusal: { code: "rpc.word_not_allowed", severity: "failed", text: sentence }, reason: { alone: sentence, besideRetry: sentence, canRetry: false } };
+            const w = await mountBlock(1200);
+            await openThreadWith(w);
+
+            (mockShell!.sender as { pending: () => unknown[] }).pending = () => [refused];
+            mockFailureNews.last = { localId: "r1", count: 1, reason: sentence, isRefused: true };
+            await settle();
+
+            expect(w.findAll("[data-testid='frame-main'] [data-testid='message-refusal']").map(line => line.text())).toEqual([sentence]);
+            expect(w.findAll("[data-testid='frame-panel'] [data-testid='message-refusal']").map(line => line.text())).toEqual([sentence]);
+            expect(w.findAll("[data-testid='composer-failed']")).toHaveLength(0);
+            expect(saidAloud(w)).toEqual([`Your message wasn't sent. ${sentence}`]);
+
+            await deleteRefusedRow(w, "frame-panel");
+
+            expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["r1"]]);
+            expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element);
+        });
+    });
+
+    // A refusal that lands while the person is in another room is said by no box: the box that
+    // holds its row is not on screen, and coming back to it says nothing either.
+    test("a refusal that lands in a room not on screen is said by none, and its row and line are there on return", async () => {
+        const sentence = "This message has a word that isn't allowed in chat.";
+        const failures = reactive<unknown[]>([]);
+        const w = await mountBlock(1200);
+        (mockShell!.sender as { pending: (channelId: string) => unknown[] }).pending = (channelId: string) => failures.filter(row => (row as { channelId: string }).channelId === channelId);
+        await openRow(w, team.channel_id);
+        await openRow(w, dmAnna.channel_id);
+
+        failures.push({ localId: "t9", channelId: team.channel_id, body: "a listed word", status: "failed", errorCode: "rpc.word_not_allowed", refusal: { code: "rpc.word_not_allowed", severity: "failed", text: sentence }, reason: { alone: sentence, besideRetry: sentence, canRetry: false } });
+        mockFailureNews.last = { localId: "t9", count: 1, reason: sentence, isRefused: true };
+        await settle();
+        expect(saidAloud(w)).toEqual([]);
+
+        await openRow(w, team.channel_id);
+
+        expect(w.findAll("[data-testid='frame-main'] [data-testid='message-refusal']").map(line => line.text())).toEqual([sentence]);
+        expect(w.find("[data-testid='frame-main'] [data-testid='composer-failed']").exists()).toBe(false);
+        expect(saidAloud(w)).toEqual([]);
     });
 
     test("moving between two rooms with failures shows each room's own and says neither again", async () => {
@@ -1909,9 +1992,10 @@ describe("the conversation's failed sends", () => {
         expect(w.get("[data-testid='frame-main'] [data-testid='composer-failed-reason']").text()).toBe("You're offline.");
         expect(w.findAll("[data-testid='frame-main'] [data-testid='composer-failed'] button").map(button => button.text())).toEqual(["Try again", "Delete"]);
 
+        // a room whose one failure was refused for good says why on its row, with no strip
         await openRow(w, dmAnna.channel_id);
-        expect(w.get("[data-testid='frame-main'] [data-testid='composer-failed-reason']").text()).toBe("You're not in this conversation.");
-        expect(w.findAll("[data-testid='frame-main'] [data-testid='composer-failed'] button").map(button => button.text())).toEqual(["Delete"]);
+        expect(w.find("[data-testid='frame-main'] [data-testid='composer-failed']").exists()).toBe(false);
+        expect(w.get("[data-testid='frame-main'] [data-testid='message-refusal']").text()).toBe("You're not in this conversation.");
 
         // a failure in the room not on screen is said by none
         mockFailureNews.last = { localId: "t1", count: 3 };

@@ -500,7 +500,7 @@ describe("the refusals and sentences the wire contract publishes", () => {
     // not allow offers no Try again and says the server's sentence; the slowing after five of them
     // passes once the minute is up, as every send limit does.
     test("a word that isn't allowed is refused for good in the server's words, and being slowed after it is not", () => {
-        const sentence = "This message has a word that isn't allowed in chat. Change it and try again.";
+        const sentence = "This message has a word that isn't allowed in chat.";
         const refused = classifyPlatformError({ code: "PT400", message: "rpc.word_not_allowed", details: "the text has a listed word", hint: sentence });
 
         expect(contract.final_refusals.codes).toContain("rpc.word_not_allowed");

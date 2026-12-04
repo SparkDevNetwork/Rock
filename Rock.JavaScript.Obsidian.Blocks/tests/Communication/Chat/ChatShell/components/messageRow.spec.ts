@@ -1135,7 +1135,8 @@ describe("a reply also sent to the conversation", () => {
 });
 
 // A failed send is marked, never painted: no tinted row, no red edge, no ring on the bubble, no
-// links on the row. A send refused for good is marked the same; its sentence is the strip's.
+// links on the row. A send refused for good is marked the same, and its sentence sits on the row's
+// own notice line under it, since it can only be deleted and the person must read why there.
 describe("a failed send's row", () => {
     const refusal = { code: "authz.no_mention_all_right", severity: "permission" as const, text: "You can't mention everyone in this channel." };
     const source = rowSources().join("\n");
@@ -1149,19 +1150,40 @@ describe("a failed send's row", () => {
             .join("");
     }
 
-    test.each([["a direct message", false], ["a channel", true]] as const)("a send refused for good is marked Not sent like any other in %s", (_kind, isChannel) => {
+    test.each([["a direct message", false], ["a channel", true]] as const)("a send refused for good is marked Not sent, its sentence on the line under it in %s", (_kind, isChannel) => {
         const wrapper = draw({ pending: pendingRow({ status: "failed", errorCode: refusal.code, refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } }), isOwn: true, isChannel, position: "single" });
 
         expect(wrapper.get("[data-testid='message-state']").text()).toBe("Not sent");
-        // the strip shows the sentence; the row keeps it only for a screen reader and a hover
-        const shown = wrapper.element.cloneNode(true) as HTMLElement;
-        shown.querySelectorAll(".chat-sr-only").forEach(hidden => hidden.remove());
-        expect(shown.textContent).not.toContain(refusal.text);
+        const line = wrapper.get("[data-testid='message-refusal']");
+        expect(line.text()).toBe(refusal.text);
+        expect(line.classes()).toEqual(expect.arrayContaining(["chat-notice", "is-refusal"]));
+        // the marker is where a screen reader hears it, once; the line is drawn for the eye
+        expect(line.attributes("aria-hidden")).toBe("true");
+        const marker = wrapper.get("[data-testid='message-failed-actions']").element;
+        expect(marker.compareDocumentPosition(line.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(marker.getAttribute("aria-label")).toBe("Not sent. Delete");
+        expect(wrapper.element.querySelector(`#${marker.getAttribute("aria-describedby")}`)?.textContent).toBe(refusal.text);
         expect(wrapper.findAll("button").filter(button => /Try again|Delete/.test(button.text()))).toHaveLength(0);
     });
 
-    // The strip says one reason for all of a place's failed sends, so each message keeps its own
-    // where a screen reader reads the marker and a pointer rests on it: no reason is shown nowhere.
+    test.each([["a direct message", false], ["a channel", true]] as const)("a failed send that can go again has no line under it in %s", (_kind, isChannel) => {
+        const wrapper = draw({ pending: pendingRow({ status: "failed", errorCode: "rpc.transport", reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }), isOwn: true, isChannel, position: "single" });
+
+        expect(wrapper.find("[data-testid='message-refusal']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='message-failed-actions']").attributes("aria-label")).toBe("Not sent. Try again or delete");
+    });
+
+    test("a refused own bubble's line lines up with the bubble at the end, and no other notice moves", () => {
+        expect(rule(".is-own .chat-notice.is-refusal")).toMatch(/text-align:\s*end/);
+        expect(rule(".chat-notice")).not.toMatch(/text-align/);
+    });
+
+    test("the line fades in as it arrives, on the sheet's fade and time", () => {
+        expect(rule(".chat-notice.is-refusal")).toMatch(/animation:\s*chat-fade-in var\(--chat-t-base\) var\(--chat-ease-in\)/);
+    });
+
+    // Each message keeps its own reason where a screen reader reads the marker and a pointer rests
+    // on it: no reason is shown nowhere.
     test.each([["a direct message", false], ["a channel", true]] as const)("a failed send's own reason rides its Not sent marker in %s", (_kind, isChannel) => {
         const reason = "You're offline. Try again when you're back.";
         const wrapper = draw({ pending: pendingRow({ status: "failed", errorCode: "rpc.transport", reason: { alone: reason, besideRetry: "You're offline.", canRetry: true } }), isOwn: true, isChannel, position: "single" });
@@ -1188,7 +1210,9 @@ describe("a failed send's row", () => {
         expect(style).not.toMatch(/\.is-community\.is-failed\s*\{/);
         expect(style).not.toMatch(/\.is-failed \.chat-bubble\s*\{/);
         expect(style).not.toMatch(/chat-link-button|has-refusal/);
-        expect(source).not.toMatch(/retry-send|discard-send|message-refusal/);
+        // its choices are the marker's alone; a refusal's line is words, never a button
+        expect(source).not.toMatch(/retry-send|discard-send/);
+        expect(source).not.toMatch(/<button[^>]*message-refusal/);
     });
 
     // The state rides the text's line by the mention chip's rule: a flex box whose words keep the
