@@ -847,6 +847,21 @@ describe("a read position marked unread", () => {
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 2 }));
         });
 
+        // Mark as read saves the live timeline's newest, which reads every arrival and mention.
+        test("Mark as read from the window leaves the row read with no mention, as it stays after leaving", () => {
+            const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
+            s.setActive(one);
+            away.add(one);
+            s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 14, id: "5e000037-0000-4000-8000-000000000000" });
+            s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 14, in_channel: true, all: false });
+
+            s.applyMarkRead(one, { read_cursor: 14, last_message_id: 14 });
+            away.delete(one);
+            s.setActive(two);
+
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
+        });
+
         test("once the window is left for the newest, what arrives is read as it arrives again", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);

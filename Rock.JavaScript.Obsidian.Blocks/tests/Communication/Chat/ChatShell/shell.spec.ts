@@ -786,9 +786,14 @@ describe("createChatShell", () => {
             personal(h, "channel.unread", { channel_id: channelA, message_id: 11, id: "5e0000b1-0000-4000-8000-000000000000" });
             personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
             await settle();
+            expect(h.shell.appBadge()).toBe(0);
+            // the open room's row is drawn plain while it is open, window or not: no visit hold
+            expect(h.shell.isReadHeld(channelA)).toBe(false);
             await leaveForB(h);
 
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+            // the app's icon counts the mention once the room is no longer the one on screen
+            expect(h.shell.appBadge()).toBe(1);
         });
 
         // The feed is not drawn until the window holds its message, so an arrival while the open
