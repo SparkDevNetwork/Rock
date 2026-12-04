@@ -232,7 +232,7 @@ namespace Rock.Workflow.Action
 
             // If this is a link from an e-mail then we need to auto-submit
             // the form if we are able to.
-            if ( actionId == action.Id && command.IsNotNullOrWhiteSpace() )
+            if ( actionId == action.Id && command.IsNotNullOrWhiteSpace() && IsOfferedFormAction( action, command ) )
             {
                 var actionData = CompleteEntryFormAction( action, command, rockContext, requestContext );
 
@@ -268,6 +268,12 @@ namespace Rock.Workflow.Action
             if ( form == null )
             {
                 throw new Exception( "Invalid action state, could not find workflow or form details." );
+            }
+
+            // Refuse the button before any person or field value is written.
+            if ( !IsOfferedFormAction( action, button ) )
+            {
+                throw new Exception( "The selected form action is not valid." );
             }
 
             if ( form.GetAllowPersonEntry( formBuilderTemplate ) )
@@ -372,6 +378,34 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// Gets the campuses the person entry section offers to the person filling out the form.
+        /// </summary>
+        /// <param name="settings">The effective person entry settings of the form.</param>
+        /// <param name="rockContext">The context to use if access to the database is required.</param>
+        /// <returns>The offered campuses, or an empty list when the campus picker is not shown.</returns>
+        internal static List<CampusCache> GetOfferedCampuses( FormPersonEntrySettings settings, RockContext rockContext )
+        {
+            if ( settings == null || !settings.ShowCampus )
+            {
+                return new List<CampusCache>();
+            }
+
+            var campuses = CampusCache.All( rockContext )
+                .Where( c => !settings.CampusStatusValueId.HasValue || c.CampusStatusValueId == settings.CampusStatusValueId.Value )
+                .Where( c => !settings.CampusTypeValueId.HasValue || c.CampusTypeValueId == settings.CampusTypeValueId.Value )
+                .Where( c => settings.IncludeInactiveCampus || c.IsActive == true )
+                .ToList();
+
+            // If we have a single campus, only show it if there were any filters.
+            if ( campuses.Count == 1 && !settings.CampusStatusValueId.HasValue && !settings.CampusTypeValueId.HasValue )
+            {
+                return new List<CampusCache>();
+            }
+
+            return campuses;
+        }
+
+        /// <summary>
         /// Gets the person entry details to be sent to the shell.
         /// </summary>
         /// <param name="action">The action currently being processed.</param>
@@ -405,29 +439,10 @@ namespace Rock.Workflow.Action
                 return null;
             }
 
-            var showCampus = formPersonEntrySettings.ShowCampus;
-            List<ListItemBag> campusBags = null;
+            var offeredCampuses = GetOfferedCampuses( formPersonEntrySettings, rockContext );
+            var showCampus = offeredCampuses.Count > 0;
+            List<ListItemBag> campusBags = formPersonEntrySettings.ShowCampus ? offeredCampuses.ToListItemBagList() : null;
             string sectionCssClass = null;
-
-            if ( showCampus )
-            {
-                campusBags = CampusCache.All( rockContext )
-                    .Where( c => !formPersonEntrySettings.CampusStatusValueId.HasValue || c.CampusStatusValueId == formPersonEntrySettings.CampusStatusValueId.Value )
-                    .Where( c => !formPersonEntrySettings.CampusTypeValueId.HasValue || c.CampusTypeValueId == formPersonEntrySettings.CampusTypeValueId.Value )
-                    .Where( c => formPersonEntrySettings.IncludeInactiveCampus || c.IsActive == true )
-                    .ToListItemBagList();
-
-                if ( campusBags.Count == 0 )
-                {
-                    showCampus = false;
-                }
-                else if ( campusBags.Count == 1 )
-                {
-                    // If we have a single campus, only show if there were any filters.
-                    showCampus = formPersonEntrySettings.CampusStatusValueId.HasValue
-                        || formPersonEntrySettings.CampusTypeValueId.HasValue;
-                }
-            }
 
             if ( form.PersonEntrySectionTypeValueId.HasValue )
             {
@@ -987,6 +1002,34 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// Determines whether the form offers a button with the given form action name.
+        /// </summary>
+        /// <param name="action">The action that represents the form.</param>
+        /// <param name="formAction">The form action name sent by the client.</param>
+        /// <returns><c>true</c> if the form has a button with this exact name; otherwise <c>false</c>.</returns>
+        internal static bool IsOfferedFormAction( WorkflowAction action, string formAction )
+        {
+            var actions = action?.ActionTypeCache?.WorkflowForm?.Actions;
+
+            if ( formAction.IsNullOrWhiteSpace() || actions.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            foreach ( var act in actions.Split( new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries ) )
+            {
+                var actionDetails = act.Split( new char[] { '^' } );
+
+                if ( actionDetails.Length > 0 && actionDetails[0] == formAction )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Completes the form action based on the action selected by the user.
         /// </summary>
         /// <param name="action">The specific action to be completed by the form action.</param>
@@ -996,6 +1039,11 @@ namespace Rock.Workflow.Action
         /// <returns>A response message.</returns>
         internal static InteractiveActionDataBag CompleteEntryFormAction( WorkflowAction action, string formAction, RockContext rockContext, RockRequestContext requestContext )
         {
+            if ( !IsOfferedFormAction( action, formAction ) )
+            {
+                throw new Exception( "The selected form action is not valid." );
+            }
+
             var activity = action.Activity;
             var workflow = activity.Workflow;
             var mergeFields = requestContext.GetCommonMergeFields()

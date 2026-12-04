@@ -444,7 +444,12 @@ namespace RockWeb.Blocks.WorkFlow
             var formUserActions = WorkflowActionFormUserAction.FromUriEncodedString( _actionType.WorkflowForm.Actions );
             var formUserAction = formUserActions.FirstOrDefault( x => x.ActionName == eventArgument );
 
-            if ( formUserAction != null && formUserAction.CausesValidation )
+            if ( formUserAction == null )
+            {
+                return;
+            }
+
+            if ( formUserAction.CausesValidation )
             {
                 using ( var personEntryRockContext = new RockContext() )
                 {
@@ -2335,6 +2340,11 @@ namespace RockWeb.Blocks.WorkFlow
             var buttons = WorkflowActionFormUserAction.FromUriEncodedString( _actionType.WorkflowForm.Actions );
 
             var button = buttons.FirstOrDefault( x => x.ActionName == formAction );
+
+            if ( button == null )
+            {
+                return;
+            }
 
             if ( button != null )
             {

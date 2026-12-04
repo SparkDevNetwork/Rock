@@ -372,7 +372,344 @@ namespace Rock.Tests.Integration.Workflow
             }
         }
 
-        private static TestConfiguration PrepareTest( RockContext rockContext )
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void CampusNotOffered_IsNotSaved()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                // A campus status filter that no campus has, so no campus is offered.
+                var recordStatusActiveId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_ACTIVE.AsGuid(), rockContext ).Id;
+                var config = PrepareTest( rockContext, form => form.PersonEntryCampusStatusValueId = recordStatusActiveId );
+                var campus = CampusCache.All( rockContext ).First();
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Campus",
+                        LastName = "NotOffered",
+                        Email = "campus.notoffered@example.com"
+                    },
+                    CampusGuid = campus.Guid
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "NotOffered" );
+
+                Assert.That.IsNull( person.PrimaryFamily.CampusId );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void MaritalStatusFromAnotherDefinedType_IsNotSaved()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext, form => form.PersonEntryMaritalStatusEntryOption = WorkflowActionFormPersonEntryOption.Optional );
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Marital",
+                        LastName = "OtherType",
+                        Email = "marital.othertype@example.com"
+                    },
+                    MaritalStatusGuid = Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_PENDING.AsGuid()
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "OtherType" );
+
+                Assert.That.IsNull( person.MaritalStatusValueId );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void MaritalStatusOffered_IsSaved()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext, form => form.PersonEntryMaritalStatusEntryOption = WorkflowActionFormPersonEntryOption.Optional );
+                var marriedId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_MARITAL_STATUS_MARRIED.AsGuid(), rockContext ).Id;
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Marital",
+                        LastName = "Offered",
+                        Email = "marital.offered@example.com"
+                    },
+                    MaritalStatusGuid = Rock.SystemGuid.DefinedValue.PERSON_MARITAL_STATUS_MARRIED.AsGuid()
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "Offered" );
+
+                Assert.That.AreEqual( marriedId, person.MaritalStatusValueId );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void SpouseWhenSpouseEntryHidden_IsNotCreated()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext, form => form.PersonEntrySpouseEntryOption = WorkflowActionFormPersonEntryOption.Hidden );
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Spouse",
+                        LastName = "Hidden",
+                        Email = "spouse.hidden@example.com"
+                    },
+                    Spouse = new PersonBasicEditorBag
+                    {
+                        FirstName = "Unoffered",
+                        LastName = "Hidden",
+                        Email = "unoffered.hidden@example.com"
+                    }
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var personService = new PersonService( rockContext );
+
+                Assert.That.IsTrue( personService.Queryable().Any( p => p.FirstName == "Spouse" && p.LastName == "Hidden" ) );
+                Assert.That.IsFalse( personService.Queryable().Any( p => p.FirstName == "Unoffered" && p.LastName == "Hidden" ) );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void EmailWhenTemplateHidesEmail_IsNotSaved()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext );
+
+                var template = new WorkflowFormBuilderTemplate
+                {
+                    Name = "Email Hidden Template",
+                    IsActive = true,
+                    AllowPersonEntry = true,
+                    PersonEntrySettingsJson = new Rock.Workflow.FormBuilder.FormPersonEntrySettings
+                    {
+                        Email = WorkflowActionFormPersonEntryOption.Hidden,
+                        Gender = WorkflowActionFormPersonEntryOption.Required,
+                        SpouseEntry = WorkflowActionFormPersonEntryOption.Hidden
+                    }.ToJson()
+                };
+
+                new WorkflowFormBuilderTemplateService( rockContext ).Add( template );
+                rockContext.SaveChanges();
+
+                var workflowType = new WorkflowType
+                {
+                    Name = "Email Hidden Workflow Type",
+                    WorkTerm = "Work",
+                    IsActive = true,
+                    FormBuilderTemplateId = template.Id
+                };
+
+                new WorkflowTypeService( rockContext ).Add( workflowType );
+                rockContext.SaveChanges();
+
+                config.Action.Activity.Workflow.WorkflowTypeId = workflowType.Id;
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Template",
+                        LastName = "EmailHidden",
+                        Email = "template.emailhidden@example.com"
+                    }
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "EmailHidden" );
+
+                Assert.That.IsTrue( person.Email.IsNullOrWhiteSpace() );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void NewPersonWithTemplate_GetsTemplateStatuses()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext );
+                var visitorId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_VISITOR.AsGuid(), rockContext ).Id;
+                var pendingId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_PENDING.AsGuid(), rockContext ).Id;
+
+                var template = new WorkflowFormBuilderTemplate
+                {
+                    Name = "Status Template",
+                    IsActive = true,
+                    AllowPersonEntry = true,
+                    PersonEntrySettingsJson = new Rock.Workflow.FormBuilder.FormPersonEntrySettings
+                    {
+                        ConnectionStatusValueId = visitorId,
+                        RecordStatusValueId = pendingId,
+                        Email = WorkflowActionFormPersonEntryOption.Required,
+                        SpouseEntry = WorkflowActionFormPersonEntryOption.Hidden
+                    }.ToJson()
+                };
+
+                new WorkflowFormBuilderTemplateService( rockContext ).Add( template );
+                rockContext.SaveChanges();
+
+                var workflowType = new WorkflowType
+                {
+                    Name = "Status Workflow Type",
+                    WorkTerm = "Work",
+                    IsActive = true,
+                    FormBuilderTemplateId = template.Id
+                };
+
+                new WorkflowTypeService( rockContext ).Add( workflowType );
+                rockContext.SaveChanges();
+
+                config.Action.Activity.Workflow.WorkflowTypeId = workflowType.Id;
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Template",
+                        LastName = "Statuses",
+                        Email = "template.statuses@example.com"
+                    }
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "Statuses" );
+
+                Assert.That.AreEqual( visitorId, person.ConnectionStatusValueId );
+                Assert.That.AreEqual( pendingId, person.RecordStatusValueId );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void NewSpouseWhenMaritalStatusHidden_BothAreMarried()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var config = PrepareTest( rockContext );
+                var marriedId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_MARITAL_STATUS_MARRIED.AsGuid(), rockContext ).Id;
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Husband",
+                        LastName = "HiddenStatus",
+                        Email = "husband.hiddenstatus@example.com"
+                    },
+                    Spouse = new PersonBasicEditorBag
+                    {
+                        FirstName = "Wife",
+                        LastName = "HiddenStatus",
+                        Email = "wife.hiddenstatus@example.com"
+                    },
+                    MaritalStatusGuid = Rock.SystemGuid.DefinedValue.PERSON_MARITAL_STATUS_SINGLE.AsGuid()
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var people = new PersonService( rockContext ).Queryable().Where( p => p.LastName == "HiddenStatus" ).ToList();
+
+                Assert.That.AreEqual( 2, people.Count );
+                Assert.That.IsTrue( people.All( p => p.MaritalStatusValueId == marriedId ) );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void EmailWhenEmailHidden_IsNotUsedToMatch()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var personAliasService = new PersonAliasService( rockContext );
+                var config = PrepareTest( rockContext, form => form.PersonEntryEmailEntryOption = WorkflowActionFormPersonEntryOption.Hidden );
+
+                var personEntryValues = new PersonEntryValuesBag
+                {
+                    Person = new PersonBasicEditorBag
+                    {
+                        FirstName = "Ted",
+                        LastName = "Decker",
+                        Email = "ted@rocksolidchurchdemo.com"
+                    }
+                };
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+                var tedDecker = new PersonService( rockContext ).Get( TestGuids.TestPeople.TedDecker );
+
+                processor.SetFormPersonEntryValues( config.Form, null, personEntryValues, null, null );
+
+                var personAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.PersonAttribute.Key ).AsGuid();
+                var formPerson = personAliasService.GetPerson( personAliasGuid );
+
+                Assert.That.AreNotEqual( tedDecker.Id, formPerson.Id );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void HideIfKnownWithoutAutofill_UsesCurrentPerson()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var personAliasService = new PersonAliasService( rockContext );
+                var config = PrepareTest( rockContext, form =>
+                {
+                    form.PersonEntryHideIfCurrentPersonKnown = true;
+                    form.PersonEntryAutofillCurrentPerson = false;
+                } );
+
+                var processor = new WorkflowPersonEntryProcessor( config.Action, rockContext );
+                var tedDecker = new PersonService( rockContext ).Get( TestGuids.TestPeople.TedDecker );
+
+                processor.SetFormPersonEntryValues( config.Form, tedDecker.Id, null, null, null );
+
+                var personAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.PersonAttribute.Key ).AsGuid();
+                var formPerson = personAliasService.GetPerson( personAliasGuid );
+
+                Assert.That.AreEqual( tedDecker.Id, formPerson.Id );
+            }
+        }
+
+        private static TestConfiguration PrepareTest( RockContext rockContext, Action<WorkflowActionForm> configureForm = null )
         {
             var attributeService = new AttributeService( rockContext );
 
@@ -414,6 +751,8 @@ namespace Rock.Tests.Integration.Workflow
                 PersonEntrySpouseLabel = "Spouse",
                 PersonEntrySpouseEntryOption = WorkflowActionFormPersonEntryOption.Required,
             };
+
+            configureForm?.Invoke( form );
 
             var formCache = new WorkflowActionFormCache();
             formCache.SetFromEntity( form );
