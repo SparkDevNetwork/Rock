@@ -1971,6 +1971,21 @@ describe("the conversation's failed sends", () => {
             expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["r1"]]);
             expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-testid='composer-input']").element);
         });
+
+        // A phone skips the drawer's box too, so focus goes on to the drawer's back chevron.
+        test("refused for good, its Delete in the drawer on a phone puts focus on the drawer's back chevron", async () => {
+            const sentence = "This message has a word that isn't allowed in chat.";
+            const refused = { ...reply, errorCode: "rpc.word_not_allowed", refusal: { code: "rpc.word_not_allowed", severity: "failed", text: sentence }, reason: { alone: sentence, besideRetry: sentence, canRetry: false } };
+            const w = await mountBlock(390);
+            await openThreadWith(w);
+            (mockShell!.sender as { pending: () => unknown[] }).pending = () => [refused];
+            await settle();
+
+            await deleteRefusedRow(w, "frame-panel");
+
+            expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["r1"]]);
+            expect(document.activeElement).toBe(w.get("[data-testid='frame-panel'] [data-testid='panel-back']").element);
+        });
     });
 
     // A refusal that lands while the person is in another room is said by no box: the box that
