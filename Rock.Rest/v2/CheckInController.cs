@@ -371,21 +371,16 @@ namespace Rock.Rest.v2
         public async Task<IActionResult> PostSaveAttendance( [FromBody] SaveAttendanceOptionsBag options )
         {
             var configuration = GroupTypeCache.GetByIdKey( options.TemplateId, _rockContext )?.GetCheckInConfiguration( _rockContext );
-            DeviceCache kiosk = null;
+            var kiosk = DeviceCache.GetByIdKey( options.KioskId, _rockContext );
 
             if ( configuration == null )
             {
                 return BadRequest( "Configuration was not found." );
             }
 
-            if ( options.KioskId.IsNotNullOrWhiteSpace() )
+            if ( kiosk == null )
             {
-                kiosk = DeviceCache.GetByIdKey( options.KioskId, _rockContext );
-
-                if ( kiosk == null )
-                {
-                    return BadRequest( "Kiosk was not found." );
-                }
+                return BadRequest( "Kiosk was not found." );
             }
 
             try
@@ -405,6 +400,19 @@ namespace Rock.Rest.v2
                     {
                         return BadRequest( errorMessage );
                     }
+                }
+
+                // The selections come from the client, so each one must be among
+                // the opportunities this kiosk offers that person. Areas from every
+                // template are allowed because kiosk setup can add secondary areas.
+                var allowedAreas = director.GetCheckInAreaSummaries( kiosk, null )
+                    .Select( a => GroupTypeCache.GetByIdKey( a.Id, _rockContext ) )
+                    .Where( a => a != null )
+                    .ToList();
+
+                if ( !session.AreSelectionsAvailable( sessionRequest, options.Requests, kiosk, allowedAreas ) )
+                {
+                    return BadRequest( "One or more selections are not available for check-in." );
                 }
 
                 var result = session.SaveAttendance( sessionRequest, options.Requests, kiosk, RockRequestContext.ClientInformation.IpAddress );

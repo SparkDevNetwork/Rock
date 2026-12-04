@@ -547,6 +547,97 @@ namespace Rock.CheckIn.v2
         }
 
         /// <summary>
+        /// Determines whether every requested selection is among the opportunities
+        /// this kiosk currently offers to that person.
+        /// </summary>
+        /// <param name="sessionRequest">The data that describes the check-in session, including the family being checked in.</param>
+        /// <param name="requests">The attendance requests to validate.</param>
+        /// <param name="kiosk">The kiosk that is performing this check-in.</param>
+        /// <param name="allowedAreas">The check-in areas the kiosk may offer.</param>
+        /// <returns><c>true</c> when every selection is available; otherwise <c>false</c>.</returns>
+        /// <remarks>
+        /// Override mode on this session carries over, so a verified supervisor
+        /// skips the person filters but not the kiosk's own areas, groups,
+        /// locations and schedules.
+        /// </remarks>
+        public bool AreSelectionsAvailable( AttendanceSessionRequest sessionRequest, IReadOnlyCollection<AttendanceRequestBag> requests, DeviceCache kiosk, IReadOnlyCollection<GroupTypeCache> allowedAreas )
+        {
+            if ( sessionRequest == null || requests == null )
+            {
+                return false;
+            }
+
+            foreach ( var personRequests in requests.GroupBy( r => r.PersonId ) )
+            {
+                // A separate session is used for each person so this session's
+                // attendees are not changed by the validation.
+                var validationSession = Director.CreateSession( TemplateConfiguration );
+
+                validationSession.IsOverrideEnabled = IsOverrideEnabled;
+                validationSession.LoadAndPrepareAttendeesForPerson( personRequests.Key, sessionRequest.FamilyId, allowedAreas, kiosk, null );
+
+                var opportunities = validationSession.Attendees.FirstOrDefault()?.Opportunities;
+
+                if ( opportunities == null )
+                {
+                    return false;
+                }
+
+                if ( personRequests.Any( r => !IsSelectionAvailable( opportunities, r.Selection ) ) )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Determines whether a single selection matches the opportunities offered
+        /// to the person, with the area, group, location and schedule offered together.
+        /// </summary>
+        /// <param name="opportunities">The opportunities offered to the person.</param>
+        /// <param name="selection">The selection posted by the client.</param>
+        /// <returns><c>true</c> when the selection is available; otherwise <c>false</c>.</returns>
+        private static bool IsSelectionAvailable( OpportunityCollection opportunities, OpportunitySelectionBag selection )
+        {
+            if ( selection?.Area == null || selection.Group == null || selection.Location == null || selection.Schedule == null )
+            {
+                return false;
+            }
+
+            if ( !opportunities.Areas.Any( a => a.Id == selection.Area.Id ) )
+            {
+                return false;
+            }
+
+            var group = opportunities.Groups.FirstOrDefault( g => g.Id == selection.Group.Id && g.AreaId == selection.Area.Id );
+
+            if ( group?.Locations == null )
+            {
+                return false;
+            }
+
+            var isLocationScheduleOffered = group.Locations
+                .Any( l => l.LocationId == selection.Location.Id && l.ScheduleId == selection.Schedule.Id );
+
+            if ( !isLocationScheduleOffered )
+            {
+                return false;
+            }
+
+            // Ability levels are optional, but when one is sent it must be one
+            // of the ability levels offered. Disabled levels are listed but
+            // were never offered to the person.
+            if ( selection.AbilityLevel != null && !opportunities.AbilityLevels.Any( al => al.Id == selection.AbilityLevel.Id && !al.IsDisabled ) )
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Saves the attendance requests to the database by creating or updating
         /// existing <see cref="Attendance"/> records.
         /// </summary>
