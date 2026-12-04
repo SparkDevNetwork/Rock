@@ -28,6 +28,7 @@
 import { nextTick, ref, Ref, watch } from "vue";
 import type { ToastNotice } from "../components/errorToast.partial.obs";
 import { ChatShell } from "../shell.partial";
+import type { WindowCheck } from "./useHistory.partial";
 import type { ThreadOrigin } from "./usePanelsView.partial";
 import { ThreadPlace } from "./useThreads.partial";
 
@@ -36,8 +37,8 @@ import { ThreadPlace } from "./useThreads.partial";
 /** A thread to open in a conversation, at a reply when it names one: from a push's tap, a link, or a message's own thread. */
 export type ReplyLanding = ThreadPlace & { channelId: string };
 
-/** How a landing in a conversation ended: its message is held, the conversation has no such message, or it was overtaken or failed. */
-export type LandingCheck = "held" | "missing" | "stop";
+/** How a landing in a conversation ended: as the window it may open ends, its message held, not there, or overtaken or failed. */
+export type LandingCheck = WindowCheck;
 
 /** Where a landing on a reply stands after a look: its reply is held, an older page may hold it, or it is over. */
 export type ReplyCheck = "held" | "more" | "stop";
