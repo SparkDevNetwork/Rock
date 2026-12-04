@@ -714,6 +714,36 @@ describe("createChatShell", () => {
         expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelB}:20`]);
     });
 
+    // A window far back is drawn without the messages between the read position and it, so a
+    // row seen there must not mark that gap read; the live timeline's rows, once drawn again, still save.
+    test("a row seen in a window above an unread gap saves nothing, and the live newest still saves", async () => {
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), read_cursor: 1, unread_count: 9 }));
+        await starting;
+        await settle();
+
+        const opening = h.shell.timelines.openWindow(channelA, 5);
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(5), has_more: true }));
+        h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(6), has_more: true }));
+        expect(await opening).toBe("held");
+        const before = h.saves.length;
+
+        h.shell.seen(6);
+        h.fireBlur();
+        await settle();
+        expect(h.saves.slice(before)).toEqual([]);
+
+        // back at the newest, as Jump to latest leaves the window
+        h.shell.timelines.closeWindow(channelA);
+        h.shell.seen(10);
+        h.fireBlur();
+        await settle();
+        expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
+    });
+
     test("a message seen while the open's catch-up is still out is saved on leaving", async () => {
         const h = build();
         const starting = h.shell.start();

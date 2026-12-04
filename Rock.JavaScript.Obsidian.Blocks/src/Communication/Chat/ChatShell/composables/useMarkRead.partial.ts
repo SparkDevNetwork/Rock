@@ -79,8 +79,12 @@ export type ReadTracker<K = string> = {
     /** It was opened, or its stored position learned, with the position the platform holds for it. */
     open: (key: K, storedCursor: number | null) => void;
 
-    /** A message of what is open was on screen. */
-    seen: (messageId: number) => void;
+    /**
+     * A message of what is open was on screen. Drawn from a window far back, it names the oldest
+     * message the window holds every message after, 0 from the conversation's first, and counts
+     * only when that reaches the position: rows seen above an unseen gap never mark the gap read.
+     */
+    seen: (messageId: number, heldFrom?: number) => void;
 
     /** Saves the open position if something newer was seen. */
     flush: () => Promise<void>;
@@ -227,9 +231,14 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             queueTell();
         },
 
-        seen: (messageId: number): void => {
+        seen: (messageId: number, heldFrom?: number): void => {
             // a held visit has moved its place back on purpose: what is scrolled past stays unread
             if (held.value !== null) {
+                return;
+            }
+
+            // the position only moves forward, so a window that does not reach it reads nothing
+            if (heldFrom !== undefined && heldFrom > (newestSeen ?? 0)) {
                 return;
             }
 

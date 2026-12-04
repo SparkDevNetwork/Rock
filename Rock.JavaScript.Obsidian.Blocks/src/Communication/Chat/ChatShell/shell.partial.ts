@@ -353,7 +353,7 @@ export type ChatShell = {
      */
     readAsAdministrator: (channelId: string) => Promise<void>;
 
-    /** A message of the open channel was on screen. */
+    /** A message of the open channel was on screen, in its live timeline or a window far back. */
     seen: (messageId: number) => void;
 
     /** The person asked to mark the open channel read up to a message: saved at once. */
@@ -416,6 +416,9 @@ export type ChatShell = {
      * its own; a failure is reported, and fails for the caller too.
      */
     loadOlder: (channelId?: string) => Promise<void>;
+
+    /** Fetches newer messages of the open channel's window far back; a failure is reported, and fails for the caller too. */
+    loadNewer: () => Promise<void>;
 
     /** Dismisses the failure the person closed. */
     dismissError: (error: ChatError) => void;
@@ -1386,7 +1389,12 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
         readAsAdministrator: preview.readAsAdministrator,
 
-        seen:(messageId: number): void => tracker.seen(messageId),
+        // A row of a window far back counts only from where the window holds every message after:
+        // its oldest, or the conversation's first once nothing older is left.
+        seen: (messageId: number): void => {
+            const window = state.activeChannelId ? timelines.windowOf(state.activeChannelId) : null;
+            tracker.seen(messageId, window ? window.hasMore ? window.messages[0]?.id : 0 : undefined);
+        },
 
         // The same save as reading the message on screen, sent now rather than when the page
         // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
@@ -1474,6 +1482,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
             const id = channelId ?? state.activeChannelId;
             if (id) {
                 await timelines.loadOlder(id).catch(error => {
+                    report(classifyPlatformError(error));
+                    throw error;
+                });
+            }
+        },
+
+        loadNewer: async (): Promise<void> => {
+            const id = state.activeChannelId;
+            if (id) {
+                await timelines.loadNewer(id).catch(error => {
                     report(classifyPlatformError(error));
                     throw error;
                 });
