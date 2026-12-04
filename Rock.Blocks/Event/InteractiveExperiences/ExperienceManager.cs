@@ -138,7 +138,10 @@ namespace Rock.Blocks.Event.InteractiveExperiences
                 var token = new ExperienceToken
                 {
                     OccurrenceId = occurrence.IdKey,
-                    IsModerator = true
+                    IsModerator = true,
+                    IssuedToPersonId = RequestContext.CurrentPerson?.Id,
+                    BlockId = BlockId,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddHours( 24 )
                 };
 
                 box.ExperienceToken = Encryption.EncryptString( token.ToJson() );
