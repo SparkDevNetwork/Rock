@@ -121,6 +121,35 @@ export type UnreadMark = {
     undoes: number | null;
 };
 
+/**
+ * A read-only run of messages around one far back, held beside the live timeline while a landing
+ * shows it: rows and paging only. The live timeline keeps the read state, the catch-up and every
+ * arrival, so a window never moves what is read or what is verified, and a feed reads the read
+ * state from the live timeline whichever it draws.
+ */
+export type FeedWindow = {
+    /** The messages, oldest first, by id. */
+    messages: TimelineMessage[];
+
+    /** Whether older messages exist than the oldest here. */
+    hasMore: boolean;
+
+    /** Whether newer messages exist past the newest here: always, since a window that reaches the live timeline joins it. */
+    hasNewer: boolean;
+
+    /** Always true, since a window is held only once both its pages are in; a feed reads it as it reads a timeline's. */
+    isLoaded: boolean;
+};
+
+/** How an open of a window ended: its message is held, the room has no such message, or a failure or a newer open or close ended it. */
+export type WindowCheck = "held" | "missing" | "stop";
+
+/**
+ * How many messages a window reads on each side of its message: a screen and a half either way
+ * on a desktop, an estimate. Scrolling pages by the platform's history page size.
+ */
+const windowHalf = 25;
+
 /** What the timeline reaches outside itself. */
 export type TimelineDependencies = {
     /** Fetches a page: the newest, the page before an id, or the page after one. */
@@ -191,8 +220,31 @@ export type Timelines = {
     /** Fetches the first page and applies anything that arrived live while it was in flight. */
     loadNewest: (channelId: string) => Promise<void>;
 
-    /** Fetches the page before the oldest message held. */
+    /** Fetches the page before the oldest message held, the window's while one is open. */
     loadOlder: (channelId: string) => Promise<void>;
+
+    /**
+     * Holds a window around a message far back, read both ways from it at once, in place of any
+     * window held. Answers "missing", keeping nothing, when the conversation has no such message;
+     * "stop" when a fetch failed or a newer open, a close or a leave overtook it. A window that
+     * already reaches the live timeline joins it at once.
+     */
+    openWindow: (channelId: string, messageId: number) => Promise<WindowCheck>;
+
+    /** Fetches the page after the window's newest message; once a page reaches the live timeline the window joins it. */
+    loadNewer: (channelId: string) => Promise<void>;
+
+    /** Lets the window go, so the live timeline is drawn again; a page on its way for it lands nothing. */
+    closeWindow: (channelId: string) => void;
+
+    /** The window held for a channel, or null. */
+    windowOf: (channelId: string) => FeedWindow | null;
+
+    /** How many times a window was opened or closed for a channel, never moved by a join, so a feed drawn for it is keyed by it. */
+    windowCount: (channelId: string) => number;
+
+    /** Every copy of a message held for a channel: the live timeline's, then the window's. */
+    copies: (channelId: string, messageId: number) => TimelineMessage[];
 
     /**
      * The channel's live topic was joined: pages forward from what is verified until caught up. A
@@ -379,7 +431,22 @@ type ChannelSync = {
     isNewestDue: boolean;
 };
 
-/** A page as it was fetched: when it was read on the client's clock, and the revision held when it was asked. */
+/** What the timelines keep for a channel's window beyond what the screen draws. */
+type WindowSync = {
+    /** Bumped when the window is replaced, joined or let go, so a page on its way lands nothing. */
+    epoch: number;
+
+    /** Bumped by every open, close and leave, so only the newest open is held. */
+    openTurn: number;
+
+    /** When the page that last set each row was read, on the counter every page and live change is read by. */
+    readAt: Map<number, number>;
+
+    /** The older and newer pages on their way, each with the message it pages from, so a second ask ends with the first. */
+    olderLoad: { fromId: number, epoch: number, done: Promise<void> } | null;
+    newerLoad: { fromId: number, epoch: number, done: Promise<void> } | null;
+};
+
 /** A page as fetched: the live counter and the clock when it was asked, and the revision then held. */
 type Fetched = { page: HistoryPage, readAt: number, askedAt: number, heldRev: number | null };
 
@@ -432,6 +499,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     // closes, so until then any page, read before or after it opened, still says unread.
     let openThreadRootId: number | null = null;
 
+    // The window each channel holds, reactive so a feed draws it as it changes, and how many times
+    // one was opened or closed, which a feed is keyed by so an open or a close draws it afresh.
+    const windows = reactive(new Map<string, FeedWindow>()) as Map<string, FeedWindow>;
+    const windowTurns = reactive(new Map<string, number>()) as Map<string, number>;
+
+    // Each window's own epoch, apart from the channel's: a catch-up that replaces the live timeline
+    // bumps the channel's, and must not drop a window's page on its way. The open turn ends an
+    // open overtaken by another, a close or a leave. Each window's rows are ordered against its
+    // own pages by when they were read, never touching the live timeline's record of that.
+    const windowSyncs = new Map<string, WindowSync>();
+
     /** Records a change no revision orders to a message, whether or not it is held yet. */
     function recordLive(id: number, fields: Partial<TimelineMessage>): void {
         const previous = liveChanges.get(id);
@@ -470,7 +548,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * is combined, so a field the newer copy does not carry, kept from what is held, is masked too.
      */
     function upsert(channelId: string, message: TimelineMessage): void {
-        const messages = state(channelId).messages;
+        putIn(state(channelId).messages, message);
+
+        // Every way a message comes in passes here, so whichever copy of a send lands first is
+        // the one the sender hears of.
+        if (message.client_key) {
+            dependencies.onLanded?.(message);
+        }
+    }
+
+    /** Puts one message in place by id in a list ordered by id, masked as the people blocked now stand. */
+    function putIn(messages: TimelineMessage[], message: TimelineMessage): void {
         const index = positionOf(messages, message.id);
 
         if (index < messages.length && messages[index].id === message.id) {
@@ -478,12 +566,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
         else {
             messages.splice(index, 0, holdMessage(undefined, message, mask));
-        }
-
-        // Every way a message comes in passes here, so whichever copy of a send lands first is
-        // the one the sender hears of.
-        if (message.client_key) {
-            dependencies.onLanded?.(message);
         }
     }
 
@@ -495,14 +577,34 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * removed message never carries its body.
      */
     function mergePage(channelId: string, page: HistoryPage, readAt: number, askedAt: number): void {
-        const rev = revOf(page);
         // in the same pass as the typists it names, so a view draws the read and its typist as one change
         state(channelId).pagesRead++;
+        for (const incoming of rowsOf(page, readAt, pageReadAt, id => !!find(channelId, id))) {
+            upsert(channelId, incoming);
+            dependencies.typing?.heldThrough(channelId, incoming.parent_id ?? null, incoming.person_alias_guid, incoming.id);
+        }
+        // read in the same statement as the page, so a typist its messages overtook is left out
+        if (page.typing !== undefined) {
+            dependencies.typing?.stated(channelId, null, page.typing, askedAt);
+        }
+    }
+
+    /**
+     * A page's rows as they are to be held in one list, the live timeline or a window, by the rules
+     * mergePage states: a row a newer page already set in that list is left out, and every live
+     * change newer than the page is laid over it.
+     *
+     * @param readAtOf When the page that last set each row of that list was read, moved here.
+     * @param isHeld Whether that list holds a row.
+     */
+    function rowsOf(page: HistoryPage, readAt: number, readAtOf: Map<number, number>, isHeld: (id: number) => boolean): TimelineMessage[] {
+        const rev = revOf(page);
+        const rows: TimelineMessage[] = [];
         for (const message of page.messages) {
-            if ((pageReadAt.get(message.id) ?? 0) > readAt && find(channelId, message.id)) {
+            if ((readAtOf.get(message.id) ?? 0) > readAt && isHeld(message.id)) {
                 continue;
             }
-            pageReadAt.set(message.id, readAt);
+            readAtOf.set(message.id, readAt);
 
             let incoming = layNewer(ledger, message, rev);
             const change = liveChanges.get(message.id);
@@ -521,21 +623,32 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 incoming = { ...incoming, thread_unread: false };
             }
 
-            upsert(channelId, incoming);
-            dependencies.typing?.heldThrough(channelId, incoming.parent_id ?? null, incoming.person_alias_guid, incoming.id);
+            rows.push(incoming);
         }
-        // read in the same statement as the page, so a typist its messages overtook is left out
-        if (page.typing !== undefined) {
-            dependencies.typing?.stated(channelId, null, page.typing, askedAt);
-        }
+
+        return rows;
     }
 
-    /** The message held with this id, if any. */
+    /** The message the live timeline holds with this id, if any. */
     function find(channelId: string, id: number): TimelineMessage | undefined {
-        const messages = state(channelId).messages;
+        return findIn(state(channelId).messages, id);
+    }
+
+    /** The message with this id in a list ordered by id, if any. */
+    function findIn(messages: TimelineMessage[], id: number): TimelineMessage | undefined {
         const index = positionOf(messages, id);
 
         return index < messages.length && messages[index].id === id ? messages[index] : undefined;
+    }
+
+    /**
+     * Every copy of a message held for a channel: the live timeline's, then the window's. Each
+     * list keeps its own, so one is never drawn twice nor skipped where the two meet, and a change
+     * reaches every copy.
+     */
+    function copies(channelId: string, id: number): TimelineMessage[] {
+        const window = windows.get(channelId);
+        return [find(channelId, id), window ? findIn(window.messages, id) : undefined].filter((copy): copy is TimelineMessage => !!copy);
     }
 
     /** The newest and oldest id of a page, whichever order it came in. */
@@ -566,11 +679,14 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             return;
         }
 
-        const root = find(channelId, update.root_id);
-        if (root) {
-            Object.assign(root, fields, newer);
+        const roots = copies(channelId, update.root_id);
+        for (const copy of roots) {
+            Object.assign(copy, fields, newer);
             // the repliers are faces, so this write is masked as every other one is, whenever the event arrived
-            maskHeld([root], mask);
+            maskHeld([copy], mask);
+        }
+        const root = roots[0];
+        if (root) {
             const marks: Partial<TimelineMessage> = {};
             if (root.thread_following !== undefined) {
                 marks.thread_following = root.thread_following;
@@ -652,19 +768,23 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (!newer) {
             return;
         }
-        const message = find(channelId, payload.id);
-        if (!message) {
+        // the live timeline's copy and the window's, each changed in place
+        const held = copies(channelId, payload.id);
+        if (held.length === 0) {
             return;
         }
         if (event === "message.pinned") {
-            Object.assign(message, fields, newer);
+            held.forEach(message => Object.assign(message, fields, newer));
             return;
         }
-        applyMessageChange(message, event, payload, newer);
-        // a change in place is a write like any other: its pieces may name someone blocked
-        maskHeld([message], mask);
+        for (const message of held) {
+            applyMessageChange(message, event, payload, newer);
+            // a change in place is a write like any other: its pieces may name someone blocked
+            maskHeld([message], mask);
+        }
+        // the motion is the message's, by its key, whichever list draws it
         if (isLive) {
-            dependencies.motion.changed(message, event);
+            dependencies.motion.changed(held[0], event);
         }
     }
 
@@ -1142,8 +1262,231 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
+    /** What the timelines keep for a channel's window, created on first ask. */
+    function windowSync(channelId: string): WindowSync {
+        let found = windowSyncs.get(channelId);
+        if (!found) {
+            found = { epoch: 0, openTurn: 0, readAt: new Map(), olderLoad: null, newerLoad: null };
+            windowSyncs.set(channelId, found);
+        }
+
+        return found;
+    }
+
+    /** Moves the count of opens and closes a feed is keyed by. */
+    function turnWindow(channelId: string): void {
+        windowTurns.set(channelId, (windowTurns.get(channelId) ?? 0) + 1);
+    }
+
+    /** Lays a page's rows into the window, as mergePage lays one into the live timeline, with no count of pages and no typing: a window is never the newest end. */
+    function layInWindow(window: FeedWindow, page: HistoryPage, readAt: number, readAtOf: Map<number, number>): void {
+        for (const row of rowsOf(page, readAt, readAtOf, id => !!findIn(window.messages, id))) {
+            putIn(window.messages, row);
+        }
+    }
+
+    /**
+     * Joins the window to the live timeline once it reaches it: its newest row is at or past the
+     * live timeline's oldest, or nothing newer is left. Each row the live timeline does not hold
+     * goes in by id; a row both hold keeps the live copy, which every change since reached as it
+     * reached the window's. The live timeline's older end is the window's from then on; nothing
+     * else of it moves, neither what is verified nor the read state nor its count of pages. No
+     * open or close is counted, so the feed keeps its rows in place rather than drawing afresh.
+     */
+    function joinIfMet(channelId: string): boolean {
+        const window = windows.get(channelId);
+        if (!window) {
+            return false;
+        }
+
+        const timeline = state(channelId);
+        const windowNewest = window.messages[window.messages.length - 1]?.id ?? 0;
+        const liveOldest = timeline.messages[0]?.id;
+        const isMet = !window.hasNewer || (timeline.isLoaded && liveOldest !== undefined && windowNewest >= liveOldest);
+        if (!isMet) {
+            return false;
+        }
+
+        const readAtOf = windowSync(channelId).readAt;
+        for (const row of window.messages) {
+            if (!find(channelId, row.id)) {
+                timeline.messages.splice(positionOf(timeline.messages, row.id), 0, row);
+                // an unblock knows a row by when it was read, so the row keeps its read with it
+                pageReadAt.set(row.id, readAtOf.get(row.id) ?? 0);
+            }
+        }
+        if (window.messages.length > 0 && (liveOldest === undefined || window.messages[0].id < liveOldest)) {
+            timeline.hasMore = window.hasMore;
+        }
+
+        windows.delete(channelId);
+        windowSync(channelId).epoch++;
+        return true;
+    }
+
+    /** Lets the window go and counts the close, so the feed draws the live timeline afresh; an open on its way ends too. */
+    function closeWindow(channelId: string): void {
+        const found = windowSync(channelId);
+        found.openTurn++;
+        found.epoch++;
+        if (windows.delete(channelId)) {
+            turnWindow(channelId);
+        }
+    }
+
+    /**
+     * Opens a window around a message: the page that ends at it and the page after it, asked at
+     * once, since a message's id is global and the page before the id above it is the only way to
+     * include it. Kept only when the message is that first page's newest row.
+     */
+    async function openWindow(channelId: string, messageId: number): Promise<WindowCheck> {
+        if (isStopped) {
+            return "stop";
+        }
+
+        const found = windowSync(channelId);
+        const turn = ++found.openTurn;
+        const readAt = ++seq;
+        let pages: [HistoryPage, HistoryPage];
+        try {
+            pages = await Promise.all([
+                dependencies.fetchPage(channelId, { limit: windowHalf, beforeId: messageId + 1 }),
+                dependencies.fetchPage(channelId, { limit: windowHalf, afterId: messageId })
+            ]);
+        }
+        catch {
+            // whoever asked says why; a failure is never taken for a message that is not there
+            return "stop";
+        }
+
+        if (found.openTurn !== turn || isStopped) {
+            return "stop";
+        }
+
+        const [before, after] = pages;
+        if (bounds(before)?.newest !== messageId) {
+            return "missing";
+        }
+
+        const window = reactive<FeedWindow>({ messages: [], hasMore: before.has_more, hasNewer: after.has_more, isLoaded: true }) as FeedWindow;
+        const readAtOf = new Map<number, number>();
+        layInWindow(window, before, readAt, readAtOf);
+        layInWindow(window, after, readAt, readAtOf);
+
+        // the window held before, if any, is replaced: its pages on their way land nothing
+        const isReplacing = windows.has(channelId);
+        found.epoch++;
+        found.readAt = readAtOf;
+        windows.set(channelId, window);
+        if (!joinIfMet(channelId) || isReplacing) {
+            turnWindow(channelId);
+        }
+
+        return "held";
+    }
+
+    /**
+     * Fetches a page from the window's oldest or newest row, once for both asks of the same page,
+     * the button's and the edge's; dropped when the window was replaced, joined or let go meanwhile,
+     * or another page of the same end got there first.
+     */
+    function pageWindow(channelId: string, end: "older" | "newer"): Promise<void> {
+        const window = windows.get(channelId);
+        const from = end === "older" ? window?.messages[0] : window?.messages[window.messages.length - 1];
+        if (!window || !from || (end === "newer" && !window.hasNewer)) {
+            return Promise.resolve();
+        }
+
+        const found = windowSync(channelId);
+        const asked = end === "older" ? found.olderLoad : found.newerLoad;
+        if (asked && asked.fromId === from.id && asked.epoch === found.epoch) {
+            return asked.done;
+        }
+
+        const load = { fromId: from.id, epoch: found.epoch, done: Promise.resolve() };
+        const edge = (held: FeedWindow): number | undefined => end === "older" ? held.messages[0]?.id : held.messages[held.messages.length - 1]?.id;
+        load.done = (async (): Promise<void> => {
+            try {
+                const readAt = ++seq;
+                const limit = dependencies.limits().history_page_size;
+                const page = await dependencies.fetchPage(channelId, end === "older" ? { limit, beforeId: from.id } : { limit, afterId: from.id });
+                const held = windows.get(channelId);
+                if (!held || found.epoch !== load.epoch || edge(held) !== from.id) {
+                    return;
+                }
+
+                layInWindow(held, page, readAt, found.readAt);
+                if (end === "older") {
+                    held.hasMore = page.has_more;
+                }
+                else {
+                    held.hasNewer = page.has_more;
+                    joinIfMet(channelId);
+                }
+            }
+            finally {
+                if (found.olderLoad === load) {
+                    found.olderLoad = null;
+                }
+                if (found.newerLoad === load) {
+                    found.newerLoad = null;
+                }
+            }
+        })();
+        if (end === "older") {
+            found.olderLoad = load;
+        }
+        else {
+            found.newerLoad = load;
+        }
+
+        return load.done;
+    }
+
+    /**
+     * Reads the window's own range again after the socket was down, from its oldest up to its
+     * newest and no further, so an edit, a delete or a hide made meanwhile is drawn; the live
+     * timeline's catch-up reads its own. Stops when the window goes or a page fails, which the
+     * next reconnect reads again.
+     */
+    async function rereadWindow(channelId: string): Promise<void> {
+        const window = windows.get(channelId);
+        if (!window || window.messages.length === 0) {
+            return;
+        }
+
+        const found = windowSync(channelId);
+        const epoch = found.epoch;
+        const newest = window.messages[window.messages.length - 1].id;
+        const { page: pageSize } = dependencies.catchUp?.() ?? defaultCatchUp;
+        let afterId = window.messages[0].id - 1;
+        while (afterId < newest) {
+            const readAt = ++seq;
+            let page: HistoryPage;
+            try {
+                page = await dependencies.fetchPage(channelId, { limit: pageSize, afterId });
+            }
+            catch {
+                return;
+            }
+
+            const held = windows.get(channelId);
+            if (!held || found.epoch !== epoch) {
+                return;
+            }
+            layInWindow(held, { ...page, messages: page.messages.filter(m => m.id <= newest) }, readAt, found.readAt);
+            const reached = bounds(page)?.newest;
+            if (reached === undefined || !page.has_more) {
+                return;
+            }
+            afterId = reached;
+        }
+    }
+
     /** Lets go of a channel: any catch-up stops, and any answer still on its way is dropped. */
     function leave(channelId: string): void {
+        // a window belongs to the visit that opened it
+        closeWindow(channelId);
         const channelSync = sync(channelId);
         channelSync.runToken++;
         channelSync.epoch++;
@@ -1225,6 +1568,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         loadNewest,
 
         loadOlder: (channelId: string): Promise<void> => {
+            // while a window is open its older end is the one on screen
+            if (windows.has(channelId)) {
+                return pageWindow(channelId, "older");
+            }
+
             const timeline = state(channelId);
             const oldest = timeline.messages[0];
             if (!oldest) {
@@ -1273,8 +1621,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
             // What was sent while the topic was down is missing until this catch-up reads it, so
             // the room says so from the join; the pass's end, a refusal or a leave says it no longer.
+            // A window reads its own range again beside it.
             if (isAfterDrop) {
                 state(channelId).isBehind = true;
+                void rereadWindow(channelId);
             }
             await requestCatchUp(channelId);
         },
@@ -1393,6 +1743,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             for (const timeline of states.values()) {
                 maskHeld(timeline.messages, mask);
             }
+            for (const window of windows.values()) {
+                maskHeld(window.messages, mask);
+            }
         },
 
         release: (aliases: readonly string[]): void => {
@@ -1404,6 +1757,18 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         },
 
         leave,
+
+        openWindow,
+
+        loadNewer: (channelId: string): Promise<void> => pageWindow(channelId, "newer"),
+
+        closeWindow,
+
+        windowOf: (channelId: string): FeedWindow | null => windows.get(channelId) ?? null,
+
+        windowCount: (channelId: string): number => windowTurns.get(channelId) ?? 0,
+
+        copies,
 
         forget: (channelId: string): void => {
             leave(channelId);
