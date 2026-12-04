@@ -18,7 +18,8 @@
 // call, and what the person is told. A report changes nothing anyone sees; the platform keeps it
 // as a case only Rock reads, and the person reported is never told. "Also block" is the person's
 // answer to the block's question, so it blocks by the blocks' own path once the report is taken,
-// with no second question; a refused report blocks nobody.
+// with no second question; a refused report blocks nobody. The answer says whether the person was
+// blocked too, so focus can follow their message to the quiet line it is drawn as.
 //
 // A refusal stays in the dialog, in the line under its choices, with every choice kept, so the
 // person can fix it or cancel. An answer that outlives its dialog, closed or replaced while the
@@ -37,6 +38,9 @@ import { ActionNotice } from "./useMessageActions.partial";
 
 /** A reason a report may give, as the platform lists them. */
 export type ReportReason = string;
+
+/** How a report ended: not sent (refused, not ready, or stopped), sent, or sent with the person blocked as asked. */
+export type ReportOutcome = "notSent" | "reported" | "blocked";
 
 /** A reason as the dialog lists it, in the words it is shown in. */
 export type ReportReasonChoice = { value: ReportReason, label: string };
@@ -113,8 +117,8 @@ export type Reports = {
     /** Whether Report may be pressed now: a reason chosen, a note within its limit, and nothing out. */
     canSend: () => boolean;
 
-    /** Sends the report the dialog holds; true once the platform took it. */
-    confirm: () => Promise<boolean>;
+    /** Sends the report the dialog holds, and blocks the person once it is taken when asked. */
+    confirm: () => Promise<ReportOutcome>;
 
     /** Closes the dialog; a report already out still lands. */
     cancel: () => void;
@@ -191,11 +195,11 @@ export function createReports(dependencies: ReportsDependencies): Reports {
 
         canSend,
 
-        confirm: async (): Promise<boolean> => {
+        confirm: async (): Promise<ReportOutcome> => {
             const subject = state.subject;
             const reason = state.reason;
             if (!canSend() || !subject || !reason) {
-                return false;
+                return "notSent";
             }
 
             const asked = opening;
@@ -208,7 +212,7 @@ export function createReports(dependencies: ReportsDependencies): Reports {
                 ? await dependencies.call("chat_report_message", { p_message_id: subject.messageId, p_reason: reason, p_note: note })
                 : await dependencies.call("chat_report_person", { p_person_alias_guid: subject.person.person_alias_guid, p_channel_id: subject.channelId, p_reason: reason, p_note: note });
             if (isStopped) {
-                return false;
+                return "notSent";
             }
 
             const isStillOpen = asked === opening && state.subject !== null;
@@ -224,18 +228,15 @@ export function createReports(dependencies: ReportsDependencies): Reports {
                 else {
                     dependencies.notify({ code: result.error.code, text: words, icon: "alert" });
                 }
-                return false;
+                return "notSent";
             }
 
             if (isStillOpen) {
                 state.subject = null;
             }
             dependencies.notify({ code: "reported", text: reportThanks, icon: "check" });
-            if (isAlsoBlocking) {
-                // the blocks say whether it was taken, in their own toast
-                void dependencies.block(subject.person);
-            }
-            return true;
+            // the blocks say whether it was taken, in their own toast
+            return isAlsoBlocking && await dependencies.block(subject.person) ? "blocked" : "reported";
         },
 
         cancel: (): void => {

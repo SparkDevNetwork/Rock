@@ -1477,7 +1477,7 @@ namespace Rock.Communication.Chat.Platform.Events
                 {
                     ["IsMessage"] = theCase.SubjectKind == "message",
                     ["Room"] = CaseRoomWords( rockContext, theCase.ChannelId ),
-                    ["Reasons"] = string.Join( ", ", theCase.Reports.Select( r => r.Reason ).Distinct().Select( ChatPlatformSyncHelper.ReportReasonLabel ) ).EncodeHtml(),
+                    ["Reasons"] = string.Join( ", ", theCase.Reports.Select( r => r.Reason ).Distinct().Select( ChatPlatformSyncHelper.ReportReasonLabel ) ),
                     ["Link"] = options.ReadCasePageUrl( theCase.Id )
                 }
             };
@@ -1521,9 +1521,9 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// Where a case is, as its alert says it: a channel by its name, encoded since a name is
-        /// text; a direct message or a group conversation never by name, since those names are
-        /// people's.
+        /// Where a case is, as its alert says it: a channel by its name, as plain text the alert's
+        /// template escapes, as the missed chat email's does; a direct message or a group
+        /// conversation never by name, since those names are people's.
         /// </summary>
         private static string CaseRoomWords( RockContext rockContext, Guid channelId )
         {
@@ -1537,7 +1537,7 @@ namespace Rock.Communication.Chat.Platform.Events
             var directMessageTypeId = rockContext.Set<GroupType>().Where( t => t.Guid == directMessageGuid ).Select( t => ( int? ) t.Id ).FirstOrDefault();
             if ( room.GroupTypeId != directMessageTypeId )
             {
-                return room.Name.EncodeHtml();
+                return room.Name;
             }
 
             var people = rockContext.Set<GroupMember>().Count( m => m.GroupId == room.Id );

@@ -110,7 +110,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     /** What the report's question open now was asked from, as for the block confirmation. */
     let reportReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
 
-    /** The wait for a just-blocked message to be drawn again, which finds focus again there. */
+    /** The wait for a just-blocked message to be drawn again, by Block or by a report with Also block, which finds focus again there. */
     let stopBlockRefocus: WatchStopHandle | null = null;
 
     // The block's own scope, so a wait begun once a block lands still ends when the block goes.
@@ -495,60 +495,17 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         shell.value.reports.cancel();
     }
 
-    /** Sends the report; a refusal keeps the question and its focus, and a report taken closes it. */
+    /**
+     * Sends the report; a refusal keeps the question and its focus, and a report taken closes it.
+     * Taken with the person blocked too, focus follows their message to its quiet line, as Block's.
+     */
     function onConfirmReport(): void {
-        void shell.value.reports.confirm();
+        refocusOnceBlocked(shell.value.reports.confirm().then(outcome => outcome === "blocked"), reportReturn);
     }
 
-    /**
-     * Blocks the person. Their message is drawn again as a quiet line once the screen has been read
-     * again, which replaces the row focus went back to, so focus is found again there if it fell.
-     * The wait ends with the block, and once the reader has moved to another conversation or
-     * thread, where taking focus later would pull them away from what they went to.
-     */
+    /** Blocks the person, focus following their message to its quiet line. */
     function onConfirmBlock(): void {
-        const messageId = blockReturn.messageId;
-        void shell.value.blocks.confirm().then(isTaken => {
-            if (!isTaken || messageId === null || viewScope?.active === false) {
-                return;
-            }
-
-            const channelId = activeChannelId.value;
-            const rootId = drawnThread.value?.rootId ?? null;
-            const isMoved = (): boolean => activeChannelId.value !== channelId || (drawnThread.value?.rootId ?? null) !== rootId;
-            const isBlockedCopy = (): boolean => [
-                ...(channelId ? shell.value.timelines.state(channelId).messages : []),
-                ...(drawnThread.value?.replies ?? []),
-                ...(drawnThread.value?.root ? [drawnThread.value.root] : [])
-            ].some(message => message.id === messageId && message.blocked === true);
-
-            // ended once: the first look, made at once, may already find the outcome
-            let isEnded = false;
-            const wait = (): WatchStopHandle => watch(() => isMoved() ? "moved" : isBlockedCopy() ? "drawn" : "waiting", outcome => {
-                if (outcome === "waiting" || isEnded) {
-                    return;
-                }
-                isEnded = true;
-                stopBlockRefocus?.();
-                stopBlockRefocus = null;
-                if (outcome === "moved") {
-                    return;
-                }
-                void nextTick(() => {
-                    const active = document.activeElement;
-                    if (!active || active === document.body || !active.isConnected) {
-                        blockReturnTarget()?.focus({ preventScroll: true });
-                    }
-                });
-            }, { immediate: true });
-            const stop = viewScope ? viewScope.run(wait) ?? null : wait();
-            if (isEnded) {
-                stop?.();
-            }
-            else {
-                stopBlockRefocus = stop;
-            }
-        });
+        refocusOnceBlocked(shell.value.blocks.confirm(), blockReturn);
     }
 
     // #endregion Event Handlers
@@ -626,6 +583,58 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     }
 
     /**
+     * Once a block is taken, the person's message is drawn again as a quiet line after the screen
+     * has been read again, which replaces the row focus went back to, so focus is found again there
+     * if it fell. Block's confirmation and a report with Also block both end here. The wait ends
+     * with the block, and once the reader has moved to another conversation or thread, where taking
+     * focus later would pull them away from what they went to.
+     */
+    function refocusOnceBlocked(isBlocked: Promise<boolean>, place: ReturnPlace): void {
+        const messageId = place.messageId;
+        void isBlocked.then(isTaken => {
+            if (!isTaken || messageId === null || viewScope?.active === false) {
+                return;
+            }
+
+            const channelId = activeChannelId.value;
+            const rootId = drawnThread.value?.rootId ?? null;
+            const isMoved = (): boolean => activeChannelId.value !== channelId || (drawnThread.value?.rootId ?? null) !== rootId;
+            const isBlockedCopy = (): boolean => [
+                ...(channelId ? shell.value.timelines.state(channelId).messages : []),
+                ...(drawnThread.value?.replies ?? []),
+                ...(drawnThread.value?.root ? [drawnThread.value.root] : [])
+            ].some(message => message.id === messageId && message.blocked === true);
+
+            // ended once: the first look, made at once, may already find the outcome
+            let isEnded = false;
+            const wait = (): WatchStopHandle => watch(() => isMoved() ? "moved" : isBlockedCopy() ? "drawn" : "waiting", outcome => {
+                if (outcome === "waiting" || isEnded) {
+                    return;
+                }
+                isEnded = true;
+                stopBlockRefocus?.();
+                stopBlockRefocus = null;
+                if (outcome === "moved") {
+                    return;
+                }
+                void nextTick(() => {
+                    const active = document.activeElement;
+                    if (!active || active === document.body || !active.isConnected) {
+                        returnTarget(place)?.focus({ preventScroll: true });
+                    }
+                });
+            }, { immediate: true });
+            const stop = viewScope ? viewScope.run(wait) ?? null : wait();
+            if (isEnded) {
+                stop?.();
+            }
+            else {
+                stopBlockRefocus = stop;
+            }
+        });
+    }
+
+    /**
      * The message's row by id where it was asked, the thread drawer or the conversation, or the
      * quiet line of the run of blocked messages it has folded into there, which names every id it
      * holds. A later blocked line, or the same person's in the other place, is never taken for it.
@@ -653,6 +662,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      * block confirmation does.
      */
     function askReport(subject: ReportSubject, anchor: HTMLElement | null, messageId: number | null, isInThread = !!anchor && !!panelElement.value?.contains(anchor)): void {
+        stopBlockRefocus?.();
+        stopBlockRefocus = null;
         const row = anchor?.closest<HTMLElement>("[data-message-id], [data-reply-id]");
         const anchorMessage = row ? Number(row.dataset.messageId ?? row.dataset.replyId) : null;
         reportReturn = { anchor, messageId: messageId ?? anchorMessage, isInThread };
