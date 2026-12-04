@@ -561,7 +561,7 @@ describe("the bar's quick reactions", () => {
         });
         const shell = shallowRef({
             reactions: { favorites, state: reactive({ catalog: null, recents: [] }), loadCatalog: jest.fn(async () => null), recordRecent: jest.fn(), toggleCode },
-            timelines: { state: () => ({ messages: [] }) },
+            timelines: { state: () => ({ messages: [] }), copies: () => [] },
             threads: { state: { thread: null } }
         } as unknown as ChatShell);
         const Host = defineComponent({
@@ -1272,7 +1272,7 @@ describe("the block's boxes", () => {
                 recordRecent: jest.fn(),
                 toggleCode: jest.fn()
             },
-            timelines: { state: () => ({ messages: [] }) },
+            timelines: { state: () => ({ messages: [] }), copies: () => [] },
             threads: { state: { thread: null } }
         } as unknown as ChatShell);
 
@@ -1525,7 +1525,7 @@ describe("growing beside the reader's own bubble", () => {
         let bars: ActionBars | null = null;
         const shell = shallowRef({
             reactions: { favorites, state: reactive({ catalog: null, recents: [] }), loadCatalog: jest.fn(async () => null), recordRecent: jest.fn(), toggleCode: jest.fn() },
-            timelines: { state: () => ({ messages: [] }) },
+            timelines: { state: () => ({ messages: [] }), copies: () => [] },
             threads: { state: { thread: null } }
         } as unknown as ChatShell);
         const Host = defineComponent({
@@ -1638,7 +1638,7 @@ describe("grown from a control outside the box", () => {
         let bars: ActionBars | null = null;
         const shell = shallowRef({
             reactions: { favorites, state: reactive({ catalog: null, recents: [] }), loadCatalog: jest.fn(async () => null), recordRecent: jest.fn(), toggleCode: jest.fn() },
-            timelines: { state: () => ({ messages: [] }) },
+            timelines: { state: () => ({ messages: [] }), copies: () => [] },
             threads: { state: { thread: null } }
         } as unknown as ChatShell);
         const Host = defineComponent({

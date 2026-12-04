@@ -237,7 +237,8 @@ function fakeShell(): Record<string, unknown> {
             windowOf: () => null,
             windowCount: () => 0,
             openWindow: jest.fn(async () => "stop"),
-            closeWindow: jest.fn()
+            closeWindow: jest.fn(),
+            copies: (channelId: string, messageId: number) => timelineOf(channelId).messages.filter(message => message.id === messageId)
         },
         motion: createMessageMotion(),
         // GIFs off, so no composer draws the picker; a test reads which shell its calls reach

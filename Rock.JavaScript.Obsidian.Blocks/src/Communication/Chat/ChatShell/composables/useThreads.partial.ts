@@ -154,8 +154,8 @@ export type ThreadsDependencies = {
     /** The shell's call path; keepalive for a save that must survive the page closing. */
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean }) => Promise<CallResult>;
 
-    /** The channel timelines, whose roots a thread's changes move. */
-    timelines: Pick<Timelines, "state" | "keepThreadRead" | "isNewer">;
+    /** The channel timelines, whose roots a thread's changes move, in a window far back too. */
+    timelines: Pick<Timelines, "state" | "keepThreadRead" | "isNewer" | "copies">;
 
     /** The reader, so their own reply does not mark a thread unread. */
     personAliasGuid: string;
@@ -379,20 +379,23 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     // Changes to the open thread's messages made while its page is on its way, run once it lands.
     let whileLoading: Array<() => void> = [];
 
-    /** The root the conversation's timeline holds, if any. */
-    function timelineRoot(channelId: string, rootId: number): TimelineMessage | undefined {
-        return dependencies.timelines.state(channelId).messages.find(m => m.id === rootId);
+    /**
+     * The conversation's copies of a root: its live timeline's, and a window's far back that holds
+     * it, so a mark reaches whichever the feed draws.
+     */
+    function timelineRoots(channelId: string, rootId: number): TimelineMessage[] {
+        return dependencies.timelines.copies(channelId, rootId);
     }
 
     /**
-     * The root a follow change moves in a timeline: on the All tab a row's conversation is not the
-     * one the list was opened from, so it is looked up where the row says it lives.
+     * The roots a follow change moves in a timeline: on the All tab a row's conversation is not the
+     * one the list was opened from, so they are looked up where the row says it lives.
      */
-    function followedRoot(rootId: number): TimelineMessage | undefined {
+    function followedRoots(rootId: number): TimelineMessage[] {
         const thread = state.thread;
         const rowChannelId = state.list.rows.find(r => r.root.id === rootId)?.channel_id;
-        const root = timelineRoot(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId);
-        return root && root.thread_following !== null && root.thread_following !== undefined ? root : undefined;
+        return timelineRoots(thread?.rootId === rootId ? thread.channelId : rowChannelId ?? state.list.channelId ?? "", rootId)
+            .filter(root => root.thread_following !== null && root.thread_following !== undefined);
     }
 
     /**
@@ -409,8 +412,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             state.thread.following = following;
         }
 
-        const root = followedRoot(rootId);
-        if (root) {
+        for (const root of followedRoots(rootId)) {
             root.thread_following = following;
         }
     }
@@ -425,7 +427,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return read;
         }
 
-        return state.list.rows.find(r => r.root.id === rootId)?.following ?? followedRoot(rootId)?.thread_following ?? read;
+        return state.list.rows.find(r => r.root.id === rootId)?.following ?? followedRoots(rootId)[0]?.thread_following ?? read;
     }
 
     /** Drops a thread's unread marks, which no longer apply once it is unfollowed. */
@@ -434,8 +436,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             markRow(row, { isFollowing: row.following, isUnread: false });
         }
 
-        const root = followedRoot(rootId);
-        if (root) {
+        for (const root of followedRoots(rootId)) {
             root.thread_unread = false;
         }
     }
@@ -469,9 +470,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // at once rather than at the next save, and stays gone from a conversation whose
         // history arrives after it, as one opened from the All tab does.
         dependencies.timelines.keepThreadRead(rootId);
-        const held = timelineRoot(channelId, rootId);
-        if (held?.thread_unread) {
-            held.thread_unread = false;
+        for (const held of timelineRoots(channelId, rootId)) {
+            if (held.thread_unread) {
+                held.thread_unread = false;
+            }
         }
         for (const row of state.list.rows.filter(r => r.root.id === rootId)) {
             markRow(row, { isFollowing: row.following, isUnread: false });
@@ -706,9 +708,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return;
         }
 
-        const root = timelineRoot(channelId, rootId);
-        if (root && root.thread_following === true) {
-            root.thread_unread = isUnread;
+        for (const root of timelineRoots(channelId, rootId)) {
+            if (root.thread_following === true) {
+                root.thread_unread = isUnread;
+            }
         }
         for (const row of state.list.rows.filter(r => r.channel_id === channelId && r.root.id === rootId && r.following)) {
             markRow(row, { isFollowing: true, isUnread });
@@ -840,13 +843,16 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // The conversation's root moves only when the counts are newer than what the conversation
         // holds, which the timelines record after the threads have taken the change; the list's
         // row by the list's own record.
-        const held = timelineRoot(channelId, update.root_id);
-        if (held && dependencies.timelines.isNewer(update.root_id, "thread", rev)) {
-            // the conversation's root is the copy whose pill a first reply brings
-            const isStarting = (held.reply_count ?? 0) === 0 && update.reply_count > 0;
-            moveRoot(held, update, isOpen);
+        const roots = timelineRoots(channelId, update.root_id);
+        if (roots.length > 0 && dependencies.timelines.isNewer(update.root_id, "thread", rev)) {
+            // the conversation's root is the copy whose pill a first reply brings; the motion is
+            // the message's, recorded once for whichever copy the feed draws
+            const isStarting = (roots[0].reply_count ?? 0) === 0 && update.reply_count > 0;
+            for (const held of roots) {
+                moveRoot(held, update, isOpen);
+            }
             if (isStarting) {
-                dependencies.motion.threadStarted(held);
+                dependencies.motion.threadStarted(roots[0]);
             }
         }
         moveRow(channelId, update.root_id, counts, rev, isOpen);
@@ -1174,8 +1180,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 row.following = true;
                 row.root.thread_following = true;
             }
-            const held = timelineRoot(channelId, rootId);
-            if (held) {
+            for (const held of timelineRoots(channelId, rootId)) {
                 held.thread_following = true;
             }
 

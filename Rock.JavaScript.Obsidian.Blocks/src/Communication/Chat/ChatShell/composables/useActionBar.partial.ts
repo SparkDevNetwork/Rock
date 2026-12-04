@@ -222,11 +222,12 @@ export function provideActionBars(shell: Readonly<Ref<ChatShell>>, churchName: s
     });
 
     /**
-     * The message as the client holds it now: on its conversation's timeline, else in the open
-     * thread, where a reply shown only in its thread is the one copy there is.
+     * The message as the client holds it now: in its conversation, on the live timeline or in a
+     * window far back, whose copies every change reaches alike; else in the open thread, where a
+     * reply shown only in its thread is the one copy there is.
      */
     function heldMessage(channelId: string, messageId: number): TimelineMessage | null {
-        const onTimeline = shell.value.timelines.state(channelId).messages.find(message => message.id === messageId);
+        const onTimeline = shell.value.timelines.copies(channelId, messageId)[0];
         if (onTimeline) {
             return onTimeline;
         }
