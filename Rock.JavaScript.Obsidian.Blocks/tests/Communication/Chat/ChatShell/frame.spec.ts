@@ -4605,6 +4605,38 @@ describe("edit in place", () => {
 
         expect(actionsOf().startEditNewest).toHaveBeenCalledWith(team.channel_id, 40);
     });
+
+    // The conversation's composer acts at the newest end, which a window far back does not draw,
+    // so Up's edit of the person's newest message, like a send, leaves the window first.
+    test("Up in the conversation's empty composer leaves a window far back before it opens the edit", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const closeWindow = mockShell!.timelines.closeWindow as unknown as jest.Mock;
+        closeWindow.mockClear();
+
+        await w.get("[data-testid='frame-main'] [data-testid='composer-input']").trigger("keydown", { key: "ArrowUp" });
+
+        expect(closeWindow).toHaveBeenCalledWith(team.channel_id);
+        expect(actionsOf().startEditNewest).toHaveBeenCalledWith(team.channel_id);
+        expect(closeWindow.mock.invocationCallOrder[0]).toBeLessThan(actionsOf().startEditNewest.mock.invocationCallOrder[0]);
+    });
+
+    test("a send from the conversation's composer leaves a window far back before it goes", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const closeWindow = mockShell!.timelines.closeWindow as unknown as jest.Mock;
+        closeWindow.mockClear();
+
+        const input = w.get("[data-testid='frame-main'] [data-testid='composer-input']");
+        input.element.textContent = "Back at the newest";
+        input.element.dispatchEvent(new Event("input", { bubbles: true }));
+        await nextTick();
+        await input.trigger("keydown", { key: "Enter" });
+
+        expect(closeWindow).toHaveBeenCalledWith(team.channel_id);
+        expect(mockShell!.send).toHaveBeenCalledWith("Back at the newest");
+        expect(closeWindow.mock.invocationCallOrder[0]).toBeLessThan((mockShell!.send as unknown as jest.Mock).mock.invocationCallOrder[0]);
+    });
 });
 
 // A reaction asked for anywhere in the block reaches the shell's reactions with the conversation
