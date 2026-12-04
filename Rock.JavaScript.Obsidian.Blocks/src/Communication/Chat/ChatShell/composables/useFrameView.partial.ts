@@ -615,8 +615,21 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         await openPanel(kind, kind === "activity" && shell.value.mentions.state.hasDot ? "mentions" : activityTab.value);
     }
 
+    /**
+     * The header's Search, a phone's from its More menu, opens the conversation's search, and
+     * closes it when it is the one shown. On a phone a result opened from it lays its conversation
+     * over the results, so there the press brings the results it holds back over the conversation,
+     * as they were, with focus on the row opened: closing what the person cannot see would do nothing
+     * they can see.
+     */
     async function openSearch(): Promise<void> {
         const channelId = activeChannelId.value;
+        if (panelKind.value === "search" && isPhone.value && pane.value !== "panel") {
+            movePanes([...paneOrder.value.filter(place => place !== "panel"), "panel"]);
+            await askFocus([currentRow(), "panel-start"], { within: "panel" });
+            return;
+        }
+
         if (panelKind.value === "search") {
             closePanel();
             return;
