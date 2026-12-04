@@ -864,11 +864,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// A channel's name is text: the alert merges it encoded, so markup or Lava in a name is
-        /// shown as written, never drawn or run.
+        /// A channel's name is merged as the plain text it is, and the alert's template escapes it,
+        /// as the missed chat email does: encoded here as well, "Kids & Youth" would read
+        /// "Kids &amp;amp; Youth" in the email. Lava in a merged value is never run.
         /// </summary>
         [TestMethod]
-        public void Alert_ARoomNameIsMergedAsText()
+        public void Alert_ARoomNameIsMergedAsPlainText()
         {
             var world = new World();
             world.AddChatAdministrators( Ann );
@@ -879,7 +880,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.Run();
 
             var fields = JObject.FromObject( world.Sent.Single().AdditionalMergeFields["ChatCase"] );
-            Assert.AreEqual( "&lt;b&gt;Leaders&lt;/b&gt; {{ &#39;Lava&#39; }}", ( string ) fields["Room"] );
+            Assert.AreEqual( "<b>Leaders</b> {{ 'Lava' }}", ( string ) fields["Room"] );
         }
 
         /// <summary>

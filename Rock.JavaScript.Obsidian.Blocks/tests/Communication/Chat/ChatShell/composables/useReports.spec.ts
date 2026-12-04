@@ -119,7 +119,7 @@ describe("the report dialog's choices", () => {
         reports.state.reason = "harassment";
 
         expect(reports.canSend()).toBe(false);
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
         expect(calls).toEqual([]);
     });
 
@@ -147,7 +147,7 @@ describe("the report dialog's choices", () => {
         reports.ask(aboutMessage);
 
         expect(reports.canSend()).toBe(false);
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
         expect(calls).toEqual([]);
 
         reports.state.reason = "spam";
@@ -162,7 +162,7 @@ describe("the report dialog's choices", () => {
         reports.state.note = "x".repeat(1001);
 
         expect(reports.canSend()).toBe(false);
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
         expect(calls).toEqual([]);
 
         reports.state.note = "x".repeat(1000);
@@ -215,7 +215,7 @@ describe("sending a report", () => {
         reports.state.reason = "harassment";
         reports.state.note = "  He keeps doing this.  ";
 
-        expect(await reports.confirm()).toBe(true);
+        expect(await reports.confirm()).toBe("reported");
 
         expect(calls).toEqual([{ name: "chat_report_message", args: { p_message_id: 42, p_reason: "harassment", p_note: "He keeps doing this." } }]);
         expect(reports.state.subject).toBeNull();
@@ -254,12 +254,12 @@ describe("sending a report", () => {
         expect(reports.state.isSending).toBe(true);
         expect(reports.state.subject).toEqual(aboutMessage);
         expect(reports.canSend()).toBe(false);
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
         expect(calls).toHaveLength(1);
         expect(notices).toEqual([]);
 
         answer.resolve(reported);
-        expect(await sending).toBe(true);
+        expect(await sending).toBe("reported");
         expect(reports.state.isSending).toBe(false);
         expect(reports.state.subject).toBeNull();
     });
@@ -284,11 +284,21 @@ describe("Also block", () => {
         reports.state.reason = "harassment";
         reports.state.isAlsoBlocking = true;
 
-        expect(await reports.confirm()).toBe(true);
+        expect(await reports.confirm()).toBe("blocked");
         await settle();
 
         expect(blocked).toEqual([jimPerson]);
         expect(order).toEqual(["chat_report_message", "notify", "block"]);
+    });
+
+    test("a block not taken leaves the report sent and says only that, so nothing waits for the person to be drawn blocked", async () => {
+        const { reports, blocked } = build([], { blockAnswer: false });
+        reports.ask(aboutMessage);
+        reports.state.reason = "harassment";
+        reports.state.isAlsoBlocking = true;
+
+        expect(await reports.confirm()).toBe("reported");
+        expect(blocked).toEqual([jimPerson]);
     });
 
     test("not ticked, nobody is blocked", async () => {
@@ -308,7 +318,7 @@ describe("Also block", () => {
         reports.state.reason = "spam";
         reports.state.isAlsoBlocking = true;
 
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
         await settle();
 
         expect(blocked).toEqual([]);
@@ -323,7 +333,7 @@ describe("a refused report", () => {
         reports.state.reason = "spam";
         reports.state.note = "again";
 
-        expect(await reports.confirm()).toBe(false);
+        expect(await reports.confirm()).toBe("notSent");
 
         expect(reports.state.subject).toEqual(aboutMessage);
         expect(reports.state.reason).toBe("spam");
@@ -386,7 +396,7 @@ describe("a refused report", () => {
 
         const again = reports.confirm();
         expect(reports.state.error).toBeNull();
-        expect(await again).toBe(true);
+        expect(await again).toBe("reported");
     });
 });
 
@@ -449,7 +459,7 @@ describe("an answer that outlived its dialog", () => {
         const sending = reports.confirm();
         reports.stop();
         answer.resolve(reported);
-        expect(await sending).toBe(false);
+        expect(await sending).toBe("notSent");
         await settle();
 
         expect(notices).toEqual([]);

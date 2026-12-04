@@ -401,7 +401,7 @@ function fakeReports(): Record<string, unknown> {
         noteLimit: () => 1000,
         confirm: jest.fn(async () => {
             state.subject = null;
-            return true;
+            return "reported";
         }),
         cancel: jest.fn(() => {
             state.subject = null;
@@ -5297,6 +5297,33 @@ describe("report and remove from a message's menu", () => {
 
         expect(reports.cancel).toHaveBeenCalledTimes(1);
         expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='7']").element);
+    });
+
+    test("Report with Also block gives focus to the message's quiet line once it is drawn again, as Block does", async () => {
+        const target = storedMessage(7, { person_alias_guid: sam, sender_nick_name: "Sam", sender_last_name: "Ortiz" });
+        const w = await shownWith(target);
+        const reports = mockShell!.reports as Record<string, jest.Mock>;
+        const state = reports.state as unknown as { subject: unknown, reason: string | null, isAlsoBlocking: boolean };
+        const timeline = timelineOf(team.channel_id);
+        reports.confirm.mockImplementationOnce(async () => {
+            state.subject = null;
+            return "blocked";
+        });
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "report", message: target });
+        await settle();
+        state.reason = "spam";
+        state.isAlsoBlocking = true;
+        await settle();
+        await w.get("[data-testid='report-dialog'] [data-testid='report-confirm']").trigger("click");
+        await fadeOut();
+        // the screen read again draws the message as someone blocked
+        timeline.messages.splice(timeline.messages.findIndex(m => m.id === 7), 1, storedMessage(7, { person_alias_guid: sam, sender_nick_name: null, sender_last_name: null, body: null, blocked: true }));
+        await fadeOut();
+
+        const line = w.get("[data-testid='frame-main'] [data-message-id='7']").element;
+        expect(line.getAttribute("data-state")).toBe("blocked");
+        expect(document.activeElement).toBe(line);
     });
 
     test("Remove message opens the delete's confirm in a remove's words, naming the channel", async () => {
