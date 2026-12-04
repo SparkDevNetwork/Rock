@@ -586,13 +586,13 @@ namespace RockWeb.Blocks.Groups
             if ( groupId != null )
             {
                 Group group = new GroupService( new RockContext() ).Get( groupId.Value );
-                if ( group != null )
-                {
-                    breadCrumbs.Add( new BreadCrumb( group.Name, pageReference ) );
-                }
-                else
+                if ( group == null )
                 {
                     breadCrumbs.Add( new BreadCrumb( "New Group", pageReference ) );
+                }
+                else if ( IsUserAuthorized( Authorization.EDIT ) || group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                {
+                    breadCrumbs.Add( new BreadCrumb( group.Name, pageReference ) );
                 }
             }
             else
@@ -1745,7 +1745,7 @@ namespace RockWeb.Blocks.Groups
                     nbNotFoundOrArchived.Visible = true;
                     return;
                 }
-                else
+                else if ( editAllowed || group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 {
                     string lava = "{{ Group.Name | AddQuickReturn:'Groups', 20 }}";
                     var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, this.CurrentPerson, new Rock.Lava.CommonMergeFieldsOptions() );
