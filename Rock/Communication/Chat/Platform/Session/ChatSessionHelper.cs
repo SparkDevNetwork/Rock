@@ -952,6 +952,24 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Whether a person may open one of chat's staff pages, the administrator reads or the
+        /// reports, through the page or its block: its View, and not on the Chat Ban List, which
+        /// chat refuses Chat Administrators included. Where Rock cannot say whether they are
+        /// banned, it refuses. The reports' alert asks the same of each person it would reach.
+        /// </summary>
+        /// <param name="entry">The page, or the block on it.</param>
+        /// <param name="person">The person, or null for nobody signed in.</param>
+        /// <param name="rockContext">The context the ban is read in.</param>
+        /// <returns>Whether they may open it.</returns>
+        internal static bool MayOpenStaffPage( Rock.Security.ISecured entry, Person person, RockContext rockContext )
+        {
+            return person != null
+                && entry != null
+                && entry.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                && IsOnBanList( person, rockContext ) == false;
+        }
+
+        /// <summary>
         /// Whether the person is an active member of Rock's Chat Administrators group, who
         /// manage every shared channel and alone remove a channel's leader.
         /// </summary>

@@ -53,4 +53,10 @@ export type ChatConfigurationInitializationBox = {
      * person looking may not open it.
      */
     administratorReadsUrl?: string | null;
+
+    /**
+     * Gets or sets where the Chat Reports queue is, or null when the person looking
+     * may not open it.
+     */
+    reportsUrl?: string | null;
 };

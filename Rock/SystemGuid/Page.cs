@@ -579,6 +579,18 @@ namespace Rock.SystemGuid
         public const string CHAT_ADMINISTRATOR_READS = "9D0BB272-EFC2-4342-B1D6-FB8CD51A2BDB";
 
         /// <summary>
+        /// The Chat Reports page, the queue of reported chat messages and people a moderator works.
+        /// ParentPage: Communications
+        /// </summary>
+        public const string CHAT_REPORTS = "4B46FBC9-E02E-4D75-8F15-42EFCF09957B";
+
+        /// <summary>
+        /// The Chat Report Detail page, one case of the Chat Reports queue with its reports and history.
+        /// ParentPage: Chat Reports
+        /// </summary>
+        public const string CHAT_REPORT_DETAIL = "A2132A4E-6622-49B2-8A15-A02E38F16F36";
+
+        /// <summary>
         /// Gets the Configuration page guid
         /// ParentPage: Check-in Configuration
         /// </summary>

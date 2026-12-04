@@ -1,0 +1,552 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using Rock.Blocks;
+using Rock.Blocks.Communication.Chat;
+using Rock.Communication;
+using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Sync;
+using Rock.Data;
+using Rock.Model;
+using Rock.Net;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
+using Rock.Tests.Integration.TestFramework.Database;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail;
+using Rock.ViewModels.Core.Grid;
+using Rock.Web.Cache;
+
+using Authorization = Rock.Security.Authorization;
+
+namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
+{
+    /// <summary>
+    /// Chat Reports and its case page: nobody moderates a case about themselves, whichever alias
+    /// the case names, in the list, on the case page, in an act or in the alert; reading needs the
+    /// page's View, acting its Edit as well.
+    /// </summary>
+    /// <remarks>
+    /// The platform sends ids only, so a stand-in platform answers with the cases a test needs and
+    /// records each call. The blocks are driven directly, as Rock's block action endpoint drives
+    /// them, and the alert by the events job's own run.
+    /// </remarks>
+    [TestClass]
+    public class ChatReportsTests : DatabaseTestsBase
+    {
+        #region A case about the person looking
+
+        /// <summary>
+        /// A Chat Administrator never sees a case about themselves in the queue, though it names
+        /// an alias of theirs that is not their primary one; another moderator sees it.
+        /// </summary>
+        [TestMethod]
+        public void ACaseAboutTheViewerIsNeverListedToThem()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "ReportedModerator" );
+                var otherAlias = scene.Fixture.AddExtraAlias( moderator );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[]
+                {
+                    Case( 1, otherAlias, scene.Channel ),
+                    Case( 2, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel )
+                };
+
+                var theirs = scene.Rows( scene.CreateList( moderator ).GetGridData() );
+                CollectionAssert.AreEqual( new[] { "2" }, theirs.Select( r => ( string ) r["key"] ).ToArray(), "a case about the moderator was listed to them" );
+
+                var anothers = scene.Rows( scene.CreateList( scene.RockAdministratorId ).GetGridData() );
+                CollectionAssert.AreEquivalent( new[] { "1", "2" }, anothers.Select( r => ( string ) r["key"] ).ToArray() );
+            }
+        }
+
+        /// <summary>
+        /// The case page answers a case about the person looking exactly as a case that is not
+        /// there, so it says nothing about one.
+        /// </summary>
+        [TestMethod]
+        public void ACaseAboutTheViewerOpensAsNoCase()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "ReportedModerator" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( moderator ), scene.Channel ) };
+
+                var theirs = scene.CreateDetail( moderator ).GetCase( 1 );
+                var absent = scene.CreateDetail( moderator ).GetCase( 99 );
+
+                Assert.AreEqual( HttpStatusCode.NotFound, theirs.StatusCode, "a case about the moderator opened for them" );
+                Assert.AreEqual( absent.StatusCode, theirs.StatusCode );
+                Assert.AreEqual( absent.Error, theirs.Error, "the case about them answers in other words than no case" );
+
+                var anothers = scene.CreateDetail( scene.RockAdministratorId ).GetCase( 1 );
+                Assert.AreEqual( HttpStatusCode.OK, anothers.StatusCode, anothers.Error );
+                Assert.AreEqual( 1L, ( ( ChatReportCaseBag ) anothers.Content ).Id );
+            }
+        }
+
+        /// <summary>
+        /// A moderator cannot act on a case about themselves: the act is refused as no case, and
+        /// the platform is never asked to act.
+        /// </summary>
+        [TestMethod]
+        public void ACaseAboutTheViewerIsNeverActedOnByThem()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "ReportedModerator" );
+                var otherAlias = scene.Fixture.AddExtraAlias( moderator );
+                scene.Platform.Cases = new[] { Case( 1, otherAlias, scene.Channel ) };
+
+                foreach ( var action in new[] { "dismiss", "remove", "restore", "reopen" } )
+                {
+                    var result = scene.CreateDetail( moderator ).Act( 1, action );
+                    Assert.AreEqual( HttpStatusCode.NotFound, result.StatusCode, action + " was not refused" );
+                }
+
+                Assert.AreEqual( 0, scene.Platform.Acts.Count, "the platform was asked to act on a case about the moderator" );
+            }
+        }
+
+        #endregion A case about the person looking
+
+        #region Who may read and who may act
+
+        /// <summary>
+        /// A moderator acts through the case page's Edit; the act names them by their primary alias.
+        /// </summary>
+        [TestMethod]
+        public void AChatAdministratorActsAsThemselves()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                var result = scene.CreateDetail( moderator ).Act( 1, "dismiss" );
+
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+                var act = scene.Platform.Acts.Single();
+                Assert.AreEqual( 1L, ( long ) act["p_case_id"] );
+                Assert.AreEqual( "dismiss", ( string ) act["p_action"] );
+                Assert.AreEqual( scene.Fixture.PrimaryAliasGuid( moderator ).ToString( "D" ), ( string ) act["p_moderator_alias"] );
+            }
+        }
+
+        /// <summary>
+        /// Someone given View on the case page's block, as anyone with Administrate there could,
+        /// reads cases and changes none: acting needs Edit.
+        /// </summary>
+        [TestMethod]
+        public void ViewAloneReadsACaseAndNeverActs()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var reader = scene.Fixture.AddPerson( "ViewOnly" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Allow( scene.DetailBlock, Authorization.VIEW, reader );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                Assert.AreEqual( HttpStatusCode.OK, scene.CreateDetail( reader ).GetCase( 1 ).StatusCode );
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( reader ).Act( 1, "dismiss" ).StatusCode );
+                Assert.AreEqual( 0, scene.Platform.Acts.Count );
+            }
+        }
+
+        /// <summary>
+        /// Anyone else, a Chat Administrator on the Chat Ban List included, opens neither page.
+        /// </summary>
+        [TestMethod]
+        public void NobodyElseOpensEitherPage()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var staff = scene.Fixture.AddPerson( "Staff" );
+                var banned = scene.AddChatAdministrator( "Banned" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), banned );
+
+                foreach ( var personId in new[] { staff, banned } )
+                {
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateList( personId ).GetGridData().StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( personId ).GetCase( 1 ).StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( personId ).Act( 1, "dismiss" ).StatusCode );
+                }
+
+                Assert.AreEqual( 0, scene.Platform.Calls, "the platform is never asked" );
+            }
+        }
+
+        #endregion Who may read and who may act
+
+        #region The alert
+
+        /// <summary>
+        /// The alert reaches the Chat Administrators the case page lets in, by Rock's own page
+        /// security: never the person the case is about, nor one on the Chat Ban List.
+        /// </summary>
+        [TestMethod]
+        public void TheAlertReachesOnlyChatAdministratorsTheCasePageLetsIn()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var subject = scene.AddChatAdministrator( "AlertSubject" );
+                var banned = scene.AddChatAdministrator( "AlertBanned" );
+                var moderator = scene.AddChatAdministrator( "AlertModerator" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), banned );
+                scene.SetEmail( subject, "subject@example.org" );
+                scene.SetEmail( banned, "banned@example.org" );
+                scene.SetEmail( moderator, "moderator@example.org" );
+
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( subject ), scene.Channel ) };
+                scene.Platform.Claims.Enqueue( new JArray( new JObject
+                {
+                    ["event_id"] = Guid.NewGuid().ToString(),
+                    ["kind"] = "chat.reported",
+                    ["payload"] = new JObject { ["case_id"] = 1, ["subject_kind"] = "message" },
+                    ["attempts"] = 1
+                } ).ToString( Formatting.None ) );
+
+                var sent = scene.RunAlerts();
+
+                var addresses = sent.SelectMany( m => m.GetRecipients().Select( r => r.To ) ).ToList();
+                CollectionAssert.Contains( addresses, "moderator@example.org" );
+                CollectionAssert.DoesNotContain( addresses, "subject@example.org", "the alert reached the person the case is about" );
+                CollectionAssert.DoesNotContain( addresses, "banned@example.org", "the alert reached someone the case page refuses" );
+            }
+        }
+
+        #endregion The alert
+
+        #region Support
+
+        private static JObject Case( long id, Guid subjectAlias, Guid channel )
+        {
+            return new JObject
+            {
+                ["id"] = id,
+                ["subject_kind"] = "message",
+                ["message_id"] = 100 + id,
+                ["channel_id"] = channel.ToString(),
+                ["subject_alias"] = subjectAlias.ToString(),
+                ["status"] = "open",
+                ["opened_at"] = "2026-12-04T15:00:00+00:00",
+                ["resolved_at"] = null,
+                ["resolved_by"] = null,
+                ["source"] = "report",
+                ["snapshot"] = null,
+                ["reports"] = new JArray()
+            };
+        }
+
+        /// <summary>
+        /// Both pages, a channel, the people a test adds and a stand-in platform; everything put
+        /// back when disposed.
+        /// </summary>
+        private sealed class ReportsScene : IDisposable
+        {
+            private readonly IDisposable _override;
+
+            private readonly string _platform = Rock.Web.SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+            private readonly List<int> _authIds = new List<int>();
+
+            private readonly List<int> _grantedAliasIds = new List<int>();
+
+            public ReportsScene()
+            {
+                ListBlock = BlockOf<ChatReports>( Rock.SystemGuid.Page.CHAT_REPORTS );
+                DetailBlock = BlockOf<ChatReportDetail>( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL );
+
+                Fixture = new ChatSyncProjectionFixture();
+                Platform = new StandInPlatform();
+                _override = ChatPlatformSyncHelper.OverrideImmediateSync( Platform );
+
+                const string kid = "kid-chat-reports";
+                Fixture.StoreConfiguration( new ChatPlatformConfiguration
+                {
+                    TenantId = Guid.NewGuid(),
+                    ProjectUrl = "https://example.supabase.co",
+                    PublishableKey = "sb_publishable_test",
+                    Kid = kid,
+                    PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk
+                } );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var administratorsGuid = Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid();
+                    RockAdministratorId = new GroupMemberService( rockContext ).Queryable()
+                        .Where( m => m.Group.Guid == administratorsGuid && m.GroupMemberStatus == GroupMemberStatus.Active )
+                        .OrderBy( m => m.Id )
+                        .Select( m => m.PersonId )
+                        .First();
+                }
+
+                Channel = Fixture.AddChannel( Fixture.SharedGroupTypeId, "Reports Channel" );
+            }
+
+            public ChatSyncProjectionFixture Fixture { get; }
+
+            public StandInPlatform Platform { get; }
+
+            public int RockAdministratorId { get; }
+
+            public BlockCache ListBlock { get; }
+
+            public BlockCache DetailBlock { get; }
+
+            /// <summary>
+            /// A shared channel the cases are in.
+            /// </summary>
+            public Guid Channel { get; }
+
+            private static BlockCache BlockOf<T>( string pageGuid )
+            {
+                var page = PageCache.Get( pageGuid.AsGuid() );
+                Assert.IsNotNull( page, "the migration adds the page " + pageGuid );
+                var blockTypeGuid = typeof( T ).GetCustomAttributes( typeof( Rock.SystemGuid.BlockTypeGuidAttribute ), false )
+                    .Cast<Rock.SystemGuid.BlockTypeGuidAttribute>().Single().Guid;
+
+                return page.Blocks.Single( b => b.BlockType.Guid == blockTypeGuid );
+            }
+
+            public int AddChatAdministrator( string lastName )
+            {
+                var personId = Fixture.AddPerson( lastName );
+                Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid(), personId );
+                Authorization.Clear();
+
+                return personId;
+            }
+
+            public void SetEmail( int personId, string email )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( personId );
+                    person.Email = email;
+                    person.IsEmailActive = true;
+                    person.EmailPreference = EmailPreference.EmailAllowed;
+                    rockContext.SaveChanges();
+                }
+            }
+
+            /// <summary>
+            /// Gives one person an action on an entity, taken away again when disposed.
+            /// </summary>
+            public void Allow( Rock.Security.ISecured entity, string action, int personId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    Authorization.AllowPerson( entity, action, new PersonService( rockContext ).Get( personId ), rockContext );
+
+                    var entityTypeId = entity.TypeId;
+                    var aliasIds = new PersonAliasService( rockContext ).Queryable().Where( a => a.PersonId == personId ).Select( a => a.Id ).ToList();
+                    _authIds.AddRange( new AuthService( rockContext ).Queryable()
+                        .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.PersonAliasId.HasValue && aliasIds.Contains( a.PersonAliasId.Value ) )
+                        .Select( a => a.Id ) );
+                    _grantedAliasIds.AddRange( aliasIds );
+                }
+
+                Authorization.Clear();
+            }
+
+            public List<Dictionary<string, object>> Rows( BlockActionResult result )
+            {
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+
+                return ( ( GridDataBag ) result.Content ).Rows;
+            }
+
+            public ChatReports CreateList( int personId )
+            {
+                var rockContext = new RockContext();
+                var person = new PersonService( rockContext ).Get( personId );
+
+                return new ChatReports
+                {
+                    RockContext = rockContext,
+                    RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Person = person, PersonId = person.Id } },
+                    BlockCache = ListBlock,
+                    PageCache = ListBlock.Page
+                };
+            }
+
+            public ChatReportDetail CreateDetail( int personId )
+            {
+                var rockContext = new RockContext();
+                var person = new PersonService( rockContext ).Get( personId );
+
+                return new ChatReportDetail
+                {
+                    RockContext = rockContext,
+                    RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Person = person, PersonId = person.Id } },
+                    BlockCache = DetailBlock,
+                    PageCache = DetailBlock.Page
+                };
+            }
+
+            /// <summary>
+            /// Runs the events job once against the stand-in platform, keeping the emails it sends.
+            /// </summary>
+            public List<RockEmailMessage> RunAlerts()
+            {
+                var sent = new List<RockEmailMessage>();
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var options = new ChatPlatformEventHelper.DeliveryOptions
+                    {
+                        ReadChatPageUrl = () => null,
+                        ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
+                        OrganizationEmail = "office@church.example.org",
+                        Send = message =>
+                        {
+                            sent.Add( message );
+                            return true;
+                        }
+                    };
+
+                    ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( ChatPlatformConfigurationService.Read() ), options );
+                }
+
+                return sent;
+            }
+
+            public void Dispose()
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new AuthService( rockContext );
+                    service.DeleteRange( service.Queryable().Where( a => _authIds.Contains( a.Id ) ) );
+                    rockContext.SaveChanges();
+
+                    var audits = new AuthAuditLogService( rockContext );
+                    audits.DeleteRange( audits.Queryable().Where( a => a.PersonAliasId.HasValue && _grantedAliasIds.Contains( a.PersonAliasId.Value ) ) );
+                    rockContext.SaveChanges();
+                }
+
+                Authorization.Clear();
+                ChatPlatformEventHelper.ForgetHandledIds();
+
+                _override.Dispose();
+                Rock.Web.SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, _platform );
+                Fixture.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// A chat platform that signs the church in, answers the case list, one case and an act
+        /// from the cases a test gives it, hands out the claims queued, and records every call.
+        /// </summary>
+        private sealed class StandInPlatform : HttpMessageHandler
+        {
+            private readonly object _sync = new object();
+
+            public JObject[] Cases { get; set; } = new JObject[0];
+
+            public Queue<string> Claims { get; } = new Queue<string>();
+
+            public List<JObject> Acts { get; } = new List<JObject>();
+
+            /// <summary>
+            /// The calls about cases and events, the sign-in and the sync's own pushes not counted.
+            /// </summary>
+            public int Calls { get; private set; }
+
+            protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                var path = request.RequestUri.AbsolutePath;
+
+                if ( path.EndsWith( "/functions/v1/token-exchange" ) )
+                {
+                    return Respond( "{\"access_token\":\"stand.in.token\",\"token_type\":\"bearer\",\"expires_in\":300}" );
+                }
+
+                var text = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                var body = string.IsNullOrEmpty( text ) ? new JObject() : JObject.Parse( text );
+
+                lock ( _sync )
+                {
+                    if ( path.EndsWith( "/rpc/chat_rock_cases" ) )
+                    {
+                        Calls++;
+                        return Respond( new JObject { ["cases"] = new JArray( Cases.Select( c => c.DeepClone() ) ) }.ToString( Formatting.None ) );
+                    }
+
+                    if ( path.EndsWith( "/rpc/chat_rock_case" ) || path.EndsWith( "/rpc/chat_rock_case_act" ) )
+                    {
+                        Calls++;
+                        if ( path.EndsWith( "_act" ) )
+                        {
+                            Acts.Add( body );
+                        }
+
+                        var found = Cases.FirstOrDefault( c => ( long ) c["id"] == ( long ) body["p_case_id"] );
+                        if ( found == null )
+                        {
+                            return path.EndsWith( "_act" )
+                                ? Respond( "{\"code\":\"PT404\",\"message\":\"rpc.case_not_found\"}", HttpStatusCode.NotFound )
+                                : Respond( "{\"case\":null,\"reports\":[],\"events\":[]}" );
+                        }
+
+                        var theCase = ( JObject ) found.DeepClone();
+                        var reports = theCase["reports"];
+                        theCase.Remove( "reports" );
+
+                        return Respond( new JObject { ["case"] = theCase, ["reports"] = reports, ["events"] = new JArray() }.ToString( Formatting.None ) );
+                    }
+
+                    if ( path.EndsWith( "/rpc/chat_rock_events_claim" ) )
+                    {
+                        Calls++;
+                        return Respond( Claims.Count > 0 ? Claims.Dequeue() : "[]" );
+                    }
+
+                    if ( path.EndsWith( "/rpc/chat_rock_events_ack" ) )
+                    {
+                        Calls++;
+                        return Respond( "null" );
+                    }
+                }
+
+                // A push a fixture's save began; nothing here reads its answer.
+                return Respond( "{}" );
+            }
+
+            private static Task<HttpResponseMessage> Respond( string body, HttpStatusCode code = HttpStatusCode.OK )
+            {
+                return Task.FromResult( new HttpResponseMessage( code ) { Content = new StringContent( body, System.Text.Encoding.UTF8, "application/json" ) } );
+            }
+        }
+
+        #endregion Support
+    }
+}

@@ -20,6 +20,7 @@ using System.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Model;
 using Rock.Security;
@@ -71,6 +72,7 @@ namespace Rock.Blocks.Communication.Chat
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 AdministratorReadsUrl = GetAdministratorReadsUrl(),
+                ReportsUrl = GetReportsUrl(),
                 NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
                 {
                     [NavigationUrlKey.ParentPage] = this.GetParentPageUrl()
@@ -160,6 +162,23 @@ namespace Rock.Blocks.Communication.Chat
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_ADMINISTRATOR_READS.AsGuid() );
 
             if ( page == null || !ChatAdministratorReads.MayRead( page, GetCurrentPerson(), RockContext ) )
+            {
+                return null;
+            }
+
+            return new Rock.Web.PageReference( page.Guid.ToString() ).BuildUrl();
+        }
+
+        /// <summary>
+        /// Where the Chat Reports queue is, for a person who may open it, by the same rule as the
+        /// reads: one page, and null for anyone it would refuse.
+        /// </summary>
+        /// <returns>The page's address, or null.</returns>
+        private string GetReportsUrl()
+        {
+            var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORTS.AsGuid() );
+
+            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, GetCurrentPerson(), RockContext ) )
             {
                 return null;
             }

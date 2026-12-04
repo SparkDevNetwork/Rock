@@ -275,6 +275,11 @@ namespace Rock.SystemGuid
         /// </summary>
         public const string CHAT_MISSED_MESSAGES = "8690C94E-78D1-4B6A-9068-A111AD8E0A76";
 
+        /// <summary>
+        /// The email Chat Administrators get when a chat report opens a case for them to review.
+        /// </summary>
+        public const string CHAT_CASE_OPENED = "68F7BB5F-C30C-4F27-AAB2-BDE454D27395";
+
         #endregion
 
         /// <summary>

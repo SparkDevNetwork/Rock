@@ -1,0 +1,349 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox v-if="config.errorMessage" alertType="warning">
+        {{ config.errorMessage }}
+    </NotificationBox>
+
+    <Panel v-else
+           :title="title"
+           titleIconCssClass="ti ti-flag"
+           :hasFullscreen="false">
+        <NotificationBox v-if="loadError" alertType="warning">
+            {{ loadError }}
+        </NotificationBox>
+
+        <LoadingIndicator v-else-if="!theCase" />
+
+        <template v-else>
+            <dl class="chat-report-facts">
+                <div>
+                    <dt>About</dt>
+                    <dd>{{ personName(theCase.subject) }}</dd>
+                </div>
+                <div>
+                    <dt>Room</dt>
+                    <dd>{{ theCase.room }}</dd>
+                </div>
+                <div>
+                    <dt>Status</dt>
+                    <dd>{{ theCase.status }}</dd>
+                </div>
+                <div>
+                    <dt>Source</dt>
+                    <dd>{{ theCase.source }}</dd>
+                </div>
+                <div>
+                    <dt>Opened</dt>
+                    <dd>{{ formatTime(theCase.openedAt) }}</dd>
+                </div>
+            </dl>
+
+            <NotificationBox v-if="actError" alertType="warning">
+                {{ actError }}
+            </NotificationBox>
+
+            <div class="chat-report-actions">
+                <template v-if="config.canAct">
+                    <RockButton v-if="theCase.isMessage && !theCase.isRemoved"
+                                btnType="danger"
+                                :disabled="isActing"
+                                @click="onAct('remove')">Remove message</RockButton>
+                    <RockButton v-if="theCase.isMessage && theCase.isRemoved"
+                                btnType="default"
+                                :disabled="isActing"
+                                @click="onAct('restore')">Restore message</RockButton>
+                    <RockButton v-if="theCase.isOpen"
+                                btnType="default"
+                                :disabled="isActing"
+                                @click="onAct('dismiss')">Dismiss</RockButton>
+                    <RockButton v-else
+                                btnType="default"
+                                :disabled="isActing"
+                                @click="onAct('reopen')">Reopen</RockButton>
+                </template>
+                <a v-if="theCase.roomBanUrl" class="btn btn-link" :href="theCase.roomBanUrl">Ban in this room</a>
+                <a v-if="theCase.banListUrl" class="btn btn-link" :href="theCase.banListUrl">Ban List</a>
+            </div>
+
+            <section v-if="caseSnapshot.length > 0" class="chat-report-section">
+                <h4>What was removed</h4>
+                <div class="chat-shell chat-report-snapshot" :ref="onSnapshotRoot">
+                    <div v-for="message in caseSnapshot"
+                         :key="message.id"
+                         class="chat-report-message"
+                         :class="{ 'is-subject': message.isSubject }">
+                        <div class="chat-report-message-head">
+                            <span class="chat-report-message-name">{{ message.senderName }}</span>
+                            <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
+                        </div>
+                        <MessageBody :text="message.text ?? null"
+                                     :pieces="message.pieces"
+                                     :blocks="message.blocks"
+                                     :isConversation="!theCase.isChannel" />
+                        <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
+                    </div>
+                </div>
+            </section>
+
+            <section class="chat-report-section">
+                <h4>Reports</h4>
+                <p v-if="reports.length === 0" class="text-muted">A moderator removed this in chat; nobody reported it.</p>
+                <div v-for="(report, index) in reports" :key="index" class="chat-report-report">
+                    <div class="chat-report-report-head">
+                        <strong>{{ personName(report.reporter) }}</strong>
+                        <span class="text-muted">{{ report.reason }} &middot; {{ formatTime(report.createdAt) }}</span>
+                    </div>
+                    <p v-if="report.note" class="chat-report-note">{{ report.note }}</p>
+                    <div v-if="report.messages.length > 0" class="chat-shell chat-report-snapshot" :ref="onSnapshotRoot">
+                        <div v-for="message in report.messages"
+                             :key="message.id"
+                             class="chat-report-message"
+                             :class="{ 'is-subject': message.isSubject }">
+                            <div class="chat-report-message-head">
+                                <span class="chat-report-message-name">{{ message.senderName }}</span>
+                                <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
+                            </div>
+                            <MessageBody :text="message.text ?? null"
+                                         :pieces="message.pieces"
+                                         :blocks="message.blocks"
+                                         :isConversation="!theCase.isChannel" />
+                            <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="chat-report-section">
+                <h4>History</h4>
+                <p v-if="(theCase.events ?? []).length === 0" class="text-muted">No moderator has acted on this report.</p>
+                <ul v-else class="list-unstyled">
+                    <li v-for="(event, index) in theCase.events ?? []" :key="index">
+                        <strong>{{ personName(event.by) }}</strong> {{ (event.action ?? "").toLowerCase() }} &middot;
+                        <span class="text-muted">{{ formatTime(event.at) }}</span>
+                    </li>
+                </ul>
+            </section>
+
+            <a v-if="config.listUrl" :href="config.listUrl">Back to Chat Reports</a>
+        </template>
+    </Panel>
+</template>
+
+<script setup lang="ts">
+    import { computed, ComponentPublicInstance, ref } from "vue";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { DateTimeFormat, RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
+    import Panel from "@Obsidian/Controls/panel.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
+    import { ChatReportDetailInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportDetailInitializationBox";
+    import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
+    import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
+    import MessageBody from "./ChatShell/components/messageBody.partial.obs";
+    import Attachments from "./ChatShell/components/attachments.partial.obs";
+    import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import { AttachmentItem } from "./ChatShell/types.partial";
+
+    /** A snapshot's message with its structured parts read back from the wire. */
+    type DrawnMessage = {
+        id: number;
+        senderName: string;
+        createdAt: string | null;
+        text: string | null;
+        isSubject: boolean;
+        pieces: unknown[] | null;
+        blocks: unknown[] | null;
+        attachments: AttachmentItem[];
+    };
+
+    const config = useConfigurationValues<ChatReportDetailInitializationBox>();
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const theCase = ref<ChatReportCaseBag | null>(null);
+    const loadError = ref("");
+    const actError = ref("");
+    const isActing = ref(false);
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const title = computed((): string => theCase.value?.isMessage === false ? "Reported Person" : "Reported Message");
+
+    const caseSnapshot = computed((): DrawnMessage[] => toDrawn(theCase.value?.snapshot));
+
+    const reports = computed(() => (theCase.value?.reports ?? []).map(report => ({
+        reporter: report.reporter ?? null,
+        reason: report.reason ?? "",
+        note: report.note ?? "",
+        createdAt: report.createdAt,
+        messages: toDrawn(report.snapshot)
+    })));
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    /**
+     * Reads a structured part the server passed on as the chat wrote it, or nothing where it is
+     * missing or not a list.
+     */
+    function parseList<T>(json: string | null | undefined): T[] | null {
+        if (!json) {
+            return null;
+        }
+
+        try {
+            const value = JSON.parse(json) as unknown;
+            return Array.isArray(value) ? value as T[] : null;
+        }
+        catch {
+            return null;
+        }
+    }
+
+    function toDrawn(messages: ChatReportMessageBag[] | null | undefined): DrawnMessage[] {
+        return (messages ?? []).map(message => ({
+            id: message.id,
+            senderName: message.senderName || "Unknown person",
+            createdAt: message.createdAt ?? null,
+            text: message.text ?? null,
+            isSubject: message.isSubject,
+            pieces: parseList<unknown>(message.piecesJson),
+            blocks: parseList<unknown>(message.blocksJson),
+            attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? []
+        }));
+    }
+
+    function personName(person: PersonFieldBag | null | undefined): string {
+        return `${person?.nickName ?? ""} ${person?.lastName ?? ""}`.trim() || "Unknown person";
+    }
+
+    function formatTime(value: string | null | undefined): string {
+        return value ? RockDateTime.parseISO(value)?.toLocaleString(DateTimeFormat.DateTimeShort) ?? "" : "";
+    }
+
+    /**
+     * Gives each snapshot the church's colour and the page's theme, as the chat gives its own
+     * root, so the chat's parts draw as members saw them.
+     */
+    function onSnapshotRoot(element: Element | ComponentPublicInstance | null): void {
+        if (element instanceof HTMLElement) {
+            applyChatTheme(element);
+        }
+    }
+
+    async function loadCase(): Promise<void> {
+        const result = await invokeBlockAction<ChatReportCaseBag>("GetCase", { caseId: config.caseId });
+
+        if (result.isSuccess && result.data) {
+            theCase.value = result.data;
+            loadError.value = "";
+        }
+        else {
+            loadError.value = result.errorMessage ?? "The report could not be loaded from chat. Try again in a few minutes.";
+        }
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    async function onAct(action: "remove" | "restore" | "dismiss" | "reopen"): Promise<void> {
+        isActing.value = true;
+        actError.value = "";
+
+        try {
+            const result = await invokeBlockAction<ChatReportCaseBag>("Act", { caseId: config.caseId, action });
+
+            if (result.isSuccess && result.data) {
+                theCase.value = result.data;
+            }
+            else {
+                actError.value = result.errorMessage ?? "The report could not be changed in chat. Try again in a few minutes.";
+            }
+        }
+        finally {
+            isActing.value = false;
+        }
+    }
+
+    // #endregion Event Handlers
+
+    if (!config.errorMessage) {
+        loadCase();
+    }
+</script>
+
+<style scoped>
+.chat-report-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 32px;
+    margin: 0 0 16px;
+}
+
+.chat-report-facts dt {
+    font-weight: 600;
+}
+
+.chat-report-facts dd {
+    margin: 0;
+}
+
+.chat-report-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.chat-report-section {
+    margin-bottom: 24px;
+}
+
+.chat-report-report {
+    margin-bottom: 16px;
+}
+
+.chat-report-note {
+    margin: 4px 0 8px;
+    white-space: pre-wrap;
+}
+
+.chat-report-snapshot {
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-card, 8px);
+    padding: 8px 12px;
+}
+
+.chat-report-message {
+    padding: 6px 0 6px 10px;
+    border-left: 3px solid transparent;
+}
+
+.chat-report-message.is-subject {
+    border-left-color: var(--chat-brand-line);
+}
+
+.chat-report-message-head {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+}
+
+.chat-report-message-name {
+    font-weight: 600;
+}
+
+.chat-report-message-time {
+    color: var(--chat-muted);
+    font-size: 0.85em;
+}
+</style>

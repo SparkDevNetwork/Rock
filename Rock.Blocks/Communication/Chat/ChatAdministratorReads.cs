@@ -148,9 +148,8 @@ namespace Rock.Blocks.Communication.Chat
         /// <returns>Whether they may read it.</returns>
         internal static bool MayRead( ISecured entry, Person person, RockContext rockContext )
         {
-            return person != null
-                && entry.IsAuthorized( Authorization.VIEW, person )
-                && ChatSessionHelper.IsOnBanList( person, rockContext ) == false;
+            // One rule for every chat staff page and for whom the reports' alert reaches.
+            return ChatSessionHelper.MayOpenStaffPage( entry, person, rockContext );
         }
 
         /// <inheritdoc/>

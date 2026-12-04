@@ -51,5 +51,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// person looking may not open it.
         /// </summary>
         public string AdministratorReadsUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets where the Chat Reports queue is, or null when the person looking
+        /// may not open it.
+        /// </summary>
+        public string ReportsUrl { get; set; }
     }
 }

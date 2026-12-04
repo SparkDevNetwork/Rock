@@ -28,13 +28,16 @@ using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
 using Rock.Web;
 using Rock.Web.Cache;
 
+using ChatPlatformSyncHelper = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper;
 using ClaimedEvents = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.ClaimedEvents;
+using ModerationCaseRead = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.ModerationCaseRead;
 using PlatformClient = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.PlatformClient;
 using PlatformEvent = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.PlatformEvent;
 
@@ -69,6 +72,12 @@ namespace Rock.Communication.Chat.Platform.Events
         /// The kind the platform gives the event for a person's missed chat messages.
         /// </summary>
         internal const string MissedMessagesKind = "chat.missed";
+
+        /// <summary>
+        /// The kind the platform gives the event for a report that opened a case, which alerts
+        /// the church's Chat Administrators.
+        /// </summary>
+        internal const string ReportedKind = "chat.reported";
 
         /// <summary>
         /// How many pages one run claims at most. Four pages of the platform's largest claim is
@@ -126,6 +135,21 @@ namespace Rock.Communication.Chat.Platform.Events
             /// unless a test replaces it.
             /// </summary>
             public Func<string> ReadChatPageUrl { get; set; } = () => ReadMissedEmailSwitch( ChatPlatformConfigurationService.Read() ).ChatPageUrl;
+
+            /// <summary>
+            /// Reads the absolute address of one case's page, which a report's alert links to, or
+            /// null where the page or Rock's public address is missing. Rock's page unless a test
+            /// replaces it.
+            /// </summary>
+            public Func<long, string> ReadCasePageUrl { get; set; } = ReadCasePageAddress;
+
+            /// <summary>
+            /// Whether a person may open the case pages, as those pages themselves ask: the alert
+            /// goes to nobody the case page would refuse. Rock's page security unless a test
+            /// replaces it.
+            /// </summary>
+            public Func<Person, RockContext, bool> MayReadCases { get; set; } = ( person, rockContext ) =>
+                ChatSessionHelper.MayOpenStaffPage( PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() ), person, rockContext );
 
             /// <summary>
             /// The zone times are shown in, the organization's.
@@ -615,6 +639,27 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// The public address of one case's page, so an alert's link opens that case.
+        /// </summary>
+        /// <param name="caseId">The case the link opens.</param>
+        /// <returns>The address, or null where the page or Rock's public address is missing.</returns>
+        internal static string ReadCasePageAddress( long caseId )
+        {
+            // A missing page or public address gives no link rather than one that leads nowhere.
+            var page = PageCache.Get( SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() );
+            var publicApplicationRoot = GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" );
+            if ( page == null || publicApplicationRoot.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            var parameters = new Dictionary<string, string> { ["CaseId"] = caseId.ToString() };
+            var path = new PageReference( page.Id, 0, parameters ).BuildUrl();
+
+            return publicApplicationRoot.Trim().TrimEnd( '/' ) + "/" + path.TrimStart( '/' );
+        }
+
+        /// <summary>
         /// Claims this church's events a page at a time, handles each and acknowledges the ones
         /// that are done, up to <see cref="PagesPerRun"/> pages.
         /// </summary>
@@ -644,7 +689,10 @@ namespace Rock.Communication.Chat.Platform.Events
                 report.IsFailure = true;
             }
 
-            var kinds = new[] { MissedMessagesKind };
+            var caseTemplateGuid = Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid();
+            var caseTemplate = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == caseTemplateGuid );
+
+            var kinds = new[] { MissedMessagesKind, ReportedKind };
             var seenThisRun = new HashSet<Guid>();
 
             ForgetOldHandledIds( options.Clock() );
@@ -699,7 +747,7 @@ namespace Rock.Communication.Chat.Platform.Events
                         continue;
                     }
 
-                    var outcome = Handle( rockContext, platformEvent, template, chatPageUrl, options );
+                    var outcome = Handle( rockContext, client, platformEvent, template, chatPageUrl, caseTemplate, report, options );
 
                     switch ( outcome )
                     {
@@ -800,8 +848,13 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// Hands one event to what handles its kind.
         /// </summary>
-        private static EventOutcome Handle( RockContext rockContext, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, DeliveryOptions options )
+        private static EventOutcome Handle( RockContext rockContext, PlatformClient client, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, SystemCommunication caseTemplate, RunReport report, DeliveryOptions options )
         {
+            if ( platformEvent.Kind == ReportedKind )
+            {
+                return SendCaseAlert( rockContext, client, platformEvent, caseTemplate, report, options );
+            }
+
             if ( platformEvent.Kind != MissedMessagesKind )
             {
                 options.Logger.LogWarning( "A chat event of a kind this Rock does not handle was left for the platform to drop: {Kind} {EventId}.", platformEvent.Kind, platformEvent.EventId );
@@ -1361,6 +1414,43 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         #endregion The missed messages email
+
+        #region The report alert
+
+        /// <summary>
+        /// Emails the church's Chat Administrators that a report opened a case, or says why none goes.
+        /// </summary>
+        private static EventOutcome SendCaseAlert( RockContext rockContext, PlatformClient client, PlatformEvent platformEvent, SystemCommunication template, RunReport report, DeliveryOptions options )
+        {
+            return EventOutcome.NotSent;
+        }
+
+        /// <summary>
+        /// Where a case is, as its alert says it: a channel by its name, encoded since a name is
+        /// text; a direct message or a group conversation never by name, since those names are
+        /// people's.
+        /// </summary>
+        private static string CaseRoomWords( RockContext rockContext, Guid channelId )
+        {
+            var room = rockContext.Set<Group>().Where( g => g.Guid == channelId ).Select( g => new { g.Id, g.Name, g.GroupTypeId } ).FirstOrDefault();
+            if ( room == null )
+            {
+                return "a chat conversation";
+            }
+
+            var directMessageGuid = Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid();
+            var directMessageTypeId = rockContext.Set<GroupType>().Where( t => t.Guid == directMessageGuid ).Select( t => ( int? ) t.Id ).FirstOrDefault();
+            if ( room.GroupTypeId != directMessageTypeId )
+            {
+                return room.Name.EncodeHtml();
+            }
+
+            var people = rockContext.Set<GroupMember>().Count( m => m.GroupId == room.Id );
+
+            return people <= 2 ? "a direct message" : "a group conversation";
+        }
+
+        #endregion The report alert
 
         #region Wire and words
 

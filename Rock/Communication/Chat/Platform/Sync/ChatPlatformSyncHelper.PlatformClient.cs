@@ -50,7 +50,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// Nothing here throws at its caller over an answer. The platform refuses with a 422 and its
         /// history row committed, so the body of a 422 is read like any other.
         /// </remarks>
-        internal sealed class PlatformClient : IDisposable
+        internal sealed partial class PlatformClient : IDisposable
         {
             // The submission surface takes the body as one raw text value; a JSON content type is
             // parsed on the way in and the function is never reached.
@@ -747,14 +747,17 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// Posts one data call under the platform token, signing in first where it is needed,
             /// and reads its answer as any JSON, since a list comes back as an array.
             /// </summary>
-            /// <returns>The answer's body, or why there is no answer to read.</returns>
-            private async Task<(JToken Body, string Failure)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
+            /// <returns>
+            /// The answer's body, or why there is no answer to read and, for a refusal, the code the
+            /// platform refused with, for a caller that answers each refusal its own way.
+            /// </returns>
+            private async Task<(JToken Body, string Failure, string RefusalCode)> PostAsync( string path, JObject request, CancellationToken cancellationToken )
             {
                 try
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return (null, "this church could not sign in to the chat platform");
+                        return (null, "this church could not sign in to the chat platform", null);
                     }
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
@@ -782,18 +785,19 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         if ( response.IsSuccessStatusCode )
                         {
-                            return (body, null);
+                            return (body, null, null);
                         }
 
                         // A refusal names its code in the message, as the data API reports a raise.
-                        var code = ( string ) ( body as JObject )?["message"] ?? "HTTP " + ( int ) response.StatusCode;
+                        var refusal = ( string ) ( body as JObject )?["message"];
+                        var code = refusal ?? "HTTP " + ( int ) response.StatusCode;
 
-                        return (null, "the chat platform refused the call: " + code);
+                        return (null, "the chat platform refused the call: " + code, refusal);
                     }
                 }
                 catch ( Exception exception )
                 {
-                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message);
+                    return (null, "the chat platform could not be reached: " + exception.GetBaseException().Message, null);
                 }
             }
 

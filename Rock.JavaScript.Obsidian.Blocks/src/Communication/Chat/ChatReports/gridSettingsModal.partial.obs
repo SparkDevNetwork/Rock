@@ -1,0 +1,88 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Modal v-model="isVisible"
+           title="Settings"
+           saveText="Save"
+           @save="onSave">
+        <SectionHeader title="Filters" />
+
+        <div class="row">
+            <div class="col-md-6">
+                <DropDownList v-model="status"
+                              label="Status"
+                              help="Open reports wait for a moderator. Dismissed and actioned ones were worked."
+                              :items="statusItems"
+                              :showBlankItem="false" />
+            </div>
+        </div>
+
+        <p class="text-muted">Shows at most the newest {{ maximumCasesText }} reports.</p>
+    </Modal>
+</template>
+
+<script setup lang="ts">
+    import Modal from "@Obsidian/Controls/modal.obs";
+    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
+    import DropDownList from "@Obsidian/Controls/dropDownList.obs";
+    import { computed, ref, PropType, watch } from "vue";
+    import { GridSettingsOptions } from "./types.partial";
+    import { useVModelPassthrough } from "@Obsidian/Utility/component";
+    import { toNumberOrNull } from "@Obsidian/Utility/numberUtils";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+
+    const props = defineProps({
+        modelValue: {
+            type: Object as PropType<GridSettingsOptions>,
+            required: true
+        },
+
+        visible: {
+            type: Boolean as PropType<boolean>,
+            required: true
+        },
+
+        /** The most cases the list shows, as the block says. */
+        maximumCases: {
+            type: Number as PropType<number>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "update:modelValue", value: GridSettingsOptions): void;
+        (e: "update:visible", value: boolean): void;
+        (e: "close"): void;
+    }>();
+
+    /** The statuses a case has, by the platform's names, and every status together. */
+    const statusItems: ListItemBag[] = [
+        { value: "open", text: "Open" },
+        { value: "dismissed", text: "Dismissed" },
+        { value: "actioned", text: "Actioned" },
+        { value: "all", text: "All" }
+    ];
+
+    const status = ref<string>(props.modelValue.status);
+
+    const isVisible = useVModelPassthrough(props, "visible", emit);
+
+    const maximumCasesText = computed((): string => (toNumberOrNull(props.maximumCases) ?? 0).toLocaleString());
+
+    function onSave(): void {
+        if (status.value !== props.modelValue.status) {
+            emit("update:modelValue", { status: status.value });
+        }
+
+        isVisible.value = false;
+    }
+
+    watch(() => props.modelValue, () => {
+        status.value = props.modelValue.status;
+    });
+
+    watch(isVisible, () => {
+        if (!isVisible.value) {
+            emit("close");
+        }
+    });
+</script>

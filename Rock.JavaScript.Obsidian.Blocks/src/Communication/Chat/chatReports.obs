@@ -1,0 +1,173 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox v-if="config.errorMessage" alertType="warning">
+        {{ config.errorMessage }}
+    </NotificationBox>
+
+    <template v-else>
+        <!-- A queue cut at the cap would otherwise read as every report there is. -->
+        <NotificationBox v-if="isCapped" alertType="info">
+            The list shows the newest {{ maximumCasesText }} reports of this status, so any older ones are not listed.
+        </NotificationBox>
+
+        <Grid :definition="config.gridDefinition ?? undefined"
+              :data="gridDataSource"
+              keyField="key"
+              itemTerm="Report"
+              title="Chat Reports"
+              stickyHeader
+              gridSettings
+              :gridSettingsActive="hasSettingsFilters"
+              @gridSettingsClick="onGridSettingsClick"
+              @selectItem="onSelectItem">
+
+            <DateTimeColumn name="openedAt"
+                            title="Opened"
+                            field="openedAt"
+                            :filter="dateValueFilter"
+                            visiblePriority="xs" />
+
+            <PersonColumn name="subject"
+                          title="Subject"
+                          field="subject"
+                          :filter="pickExistingValueFilter"
+                          visiblePriority="xs" />
+
+            <TextColumn name="subjectKind"
+                        title="Kind"
+                        field="subjectKind"
+                        :filter="pickExistingValueFilter"
+                        visiblePriority="md" />
+
+            <TextColumn name="room"
+                        title="Room"
+                        field="room"
+                        :filter="textValueFilter"
+                        visiblePriority="sm" />
+
+            <TextColumn name="reasons"
+                        title="Reasons"
+                        field="reasons"
+                        :filter="textValueFilter"
+                        visiblePriority="sm" />
+
+            <NumberColumn name="reports"
+                          title="Reports"
+                          field="reports"
+                          :filter="numberValueFilter"
+                          visiblePriority="md" />
+
+            <TextColumn name="source"
+                        title="Source"
+                        field="source"
+                        :filter="pickExistingValueFilter"
+                        visiblePriority="md" />
+
+            <TextColumn name="status"
+                        title="Status"
+                        field="status"
+                        :filter="pickExistingValueFilter"
+                        visiblePriority="xs" />
+        </Grid>
+    </template>
+
+    <GridSettingsModal v-model="gridSettings"
+                       v-model:visible="isGridSettingsVisible"
+                       :maximumCases="config.options?.maximumCases ?? 0" />
+</template>
+
+<script setup lang="ts">
+    import { computed, reactive, ref, watch } from "vue";
+    import { useConfigurationValues, useInvokeBlockAction, usePersonPreferences } from "@Obsidian/Utility/block";
+    import Grid, { dateValueFilter, DateTimeColumn, NumberColumn, numberValueFilter, PersonColumn, pickExistingValueFilter, TextColumn, textValueFilter } from "@Obsidian/Controls/grid";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import { ListBlockBox } from "@Obsidian/ViewModels/Blocks/listBlockBox";
+    import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
+    import { ChatReportsOptionsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReports/chatReportsOptionsBag";
+    import GridSettingsModal from "./ChatReports/gridSettingsModal.partial.obs";
+    import { GridSettingsOptions, PreferenceKey } from "./ChatReports/types.partial";
+
+    const config = useConfigurationValues<ListBlockBox<ChatReportsOptionsBag>>();
+    const invokeBlockAction = useInvokeBlockAction();
+    const preferences = usePersonPreferences().blockPreferences;
+
+    // #region Values
+
+    const gridDataSource = ref<Promise<GridDataBag>>();
+    let gridData: GridDataBag | undefined;
+
+    /** Whether the last load stopped at the most cases the list shows. */
+    const isCapped = ref(false);
+
+    const isGridSettingsVisible = ref(false);
+    const gridSettings = ref<GridSettingsOptions>({
+        status: preferences.getValue(PreferenceKey.FilterStatus) || "open"
+    });
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    /** Whether the settings gear shows a filter in use: any status but the default, open. */
+    const hasSettingsFilters = computed((): boolean => gridSettings.value.status !== "open");
+
+    const maximumCasesText = computed((): string => (config.options?.maximumCases ?? 0).toLocaleString());
+
+    // #endregion Computed Values
+
+    // #region Functions
+
+    /**
+     * Loads the rows. A failed load throws, so the grid shows the block's sentence in place of
+     * rows: an empty grid would read as nothing to review.
+     */
+    async function loadGridData(): Promise<GridDataBag> {
+        isCapped.value = false;
+        const result = await invokeBlockAction<GridDataBag>("GetGridData");
+
+        if (result.isSuccess && result.data) {
+            const maximumCases = config.options?.maximumCases ?? 0;
+            isCapped.value = maximumCases > 0 && (result.data.rows?.length ?? 0) >= maximumCases;
+            gridData = reactive(result.data);
+            return gridData;
+        }
+
+        throw new Error(result.errorMessage ?? "The reports could not be loaded from chat. Try again in a few minutes.");
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    /**
+     * Opens the filters.
+     */
+    function onGridSettingsClick(): void {
+        isGridSettingsVisible.value = true;
+    }
+
+    /**
+     * Opens a case's page.
+     */
+    function onSelectItem(key: string): void {
+        const url = config.navigationUrls?.["DetailPage"];
+
+        if (url && key) {
+            window.location.href = url.replace("((Key))", encodeURIComponent(key));
+        }
+    }
+
+    // #endregion Event Handlers
+
+    watch(gridSettings, async () => {
+        preferences.setValue(PreferenceKey.FilterStatus, gridSettings.value.status);
+
+        await preferences.save();
+
+        gridDataSource.value = loadGridData();
+    });
+
+    if (!config.errorMessage) {
+        gridDataSource.value = loadGridData();
+    }
+</script>

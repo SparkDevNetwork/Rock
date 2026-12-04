@@ -1,0 +1,108 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+
+using System;
+using System.Collections.Generic;
+
+using Rock.ViewModels.Core.Grid;
+
+namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
+{
+    /// <summary>
+    /// One chat moderation case as its page shows it. Every name is Rock's; the platform
+    /// sends ids only.
+    /// </summary>
+    public class ChatReportCaseBag
+    {
+        /// <summary>
+        /// Gets or sets the case's id.
+        /// </summary>
+        public long Id { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the case is about a message, rather than a person.
+        /// </summary>
+        public bool IsMessage { get; set; }
+
+        /// <summary>
+        /// Gets or sets whom the case is about: the reported person, or the message's author.
+        /// </summary>
+        public PersonFieldBag Subject { get; set; }
+
+        /// <summary>
+        /// Gets or sets the room: a channel's name, or what kind of conversation it is.
+        /// </summary>
+        public string Room { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the room is a channel, where a person can be banned from the room.
+        /// </summary>
+        public bool IsChannel { get; set; }
+
+        /// <summary>
+        /// Gets or sets Open, Dismissed or Actioned.
+        /// </summary>
+        public string Status { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the case is open.
+        /// </summary>
+        public bool IsOpen { get; set; }
+
+        /// <summary>
+        /// Gets or sets Report, or Moderator for a removal a moderator made in chat.
+        /// </summary>
+        public string Source { get; set; }
+
+        /// <summary>
+        /// Gets or sets when the case opened.
+        /// </summary>
+        public DateTimeOffset OpenedAt { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the message is removed now, by the case's last removal or restore.
+        /// </summary>
+        public bool IsRemoved { get; set; }
+
+        /// <summary>
+        /// Gets or sets what a removal kept of the message and those before it, oldest first;
+        /// empty where nothing was removed.
+        /// </summary>
+        public List<ChatReportMessageBag> Snapshot { get; set; }
+
+        /// <summary>
+        /// Gets or sets the reports, first first.
+        /// </summary>
+        public List<ChatReportBag> Reports { get; set; }
+
+        /// <summary>
+        /// Gets or sets what moderators did, oldest first.
+        /// </summary>
+        public List<ChatReportEventBag> Events { get; set; }
+
+        /// <summary>
+        /// Gets or sets the screen where the subject is banned from the room, or null where there is
+        /// none: a direct message or group conversation, or a room Rock no longer has.
+        /// </summary>
+        public string RoomBanUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Chat Ban List's screen, or null where Rock has no such list.
+        /// </summary>
+        public string BanListUrl { get; set; }
+    }
+}

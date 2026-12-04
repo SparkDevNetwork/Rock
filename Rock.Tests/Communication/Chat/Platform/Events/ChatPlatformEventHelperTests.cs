@@ -592,7 +592,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.Run();
 
             Assert.AreEqual( ChatPlatformEventHelper.PagesPerRun, world.Platform.Claims.Count );
-            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\"],\"p_limit\":50}", world.Platform.Claims[0] );
+            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\",\"chat.reported\"],\"p_limit\":50}", world.Platform.Claims[0] );
 
             var shortPage = new World();
             shortPage.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ), full );
@@ -805,6 +805,165 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
         #endregion Whether missed chat emails go out
 
+        #region The report alert
+
+        /// <summary>
+        /// The alert reaches the Chat Administrators the case page would let in, never the person
+        /// the case is about, though they are a Chat Administrator too.
+        /// </summary>
+        [TestMethod]
+        public void Alert_GoesToChatAdministratorsWhoMayReadCases_NeverTheSubject()
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            world.AddChatAdministrators( Ann, Ted, Pete );
+
+            // Pete is on the Chat Ban List, say, so the case page refuses him.
+            world.MayReadCases = ( person, rockContext ) => person.PrimaryAliasGuid != Pete;
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, ReportedPayload(), kind: "chat.reported" ) ) );
+
+            var report = world.Run();
+
+            CollectionAssert.AreEqual( new[] { "ann@example.org" }, world.Sent.Select( m => m.GetRecipients().Single().To ).ToArray(),
+                "the alert reaches the subject or someone the case page refuses" );
+            Assert.AreEqual( 1, report.Sent );
+            CollectionAssert.AreEqual( new[] { eventId.ToString( "D" ) }, world.Platform.AckedIds() );
+            Assert.AreEqual( "{\"p_case_id\":123}", world.Platform.CaseReads.Single() );
+        }
+
+        /// <summary>
+        /// The alert says a report needs review, why, where for a channel, and links to the case.
+        /// It never carries what was said, nor who reported or was reported, and it leaves no copy.
+        /// </summary>
+        [TestMethod]
+        public void Alert_CarriesNoMessageTextAndNoNames_AndLeavesNoCopy()
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.CaseTemplate.Cc = "office@church.example.org";
+            world.CaseTemplate.Bcc = "audit@church.example.org";
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            world.Run();
+
+            var sent = world.Sent.Single();
+            Assert.IsFalse( sent.CreateCommunicationRecord, "a communication record would keep who was reported in Rock's history" );
+            Assert.IsFalse( sent.CreateCommunicationRecordImmediately );
+            Assert.AreEqual( 0, sent.CCEmails.Count, "the template's copy went out" );
+            Assert.AreEqual( 0, sent.BCCEmails.Count, "the template's blind copy went out" );
+
+            var fields = JsonConvert.SerializeObject( sent.AdditionalMergeFields["ChatCase"] );
+            StringAssert.DoesNotMatch( fields, new System.Text.RegularExpressions.Regex( "private note|cruel|Cindy|Ted|Decker", System.Text.RegularExpressions.RegexOptions.IgnoreCase ),
+                "the alert carried message text, a note or a name: " + fields );
+            StringAssert.Contains( fields, "Harassment" );
+            StringAssert.Contains( fields, "Spam" );
+            StringAssert.Contains( fields, "Small Group Leaders" );
+            StringAssert.Contains( fields, "https://church.example.org/communications/chat-reports/123" );
+        }
+
+        /// <summary>
+        /// A channel's name is text: the alert merges it encoded, so markup or Lava in a name is
+        /// shown as written, never drawn or run.
+        /// </summary>
+        [TestMethod]
+        public void Alert_ARoomNameIsMergedAsText()
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.RockContext.Set<Rock.Model.Group>().Single( g => g.Guid == SmallGroupLeaders ).Name = "<b>Leaders</b> {{ 'Lava' }}";
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            world.Run();
+
+            var fields = JObject.FromObject( world.Sent.Single().AdditionalMergeFields["ChatCase"] );
+            Assert.AreEqual( "&lt;b&gt;Leaders&lt;/b&gt; {{ &#39;Lava&#39; }}", ( string ) fields["Room"] );
+        }
+
+        /// <summary>
+        /// A direct message's or a group's name is its people, so the alert names neither: only a
+        /// channel is named.
+        /// </summary>
+        [TestMethod]
+        [DataRow( 2, "a direct message" )]
+        [DataRow( 3, "a group conversation" )]
+        public void Alert_InAConversation_NamesNoRoom( int people, string room )
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.AddConversation( DirectMessage, "Ted and Cindy", people );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: DirectMessage );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            world.Run();
+
+            var fields = JObject.FromObject( world.Sent.Single().AdditionalMergeFields["ChatCase"] );
+            Assert.AreEqual( room, ( string ) fields["Room"] );
+            StringAssert.DoesNotMatch( fields.ToString(), new System.Text.RegularExpressions.Regex( "Ted|Cindy" ) );
+        }
+
+        /// <summary>
+        /// A case worked before its alert went needs no review, and a case the church does not
+        /// have is nobody's to review: both are acknowledged without an email.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "dismissed" )]
+        [DataRow( "absent" )]
+        public void Alert_ACaseClosedOrAbsent_IsAcknowledgedUnsent( string state )
+        {
+            var eventId = Guid.NewGuid();
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.Platform.CaseAnswer = state == "absent"
+                ? "{\"case\":null,\"reports\":[],\"events\":[]}"
+                : CaseAnswer( subject: Ted, channel: SmallGroupLeaders, status: state );
+            world.Platform.ClaimsInTurn( Claim( Event( eventId, ReportedPayload(), kind: "chat.reported" ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 1, report.NotSent );
+            CollectionAssert.AreEqual( new[] { eventId.ToString( "D" ) }, world.Platform.AckedIds() );
+        }
+
+        /// <summary>
+        /// A case that could not be read is not acknowledged, so the alert comes back after the lease.
+        /// </summary>
+        [TestMethod]
+        public void Alert_ACaseThatCannotBeRead_ComesBack()
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.Platform.CaseAnswer = null;
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 1, report.Failed );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length );
+        }
+
+        /// <summary>
+        /// Missed chat emails off is the missed email's switch alone: a report's alert still goes.
+        /// </summary>
+        [TestMethod]
+        public void Alert_GoesWhileMissedEmailsAreOff()
+        {
+            var world = new World { ReadChatPageUrl = () => null };
+            world.AddChatAdministrators( Ann );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count );
+        }
+
+        #endregion The report alert
+
         #region What is logged
 
         /// <summary>
@@ -957,6 +1116,53 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             };
         }
 
+        private static JObject ReportedPayload()
+        {
+            return new JObject
+            {
+                ["case_id"] = 123,
+                ["subject_kind"] = "message"
+            };
+        }
+
+        /// <summary>
+        /// The platform's answer for case 123: two reports of a message, each with a note and a
+        /// snapshot holding the message's text and its author's name.
+        /// </summary>
+        private static string CaseAnswer( Guid subject, Guid channel, string status = "open" )
+        {
+            var snapshot = new JArray( new JObject
+            {
+                ["id"] = 9,
+                ["body"] = "the pastor's private note",
+                ["sender_nick_name"] = "Ted",
+                ["sender_last_name"] = "Decker",
+                ["created_at"] = LastAt
+            } );
+
+            return new JObject
+            {
+                ["case"] = new JObject
+                {
+                    ["id"] = 123,
+                    ["subject_kind"] = "message",
+                    ["message_id"] = 9,
+                    ["channel_id"] = channel.ToString(),
+                    ["subject_alias"] = subject.ToString(),
+                    ["status"] = status,
+                    ["opened_at"] = LastAt,
+                    ["resolved_at"] = null,
+                    ["resolved_by"] = null,
+                    ["source"] = "report",
+                    ["snapshot"] = null
+                },
+                ["reports"] = new JArray(
+                    new JObject { ["reporter"] = Cindy.ToString(), ["reason"] = "harassment", ["note"] = "Ted was cruel", ["snapshot"] = snapshot, ["created_at"] = LastAt },
+                    new JObject { ["reporter"] = Ann.ToString(), ["reason"] = "spam", ["note"] = null, ["snapshot"] = snapshot, ["created_at"] = LastAt } ),
+                ["events"] = new JArray()
+            }.ToString( Formatting.None );
+        }
+
         private static string Claim( params JObject[] events )
         {
             return new JArray( events ).ToString( Formatting.None );
@@ -983,6 +1189,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 AddPerson( 2, Ted, "Ted", "Decker", "ted@example.org", out _ );
                 AddPerson( 3, Ann, "Ann", "Marble", "ann@example.org", out _ );
                 AddPerson( 4, Hidden, "Hidden", "Person", "hidden@example.org", out _ );
+                AddPerson( 5, Pete, "Pete", "Lane", "pete@example.org", out _ );
 
                 RockContext.Set<Rock.Model.Group>().Add( new Rock.Model.Group { Id = 20, Guid = SmallGroupLeaders, Name = "Small Group Leaders", GroupTypeId = 1 } );
 
@@ -998,6 +1205,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 };
                 RockContext.Set<SystemCommunication>().Add( Template );
 
+                CaseTemplate = new SystemCommunication
+                {
+                    Id = 31,
+                    Guid = Guid.Parse( Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED ),
+                    Title = "Chat Report Needs Review",
+                    IsActive = true,
+                    From = string.Empty,
+                    Subject = "A chat report needs review",
+                    Body = "{{ ChatCase.Reasons }}"
+                };
+                RockContext.Set<SystemCommunication>().Add( CaseTemplate );
+
+                RockContext.Set<GroupType>().Add( new GroupType { Id = 40, Guid = Guid.Parse( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE ) } );
+                RockContext.Set<Rock.Model.Group>().Add( new Rock.Model.Group { Id = 21, Guid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS ), Name = "Chat Administrators", GroupTypeId = 1, IsActive = true } );
+
                 Platform = new FakePlatform( Steps );
             }
 
@@ -1010,6 +1232,40 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             public PersonAlias CindyAlias { get; }
 
             public SystemCommunication Template { get; }
+
+            public SystemCommunication CaseTemplate { get; }
+
+            /// <summary>
+            /// Whether a person may open the case pages; everyone unless a test says otherwise.
+            /// </summary>
+            public Func<Person, RockContext, bool> MayReadCases { get; set; } = ( person, rockContext ) => true;
+
+            private int _nextMemberId = 500;
+
+            /// <summary>
+            /// Makes these people active members of Chat Administrators.
+            /// </summary>
+            public void AddChatAdministrators( params Guid[] aliasGuids )
+            {
+                foreach ( var aliasGuid in aliasGuids )
+                {
+                    var alias = RockContext.Set<PersonAlias>().Single( a => a.Guid == aliasGuid );
+                    RockContext.Set<GroupMember>().Add( new GroupMember { Id = _nextMemberId++, GroupId = 21, PersonId = alias.PersonId, Person = alias.Person, GroupMemberStatus = GroupMemberStatus.Active } );
+                }
+            }
+
+            /// <summary>
+            /// A direct message or group conversation of this many people, under the name given.
+            /// </summary>
+            public void AddConversation( Guid guid, string name, int people )
+            {
+                RockContext.Set<Rock.Model.Group>().Add( new Rock.Model.Group { Id = 22, Guid = guid, Name = name, GroupTypeId = 40 } );
+
+                for ( var i = 0; i < people; i++ )
+                {
+                    RockContext.Set<GroupMember>().Add( new GroupMember { Id = _nextMemberId++, GroupId = 22, PersonId = i + 1, GroupMemberStatus = GroupMemberStatus.Active } );
+                }
+            }
 
             public FakePlatform Platform { get; }
 
@@ -1052,6 +1308,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                     return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
                     {
                         ReadChatPageUrl = ReadChatPageUrl,
+                        ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
+                        MayReadCases = MayReadCases,
                         TimeZone = Phoenix,
                         OrganizationEmail = OrganizationEmail,
                         SafeSenderDomains = SafeSenderDomains,
@@ -1119,6 +1377,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public List<string> Acks { get; } = new List<string>();
 
+            /// <summary>
+            /// What a read of a case answers, or null for a call that fails.
+            /// </summary>
+            public string CaseAnswer { get; set; }
+
+            public List<string> CaseReads { get; } = new List<string>();
+
             public bool AckFails { get; set; }
 
             public void ClaimsInTurn( params string[] answers )
@@ -1161,6 +1426,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
                     Acks.Add( body );
                     return Task.FromResult( Answer( HttpStatusCode.OK, "null" ) );
+                }
+
+                if ( path.EndsWith( "/rpc/chat_rock_case" ) )
+                {
+                    _steps.Add( "case" );
+                    CaseReads.Add( body );
+
+                    return Task.FromResult( CaseAnswer == null ? Answer( HttpStatusCode.BadGateway, "bad gateway" ) : Answer( HttpStatusCode.OK, CaseAnswer ) );
                 }
 
                 return Task.FromResult( Answer( HttpStatusCode.NotFound, "{}" ) );

@@ -150,6 +150,14 @@
                     </p>
                     <a :href="config.administratorReadsUrl">View Chat Administrator Reads</a>
                 </div>
+
+                <div v-if="config.reportsUrl" class="chat-configuration-reports mt-3">
+                    <h5>Chat Reports</h5>
+                    <p class="text-muted">
+                        Messages and people members reported, and messages moderators removed, to review.
+                    </p>
+                    <a :href="config.reportsUrl">View Chat Reports</a>
+                </div>
             </div>
         </template>
     </Panel>
