@@ -66,12 +66,17 @@
 </template>
 
 <style scoped>
+/*
+    Over the whole column, its foot included, so it pads the admin footer's room as the column
+    does: its stand-in composer stands where the real one will, and nothing moves as it lifts.
+*/
 .chat-veil {
     position: absolute;
     inset: 0;
     z-index: var(--chat-z-veil);
     display: flex;
     flex-direction: column;
+    padding-bottom: var(--chat-page-foot, 0px);
     overflow: hidden;
     background: var(--chat-surface);
     cursor: progress;
