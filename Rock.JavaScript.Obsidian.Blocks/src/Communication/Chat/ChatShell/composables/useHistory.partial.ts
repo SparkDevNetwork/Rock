@@ -240,6 +240,13 @@ export type Timelines = {
     /** The window held for a channel, or null. */
     windowOf: (channelId: string) => FeedWindow | null;
 
+    /**
+     * Whether a channel's feed is away from its newest end: a window is held, or one is being
+     * opened, which the feed waits for without drawing the newest. Nothing that arrives meanwhile
+     * is on screen.
+     */
+    isAwayFromNewest: (channelId: string) => boolean;
+
     /** How many times a window was opened or closed for a channel, never moved by a join, so a feed drawn for it is keyed by it. */
     windowCount: (channelId: string) => number;
 
@@ -438,6 +445,9 @@ type WindowSync = {
 
     /** Bumped by every open, close and leave, so only the newest open is held. */
     openTurn: number;
+
+    /** The turn of the open on its way, or null once it ended or a close or newer open overtook it. */
+    openingTurn: number | null;
 
     /** When the page that last set each row was read, on the counter every page and live change is read by. */
     readAt: Map<number, number>;
@@ -1266,7 +1276,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     function windowSync(channelId: string): WindowSync {
         let found = windowSyncs.get(channelId);
         if (!found) {
-            found = { epoch: 0, openTurn: 0, readAt: new Map(), olderLoad: null, newerLoad: null };
+            found = { epoch: 0, openTurn: 0, openingTurn: null, readAt: new Map(), olderLoad: null, newerLoad: null };
             windowSyncs.set(channelId, found);
         }
 
@@ -1328,6 +1338,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     function closeWindow(channelId: string): void {
         const found = windowSync(channelId);
         found.openTurn++;
+        found.openingTurn = null;
         found.epoch++;
         if (windows.delete(channelId)) {
             turnWindow(channelId);
@@ -1346,6 +1357,20 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         const found = windowSync(channelId);
         const turn = ++found.openTurn;
+        // away from the newest from the ask, as the feed waits for the window without drawing it
+        found.openingTurn = turn;
+        try {
+            return await holdWindow(channelId, messageId, found, turn);
+        }
+        finally {
+            if (found.openingTurn === turn) {
+                found.openingTurn = null;
+            }
+        }
+    }
+
+    /** Reads a window's two pages and holds it, unless a newer open, a close or a stop overtook it. */
+    async function holdWindow(channelId: string, messageId: number, found: WindowSync, turn: number): Promise<WindowCheck> {
         const readAt = ++seq;
         let pages: [HistoryPage, HistoryPage];
         try {
@@ -1765,6 +1790,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         closeWindow,
 
         windowOf: (channelId: string): FeedWindow | null => windows.get(channelId) ?? null,
+
+        isAwayFromNewest: (channelId: string): boolean => windows.has(channelId) || (windowSyncs.get(channelId)?.openingTurn ?? null) !== null,
 
         windowCount: (channelId: string): number => windowTurns.get(channelId) ?? 0,
 
