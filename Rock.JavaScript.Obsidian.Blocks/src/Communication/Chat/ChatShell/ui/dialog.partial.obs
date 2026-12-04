@@ -210,6 +210,17 @@
     animation: chat-slide-in var(--chat-t-panel) var(--chat-ease-in);
 }
 
+/*
+    A question as a sheet has no body of its own to scroll, so it scrolls whole within its height:
+    with a phone's keyboard up, its field and its actions stay within reach. Nearer the phone's
+    edges and with room above the home bar, as a panel's body.
+*/
+.chat-modal.is-sheet .chat-dialog:not(.is-panel) {
+    padding: 20px 16px 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 .chat-dialog-top {
     display: flex;
     gap: 8px;

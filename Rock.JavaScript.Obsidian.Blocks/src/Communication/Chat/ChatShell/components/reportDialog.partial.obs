@@ -5,6 +5,7 @@
         <Dialog :isOpen="!!subject"
                 :title="title"
                 :body="line"
+                sheet="phone"
                 :returnFocus="returnFocus"
                 @close="emit('close')">
             <div class="chat-rd-list" role="radiogroup" aria-label="Reason" data-testid="report-reasons">
