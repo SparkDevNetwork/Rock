@@ -330,6 +330,7 @@
     <Compile Include="Security\TransportSecretAttributeTests.cs" />
     <Compile Include="Slingshot\PersonCsvMapperTest.cs" />
     <Compile Include="Slingshot\PersonPhoneCsvMapperTest.cs" />
+    <Compile Include="Storage\AssetStorage\AssetStorageComponentTests.cs" />
     <Compile Include="UnitTestInitializer.cs" />
     <Compile Include="Utilities\DateTimeAssert.cs" />
     <Compile Include="Lava\Filters\TestPerson.cs" />
