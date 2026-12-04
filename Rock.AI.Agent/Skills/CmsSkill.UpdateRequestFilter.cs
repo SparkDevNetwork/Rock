@@ -22,6 +22,7 @@ using Rock.AI.Agent.Classes;
 using Rock.AI.Agent.Classes.Common;
 using Rock.AI.Agent.Classes.Skills.CmsSkill;
 using Rock.Configuration;
+using Rock.Security;
 using Rock.SystemGuid;
 using Rock.Web.Cache;
 
@@ -62,6 +63,21 @@ internal sealed partial class CmsSkill
         {
             return helper.ErrorResult
                 .WithInstructions( "Call the LookupRequestFilters function to determine the available request filters." );
+        }
+
+        /*
+            12/04/2026 - MSE
+
+            The filter is loaded without a security check, so check EDIT here
+            before changing anything. Request filters have no parent authority,
+            so EDIT falls back to the global default (administrators) unless a
+            rule on the filter grants it.
+
+            Reason: Only people who may edit a request filter can change it through this tool.
+        */
+        if ( !requestFilter.IsAuthorized( Authorization.EDIT, AgentRequestContext.CurrentPerson ) )
+        {
+            return Error( $"You do not have permission to edit the request filter '{requestFilter.Name}'." );
         }
 
         helper.UpdateProperty( requestFilter, f => f.Name, name );
