@@ -170,7 +170,7 @@ namespace Rock.Blocks.Lms
 
                 options.CourseAllowsAnnouncements = enableAnnouncements;
                 options.ProgramConfigurationMode = configurationMode;
-                options.ActiveClassesUsingDefaultGradingSystem = learningClass == null ? 0 : GetProgramActiveClassesWithDefaultGradingSystem( learningClass.Id ).Count();
+                options.ActiveClassesUsingDefaultGradingSystem = learningClass == null ? 0 : GetProgramActiveClassesWithDefaultGradingSystem( learningClass.Id ).Count;
 
                 options.Semesters = programService.GetSemesters( programId ).ToListItemBagList();
             }
@@ -1385,19 +1385,34 @@ namespace Rock.Blocks.Lms
         /// <see cref="LearningGradingSystem"/> records for other classes that also use the <see cref="LearningProgram.DefaultLearningGradingSystem"/>.
         /// </remarks>
         /// <param name="exceptClassId">The current class (to be excluded from the update).</param>
-        /// <returns>An IQueryable of 'Active' classes for the LearningProgram and LearningCourse using the Program's default LearningGradingSystem.</returns>
-        private IQueryable<LearningClass> GetProgramActiveClassesWithDefaultGradingSystem( int exceptClassId )
+        /// <returns>The 'Active' classes for the LearningProgram and LearningCourse using the Program's default LearningGradingSystem that the current person can edit.</returns>
+        private List<LearningClass> GetProgramActiveClassesWithDefaultGradingSystem( int exceptClassId )
         {
             var programIdKey = PageParameter( PageParameterKey.LearningProgramId );
             var classService = new LearningClassService( RockContext );
             var courseId = classService.GetSelect( exceptClassId, c => c.LearningCourseId );
             var thisClassGradingSystemId = classService.GetSelect( exceptClassId, c => c.LearningGradingSystemId );
 
-            return classService.GetActiveClasses( programIdKey )
+            var activeClasses = classService.GetActiveClasses( programIdKey )
                 .Where( c =>
                     c.LearningGradingSystemId == thisClassGradingSystemId
                     && c.LearningCourseId == courseId
-                    && c.Id != exceptClassId );
+                    && c.Id != exceptClassId )
+                .ToList();
+
+            /*
+                12/04/2026 - MSE
+
+                The person is only authorized to edit the current class. Each
+                sibling class must be editable by the person too (course or
+                program editors and the class's own facilitators can), so the
+                prompt count and the bulk update only include those classes.
+
+                Reason: Changing a sibling class's grading system requires EDIT on that class.
+            */
+            return activeClasses
+                .Where( c => c.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                .ToList();
         }
 
         /// <summary>
@@ -1424,7 +1439,11 @@ namespace Rock.Blocks.Lms
                 return ActionBadRequest( $"Not authorized to edit {LearningClass.FriendlyTypeName}." );
             }
 
-            var newGradingSystemId = new LearningGradingSystemService( RockContext ).GetId( newGradingSystemGuid ).ToIntSafe();
+            // Only an active grading system can be chosen, the same as the picker offers.
+            var newGradingSystemId = new LearningGradingSystemService( RockContext ).Queryable()
+                .Where( g => g.Guid == newGradingSystemGuid && g.IsActive )
+                .Select( g => g.Id )
+                .FirstOrDefault();
 
             if ( newGradingSystemId == 0 )
             {
@@ -1433,7 +1452,7 @@ namespace Rock.Blocks.Lms
 
             var classId = RequestContext.PageParameterAsId( PageParameterKey.LearningClassId );
 
-            var activeClassesToChange = GetProgramActiveClassesWithDefaultGradingSystem( classId ).ToList();
+            var activeClassesToChange = GetProgramActiveClassesWithDefaultGradingSystem( classId );
 
             foreach ( var activeClass in activeClassesToChange )
             {
