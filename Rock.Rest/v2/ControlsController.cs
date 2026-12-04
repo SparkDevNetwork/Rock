@@ -1870,15 +1870,29 @@ namespace Rock.Rest.v2
         }
 
         /// <summary>
-        /// Gets the asset storage provider [cache] and associated asset storage component using the ID stored in the hidden field.
+        /// Gets the asset storage provider [cache] and associated asset storage component if the current person can view the provider.
         /// </summary>
-        /// <returns>The asset storage provider and component.</returns>
+        /// <param name="assetStorageProviderId">The asset storage provider identifier.</param>
+        /// <returns>The asset storage provider and component, or <c>null</c> values if the provider doesn't exist or the current person can't view it.</returns>
         private (AssetStorageProviderCache provider, AssetStorageComponent component) GetAssetStorageProvider( int assetStorageProviderId )
         {
-            var provider = AssetStorageProviderCache.Get( assetStorageProviderId );
-            var component = provider?.AssetStorageComponent;
+            /*
+                12/04/26 - JMH
 
-            return (provider, component);
+                The security grant only says the person may use the asset manager. Each asset
+                storage provider has its own VIEW rule, so every action that works with a
+                provider requires it.
+
+                Reason: Anyone with the asset manager grant could use every provider.
+            */
+            var provider = AssetStorageProviderCache.Get( assetStorageProviderId );
+
+            if ( provider == null || !provider.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) )
+            {
+                return (null, null);
+            }
+
+            return (provider, provider.AssetStorageComponent);
         }
 
         /// <summary>
@@ -1907,6 +1921,16 @@ namespace Rock.Rest.v2
                     // is never encrypted. Local roots must always decrypt.
                     if ( encryptedRoot == string.Empty && assetStorageProviderId != 0 )
                     {
+                        // Only a provider whose root folder really is blank is
+                        // issued an empty root.
+                        var provider = AssetStorageProviderCache.Get( assetStorageProviderId );
+                        var providerRoot = provider?.AssetStorageComponent?.GetRootFolder( provider.ToEntity() );
+
+                        if ( provider == null || providerRoot.IsNotNullOrWhiteSpace() )
+                        {
+                            return null;
+                        }
+
                         root = string.Empty;
                     }
                     else
@@ -2457,7 +2481,7 @@ namespace Rock.Rest.v2
         private (List<TreeItemBag>, List<string> updatedExpandedFolders) GetAssetStorageProviders( List<string> expandedFolders, AssetManagerAsset selectedFolder )
         {
             var providers = AssetStorageProviderCache.All()
-                .Where( a => a.EntityTypeId.HasValue && a.IsActive );
+                .Where( a => a.EntityTypeId.HasValue && a.IsActive && a.IsAuthorized( Security.Authorization.VIEW, RockRequestContext.CurrentPerson ) );
             var tree = new List<TreeItemBag>();
             var updatedExpandedFolders = new List<string>();
 
