@@ -1264,6 +1264,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isConnectionFailure,
         recheck,
         closeActive: () => opener.closeActive(),
+        // the conversation's read, as told to the person's tabs
+        readHere: () => {
+            const read = tracker.readHere();
+            return read ? { channelId: read.key, readCursor: read.messageId } : null;
+        },
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         mark: options.mark,
         // one flag for the whole shell, read at each step, so nothing of a stopped shell lands

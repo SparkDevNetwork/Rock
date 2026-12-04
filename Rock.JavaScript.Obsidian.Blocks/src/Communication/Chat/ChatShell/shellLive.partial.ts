@@ -89,6 +89,12 @@ export type ShellLiveDependencies = {
 
     /** Whether the shell has stopped or its session ended, read at each resumed step. */
     isStopped: () => boolean;
+
+    /**
+     * How far the person read the conversation open here, by what was on their screen, or null.
+     * Its save goes only as they leave, so the platform's sidebar may not hold it yet.
+     */
+    readHere: () => { channelId: string, readCursor: number } | null;
 };
 
 /** Keeping the client current, as the shell joins it to the rest. */
@@ -253,7 +259,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** One sidebar read, which lands unless a later ask overtook it, and then answers null. */
     async function readSidebar(): Promise<SidebarRow[] | null> {
         const generation = sidebarGeneration;
-        sidebarJournal = [];
+        // The read of the open conversation begins the journal: it is saved only as the person
+        // leaves, so the answer may hold the room unread over messages they have seen, and the
+        // row drawn plain while open would turn bold as they leave until that save answers.
+        const here = dependencies.readHere();
+        // the signal's own key names
+        /* eslint-disable-next-line @typescript-eslint/naming-convention */
+        sidebarJournal = here ? [{ event: "channel.read", payload: { channel_id: here.channelId, read_cursor: here.readCursor } }] : [];
         // what each timeline held as the read was asked, so a row that live events have since
         // passed is not taken for a room whose history went backwards
         const heldAtAsk = timelines.revsHeld();

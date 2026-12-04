@@ -109,6 +109,12 @@ export type ReadTracker<K = string> = {
 
     /** Whether the visit holds this position marked unread; reactive, the one source of the open row's bold. */
     isHeld: (key: K) => boolean;
+
+    /**
+     * How far what is open was read, as last told: from the stored position once the open has
+     * learned it, until it is left. Null before then and after.
+     */
+    readHere: () => { key: K, messageId: number } | null;
 };
 
 /**
@@ -308,6 +314,8 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         release: endHold,
 
         isHeld: (key: K): boolean => held.value?.key === key,
+
+        readHere: (): { key: K, messageId: number } | null => activeKey !== null && told !== null ? { key: activeKey, messageId: told } : null,
 
         attach: (targets: PageEventTargets): (() => void) => {
             const onVisibility = (): void => {
