@@ -333,6 +333,7 @@ function fakeShell(): Record<string, unknown> {
         search: fakeSearch(),
         prefs: fakePrefs(),
         blocks: fakeBlocks(),
+        reports: fakeReports(),
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
@@ -383,6 +384,26 @@ function fakeBlocks(): Record<string, unknown> {
         }),
         unblock: jest.fn(async () => true),
         changed: jest.fn(async () => undefined),
+        stop: jest.fn()
+    };
+}
+
+/** The report's question as useReports holds it: asking opens it, cancelling closes it. */
+function fakeReports(): Record<string, unknown> {
+    const state = reactive({ subject: null as unknown, reason: null as string | null, note: "", isAlsoBlocking: false, isSending: false, error: null as string | null });
+    return {
+        state,
+        ask: jest.fn((subject: unknown) => {
+            Object.assign(state, { subject, reason: null, note: "", isAlsoBlocking: false, isSending: false, error: null });
+        }),
+        canSend: () => !!state.subject && !!state.reason,
+        confirm: jest.fn(async () => {
+            state.subject = null;
+            return true;
+        }),
+        cancel: jest.fn(() => {
+            state.subject = null;
+        }),
         stop: jest.fn()
     };
 }
@@ -5236,6 +5257,63 @@ describe("delete confirm", () => {
 
         expect(messages().confirmDelete).toHaveBeenCalledTimes(1);
         expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='7']").element);
+    });
+});
+
+// Report from a message's menu asks one question over the frame about that message, naming its
+// sender; a Chat Administrator's Remove message asks the delete's confirm in a remove's words.
+describe("report and remove from a message's menu", () => {
+    const sam = "a0000005-0000-4000-8000-000000000000";
+
+    async function shownWith(target: TimelineMessage): Promise<VueWrapper> {
+        const w = await mountBlock(1200, true);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(target);
+        await settle();
+        return w;
+    }
+
+    test("Report opens the question for the message, naming its sender, and Escape gives focus to the message", async () => {
+        const target = storedMessage(7, { person_alias_guid: sam, sender_nick_name: "Sam", sender_last_name: "Ortiz" });
+        const w = await shownWith(target);
+        const reports = mockShell!.reports as Record<string, jest.Mock>;
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "report", message: target });
+        await settle();
+
+        expect(reports.ask).toHaveBeenCalledWith({
+            kind: "message",
+            channelId: team.channel_id,
+            messageId: 7,
+            person: { person_alias_guid: sam, nick_name: "Sam", last_name: "Ortiz", avatar_url: null }
+        });
+        expect(w.get("[data-testid='report-dialog'] .chat-dialog-title").text()).toBe("Report this message?");
+        expect(w.get("[data-testid='report-dialog'] .chat-dialog-body").text()).toBe("Your church's chat moderators will see this. Sam won't be told who reported.");
+
+        await w.get("[data-testid='report-dialog'] [data-testid='dialog']").trigger("keydown", { key: "Escape" });
+        await fadeOut();
+
+        expect(reports.cancel).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='7']").element);
+    });
+
+    test("Remove message opens the delete's confirm in a remove's words, naming the channel", async () => {
+        const target = storedMessage(7, { person_alias_guid: sam, sender_nick_name: "Sam", sender_last_name: "Ortiz" });
+        const w = await shownWith(target);
+        const actions = mockShell!.messageActions as Record<string, unknown>;
+        const state = actions.state as { confirmingDelete: unknown };
+        actions.askRemove = jest.fn((channelId: string, message: TimelineMessage) => {
+            state.confirmingDelete = { kind: "remove", channelId, message };
+        });
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "remove", message: target });
+        await settle();
+
+        expect(actions.askRemove).toHaveBeenCalledWith(team.channel_id, target);
+        const dialog = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='dialog']")).find(d => d.textContent?.includes("Remove this message?"));
+        expect(dialog).toBeDefined();
+        expect(dialog!.querySelector(".chat-dialog-body")?.textContent).toMatch(/^It will be replaced with "Removed by a moderator\." for everyone in .+\.$/);
+        expect(dialog!.querySelector("[data-testid='dialog-confirm']")?.textContent?.trim()).toBe("Remove");
     });
 });
 

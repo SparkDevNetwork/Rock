@@ -94,6 +94,16 @@ describe("the mark unread icon", () => {
     });
 });
 
+// Report's glyph in a message's menu and a person's More: a flag on its pole, apart from Block's ban.
+describe("the report icon", () => {
+    test("is a flag on its pole, drawn apart from the ban", () => {
+        const flag = drawn("flag");
+
+        expect(flag).toHaveLength(2);
+        expect(flag.some(shape => drawn("ban").includes(shape))).toBe(false);
+    });
+});
+
 describe("the icon's size", () => {
     const source = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs"), "utf8");
     const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
