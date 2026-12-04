@@ -286,6 +286,21 @@ public class Mailgun : IHttpHandler
                 return;
             }
 
+            if ( !Rock.Mailgun.MailgunUtilities.IsTimestampFresh( mailgunRequestPayload.TimeStamp, TimeSpan.FromMinutes( 15 ) ) )
+            {
+                response.Write( "Request timestamp is outside the allowed window." );
+                response.StatusCode = 406;
+                return;
+            }
+
+            var replayKey = "Rock:Mailgun:Token:" + mailgunRequestPayload.Token;
+            if ( Rock.Web.Cache.RockCache.Get( replayKey ) != null )
+            {
+                response.Write( "Request already processed." );
+                response.StatusCode = 406;
+                return;
+            }
+
             Guid? actionGuid = null;
             Guid? communicationRecipientGuid = null;
 
@@ -328,6 +343,8 @@ public class Mailgun : IHttpHandler
             {
                 ProcessForRecipient( communicationRecipientGuid, rockContext );
             }
+
+            Rock.Web.Cache.RockCache.AddOrUpdate( replayKey, string.Empty, true, TimeSpan.FromMinutes( 30 ) );
 
             response.Write( string.Format( "Successfully processed '{0}' message", mailgunRequestPayload.EventType ) );
             response.StatusCode = ( int ) System.Net.HttpStatusCode.OK;
