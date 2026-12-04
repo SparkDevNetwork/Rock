@@ -68,7 +68,7 @@
                                   :facts="facts"
                                   :campuses="campuses"
                                   :notifyMode="notifyMode"
-                                  :isEmpty="timeline.messages.length === 0 && pending.length === 0"
+                                  :isEmpty="drawnMessages.length === 0 && pending.length === 0"
                                   :isJoinRefused="isJoinRefused" />
 
                     <!--
@@ -141,6 +141,15 @@
                             </div>
                         </template>
                     </section>
+
+                    <!-- A window far back pages newer messages as this comes into view at its foot, until it meets the newest. -->
+                    <LoadMoreRow v-if="isNewerShown"
+                                 edge="end"
+                                 name="feed-newer"
+                                 data-testid="feed-newer"
+                                 label="Load newer messages"
+                                 :load="loadNewerPage"
+                                 :isFailed="isNewerFailed" />
 
                     <!--
                         Someone else typing, as the newest row the layout placed: inside the watched
@@ -610,7 +619,7 @@
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
-    import { TimelineState } from "../composables/useHistory.partial";
+    import { FeedWindow, TimelineState } from "../composables/useHistory.partial";
     import { useChatSession } from "../chatSession.partial";
     import { pageRevealKey } from "../pageLoad.partial";
     import { useViewArrivals } from "../messageMotion.partial";
@@ -776,6 +785,22 @@
         loadOlder: {
             type: Function as PropType<() => Promise<void>>,
             default: null
+        },
+
+        /**
+         * The window far back a landing opened, drawn in place of the live timeline until Jump to
+         * latest or a send leaves it, or paging down joins it to the live timeline; null for none.
+         * The read state is always the live timeline's.
+         */
+        feedWindow: {
+            type: Object as PropType<FeedWindow | null>,
+            default: null
+        },
+
+        /** Fetches the page after the window's newest message, failing when it could not. */
+        loadNewer: {
+            type: Function as PropType<() => Promise<void>>,
+            default: null
         }
     });
 
@@ -789,7 +814,9 @@
         /** Try one failed send again, by its key, from its own Not sent marker. */
         (e: "retry", localIds: string[]): void,
         /** Drop one failed send, by its key, from its own Not sent marker. */
-        (e: "discard", localId: string): void
+        (e: "discard", localId: string): void,
+        /** Leave the window far back for the newest messages: Jump to latest pressed in one. */
+        (e: "leaveWindow"): void
     }>();
 
     // #region Values
@@ -825,13 +852,16 @@
 
     const announcer = useAnnouncer();
 
+    /** The rows drawn: a window's far back, alone, or the live timeline's; never the two together, so no row is drawn twice. */
+    const drawnMessages = computed((): TimelineMessage[] => props.feedWindow?.messages ?? props.timeline.messages);
+
     /**
      * Whether the feed draws its rows: once its first page is in and any landing it was opened at
      * is held, so a room opened at a message never paints its newest page first and leaves it.
      * Held from then on, so a later landing in the open room never takes the rows away.
      */
     const isDrawn = ref(false);
-    watch(() => props.timeline.isLoaded && (props.landOnId === null || isHeld(props.landOnId)), isReady => {
+    watch(() => (props.feedWindow?.isLoaded ?? props.timeline.isLoaded) && (props.landOnId === null || isHeld(props.landOnId)), isReady => {
         if (isReady) {
             isDrawn.value = true;
         }
@@ -847,7 +877,13 @@
     const isOlderFailed = ref(false);
 
     /** Whether older messages remain for this feed to load; a feed only shown loads none. */
-    const isOlderShown = computed((): boolean => !!props.loadOlder && props.timeline.hasMore && isDrawn.value);
+    const isOlderShown = computed((): boolean => !!props.loadOlder && (props.feedWindow?.hasMore ?? props.timeline.hasMore) && isDrawn.value);
+
+    /** Whether the last newer page of a window failed: the row says Try again and asks again only when pressed. */
+    const isNewerFailed = ref(false);
+
+    /** Whether a window's rows stop short of the newest, so its foot loads more. */
+    const isNewerShown = computed((): boolean => !!props.loadNewer && !!props.feedWindow?.hasNewer && isDrawn.value);
 
     // A row counts as seen once any of it is on screen, which is what the read position is saved from.
     const seen = useSeenObserver(() => feed.value, row => emit("seen", Number(row.dataset.messageId)));
@@ -883,7 +919,7 @@
      * files or its failure strip, the column resizing, or a row growing as its photo, font or
      * reactions settle. The day label is placed again after, since the pills moved with no scroll.
      */
-    const reader = useNewestEnd(() => feed.value, content, placeTopDay);
+    const reader = useNewestEnd(() => feed.value, content, placeTopDay, () => !props.feedWindow);
     const isAtNewest = reader.isAtNewest;
 
     const isScrolledUp = computed((): boolean => !isAtNewest.value);
@@ -899,8 +935,14 @@
      */
     const { arrives } = useViewArrivals(() => blockedRuns.value);
 
-    /** The newest id the timeline held when the feed last looked, which what arrives since is counted from. */
+    /**
+     * The newest id the live timeline held when the feed last looked, which what arrives since is
+     * counted from, in a window far back as at the newest end.
+     */
     let newestSeenInTimeline: number | null = null;
+
+    /** Whether the rows last drawn were a window's, so the draw that swaps it for the live timeline is known as a join. */
+    let wasWindowDrawn = !!props.feedWindow;
 
     /** The message flashing now, cleared once its flash ends so a row drawn again does not replay it. */
     const flashingId = ref<number | null>(null);
@@ -954,14 +996,20 @@
     /** The look the conversation's kind picks: a channel's flat rows, a direct message's bubbles. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
 
+
     /**
      * The message the New divider stands above: the first unread the platform found, unless the
      * person had read past it before this visit, or the page's top when that message is older than
-     * the page loaded.
+     * the page loaded. In a window far back only where that message is among its rows, never at
+     * its top or its foot, which are not where reading stopped.
      */
     const dividerBeforeId = computed((): number | null => {
         const firstUnreadId = props.timeline.firstUnreadId;
-        const id = firstUnreadId === null ? null : props.timeline.messages.find(m => m.id >= firstUnreadId)?.id ?? null;
+        const windowOldest = props.feedWindow?.messages[0]?.id;
+        if (firstUnreadId === null || (windowOldest !== undefined && firstUnreadId < windowOldest)) {
+            return null;
+        }
+        const id = drawnMessages.value.find(m => m.id >= firstUnreadId)?.id ?? null;
         return id !== null && pastId.value !== null && id <= pastId.value ? null : id;
     });
 
@@ -971,6 +1019,9 @@
      */
     const channelPending = computed((): PendingMessage[] => props.pending.filter(isInConversation));
 
+    /** The sends drawn: none in a window far back, since they belong to the newest end, which Jump to latest brings back. */
+    const drawnPending = computed((): PendingMessage[] => props.feedWindow ? [] : channelPending.value);
+
     /** The keys of the person's sends that settled while the feed was open, each showing "Sent" for a moment. */
     const justSentKeys = useSentHold(() => channelPending.value, feed);
     const slowSendKeys = useSlowSend(() => channelPending.value);
@@ -978,8 +1029,8 @@
     /** The skeleton: the first load's final frame at once, a later feed's only once its page is slow. */
     const isSkeletonShown = computed((): boolean => !isDrawn.value && (isFirstLoad || isPageSlow.value));
 
-    /** Who is typing as the feed draws it: no one until the rows are drawn, so nothing types under the skeleton. */
-    const drawnTyping = computed((): Typing | null => isDrawn.value ? props.typing : null);
+    /** Who is typing as the feed draws it: no one until the rows are drawn, so nothing types under the skeleton, and no one in a window far back, which is not the newest end. */
+    const drawnTyping = computed((): Typing | null => isDrawn.value && !props.feedWindow ? props.typing : null);
 
     // the typing row's run ending changes where the bubble stands, though no input of the layout moves
     const runEnded = useLayoutAgain(() => laidOut.value.typing?.endsAt ?? null);
@@ -987,8 +1038,8 @@
     const laidOut = computed((): FeedLayoutResult => {
         void runEnded.value;
         return layoutFeed({
-            messages: props.timeline.messages,
-            pending: channelPending.value,
+            messages: drawnMessages.value,
+            pending: drawnPending.value,
             personAliasGuid: session.me.value.personAliasGuid,
             newDividerBeforeId: dividerBeforeId.value,
             layout: layout.value,
@@ -1024,13 +1075,16 @@
         place: () => props.typingPlace,
         // a message can land mid-scroll, before the scroll event for where the reader now is has run
         isFollowing: () => {
+            if (props.feedWindow) {
+                return false;
+            }
             reader.read();
             return isAtNewest.value;
         },
         follow: reader.toNewest,
         arrives,
         // the newest message's link preview changes the tail's height after it was drawn
-        drawn: () => [drawnTyping.value, newestId(), channelPending.value.length, laidOut.value.typing?.isInRun, props.timeline.messages[props.timeline.messages.length - 1]?.metadata],
+        drawn: () => [drawnTyping.value, newestId(), drawnPending.value.length, laidOut.value.typing?.isInRun, drawnMessages.value[drawnMessages.value.length - 1]?.metadata],
         // the feed mounts as its room opens, so the first page read after that is its open's
         landed: () => props.timeline.pagesRead > pagesReadAtOpen
     });
@@ -1041,7 +1095,7 @@
      */
     const senderNames = computed((): ReadonlyMap<string, string> => {
         const names = new Map<string, string>();
-        for (const message of props.timeline.messages) {
+        for (const message of drawnMessages.value) {
             if (message.person_alias_guid && message.sender_nick_name) {
                 const name = [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" ");
                 names.set(message.person_alias_guid.toLowerCase(), name);
@@ -1051,7 +1105,7 @@
     });
 
     /** A channel's intro stands at its true start only, so not while older pages remain; a direct message has none. */
-    const isIntroShown = computed((): boolean => props.isChannel && isDrawn.value && !props.timeline.hasMore);
+    const isIntroShown = computed((): boolean => props.isChannel && isDrawn.value && !(props.feedWindow?.hasMore ?? props.timeline.hasMore));
 
     /** The landing's message once the rows are drawn and hold it, which the feed scrolls to and flashes. */
     const heldLandingId = computed((): number | null => {
@@ -1065,18 +1119,21 @@
     /** Whether the strip may show, so the feed keeps room for it at its top whether or not it does. */
     const isStripRoomKept = computed((): boolean => dividerBeforeId.value !== null && !isMarkedRead.value);
 
-    /** One control points down at a time: while the strip points down at the divider, Jump hides. */
-    const isJumpShown = computed((): boolean => isScrolledUp.value && !(isStripShown.value && !isDividerAbove.value));
+    /**
+     * One control points down at a time: while the strip points down at the divider, Jump hides. In
+     * a window far back it always shows, the one control that leaves for the newest.
+     */
+    const isJumpShown = computed((): boolean => !!props.feedWindow || (isScrolledUp.value && !(isStripShown.value && !isDividerAbove.value)));
 
     const unreadCountText = computed((): string => newMessagesText(props.timeline.unreadCount));
 
     const unreadSince = computed((): string => {
-        const first = props.timeline.messages.find(m => m.id === dividerBeforeId.value);
+        const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
         return first ? timeLabel(new Date(first.created_at)) : "";
     });
 
     const stripText = computed((): string => {
-        const first = props.timeline.messages.find(m => m.id === dividerBeforeId.value);
+        const first = drawnMessages.value.find(m => m.id === dividerBeforeId.value);
         return first ? unreadStripText(props.timeline.unreadCount, new Date(first.created_at)) : unreadCountText.value;
     });
 
@@ -1091,7 +1148,7 @@
         actionBar.onScroll();
         placeTopDay();
         reader.read();
-        if (isAtNewest.value) {
+        if (isAtNewest.value && !props.feedWindow) {
             newCount.value = 0;
         }
     }
@@ -1134,6 +1191,12 @@
     }
 
     function onJump(event: Event): void {
+        // a window's end is not the newest: the window goes, and the feed is drawn again at the newest
+        if (props.feedWindow) {
+            emit("leaveWindow");
+            return;
+        }
+
         reader.moveTo(reader.endOf());
         newCount.value = 0;
 
@@ -1161,9 +1224,21 @@
         });
     }
 
-    /** Whether the timeline holds a message. */
+    /**
+     * Asks for the page after a window's newest. The row holds itself busy on the promise, and a
+     * failure it rejects with is the row's to say as Try again.
+     */
+    function loadNewerPage(): Promise<void> {
+        isNewerFailed.value = false;
+        return props.loadNewer().catch(error => {
+            isNewerFailed.value = true;
+            throw error;
+        });
+    }
+
+    /** Whether the rows drawn hold a message. */
     function isHeld(id: number): boolean {
-        return props.timeline.messages.some(message => message.id === id);
+        return drawnMessages.value.some(message => message.id === id);
     }
 
     /**
@@ -1172,13 +1247,13 @@
      */
     function paint(): void {
         isPainted = true;
-        newestSeenInTimeline = newestId();
+        newestSeenInTimeline = liveNewestId();
         observeRows();
         if (props.landOnId === null) {
             reader.toNewest();
         }
 
-        if (props.timeline.messages.length > 0) {
+        if (drawnMessages.value.length > 0) {
             emit("firstShown");
         }
 
@@ -1279,8 +1354,14 @@
         }
     }
 
-    /** The newest id in the timeline, or null when it is empty. */
+    /** The newest id drawn, or null when nothing is. */
     function newestId(): number | null {
+        const messages = drawnMessages.value;
+        return messages.length > 0 ? messages[messages.length - 1].id : null;
+    }
+
+    /** The newest id the live timeline holds, which arrivals are counted from, or null when it is empty. */
+    function liveNewestId(): number | null {
         const messages = props.timeline.messages;
         return messages.length > 0 ? messages[messages.length - 1].id : null;
     }
@@ -1292,7 +1373,7 @@
      */
     function noteArrivals(isReaderUp: boolean): void {
         const previous = newestSeenInTimeline;
-        newestSeenInTimeline = newestId();
+        newestSeenInTimeline = liveNewestId();
         if (previous === null) {
             return;
         }
@@ -1314,7 +1395,7 @@
     // Keyed on the messages at either end, not their count: the newest page replaces a held one
     // of the same size when more than a page arrived meanwhile, and its rows still need watching,
     // counting and following.
-    watch(() => `${props.timeline.messages[0]?.id}:${newestId()}`, async (ends, oldEnds) => {
+    watch(() => `${drawnMessages.value[0]?.id}:${newestId()}`, async (ends, oldEnds) => {
         // the rows' first paint places the reader itself
         if (!isPainted) {
             return;
@@ -1326,11 +1407,23 @@
         // a message can land mid-scroll, before the scroll event for where the reader now is has run
         reader.read();
 
-        const shouldFollow = isAtNewest.value;
+        // A window's end is not the newest, so nothing follows it, and its join to the live
+        // timeline keeps the reader on the rows they were reading: the newest is further on.
+        const isJoin = wasWindowDrawn && !props.feedWindow;
+        wasWindowDrawn = !!props.feedWindow;
+        const shouldFollow = isAtNewest.value && !props.feedWindow && !isJoin;
         const fromEnd = reader.endOf() - (feed.value?.scrollTop ?? 0);
-        noteArrivals(!shouldFollow);
+        // a window's arrivals are counted from the live timeline as they come
+        if (!props.feedWindow) {
+            noteArrivals(!shouldFollow);
+        }
         await nextTick();
         observeRows();
+
+        // read where the reader is once the live rows are drawn, before a change of size would take them to the end
+        if (isJoin && feed.value) {
+            reader.goingTo(feed.value.scrollTop);
+        }
 
         if (shouldFollow) {
             reader.toNewest();
@@ -1342,8 +1435,15 @@
             feed.value.scrollTop = reader.endOf() - fromEnd;
         }
 
-        if (props.timeline.messages.length > 0) {
+        if (drawnMessages.value.length > 0) {
             emit("firstShown");
+        }
+    });
+
+    // In a window far back what arrives live is not drawn: it is counted for Jump to latest.
+    watch(liveNewestId, () => {
+        if (isPainted && props.feedWindow) {
+            noteArrivals(true);
         }
     });
 
@@ -1378,13 +1478,18 @@
         pastId.value = mark.cursor;
         isMarkedRead.value = false;
 
-        const first = props.timeline.messages.find(m => m.id === props.timeline.firstUnreadId);
+        const first = drawnMessages.value.find(m => m.id === props.timeline.firstUnreadId);
         if (first) {
             announcer.announce(`Marked unread from ${timeLabel(new Date(first.created_at))}`);
         }
     });
 
+    // A send leaves a window far back first, so these follow only at the newest end.
     watch(() => channelPending.value.length, async (length, previous) => {
+        if (props.feedWindow) {
+            return;
+        }
+
         if (length > previous) {
             const newest = newestId();
             if (newest !== null) {
@@ -1401,7 +1506,7 @@
     // the line under it. Either would leave the failed message under the feed's bottom fade, so the
     // feed brings it into view, at once, with no glide.
     watch(() => channelPending.value.filter(row => row.status === "failed").length, async (failed, previous) => {
-        if (failed > previous) {
+        if (failed > previous && !props.feedWindow) {
             await nextTick();
             reader.toNewest();
         }

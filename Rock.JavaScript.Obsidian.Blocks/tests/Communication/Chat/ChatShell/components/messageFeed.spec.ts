@@ -3557,7 +3557,9 @@ describe("a window at a message far back", () => {
 
     test("a newer page drawn below keeps the reader where they were, at the window's end too", async () => {
         const window = feedWindow();
-        const wrapper = draw({ timeline: live(), feedWindow: window, landOnId: 10 });
+        const wrapper = draw({ timeline: live(), feedWindow: window, landOnId: 10, loadNewer: async () => undefined });
+        // the landing places the reader first, then they scroll to the window's end
+        await flushPromises();
         placeScroll(wrapper, 1500);
         await nextTick();
 

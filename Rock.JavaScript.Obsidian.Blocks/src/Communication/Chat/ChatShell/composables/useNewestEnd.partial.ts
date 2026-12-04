@@ -81,10 +81,11 @@ export type NewestEnd = {
  * @param scroller The view's scroller.
  * @param content The box that holds what it draws.
  * @param onResized What else the view places once a size changed, after the reader is kept.
+ * @param isEndNewest Whether the end drawn is the newest message; a window far back, whose end is not, keeps its reader where they are as its rows settle.
  *
  * @returns The reader's place and the ways to move them.
  */
-export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HTMLElement | null>, onResized?: () => void): NewestEnd {
+export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HTMLElement | null>, onResized?: () => void, isEndNewest: () => boolean = () => true): NewestEnd {
     const isAtNewest = ref(true);
     // where the last read found the scroller, so a read can tell a move down from a move up
     let readerTop = 0;
@@ -120,7 +121,7 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         // The browser keeps a scroll's top as a box changes size, which would leave the newest
         // rows under the composer, or above the foot of a row that grew.
         sizeObserver = new ResizeObserver(() => {
-            if (isAtNewest.value) {
+            if (isAtNewest.value && isEndNewest()) {
                 toNewest();
             }
             onResized?.();

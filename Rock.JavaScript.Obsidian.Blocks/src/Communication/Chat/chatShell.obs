@@ -136,9 +136,12 @@
                                 @backOnline="onBackOnline"
                                 @details="isDetailsOpen = true" />
 
+                    <!-- Drawn afresh when a window far back opens or closes, never when scrolling down joins it to the newest. -->
                     <MessageFeed v-if="activeChannelId"
-                                 :key="activeChannelId"
+                                 :key="`${activeChannelId}:${shell.timelines.windowCount(activeChannelId)}`"
                                  :timeline="shell.timelines.state(activeChannelId)"
+                                 :feedWindow="shell.timelines.windowOf(activeChannelId)"
+                                 :loadNewer="shell.loadNewer"
                                  :pending="shell.sender.pending(activeChannelId)"
                                  :isPersonLeader="activeRow?.is_leader ?? false"
                                  :readCursor="activeRow?.read_cursor ?? null"
@@ -167,7 +170,8 @@
                                  @jump="onJump($event, false)"
                                  @messageAction="onMessageAction($event, null)"
                                  @retry="onRetry"
-                                 @discard="onDiscardRow($event, 'main')" />
+                                 @discard="onDiscardRow($event, 'main')"
+                                 @leaveWindow="leaveWindow(activeChannelId)" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
                         {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}
@@ -213,7 +217,7 @@
                               @mentionQuery="onMentionQuery(activeRow, $event)"
                               @focus="onComposerFocus(activeRow, 'conversation')"
                               @blur="onComposerBlur"
-                              @send="shell.send"
+                              @send="onSend"
                               @update:text="onDraftText(conversationQuoteKey, $event)"
                               @mention="onDraftMention(conversationQuoteKey, $event)"
                               @editLast="onEditLast"
@@ -1160,7 +1164,7 @@
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
-        landingReplyId, landingMessageId, onJump, landInConversation,
+        landingReplyId, landingMessageId, onJump, landInConversation, leaveWindow,
         openSearch, openActivitySearch, onSearchOpen, onActivityQuery,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
@@ -1310,6 +1314,18 @@
     /** New message's send: to the conversation found, or the first message of a new one. */
     function onSendFirst(body: string): void {
         void shell.value.directMessages.sendFirst(body);
+    }
+
+    /**
+     * The composer's send. A window far back goes first, so the feed drawn at the newest is open
+     * as the send's row goes up, and the person sees what they sent arrive.
+     */
+    function onSend(body: string): Promise<void> {
+        if (activeChannelId.value) {
+            leaveWindow(activeChannelId.value);
+        }
+
+        return shell.value.send(body);
     }
 
     function onJoin(): void {
@@ -1502,9 +1518,15 @@
         }
     });
 
-    // Before the new feed mounts, which reads it once.
+    // Before the new feed mounts, which reads it once. A window far back opening or closing in
+    // the same conversation draws the feed afresh, and enters as a switch does.
     watch(activeChannelId, (now, before) => {
         isFeedEntering.value = !!now && !!before && now !== before;
+    });
+    watch(() => activeChannelId.value ? shell.value.timelines.windowCount(activeChannelId.value) : null, (now, before) => {
+        if (now !== null && before !== null && now !== before) {
+            isFeedEntering.value = true;
+        }
     });
 
     // A private channel the person is not in, open in the conversation: one a Chat Administrator
