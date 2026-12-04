@@ -549,6 +549,7 @@
                                       @settings="onPanelSettings"
                                       @block="onPanelBlock"
                                       @unblock="onPanelUnblock"
+                                      @report="onPanelReport"
                                       @openRoom="onPanelOpenRoom" />
 
                         <PanelHost v-else-if="shownList === 'person' && shell.profile.state.card"
@@ -564,9 +565,9 @@
             </aside>
 
             <Dialog :isOpen="!!confirmingDelete"
-                    title="Delete this message?"
+                    :title="deleteTitle"
                     :body="deleteBody"
-                    confirmLabel="Delete"
+                    :confirmLabel="deleteConfirmLabel"
                     isDestructive
                     @close="onCancelDelete"
                     @confirm="onConfirmDelete">
@@ -585,6 +586,21 @@
                     :returnFocus="blockReturnTarget"
                     @close="onCancelBlock"
                     @confirm="onConfirmBlock" />
+
+            <!-- Reporting a message or a person to the church's chat moderators, asked from a message's menu, a card or a profile. -->
+            <ReportDialog :subject="shell.reports.state.subject"
+                          :reason="shell.reports.state.reason"
+                          :note="shell.reports.state.note"
+                          :isAlsoBlocking="shell.reports.state.isAlsoBlocking"
+                          :canAlsoBlock="canReportAlsoBlock"
+                          :isSending="shell.reports.state.isSending"
+                          :error="shell.reports.state.error"
+                          :returnFocus="reportReturnTarget"
+                          @update:reason="shell.reports.state.reason = $event"
+                          @update:note="shell.reports.state.note = $event"
+                          @update:isAlsoBlocking="shell.reports.state.isAlsoBlocking = $event"
+                          @close="onCancelReport"
+                          @confirm="onConfirmReport" />
 
             <!-- Changing who is in the room, asked from the members panel and drawn over the frame. -->
             <RemoveMember v-bind="removeView" @close="shell.members.cancelRemove" @confirm="shell.members.remove" @query="shell.members.setSuccessorQuery" />
@@ -607,7 +623,8 @@
                          @settings="onCardSettings"
                          @details="onCardDetails"
                          @block="onCardBlock"
-                         @unblock="onCardUnblock" />
+                         @unblock="onCardUnblock"
+                         @report="onCardReport" />
 
             <!-- Kept mounted while the room's facts are held, so closing plays the dialog's exit. -->
             <ConversationDetails v-if="activeChannelId && activeFacts && activeKind"
@@ -1016,6 +1033,7 @@
     import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
     import RemoveMember from "./ChatShell/components/removeMember.partial.obs";
+    import ReportDialog from "./ChatShell/components/reportDialog.partial.obs";
     import ErrorToast, { ToastNotice } from "./ChatShell/components/errorToast.partial.obs";
     import JoinBar from "./ChatShell/components/joinBar.partial.obs";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
@@ -1267,10 +1285,11 @@
      */
     const {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
-        conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteBody, isOwnQuote,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
-        blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock
+        blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
+        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
 
     const {

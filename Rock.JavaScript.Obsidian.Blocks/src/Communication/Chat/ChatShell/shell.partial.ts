@@ -36,6 +36,7 @@ import { PushDependencies, PushSound, PushState, SoundAudio } from "./composable
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
+import { createReports, Reports } from "./composables/useReports.partial";
 import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, Sender } from "./composables/useSend.partial";
 import { AttachmentTypes, ChatSettings, PlatformLimits, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
@@ -301,6 +302,9 @@ export type ChatShell = {
 
     /** The people the person blocked: the set live events are read through, the list, block and unblock. */
     blocks: Blocks;
+
+    /** Reporting a message or a person to the church's chat moderators: the dialog's choices and the call. */
+    reports: Reports;
 
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
@@ -590,6 +594,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         members.stop();
         prefs.stop();
         blocks.stop();
+        reports.stop();
         presence.stop();
         session.stop();
         // Chat has ended for this tab as a sign-out ends it: her other tabs' reads are no longer
@@ -1002,6 +1007,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice)
     });
 
+    // A report's Also block goes by the blocks' own path, so it masks and reads again as any block does.
+    const reports = createReports({
+        call,
+        block: person => blocks.block(person),
+        notify: notice => options.notify?.(notice),
+        isOffline: () => state.connection !== null
+    });
+
     const attachments = createAttachments({
         call,
         callFunction,
@@ -1314,6 +1327,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pins,
         prefs,
         blocks,
+        reports,
         drafts,
         attachments,
         gifs,
@@ -1545,6 +1559,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             members.stop();
             prefs.stop();
             blocks.stop();
+            reports.stop();
             presence.stop();
             drafts.stop();
             attachments.stop();

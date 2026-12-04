@@ -164,6 +164,8 @@ describe("Report", () => {
 
     test("a refusal shows in the line under the choices, said at once", async () => {
         const w = draw({ reason: "spam" });
+        // the dialog has been open a moment before any answer can come back
+        await nextTick();
         expect(w.find("[data-testid='report-error']").exists()).toBe(false);
 
         await w.setProps({ error: "You've sent a lot of reports. Try again later." });
@@ -171,6 +173,8 @@ describe("Report", () => {
 
         const line = w.get("[data-testid='report-error']");
         expect(line.text()).toBe("You've sent a lot of reports. Try again later.");
-        expect(line.attributes("role")).toBe("alert");
+        // said in the chat's one voice from inside the open dialog; the line itself is no live region
+        expect(line.attributes("role")).toBeUndefined();
+        expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe("You've sent a lot of reports. Try again later.");
     });
 });

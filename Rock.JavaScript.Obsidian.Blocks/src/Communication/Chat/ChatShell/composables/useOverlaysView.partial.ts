@@ -17,11 +17,12 @@
 // Everything drawn over the frame, as one owner: a room's details and its choices, the person's
 // Chat settings, a person's card and what it opens, a member row's Message and face, and the
 // message actions' surfaces, which are the quote waiting in each composer, the editor open in a
-// conversation or its thread, the delete confirm and the block confirmation. Each closes with what
+// conversation or its thread, the delete confirm (a moderator's remove too), the block
+// confirmation and the report's question. Each closes with what
 // it belongs to, and focus goes somewhere the person can see as it does, through the frame's one
 // focus helper.
 //
-// The shell's message actions, rooms, profile and blocks hold the state; this reads it for the
+// The shell's message actions, rooms, profile, blocks and reports hold the state; this reads it for the
 // place each part sits in, the conversation or the open thread, and moves focus as each one ends,
 // so it needs the block's frame and elements, which the shell's half never sees.
 
@@ -31,7 +32,8 @@ import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
 import { personName } from "../ui/face.partial";
-import { editTextsKey, MessageActionRequest, MessageActionsState, quoteKey } from "./useMessageActions.partial";
+import { editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
+import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
 import { Frame } from "./useFrameView.partial";
@@ -57,6 +59,9 @@ export type OverlaysViewDependencies = {
 
     closeReactionPicker: () => void;
 };
+
+/** Where a dialog asked from a card or a message was asked: the card's opener, the message, and whether it is in the thread drawer. */
+type ReturnPlace = { anchor: HTMLElement | null, messageId: number | null, isInThread: boolean };
 
 /** What the overlays draw and the handlers their parts call. */
 export type OverlaysView = ReturnType<typeof useOverlaysView>;
@@ -100,7 +105,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      * What the block confirmation open now was asked from: the card's opener, the message it sits
      * in or was asked on, and whether that is in the thread drawer or the conversation.
      */
-    let blockReturn: { anchor: HTMLElement | null, messageId: number | null, isInThread: boolean } = { anchor: null, messageId: null, isInThread: false };
+    let blockReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
+
+    /** What the report's question open now was asked from, as for the block confirmation. */
+    let reportReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
 
     /** The wait for a just-blocked message to be drawn again, which finds focus again there. */
     let stopBlockRefocus: WatchStopHandle | null = null;
@@ -132,11 +140,29 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     /** The message the delete confirm is open for, or null. */
     const confirmingDelete = computed((): MessageActionsState["confirmingDelete"] => shell.value.messageActions.state.confirmingDelete);
 
-    /** Where the deleted message is removed from, as the confirm says it: a channel by its name, written with no "#", or this conversation. */
+    /** Whether the confirm asks a moderator's remove of another's message rather than a delete of the person's own. */
+    const isConfirmingRemove = computed((): boolean => confirmingDelete.value?.kind === "remove");
+
+    const deleteTitle = computed((): string => isConfirmingRemove.value ? "Remove this message?" : "Delete this message?");
+
+    /**
+     * Where the message goes from, as the confirm says it: a channel by its name, written with no
+     * "#", or this conversation. A remove says what takes its place, since it can be undone in Rock.
+     */
     const deleteBody = computed((): string => {
         const channelId = confirmingDelete.value?.channelId;
         const where = channelId && roomKinds.value[channelId] === "channel" ? roomTitles.value[channelId] : "this conversation";
-        return `It will be removed for everyone in ${where}. You can't undo this.`;
+        return isConfirmingRemove.value
+            ? `It will be replaced with "${removedNotice}" for everyone in ${where}.`
+            : `It will be removed for everyone in ${where}. You can't undo this.`;
+    });
+
+    const deleteConfirmLabel = computed((): string => isConfirmingRemove.value ? "Remove" : "Delete");
+
+    /** Whether Also block is offered: not for someone the person already blocked. */
+    const canReportAlsoBlock = computed((): boolean => {
+        const subject = shell.value.reports.state.subject;
+        return !!subject && !shell.value.blocks.isBlocked(subject.person.person_alias_guid);
     });
 
     /** The block confirmation's title, which names the person as the card or the message did. */
@@ -198,6 +224,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         askBlock(person, null, null);
     }
 
+    /** The profile panel's Report asks as the card's does, the panel staying open under the question. */
+    function onPanelReport(person: PersonProfile): void {
+        askReport(personSubject(person), null, null);
+    }
+
     /** Needs no confirmation, since everything comes back as it was; the panel stays on the person. */
     function onPanelUnblock(person: PersonProfile): void {
         void shell.value.blocks.unblock(person, false);
@@ -220,6 +251,14 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         const anchor = cardAnchor.value;
         shell.value.profile.closeCard();
         askBlock(person, anchor, null);
+    }
+
+    /** The card goes first, so the question never stands under it, and focus comes back to what opened the card. */
+    function onCardReport(person: PersonProfile): void {
+        const anchor = cardAnchor.value;
+        const subject = personSubject(person);
+        shell.value.profile.closeCard();
+        askReport(subject, anchor, null);
     }
 
     /** Needs no confirmation, since everything comes back as it was. */
@@ -398,6 +437,25 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 }, null, request.message.id, rootId !== null);
                 break;
 
+            // the question names the sender as the message does, or no one where it is withheld
+            case "report":
+                askReport({
+                    kind: "message",
+                    channelId,
+                    messageId: request.message.id,
+                    person: {
+                        person_alias_guid: request.message.person_alias_guid ?? "",
+                        nick_name: request.message.sender_nick_name ?? null,
+                        last_name: request.message.sender_last_name ?? null,
+                        avatar_url: request.message.sender_avatar_url ?? null
+                    }
+                }, null, request.message.id, rootId !== null);
+                break;
+
+            case "remove":
+                actions.askRemove(channelId, request.message);
+                break;
+
             case "server":
                 void actions.runAction(channelId, request.message.id, request.action).finally(() => request.onSettled?.());
                 break;
@@ -431,6 +489,15 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     function onCancelBlock(): void {
         shell.value.blocks.cancel();
+    }
+
+    function onCancelReport(): void {
+        shell.value.reports.cancel();
+    }
+
+    /** Sends the report; a refusal keeps the question and its focus, and a report taken closes it. */
+    function onConfirmReport(): void {
+        void shell.value.reports.confirm();
     }
 
     /**
@@ -581,13 +648,43 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         shell.value.blocks.ask(person);
     }
 
-    /** What the block confirmation gives focus back to as it closes. */
-    function blockReturnTarget(): HTMLElement | null {
-        const { anchor, messageId, isInThread } = blockReturn;
+    /**
+     * Opens the report's question for a message or a person, with what focus goes back to, as the
+     * block confirmation does.
+     */
+    function askReport(subject: ReportSubject, anchor: HTMLElement | null, messageId: number | null, isInThread = !!anchor && !!panelElement.value?.contains(anchor)): void {
+        const row = anchor?.closest<HTMLElement>("[data-message-id], [data-reply-id]");
+        const anchorMessage = row ? Number(row.dataset.messageId ?? row.dataset.replyId) : null;
+        reportReturn = { anchor, messageId: messageId ?? anchorMessage, isInThread };
+        shell.value.reports.ask(subject);
+    }
+
+    /** A person reported from their card or profile, in the room the card was opened in. */
+    function personSubject(person: PersonProfile): ReportSubject {
+        return {
+            kind: "person",
+            channelId: shell.value.profile.state.card?.channelId ?? activeChannelId.value ?? "",
+            person: { person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url }
+        };
+    }
+
+    /** What a dialog asked from a card or a message gives focus back to: what opened the card, else the message. */
+    function returnTarget(place: ReturnPlace): HTMLElement | null {
+        const { anchor, messageId, isInThread } = place;
         if (anchor?.isConnected) {
             return anchor;
         }
         return messageId === null ? null : messageElement(messageId, isInThread);
+    }
+
+    /** What the block confirmation gives focus back to as it closes. */
+    function blockReturnTarget(): HTMLElement | null {
+        return returnTarget(blockReturn);
+    }
+
+    /** What the report's question gives focus back to as it closes. */
+    function reportReturnTarget(): HTMLElement | null {
+        return returnTarget(reportReturn);
     }
 
     // #endregion Functions
@@ -641,9 +738,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
-        conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteBody, isOwnQuote,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
-        askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock
+        askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
+        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport
     };
 }
