@@ -231,8 +231,13 @@ function fakeShell(): Record<string, unknown> {
             loadState: "loaded",
             retryLoad: jest.fn()
         }),
+        // no window far back is open in these conversations, and one asked for reads nothing
         timelines: {
-            state: timelineOf
+            state: timelineOf,
+            windowOf: () => null,
+            windowCount: () => 0,
+            openWindow: jest.fn(async () => "stop"),
+            closeWindow: jest.fn()
         },
         motion: createMessageMotion(),
         // GIFs off, so no composer draws the picker; a test reads which shell its calls reach

@@ -172,9 +172,12 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
                 calls.push(`search.channelShown:${channelId}`);
             })
         },
-        // Every message a landing looks for is in the newest page.
+        // Every message a landing looks for is in the newest page, so no window far back opens.
         timelines: {
-            state: () => ({ messages: [{ id: 1 }, { id: 2 }, { id: 3 }], hasMore: false })
+            state: () => ({ messages: [{ id: 1 }, { id: 2 }, { id: 3 }], hasMore: false, isLoaded: true }),
+            windowOf: () => null,
+            windowCount: () => 0,
+            closeWindow: jest.fn()
         },
         loadOlder: jest.fn(async () => undefined),
         directMessages: {
