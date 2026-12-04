@@ -91,6 +91,16 @@ namespace Rock.Rest.Controllers
                 progressStatements = progressStatements.Where( ps => !ps.UnmetPrerequisites.Any() ).ToList();
             }
 
+            var currentPerson = GetPerson( rockContext );
+            progressStatements = progressStatements
+                .Where( ps => AchievementTypeCache.Get( ps.AchievementTypeId )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) == true )
+                .ToList();
+
+            foreach ( var statement in progressStatements )
+            {
+                statement.UnmetPrerequisites.RemoveAll( p => AchievementTypeCache.Get( p.AchievementTypeId )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) != true );
+            }
+
             return progressStatements;
         }
 
@@ -115,6 +125,11 @@ namespace Rock.Rest.Controllers
             {
                 var errorResponse = ControllerContext.Request.CreateErrorResponse( HttpStatusCode.NotFound, "The achievement type did not resolve" );
                 throw new HttpResponseException( errorResponse );
+            }
+
+            if ( !achievementType.IsAuthorized( Rock.Security.Authorization.VIEW, GetPerson( rockContext ) ) )
+            {
+                throw new HttpResponseException( HttpStatusCode.Unauthorized );
             }
 
             var isPerson = achievementType.AchieverEntityTypeId == EntityTypeCache.Get<Person>().Id;
