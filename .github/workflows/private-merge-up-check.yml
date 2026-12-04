@@ -45,12 +45,12 @@ name: Merge-up Check
 #      drift, and is deleted once that conflict is gone from the PR. Failed
 #      proposals are tried again only when MU_AI_PROPOSER_VERSION in the
 #      helpers file is raised.
-#   4. By hand: `ship-only`, then the merge-up in SmartGit. `learn` records
-#      that resolution once it reaches public.
+#   4. By hand: `ship-only`, then the merge-up in SmartGit. `check-all`
+#      learns that resolution once it reaches public.
 #
 # Recorded resolutions (git rerere) are kept on the mirror's `rerere-cache`
-# branch, which nothing ships or merges. `learn` adds to it whenever public
-# branches move: it re-runs every new two-parent merge commit on the
+# branch, which nothing ships or merges. `check-all` adds to it whenever public
+# branches move, before it checks any PR: it re-runs every new two-parent merge commit on the
 # MERGE_CHAIN branches and records how each conflict was resolved. It only
 # learns from commits already on public, so no unshipped code goes into a
 # recording. A later merge that resolves the same conflict differently replaces
@@ -60,9 +60,9 @@ name: Merge-up Check
 #   - A PR is opened, reopened, pushed to, or retargeted: that PR is checked.
 #   - `approve-resolution` is added to a PR.
 #   - The mirror's develop, release-* or hotfix-* branches move (they are
-#     copies of public, updated within about a minute): `learn`, then every
-#     open PR is checked again, because a public change can create or clear a
-#     conflict in any PR's merge-up.
+#     copies of public, updated within about a minute): `check-all` learns,
+#     then checks every open PR again, because a public change can create or
+#     clear a conflict in any PR's merge-up.
 #   - By hand (Actions > Merge-up Check > Run workflow): same as a branch move.
 #
 # This file also exists in the public repo (the mirror copies develop), but the
@@ -89,97 +89,25 @@ on:
 permissions:
   contents: read
 
-# Queues are set per job (see each job), not for the whole run, so a newer
-# check can cancel an older check without also cancelling a Claude proposal
-# that's half way through. A job cancelled part way through saving saves
-# nothing; the next run picks up from the last save.
+# Runs started by a branch move or by hand share one queue: one runs at a
+# time, and only the newest one waits. A ship pushes several branches within
+# seconds, so GitHub replaces the waiting run with the next one before it
+# gets a runner, which costs nothing. Every such run learns from everything
+# since the last save and checks every PR, so the last run of a burst does
+# the work of the ones it replaced. A running one is never cancelled, so a
+# Claude proposal half way through always finishes. The dispatched run that
+# proposes after a push (see "Check each PR") waits in this queue too. If a
+# push replaces it while it waits, that push's run finds the same conflicts
+# and starts another one, so nothing is dropped.
+# PR events each get a group of their own, so they never wait here. Their
+# checks queue per PR instead (see `check`), and proposals per PR (see
+# `propose`). A job cancelled part way through saving saves nothing; the
+# next run picks up from the last save.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('merge-up-run-{0}', github.run_id) || 'merge-up-branches' }}
+  cancel-in-progress: false
 
 jobs:
-  learn:
-    # Only when public moved (or by hand). A PR event has nothing new to learn.
-    if: github.repository == 'SparkStealth/Rock-Mirror' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # One at a time. Each run learns from everything since the last save, so
-    # GitHub dropping a waiting run loses nothing.
-    concurrency:
-      group: merge-up-learn
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      pull-requests: read
-      issues: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      MERGE_CHAIN: ${{ vars.MERGE_CHAIN }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Load the merge-up helpers
-        run: |
-          # From the commit this workflow file came from (see the helpers file).
-          git fetch -q "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          git show "$GITHUB_SHA:.github/scripts/merge-up-lib.sh" > "$RUNNER_TEMP/merge-up-lib.sh"
-          . "$RUNNER_TEMP/merge-up-lib.sh"
-          mu_setup
-          git config user.name "github-actions[bot]"
-          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-
-      - name: Learn conflict resolutions from new merge commits
-        run: |
-          . "$RUNNER_TEMP/merge-up-lib.sh"
-          mu_init
-          if [ -z "$MERGE_CHAIN" ]; then
-            echo "MERGE_CHAIN isn't set, so there are no branches to learn from."
-            exit 0
-          fi
-          trained="$MU_CACHE/trained.json"
-
-          # New merge commits on every branch in MERGE_CHAIN since the last
-          # saved run. A branch never seen before starts with its last 25.
-          branches=$(printf '%s' "$MERGE_CHAIN" | jq -r 'to_entries | map(.key, .value[]) | unique | .[]')
-          : > "$RUNNER_TEMP/merges.txt"
-          for b in $branches; do
-            tip=$(git rev-parse -q --verify "refs/remotes/origin/$b" || true)
-            [ -n "$tip" ] || continue
-            since=$(jq -r --arg b "$b" '.[$b] // empty' "$trained")
-            if [ -n "$since" ] && git merge-base --is-ancestor "$since" "$tip" 2> /dev/null; then
-              git rev-list --min-parents=2 --max-parents=2 "$since..$tip" >> "$RUNNER_TEMP/merges.txt"
-            else
-              git rev-list --min-parents=2 --max-parents=2 --max-count=25 "$tip" >> "$RUNNER_TEMP/merges.txt"
-            fi
-            jq --arg b "$b" --arg t "$tip" '.[$b] = $t' "$trained" > "$trained.tmp"
-            mv "$trained.tmp" "$trained"
-          done
-
-          # Oldest first, so a later resolution of the same conflict wins.
-          # Merges reach several branches as they're merged up; learn each once.
-          tac "$RUNNER_TEMP/merges.txt" | awk '!seen[$0]++' | tail -n 200 > "$RUNNER_TEMP/merges-unique.txt"
-          echo "Merge commits to learn from: $(wc -l < "$RUNNER_TEMP/merges-unique.txt")"
-
-          while read -r m; do
-            # One odd merge must not stop the rest from being learned.
-            set +e
-            ( set -e; mu_train "$m" ) < /dev/null
-            rc=$?
-            set -e
-            if [ "$rc" -ne 0 ]; then
-              echo "::warning::Couldn't learn from merge ${m:0:10}. Skipped it."
-              git merge --abort > /dev/null 2>&1 || true
-              git reset -q --hard
-            fi
-          done < "$RUNNER_TEMP/merges-unique.txt"
-
-      - name: Save recorded conflict resolutions
-        run: |
-          . "$RUNNER_TEMP/merge-up-lib.sh"
-          mu_init
-          mu_save_cache "- Updated recorded conflict resolutions." mu_apply_recordings
-
   approve:
     # A person approving an AI-proposed resolution. Labels added by workflows
     # never trigger workflows, and bots are refused, so only a person can.
@@ -268,17 +196,17 @@ jobs:
     # Claude proposes a resolution for each conflict `check` queued: the first
     # merge-up conflict on a PR that nothing resolves, is between lines, and
     # has no proposal yet.
-    needs: check
+    needs: [check, check-all]
     # Never on a push: claude-code-action refuses push events, so `check`
     # starts a dispatched run to propose instead (see "Check each PR").
     if: >-
       !cancelled()
       && github.event_name != 'push'
-      && needs.check.outputs.propose != ''
-      && needs.check.outputs.propose != '[]'
+      && (needs.check.outputs.propose || needs.check-all.outputs.propose) != ''
+      && (needs.check.outputs.propose || needs.check-all.outputs.propose) != '[]'
     strategy:
       matrix:
-        include: ${{ fromJSON(needs.check.outputs.propose) }}
+        include: ${{ fromJSON(needs.check.outputs.propose || needs.check-all.outputs.propose) }}
       max-parallel: 2
       fail-fast: false
     # Never cancelled by a newer check: a proposal half way through would
@@ -632,34 +560,32 @@ jobs:
           mu_refresh_check_comment "$PR" failed
 
   check:
-    needs: [learn, approve]
-    # After `learn` on a branch move, so a resolution learned from that very
-    # push is used straight away; after `approve`, so the PR's comment shows
-    # the approved resolution. Still runs if either failed or was skipped.
+    # One PR, on a PR event. Branch moves and runs by hand use `check-all`.
+    needs: approve
+    # After `approve`, so the PR's comment shows the approved resolution.
+    # Still runs if it failed or was skipped.
     if: >-
       !cancelled()
       && github.repository == 'SparkStealth/Rock-Mirror'
-      && (github.event_name != 'pull_request'
-          || (github.event.pull_request.state == 'open'
-              && (contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
-                  || (github.event.action == 'edited' && github.event.changes.base != null)
-                  || (github.event.action == 'labeled' && github.event.label.name == 'approve-resolution'))))
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.state == 'open'
+      && (contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
+          || (github.event.action == 'edited' && github.event.changes.base != null)
+          || (github.event.action == 'labeled' && github.event.label.name == 'approve-resolution'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # A newer check makes an older one pointless, so it cancels it: one queue
-    # per PR, and one for runs that check every PR. Runs that don't check
-    # (labels, and edits that don't change the target branch, like a title
-    # fix) get their own queue. Otherwise they would cancel a running check
-    # and then skip their own, leaving the PR's label and comment out of date.
+    # per PR. Runs that don't check (labels, and edits that don't change the
+    # target branch, like a title fix) get their own queue. Otherwise they
+    # would cancel a running check and then skip their own, leaving the PR's
+    # label and comment out of date.
     concurrency:
-      group: ${{ (github.event.action == 'labeled' || (github.event.action == 'edited' && github.event.changes.base == null)) && format('merge-up-check-solo-{0}', github.run_id) || (github.event_name == 'pull_request' && format('merge-up-check-pr-{0}', github.event.pull_request.number) || 'merge-up-check-all') }}
+      group: ${{ (github.event.action == 'labeled' || (github.event.action == 'edited' && github.event.changes.base == null)) && format('merge-up-check-solo-{0}', github.run_id) || format('merge-up-check-pr-{0}', github.event.pull_request.number) }}
       cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
       issues: write
-      # Only to start a dispatched run when a push finds a conflict to propose.
-      actions: write
     outputs:
       propose: ${{ steps.check.outputs.propose }}
     env:
@@ -669,7 +595,9 @@ jobs:
       BASE: ${{ github.event.pull_request.base.ref }}
       HEAD_REF: ${{ github.event.pull_request.head.ref }}
     steps:
-      - name: Create ship token
+      # `check-all` uses the steps marked with & too.
+      - &ship-token
+        name: Create ship token
         id: app
         uses: actions/create-github-app-token@v2
         with:
@@ -678,14 +606,17 @@ jobs:
           owner: SparkDevNetwork
           repositories: Rock
 
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Load the merge-up helpers
+      - &load-helpers
+        name: Load the merge-up helpers
         run: |
+          # From the commit this workflow file came from (see the helpers file).
           git fetch -q "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/scripts/merge-up-lib.sh" > "$RUNNER_TEMP/merge-up-lib.sh"
           . "$RUNNER_TEMP/merge-up-lib.sh"
@@ -693,7 +624,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
 
-      - name: Check each PR
+      - &check-each-pr
+        name: Check each PR
         id: check
         env:
           TOKEN: ${{ steps.app.outputs.token }}
@@ -738,8 +670,8 @@ jobs:
           # claude-code-action refuses push events, so a push can't propose.
           # A dispatched run of this workflow (on develop) checks every PR
           # again and proposes from there. Nothing was saved for these
-          # conflicts, so that run queues them again. Last, because that run's
-          # check cancels this one if it's still going.
+          # conflicts, so that run queues them again. It waits for this run
+          # to finish (see `concurrency` at the top).
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$propose" != "[]" ]; then
             gh workflow run private-merge-up-check.yml -R "$GITHUB_REPOSITORY"
             echo "Started a dispatched run to propose them."
@@ -749,3 +681,102 @@ jobs:
             echo "Couldn't check:$failed"
             exit 1
           fi
+
+  check-all:
+    # A branch move, or a run by hand: learns new conflict resolutions from
+    # public, then checks every open PR. One job, so Rock is cloned once.
+    # Learning comes first, so a resolution learned from that very push is
+    # used straight away: the recordings are already in this clone.
+    if: github.repository == 'SparkStealth/Rock-Mirror' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # No queue of its own: the whole run waits in the one at the top.
+    permissions:
+      # To save what it learned to `rerere-cache`. `check` is a separate job
+      # so PR events keep read only.
+      contents: write
+      pull-requests: write
+      issues: write
+      # Only to start a dispatched run when a push finds a conflict to propose.
+      actions: write
+    outputs:
+      propose: ${{ steps.check.outputs.propose }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MERGE_CHAIN: ${{ vars.MERGE_CHAIN }}
+    steps:
+      - *checkout
+
+      - *load-helpers
+
+      # Learning that fails must not stop the check: the PRs' labels and
+      # comments would stay out of date until the next branch move. So these
+      # two steps let the job go on, and the last step fails it afterwards.
+      - name: Learn conflict resolutions from new merge commits
+        id: learn
+        continue-on-error: true
+        run: |
+          . "$RUNNER_TEMP/merge-up-lib.sh"
+          mu_init
+          if [ -z "$MERGE_CHAIN" ]; then
+            echo "MERGE_CHAIN isn't set, so there are no branches to learn from."
+            exit 0
+          fi
+          trained="$MU_CACHE/trained.json"
+
+          # New merge commits on every branch in MERGE_CHAIN since the last
+          # saved run. A branch never seen before starts with its last 25.
+          branches=$(printf '%s' "$MERGE_CHAIN" | jq -r 'to_entries | map(.key, .value[]) | unique | .[]')
+          : > "$RUNNER_TEMP/merges.txt"
+          for b in $branches; do
+            tip=$(git rev-parse -q --verify "refs/remotes/origin/$b" || true)
+            [ -n "$tip" ] || continue
+            since=$(jq -r --arg b "$b" '.[$b] // empty' "$trained")
+            if [ -n "$since" ] && git merge-base --is-ancestor "$since" "$tip" 2> /dev/null; then
+              git rev-list --min-parents=2 --max-parents=2 "$since..$tip" >> "$RUNNER_TEMP/merges.txt"
+            else
+              git rev-list --min-parents=2 --max-parents=2 --max-count=25 "$tip" >> "$RUNNER_TEMP/merges.txt"
+            fi
+            jq --arg b "$b" --arg t "$tip" '.[$b] = $t' "$trained" > "$trained.tmp"
+            mv "$trained.tmp" "$trained"
+          done
+
+          # Oldest first, so a later resolution of the same conflict wins.
+          # Merges reach several branches as they're merged up; learn each once.
+          tac "$RUNNER_TEMP/merges.txt" | awk '!seen[$0]++' | tail -n 200 > "$RUNNER_TEMP/merges-unique.txt"
+          echo "Merge commits to learn from: $(wc -l < "$RUNNER_TEMP/merges-unique.txt")"
+
+          while read -r m; do
+            # One odd merge must not stop the rest from being learned.
+            set +e
+            ( set -e; mu_train "$m" ) < /dev/null
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::Couldn't learn from merge ${m:0:10}. Skipped it."
+              git merge --abort > /dev/null 2>&1 || true
+              git reset -q --hard
+            fi
+          done < "$RUNNER_TEMP/merges-unique.txt"
+
+      - name: Save recorded conflict resolutions
+        id: save
+        # Not after a failed learn: trained.json may already say merges were
+        # learned that weren't, and saving it would skip them for good.
+        if: steps.learn.outcome == 'success'
+        continue-on-error: true
+        run: |
+          . "$RUNNER_TEMP/merge-up-lib.sh"
+          mu_init
+          mu_save_cache "- Updated recorded conflict resolutions." mu_apply_recordings
+
+      # After learning, so none of the token's hour is spent there.
+      - *ship-token
+
+      - *check-each-pr
+
+      - name: Report a failed learn
+        if: steps.learn.outcome == 'failure' || steps.save.outcome == 'failure'
+        run: |
+          echo "::error::Learning or saving conflict resolutions failed (see those steps). Every PR was still checked; the next branch move learns again from the last save."
+          exit 1
