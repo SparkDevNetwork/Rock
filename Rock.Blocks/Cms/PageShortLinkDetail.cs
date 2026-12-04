@@ -65,6 +65,11 @@ namespace Rock.Blocks.Cms
     {
         private int _minTokenLength = 7;
 
+        /// <summary>
+        /// The maximum number of date buckets the analytics chart will generate.
+        /// </summary>
+        private const int MaxChartBuckets = 10000;
+
         #region Keys
 
         private static class AttributeKey
@@ -750,12 +755,14 @@ GROUP BY [Bucket], [Partition]";
                 allPartitions.Add( string.Empty );
             }
 
+            var existing = new HashSet<(DateTime, string)>( results.Select( r => ( r.Bucket, r.Partition ) ) );
+
             // Fill in any missing date buckets.
             for ( var date = origin; date <= endDateTime; date = nextInterval( date ) )
             {
                 foreach ( var partition in allPartitions )
                 {
-                    if ( results.FirstOrDefault( r => r.Bucket == date && r.Partition == partition ) != null )
+                    if ( existing.Contains( ( date, partition ) ) )
                     {
                         continue;
                     }
@@ -963,9 +970,43 @@ GROUP BY [Bucket], [Partition]";
                 return ActionBadRequest( "Invalid page short link." );
             }
 
+            var start = startDateTime.ToOrganizationDateTime();
+            var end = endDateTime.ToOrganizationDateTime();
+
+            if ( end < start )
+            {
+                return ActionBadRequest( "The end date must be after the start date." );
+            }
+
+            // Limit the number of date buckets that will be generated.
+            var span = end - start;
+            double? bucketEstimate = null;
+
+            if ( dateBucket == "HOUR" )
+            {
+                bucketEstimate = span.TotalHours;
+            }
+            else if ( dateBucket == "DAY" )
+            {
+                bucketEstimate = span.TotalDays;
+            }
+            else if ( dateBucket == "WEEK" )
+            {
+                bucketEstimate = span.TotalDays / 7;
+            }
+            else if ( dateBucket == "MONTH" )
+            {
+                bucketEstimate = span.TotalDays / 28;
+            }
+
+            if ( bucketEstimate.HasValue && Math.Ceiling( bucketEstimate.Value ) + 1 > MaxChartBuckets )
+            {
+                return ActionBadRequest( "The date range is too large for the selected grouping." );
+            }
+
             var data = GetChartData( shortLinkIdNumber.Value,
-                startDateTime.ToOrganizationDateTime(),
-                endDateTime.ToOrganizationDateTime(),
+                start,
+                end,
                 dateBucket,
                 partitionBy,
                 RockContext );
