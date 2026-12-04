@@ -840,6 +840,35 @@ img.chat-tool-glyph {
         }
     }, { flush: "post" });
 
+    // Fitted again whenever its column changes size while it is drawn, as a panel opening beside
+    // the feed narrows it under a still pointer: its message moves and the room beside it shrinks,
+    // yet nothing scrolls and the window keeps its size. The popover's own watch cannot see that
+    // move, since the box's place in the row has no size to watch, so the box, fixed in the chat's
+    // root, would stay where the wider column ended, over the panel. The observer's first report,
+    // the size it starts at, changes nothing.
+    watch(boxElement, (element, _previous, onCleanup) => {
+        const column = element ? columnElement() : null;
+        if (!column || typeof ResizeObserver === "undefined") {
+            return;
+        }
+
+        const sizeOf = (): string => {
+            const bounds = column.getBoundingClientRect();
+            return `${bounds.width}x${bounds.height}`;
+        };
+
+        let size = sizeOf();
+        const observer = new ResizeObserver(() => {
+            const next = sizeOf();
+            if (next !== size) {
+                size = next;
+                void fit();
+            }
+        });
+        observer.observe(column);
+        onCleanup(() => observer.disconnect());
+    }, { flush: "post" });
+
     // Grown, the box is on the stack of floating layers; given back, it leaves it. The block's
     // grown box changing to another of this column's messages is a fresh opening.
     watch(held, (box, previous) => {
