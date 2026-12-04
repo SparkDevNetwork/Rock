@@ -1422,7 +1422,102 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         private static EventOutcome SendCaseAlert( RockContext rockContext, PlatformClient client, PlatformEvent platformEvent, SystemCommunication template, RunReport report, DeliveryOptions options )
         {
-            return EventOutcome.NotSent;
+            var caseId = platformEvent.Payload?["case_id"];
+            if ( caseId == null || caseId.Type != JTokenType.Integer )
+            {
+                options.Logger.LogWarning( "A chat report alert was not sent: its event could not be read. {EventId}", platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            ModerationCaseRead read;
+            using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+            {
+                read = client.ReadCaseAsync( ( long ) caseId, timeout.Token ).GetAwaiter().GetResult();
+            }
+
+            // Unread, the event is not acknowledged and comes back after its lease.
+            if ( read.Failure != null )
+            {
+                options.Logger.LogWarning( "A chat report alert's case could not be read and comes back after its lease: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
+            // A case worked before its alert went needs no review; one the church lacks is nobody's.
+            var theCase = read.Case;
+            if ( theCase == null || theCase.Status != "open" )
+            {
+                options.Logger.LogInformation( "A chat report alert was not sent: the case is closed or absent. {EventId}", platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            if ( template == null || template.IsActive != true )
+            {
+                report.AddProblem( "The Chat Report Needs Review system communication is missing or inactive." );
+                return EventOutcome.NotSent;
+            }
+
+            // Nobody is alerted to a case about themselves, under any alias of theirs.
+            var subjectPersonId = rockContext.Set<PersonAlias>()
+                .Where( a => a.Guid == theCase.SubjectAlias )
+                .Select( a => ( int? ) a.PersonId )
+                .FirstOrDefault();
+
+            var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+            var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
+            var recipients = rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active && m.PersonId != subjectPersonId )
+                .Select( m => m.PersonId )
+                .Distinct()
+                .ToList();
+            var people = rockContext.Set<Person>().Where( p => recipients.Contains( p.Id ) ).ToList();
+
+            var mergeFields = new Dictionary<string, object>
+            {
+                ["ChatCase"] = new Dictionary<string, object>
+                {
+                    ["IsMessage"] = theCase.SubjectKind == "message",
+                    ["Room"] = CaseRoomWords( rockContext, theCase.ChannelId ),
+                    ["Reasons"] = string.Join( ", ", theCase.Reports.Select( r => r.Reason ).Distinct().Select( ChatPlatformSyncHelper.ReportReasonLabel ) ).EncodeHtml(),
+                    ["Link"] = options.ReadCasePageUrl( theCase.Id )
+                }
+            };
+
+            var sent = 0;
+            var tried = 0;
+            foreach ( var person in people )
+            {
+                if ( WhyNotSent( rockContext, person ) != null || !options.MayReadCases( person, rockContext ) )
+                {
+                    continue;
+                }
+
+                tried++;
+                var created = CommunicationHelper.CreateEmailMessage( person, mergeFields, template, NullLogger.Instance );
+                if ( !( created?.Message is RockEmailMessage message ) )
+                {
+                    continue;
+                }
+
+                PrepareMissedMessage( message, template, options.OrganizationEmail, options.SafeSenderDomains );
+                if ( options.Send( message ) )
+                {
+                    sent++;
+                }
+            }
+
+            if ( sent > 0 )
+            {
+                return EventOutcome.Sent;
+            }
+
+            if ( tried == 0 )
+            {
+                options.Logger.LogInformation( "A chat report alert was not sent: no Chat Administrator may receive it. {EventId}", platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            options.Logger.LogWarning( "A chat report alert failed and comes back after its lease: {EventId}.", platformEvent.EventId );
+            return EventOutcome.Failed;
         }
 
         /// <summary>

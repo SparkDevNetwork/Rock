@@ -241,7 +241,26 @@ namespace Rock.Blocks.Communication.Chat
         /// <returns>True where the case is about them.</returns>
         internal static bool IsAbout( ChatPlatformSyncHelper.ModerationCase moderationCase, HashSet<Guid> aliases )
         {
-            return false;
+            if ( aliases.Contains( moderationCase.SubjectAlias ) )
+            {
+                return true;
+            }
+
+            if ( moderationCase.SubjectKind != "message" || !moderationCase.MessageId.HasValue )
+            {
+                return false;
+            }
+
+            // The message's own row in any snapshot names its author under the alias they wrote
+            // it with, which a merge may since have made someone's second alias.
+            var snapshots = new[] { moderationCase.Snapshot }.Concat( moderationCase.Reports.Select( r => r.Snapshot ) );
+
+            return snapshots
+                .Where( s => s != null )
+                .SelectMany( s => s.OfType<JObject>() )
+                .Where( row => row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == moderationCase.MessageId.Value )
+                .Select( row => Guid.TryParse( ( string ) row["person_alias_guid"], out var author ) ? author : Guid.Empty )
+                .Any( aliases.Contains );
         }
 
         /// <summary>
