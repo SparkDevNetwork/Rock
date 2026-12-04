@@ -51,11 +51,12 @@ namespace Rock.NMI
     [Export( typeof( GatewayComponent ) )]
     [ExportMetadata( "ComponentName", "NMI Gateway" )]
 
-    [TextField(
+    [EncryptedTextField(
         "Security Key",
         Key = AttributeKey.SecurityKey,
         Description = "The API key",
         IsRequired = true,
+        IsPassword = true,
         Order = 0 )]
 
     [TextField(
@@ -65,7 +66,7 @@ namespace Rock.NMI
         IsRequired = true,
         Order = 1 )]
 
-    [TextField( "Admin Password",
+    [EncryptedTextField( "Admin Password",
         Key = AttributeKey.AdminPassword,
         Description = "The password of the NMI user",
         IsRequired = true,
@@ -771,7 +772,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
             var restRequest = new RestRequest( Method.GET );
 
             restRequest.AddParameter( "username", GetAttributeValue( financialGateway, AttributeKey.AdminUsername ) );
-            restRequest.AddParameter( "password", GetAttributeValue( financialGateway, AttributeKey.AdminPassword ) );
+            restRequest.AddParameter( "password", GetSecret( financialGateway, AttributeKey.AdminPassword ) );
             restRequest.AddParameter( "report_type", "recurring" );
             restRequest.AddParameter( "subscription_id", transaction.GatewayScheduleId );
 
@@ -851,7 +852,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
             var restRequest = new RestRequest( Method.GET );
 
             restRequest.AddParameter( "username", GetAttributeValue( financialGateway, AttributeKey.AdminUsername ) );
-            restRequest.AddParameter( "password", GetAttributeValue( financialGateway, AttributeKey.AdminPassword ) );
+            restRequest.AddParameter( "password", GetSecret( financialGateway, AttributeKey.AdminPassword ) );
             restRequest.AddParameter( "start_date", startDate.ToString( "yyyyMMddHHmmss" ) );
             restRequest.AddParameter( "end_date", endDate.ToString( "yyyyMMddHHmmss" ) );
 
@@ -1041,6 +1042,28 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
         }
 
         /// <summary>
+        /// Gets the decrypted value of a secret gateway attribute.
+        /// </summary>
+        /// <param name="financialGateway">The financial gateway.</param>
+        /// <param name="key">The attribute key.</param>
+        /// <returns>The secret value.</returns>
+        private string GetSecret( FinancialGateway financialGateway, string key )
+        {
+            /*
+                12/04/2026 - MSE
+
+                The Security Key and Admin Password are stored encrypted. A value
+                saved before they became encrypted fields is plain text until
+                start-up encrypts it, so fall back to the stored value when it
+                does not decrypt.
+
+                Reason: Keep payment gateway credentials encrypted at rest.
+            */
+            var storedValue = GetAttributeValue( financialGateway, key );
+            return Rock.Security.Encryption.DecryptString( storedValue ) ?? storedValue;
+        }
+
+        /// <summary>
         /// Gets the root.
         /// </summary>
         /// <param name="financialGateway">The financial gateway.</param>
@@ -1048,7 +1071,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
         /// <returns></returns>
         private XElement CreateThreeStepRootDoc( FinancialGateway financialGateway, string elementName )
         {
-            XElement apiKeyElement = new XElement( "api-key", GetAttributeValue( financialGateway, AttributeKey.SecurityKey ) );
+            XElement apiKeyElement = new XElement( "api-key", GetSecret( financialGateway, AttributeKey.SecurityKey ) );
             XElement rootElement = new XElement( elementName, apiKeyElement );
 
             return rootElement;
@@ -1359,7 +1382,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
             }
 
             restRequest.AddParameter( "username", GetAttributeValue( financialGateway, AttributeKey.AdminUsername ) );
-            restRequest.AddParameter( "password", GetAttributeValue( financialGateway, AttributeKey.AdminPassword ) );
+            restRequest.AddParameter( "password", GetSecret( financialGateway, AttributeKey.AdminPassword ) );
 
             try
             {
@@ -1878,7 +1901,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
             var restRequest = new RestRequest( Method.GET );
 
             restRequest.AddParameter( "username", GetAttributeValue( financialGateway, AttributeKey.AdminUsername ) );
-            restRequest.AddParameter( "password", GetAttributeValue( financialGateway, AttributeKey.AdminPassword ) );
+            restRequest.AddParameter( "password", GetSecret( financialGateway, AttributeKey.AdminPassword ) );
             restRequest.AddParameter( "source", "recurring" );
             restRequest.AddParameter( "report_type", "recurring" );
 
@@ -1930,7 +1953,7 @@ Transaction id: {threeStepChangeStep3Response.TransactionId}." ) );
             var restRequest = new RestRequest( Method.GET );
 
             restRequest.AddParameter( "username", GetAttributeValue( financialGateway, AttributeKey.AdminUsername ) );
-            restRequest.AddParameter( "password", GetAttributeValue( financialGateway, AttributeKey.AdminPassword ) );
+            restRequest.AddParameter( "password", GetSecret( financialGateway, AttributeKey.AdminPassword ) );
             restRequest.AddParameter( "report_type", "customer_vault" );
             restRequest.AddParameter( "customer_vault_id", customerVaultId );
 
