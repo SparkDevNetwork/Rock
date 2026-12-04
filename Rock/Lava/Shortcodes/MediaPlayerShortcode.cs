@@ -352,6 +352,29 @@ so you can customize this to be exactly what you want.</p>
         /// </summary>
         string _markup = string.Empty;
 
+        /*
+            12/04/2026 - MSE
+
+            The player options include media and thumbnail links taken from the
+            Media Element, which a media editor sets. The default serializer leaves
+            angle brackets alone, so a value could close the inline script block.
+            EscapeHtml writes those characters as unicode escapes, which the
+            browser reads back unchanged.
+
+            Reason: Prevent stored XSS through the media player options.
+        */
+        /// <summary>
+        /// The serializer settings used to write the player options into the script block.
+        /// </summary>
+        private static readonly Lazy<Newtonsoft.Json.JsonSerializerSettings> _scriptSerializerSettings = new Lazy<Newtonsoft.Json.JsonSerializerSettings>( () =>
+        {
+            var settings = Rock.JsonExtensions.CreateSerializerSettings( false, false, false );
+
+            settings.StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml;
+
+            return settings;
+        } );
+
         #endregion
 
         #region Methods
@@ -531,7 +554,7 @@ so you can customize this to be exactly what you want.</p>
             // Construct the JavaScript to initialize the player.
             var script = $@"<script>
 (function() {{
-    new Rock.UI.MediaPlayer(""#{elementId}"", {options.ToJson( indentOutput: false )});
+    new Rock.UI.MediaPlayer(""#{elementId}"", {Newtonsoft.Json.JsonConvert.SerializeObject( options, _scriptSerializerSettings.Value )});
 }})();
 </script>";
 
