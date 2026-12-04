@@ -182,6 +182,7 @@ export const finalRefusals = {
         "rpc.not_editable",
         "rpc.not_markable",
         "rpc.not_pinnable",
+        "rpc.not_reportable",
         "rpc.person_not_found",
         "rpc.attachment_type",
         "rpc.attachment_size",
