@@ -129,7 +129,7 @@ async function settle(): Promise<void> {
 async function shown(props: BarProps): Promise<VueWrapper> {
     // the menu's context as the row builds it from the same facts
     const { canPin = false, ...rest } = props;
-    const menu = { isOwn: props.isOwn ?? false, isInThread: props.isInThread ?? false, isJoined: true, canPin };
+    const menu = { isOwn: props.isOwn ?? false, isInThread: props.isInThread ?? false, isJoined: true, canPin, isModerator: false };
     wrapper = mount(ActionBar, { props: { message: null, isShown: true, favorites, menu, ...rest }, attachTo: document.body });
     await settle();
     return wrapper;
@@ -239,7 +239,7 @@ describe("the menu", () => {
 
         const items = await menuOf(w);
 
-        expect(items).toEqual(["Copy text", "---", "Mark unread", "---", "Approve", "---", "Block"]);
+        expect(items).toEqual(["Copy text", "---", "Mark unread", "---", "Approve", "---", "Block", "Report"]);
         expect(items).not.toContain("Mark unread from here");
     });
 
@@ -256,7 +256,7 @@ describe("the menu", () => {
     test("for one who may pin: Pin message in its own group after Copy, which asks to pin", async () => {
         const w = await shown({ message: message({ actions: [approve] }), canPin: true });
 
-        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Pin message", "---", "Approve", "---", "Block"]);
+        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Pin message", "---", "Approve", "---", "Block", "Report"]);
         menuItem("Pin message").click();
         await settle();
         expect(w.emitted("choose")).toEqual([["pin", expect.objectContaining({ id: 42 })]]);
@@ -265,7 +265,7 @@ describe("the menu", () => {
     test("Unpin message on a pinned message, for one who may pin", async () => {
         const w = await shown({ message: message({ pinned_at: "2026-11-24T09:41:00Z" }), canPin: true });
 
-        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Unpin message", "---", "Block"]);
+        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Unpin message", "---", "Block", "Report"]);
     });
 
     test("with no server actions, no empty group is drawn", async () => {

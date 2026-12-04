@@ -36,7 +36,7 @@
 //   MessageActions = {
 //       state: {
 //           editing: { channelId: string, messageId: number, isSaving: boolean, error: ChatError | null } | null,
-//           confirmingDelete: { channelId: string, message: TimelineMessage } | null,
+//           confirmingDelete: { kind: "delete" | "remove", channelId: string, message: TimelineMessage } | null,
 //           quotes: Record<string, TimelineMessage>   the message being quoted, by conversation or thread key
 //       },
 //       startEdit(channelId: string, messageId: number): void,
@@ -46,6 +46,7 @@
 //       keepEditText(messageId: number, text: string): void,   what the open editor holds now
 //       keptEditText(messageId: number): string | null,       an unfinished edit's text, until saved or cancelled
 //       askDelete(channelId: string, message: TimelineMessage): void,   opens the confirm, calls nothing
+//       askRemove(channelId: string, message: TimelineMessage): void,   a moderator's remove, the same confirm
 //       cancelDelete(): void,
 //       confirmDelete(): Promise<boolean>,
 //       runAction(channelId: string, messageId: number, action: { id, label, call }): Promise<void>,
@@ -59,7 +60,7 @@
 // An edit answers { id, edited_at, pieces }, a delete { id, deleted_at }, as chat_edit_message and
 // chat_delete_message do; a server action answers { notice }, the sentence the person is shown.
 // A refusal is the call path's own: { ok: false, status, error: { code, severity, text }, retryAfterSeconds }.
-import { canEditMessage, canPinIn, createMessageActions, MenuEntry, messageMenu, messageRowRequests } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import { canEditMessage, canPinIn, canRemoveIn, createMessageActions, isRemovable, isReportable, MenuEntry, messageMenu, messageRowRequests } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createTimelines } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
@@ -766,8 +767,8 @@ describe("a refusal worded for the room's kind", () => {
 // The message's menu is one list for the hover bar's More and the phone's sheet, in four groups the
 // separator splits: the message itself, its place in the room, the server's actions, and the end.
 describe("the message menu", () => {
-    const leader = { isOwn: false, isInThread: false, isJoined: true, canPin: true };
-    const member = { isOwn: false, isInThread: false, isJoined: true, canPin: false };
+    const leader = { isOwn: false, isInThread: false, isJoined: true, canPin: true, isModerator: false };
+    const member = { isOwn: false, isInThread: false, isJoined: true, canPin: false, isModerator: false };
 
     function keys(entries: MenuEntry[]): string[] {
         return entries.map(entry => `${entry.group}:${entry.key}`);
@@ -784,7 +785,7 @@ describe("the message menu", () => {
     test("a leader sees Pin message in the place group, after Mark unread and before Block", () => {
         const entries = messageMenu(message(42), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "end:block"]);
+        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "end:block", "end:report"]);
         expect(entries[2]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
     });
 
@@ -796,7 +797,7 @@ describe("the message menu", () => {
     });
 
     test("a member who may not pin sees only Mark unread in the place group", () => {
-        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "place:markUnread", "end:block"]);
+        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "place:markUnread", "end:block", "end:report"]);
     });
 
     // Mark unread moves the reader's own place back above someone else's message in the
@@ -822,14 +823,14 @@ describe("the message menu", () => {
     test("the server's actions are their own group, by place in the list, one with a call outside the prefix drawn disabled", () => {
         const entries = messageMenu(message(42, { actions: [{ id: "a", label: "Approve", call: "chat_action_approve" }, { id: "b", label: "Nope", call: "chat_delete_message" }] }), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "server:action 0", "server:action 1", "end:block"]);
+        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "server:action 0", "server:action 1", "end:block", "end:report"]);
         expect(entries[3]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
         expect(entries[3].isDisabled).toBeFalsy();
         expect(entries[4].isDisabled).toBe(true);
     });
 
     test("a thread's drawer never offers Pin, as pins belong to the conversation's feed", () => {
-        expect(keys(messageMenu(message(42), { ...leader, isInThread: true }))).toEqual(["message:copy", "end:block"]);
+        expect(keys(messageMenu(message(42), { ...leader, isInThread: true }))).toEqual(["message:copy", "end:block", "end:report"]);
     });
 
     test("a reply kept to its thread, a system line and a block post are not pinnable", () => {
@@ -877,6 +878,177 @@ describe("the message menu", () => {
             { kind: "copy", message: target },
             { kind: "server", message: target, action: { id: "a", label: "Approve", call: "chat_action_approve" } }
         ]);
+    });
+
+    test("Report stands in the end group after Block, with the flag, and is no danger", () => {
+        const entries = messageMenu(message(42), member);
+        const report = entries.find(entry => entry.key === "report");
+
+        expect(report).toEqual(expect.objectContaining({ label: "Report", icon: "flag", group: "end" }));
+        expect(report?.isDanger).toBeFalsy();
+    });
+
+    // The platform refuses the rest; the menu only keeps from offering what it would refuse.
+    test("Report is never offered on the reader's own message, a system line, a post from the church, a hidden or removed one, or a deleted one", () => {
+        const offersReport = (target: TimelineMessage, context = member): boolean => messageMenu(target, context).some(entry => entry.key === "report");
+
+        expect(offersReport(own(42), { ...member, isOwn: true })).toBe(false);
+        expect(offersReport(message(42, { message_type: "system" }))).toBe(false);
+        expect(offersReport(message(42, { person_alias_guid: null }))).toBe(false);
+        expect(offersReport(message(42, { visibility: "hidden" }))).toBe(false);
+        expect(offersReport(message(42, { visibility: "removed", visibility_notice: "Removed by a moderator." }))).toBe(false);
+        expect(offersReport(message(42, { deleted_at: "2026-12-04T10:00:00Z" }))).toBe(false);
+        expect(offersReport(message(42))).toBe(true);
+    });
+
+    test("Report is offered on a reply in the thread's drawer, and on a block post a person sent", () => {
+        expect(keys(messageMenu(message(42, { parent_id: 7 }), { ...member, isInThread: true }))).toContain("end:report");
+        expect(isReportable(message(42, { blocks: [{ type: "section", text: "Hi" }] }), false)).toBe(true);
+    });
+
+    // Blocking first and reporting later is the common order, so a block takes Block away but never Report.
+    test("a message by someone the reader blocked still offers Report, though no longer Block", () => {
+        const entries = messageMenu(message(42, { blocked: true, body: null, sender_nick_name: null, sender_last_name: null }), member);
+
+        expect(keys(entries)).toContain("end:report");
+        expect(keys(entries)).not.toContain("end:block");
+    });
+
+    test("a Chat Administrator in a channel sees Remove message last, in danger, with the hidden eye", () => {
+        const entries = messageMenu(message(42), { ...member, isModerator: true });
+
+        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "end:block", "end:report", "end:remove"]);
+        expect(entries[4]).toEqual(expect.objectContaining({ label: "Remove message", icon: "eye-off", isDanger: true }));
+    });
+
+    test("Remove message is offered on what Report is, and only to a moderator there", () => {
+        const moderator = { ...member, isModerator: true };
+        const offersRemove = (target: TimelineMessage, context = moderator): boolean => messageMenu(target, context).some(entry => entry.key === "remove");
+
+        expect(offersRemove(message(42))).toBe(true);
+        expect(offersRemove(message(42), member)).toBe(false);
+        expect(offersRemove(own(42), { ...moderator, isOwn: true })).toBe(false);
+        expect(offersRemove(message(42, { message_type: "system" }))).toBe(false);
+        expect(offersRemove(message(42, { visibility: "removed" }))).toBe(false);
+        expect(offersRemove(message(42, { visibility: "hidden" }))).toBe(false);
+        expect(offersRemove(message(42, { deleted_at: "2026-12-04T10:00:00Z" }))).toBe(false);
+        expect(isRemovable(message(42), false, false)).toBe(false);
+        expect(isRemovable(message(42), false, true)).toBe(true);
+    });
+
+    // A direct message or a group has no moderator: what two or a few say to each other is theirs.
+    test("who may remove: a Chat Administrator, and only in a channel", () => {
+        expect(canRemoveIn("channel", true)).toBe(true);
+        expect(canRemoveIn("channel", false)).toBe(false);
+        expect(canRemoveIn("person", true)).toBe(false);
+        expect(canRemoveIn("group", true)).toBe(false);
+        expect(canRemoveIn(null, true)).toBe(false);
+    });
+
+    test("Report and Remove message chosen become their requests about the message", () => {
+        const requests: unknown[] = [];
+        const target = message(42);
+        const { actions } = messageRowRequests({ message: () => target, request: request => requests.push(request), openThread: () => undefined, pickerAnchor: anchor => anchor });
+
+        actions.choose("report", target);
+        actions.choose("remove", target);
+
+        expect(requests).toEqual([
+            { kind: "report", message: target },
+            { kind: "remove", message: target }
+        ]);
+    });
+});
+
+// A Chat Administrator removes another person's message in a channel behind the same confirm a
+// delete asks: the platform swaps its body for its notice for everyone, live, as any hide does.
+describe("removing another person's message as a moderator", () => {
+    const removedAnswer = ok({ id: 42, visibility: "removed" });
+
+    test("asking opens the confirm for a remove and calls nothing; only the confirm calls chat_remove_message", async () => {
+        const target = message(42);
+        const { actions, timelines, calls, notices } = await setup([target], [removedAnswer]);
+
+        actions.askRemove(channel, target);
+        expect(calls).toEqual([]);
+        expect(actions.state.confirmingDelete).toEqual(expect.objectContaining({ kind: "remove", channelId: channel }));
+
+        expect(await actions.confirmDelete()).toBe(true);
+
+        expect(calls).toEqual([{ name: "chat_remove_message", args: { p_message_id: 42 } }]);
+        expect(held(timelines, 42).visibility).toBe("removed");
+        expect(held(timelines, 42).visibility_notice).toBe("Removed by a moderator.");
+        expect(held(timelines, 42).body).toBeNull();
+        expect(held(timelines, 42).deleted_at).toBeNull();
+        expect(actions.state.confirmingDelete).toBeNull();
+        expect(noticeTexts(notices)).toEqual(["Message removed"]);
+    });
+
+    test("a delete still asks as a delete", async () => {
+        const target = own(42);
+        const { actions } = await setup([target]);
+
+        actions.askDelete(channel, target);
+
+        expect(actions.state.confirmingDelete).toEqual(expect.objectContaining({ kind: "delete" }));
+    });
+
+    test("the message stays as it is until the answer, which the person waits for with the dialog closed", async () => {
+        const target = message(42);
+        const answer = deferred<CallResult>();
+        const { actions, timelines } = await setup([target], [answer]);
+
+        actions.askRemove(channel, target);
+        const removing = actions.confirmDelete();
+        expect(actions.state.confirmingDelete).toBeNull();
+        expect(held(timelines, 42).body).toBe("message 42");
+
+        answer.resolve(removedAnswer);
+        expect(await removing).toBe(true);
+        expect(held(timelines, 42).visibility).toBe("removed");
+    });
+
+    test("a refusal leaves the message and says why, worded as the platform words it", async () => {
+        const target = message(42);
+        const { actions, timelines, notices } = await setup([target], [{
+            ok: false,
+            status: 409,
+            error: { code: "rpc.not_removable", severity: "failed", text: "This message can't be removed." },
+            retryAfterSeconds: null
+        }]);
+
+        actions.askRemove(channel, target);
+        expect(await actions.confirmDelete()).toBe(false);
+
+        expect(held(timelines, 42).visibility).toBe("visible");
+        expect(held(timelines, 42).body).toBe("message 42");
+        expect(noticeTexts(notices)).toEqual(["This message can't be removed."]);
+    });
+
+    test("an answer that lands after the actions stopped lays nothing and says nothing", async () => {
+        const target = message(42);
+        const answer = deferred<CallResult>();
+        const { actions, timelines, notices } = await setup([target], [answer]);
+
+        actions.askRemove(channel, target);
+        const removing = actions.confirmDelete();
+        actions.stop();
+        answer.resolve(removedAnswer);
+
+        expect(await removing).toBe(false);
+        expect(held(timelines, 42).visibility).toBe("visible");
+        expect(notices).not.toHaveBeenCalled();
+    });
+
+    test("switching conversation closes the remove confirm as it does a delete's", async () => {
+        const target = message(42);
+        const { actions, calls } = await setup([target]);
+
+        actions.askRemove(channel, target);
+        actions.switchConversation(otherChannel);
+
+        expect(actions.state.confirmingDelete).toBeNull();
+        expect(calls).toEqual([]);
     });
 });
 

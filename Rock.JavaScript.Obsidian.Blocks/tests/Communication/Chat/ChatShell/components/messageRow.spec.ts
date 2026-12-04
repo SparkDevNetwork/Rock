@@ -1824,7 +1824,7 @@ describe("the phone's action sheet", () => {
         test("for another person's message: Reply in thread, Quote, Copy, Mark unread and Block", async () => {
             await openSheet({ message: message() });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block", "Report"]);
         });
 
         test("Block asks for the sender as the bar's does, and is never offered on a system line or a post from the church", async () => {
@@ -1848,7 +1848,7 @@ describe("the phone's action sheet", () => {
         test("draw the menu's one list, its groups split by the same separators as the bar's More", async () => {
             await openSheet({ message: message({ actions: [approve] }), isChannel: true, isPersonLeader: true });
 
-            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Mark unread", "Pin message", "---", "Approve request", "---", "Block"]);
+            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Mark unread", "Pin message", "---", "Approve request", "---", "Block", "Report"]);
         });
 
         test("offer Pin in a channel to its leader and a Chat Administrator, never to a member", async () => {
@@ -1859,6 +1859,28 @@ describe("the phone's action sheet", () => {
 
             await openSheet({ message: message(), isChannel: true, isChatAdministrator: true });
             expect(itemLabels()).toContain("Pin message");
+        });
+
+        // A moderator acts on a channel's messages; a direct message or a group has none.
+        test("offer Remove message to a Chat Administrator in a channel, never in a direct message or group, nor to a member", async () => {
+            const target = message();
+            const w = await openSheet({ message: target, isChannel: true, isChatAdministrator: true });
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block", "Report", "Remove message"]);
+            expect(sheetItem("Remove message").classList).toContain("is-danger");
+            sheetItem("Remove message").click();
+            await nextTick();
+            expect(w.emitted("messageAction")).toEqual([[{ kind: "remove", message: target }]]);
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: false, isChatAdministrator: true });
+            expect(itemLabels()).not.toContain("Remove message");
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: true });
+            expect(itemLabels()).not.toContain("Remove message");
+            expect(itemLabels()).toContain("Report");
         });
 
         test("offer Unpin on a pinned message, which asks to unpin it", async () => {

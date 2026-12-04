@@ -219,7 +219,7 @@ describe("the actions", () => {
     test("More holds Block, which asks for the confirmation", async () => {
         const w = mountPanel();
 
-        expect(await openMore(w)).toEqual(["block"]);
+        expect(await openMore(w)).toEqual(["block", "report"]);
         document.querySelector<HTMLElement>("[data-key='block']")!.click();
         await settle();
 
@@ -231,11 +231,26 @@ describe("the actions", () => {
 
         expect(w.get("[data-testid='profile-blocked']").text()).toContain("You blocked Anna.");
         expect(actionIds(w)).toEqual(["profile-more"]);
-        expect(await openMore(w)).toEqual(["unblock"]);
+        expect(await openMore(w)).toEqual(["unblock", "report"]);
         document.querySelector<HTMLElement>("[data-key='unblock']")!.click();
         await settle();
 
         expect(w.emitted("unblock")).toHaveLength(1);
+    });
+
+    test("More holds Report under Block, and under Unblock once they are blocked, and asks for it", async () => {
+        const w = mountPanel();
+        expect(await openMore(w)).toEqual(["block", "report"]);
+        document.querySelector<HTMLElement>("[data-key='report']")!.click();
+        await settle();
+        expect(w.emitted("report")?.[0]?.[0]).toMatchObject({ person_alias_guid: "a0000002-0000-4000-8000-000000000000" });
+        w.unmount();
+
+        const blocked = mountPanel(profile({ is_blocked: true, can_message: false }));
+        expect(await openMore(blocked)).toEqual(["unblock", "report"]);
+        document.querySelector<HTMLElement>("[data-key='report']")!.click();
+        await settle();
+        expect(blocked.emitted("report")).toHaveLength(1);
     });
 
     test("on the person's own panel are Chat settings alone", async () => {

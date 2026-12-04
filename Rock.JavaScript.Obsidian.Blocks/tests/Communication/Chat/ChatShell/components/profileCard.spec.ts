@@ -533,7 +533,7 @@ describe("blocking from the card", () => {
         const w = mountCard(profile());
 
         expect(w.find("[data-testid='profile-block']").exists()).toBe(false);
-        expect(await openMore(w)).toEqual(["block"]);
+        expect(await openMore(w)).toEqual(["block", "report"]);
         document.querySelector<HTMLElement>("[data-key='block']")!.click();
         await settle();
 
@@ -546,11 +546,37 @@ describe("blocking from the card", () => {
         expect(w.get("[data-testid='profile-blocked']").text()).toContain("You blocked Anna.");
         expect(actionIds(w)).toEqual(["profile-more"]);
         expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
-        expect(await openMore(w)).toEqual(["unblock"]);
+        expect(await openMore(w)).toEqual(["unblock", "report"]);
         document.querySelector<HTMLElement>("[data-key='unblock']")!.click();
         await settle();
 
         expect(w.emitted("unblock")).toHaveLength(1);
+    });
+
+    // Blocking first and reporting later is the common order, so Report stays once they are blocked.
+    test("More holds Report under Block, and under Unblock once they are blocked, and asks for it", async () => {
+        const w = mountCard(profile());
+        const items = await openMore(w);
+        expect(items.indexOf("report")).toBe(items.indexOf("block") + 1);
+        const report = document.querySelector<HTMLElement>("[data-key='report']")!;
+        expect(report.textContent?.trim()).toBe("Report");
+        report.click();
+        await settle();
+        expect(w.emitted("report")?.[0]?.[0]).toMatchObject({ person_alias_guid: "a0000002-0000-4000-8000-000000000000" });
+        w.unmount();
+
+        const blocked = mountCard(profile({ is_blocked: true, can_message: false }));
+        expect(await openMore(blocked)).toEqual(["unblock", "report"]);
+        document.querySelector<HTMLElement>("[data-key='report']")!.click();
+        await settle();
+        expect(blocked.emitted("report")).toHaveLength(1);
+    });
+
+    test("the person's own card offers no Report", () => {
+        const w = mountCard(profile({ is_self: true }));
+
+        expect(w.find("[data-testid='profile-more']").exists()).toBe(false);
+        expect(document.querySelector("[data-key='report']")).toBeNull();
     });
 
     test("the person's own card offers neither", () => {

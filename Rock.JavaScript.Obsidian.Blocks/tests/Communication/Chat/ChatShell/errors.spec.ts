@@ -509,6 +509,26 @@ describe("the refusals and sentences the wire contract publishes", () => {
         expect(isRefusedForGood({ code: "rpc.rate_limited", severity: "failed" })).toBe(false);
     });
 
+    // What cannot be reported or removed now never can be: it is the reader's own, a system line,
+    // or gone; so neither offers Try again.
+    test("reporting what cannot be reported and removing what cannot be removed are refused for good", () => {
+        expect(finalRefusals.codes).toEqual(expect.arrayContaining(["rpc.not_reportable", "rpc.not_removable"]));
+        expect(isRefusedForGood({ code: "rpc.not_reportable", severity: "failed" })).toBe(true);
+        expect(isRefusedForGood({ code: "rpc.not_removable", severity: "failed" })).toBe(true);
+    });
+
+    // The platform words each; a refusal that came with no sentence still says what happened, in
+    // the client's own words, and is no code this release lacks words for.
+    test.each([
+        ["rpc.not_reportable", "failed", "This can't be reported."],
+        ["rpc.not_removable", "failed", "This message can't be removed."],
+        ["authz.not_moderator", "permission", "Only chat moderators can remove messages."]
+    ] as const)("%s with no sentence of the server's says the client's own", (code, severity, words) => {
+        expect(messageForError({ code, severity })).toBe(words);
+        expect(isUnworded({ code, severity })).toBe(false);
+        expect(messageForError({ code, severity, text: "The server's own words." })).toBe("The server's own words.");
+    });
+
     test("Rock refusing one of the block's own actions with 403 is refused for good, though no platform call answers it", () => {
         expect(isRefusedForGood(classifyActionFailure(403))).toBe(true);
         expect(isRefusedForGood(classifyActionFailure(500))).toBe(false);

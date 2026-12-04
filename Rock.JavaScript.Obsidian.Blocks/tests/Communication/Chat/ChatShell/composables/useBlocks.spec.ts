@@ -526,6 +526,19 @@ describe("block and unblock", () => {
         expect(notices).toEqual(["Blocked Sam Ortiz"]);
     });
 
+    // A report's "Also block" was the person's answer to the question, so it asks no second one.
+    test("a block asked with a report blocks at once by the same path, with no confirmation of its own", async () => {
+        const { blocks, calls, notices } = build([{ ok: true, data: { people: [samPerson], blocked_aliases: [sam] } }]);
+        blocks.setAliases([]);
+
+        expect(await blocks.block(samPerson)).toBe(true);
+
+        expect(blocks.state.confirming).toBeNull();
+        expect(calls).toEqual([{ name: "chat_block_person", args: { p_person_alias_guid: sam } }]);
+        expect(blocks.isBlocked(sam)).toBe(true);
+        expect(notices).toEqual(["Blocked Sam Ortiz"]);
+    });
+
     test("a refused block says the server's sentence and changes nothing", async () => {
         const { blocks, changes, notices } = build([refusal]);
         blocks.setAliases([]);
