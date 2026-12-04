@@ -379,7 +379,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.IsNotNull( scene.Platform.WaitForChannel( scene.TenantId, room, r => r != null ), "the room is on the platform" );
 
                 // A word on the platform's message list, which every route refuses.
-                const body = "Reminder: this shit starts at ten";
+                const string body = "Reminder: this shit starts at ten";
                 var staff = scene.Fixture.AddPerson( "Staff" );
                 var post = ChatDoorHelper.SendWorkflowChannelMessage( room, staff, body, scene.Configuration );
 
