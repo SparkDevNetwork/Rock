@@ -351,12 +351,12 @@ namespace Rock.Model
         {
             if (int.TryParse(programIdKey, out var programId ) )
             {
-                GetActiveClasses( programId );
+                return GetActiveClasses( programId );
             }
 
             var idFromHash = IdHasher.Instance.GetId( programIdKey ).ToIntSafe();
 
-            return idFromHash > 0 ? GetActiveClasses( idFromHash ) : Queryable();
+            return idFromHash > 0 ? GetActiveClasses( idFromHash ) : Queryable().Where( c => false );
         }
 
         /// <summary>

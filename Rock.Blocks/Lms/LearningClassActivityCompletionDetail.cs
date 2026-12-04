@@ -509,6 +509,24 @@ namespace Rock.Blocks.Lms
                 participantId = IdHasher.Instance.GetId( participantIdParam ).ToIntSafe();
             }
 
+            var student = new LearningParticipantService( RockContext ).Get( participantId );
+            var classActivity = new LearningClassActivityService( RockContext ).Get( classActivityId );
+
+            /*
+                12/04/2026 - MSE
+
+                Authorization for a completion comes from the activity's class.
+                The student must belong to that same class, otherwise a person
+                who can grade one class could record a completion for a student
+                in a class they cannot grade.
+
+                Reason: The student must be in the class the person was authorized for.
+            */
+            if ( student == null || classActivity == null || student.LearningClassId != classActivity.LearningClassId )
+            {
+                return null;
+            }
+
             var existingActivity = new LearningClassActivityCompletionService( RockContext )
                 .Queryable()
                 .FirstOrDefault( a => a.LearningClassActivityId == classActivityId && a.StudentId == participantId );
@@ -523,9 +541,6 @@ namespace Rock.Blocks.Lms
             // The completion record doesn't yet exist
             // We'll need to get a default for the class activity and student.
             // (This can happen when a class activity is completed by the facilitator).
-            var student = new LearningParticipantService( RockContext ).Get( participantId );
-            var classActivity = new LearningClassActivityService( RockContext ).Get( classActivityId );
-
             return LearningClassActivityCompletionService.GetNew( classActivity, student );
         }
 
@@ -560,7 +575,11 @@ namespace Rock.Blocks.Lms
             {
                 // Create a new entity.
                 entity = GetNewEntity();
-                entityService.Add( entity );
+
+                if ( entity != null )
+                {
+                    entityService.Add( entity );
+                }
             }
 
             if ( entity == null )

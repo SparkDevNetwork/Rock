@@ -294,8 +294,42 @@ namespace Rock.Blocks.Lms
             box.IfValidProperty( nameof( box.Bag.Category ),
                 () => entity.CategoryId = box.Bag.Category.GetEntityId<Category>( RockContext ) );
 
-            box.IfValidProperty( nameof( box.Bag.CompletionWorkflowType ),
-                () => entity.CompletionWorkflowTypeId = box.Bag.CompletionWorkflowType.GetEntityId<WorkflowType>( RockContext ) );
+            var isCompletionWorkflowTypeValid = true;
+
+            box.IfValidProperty( nameof( box.Bag.CompletionWorkflowType ), () =>
+            {
+                var completionWorkflowTypeId = box.Bag.CompletionWorkflowType.GetEntityId<WorkflowType>( RockContext );
+
+                /*
+                    12/04/2026 - MSE
+
+                    The completion workflow is launched for every student who
+                    completes the course. Only allow a newly chosen workflow type
+                    that is active and that the person can view. Keeping the
+                    stored type or clearing it is still allowed.
+
+                    Reason: Editing a course must not grant use of a workflow type the person cannot view.
+                */
+                if ( completionWorkflowTypeId.HasValue && completionWorkflowTypeId != entity.CompletionWorkflowTypeId )
+                {
+                    var workflowType = WorkflowTypeCache.Get( completionWorkflowTypeId.Value );
+
+                    if ( workflowType == null
+                        || !( workflowType.IsActive ?? true )
+                        || !workflowType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                    {
+                        isCompletionWorkflowTypeValid = false;
+                        return;
+                    }
+                }
+
+                entity.CompletionWorkflowTypeId = completionWorkflowTypeId;
+            } );
+
+            if ( !isCompletionWorkflowTypeValid )
+            {
+                return false;
+            }
 
             box.IfValidProperty( nameof( box.Bag.CourseCode ),
                 () => entity.CourseCode = box.Bag.CourseCode );
