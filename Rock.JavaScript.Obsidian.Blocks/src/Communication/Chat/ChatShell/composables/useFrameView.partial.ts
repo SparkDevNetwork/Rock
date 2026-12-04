@@ -44,7 +44,7 @@ import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.p
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
-import { LandingCheck, Landings, ReplyLanding, useLandings } from "./useLandings.partial";
+import { Landings, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
 import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
@@ -900,9 +900,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * Says a link's reply is too far back once its landing ran out of the pages it fetches
-     * still looking; the thread stays at its newest. A conversation's landing says it itself.
+     * still looking; the thread stays at its newest. A conversation's landing is never too far back.
      */
-    async function sayIfTooFarBack(landing: Promise<LandingCheck>): Promise<void> {
+    async function sayIfTooFarBack(landing: Promise<ReplyCheck>): Promise<void> {
         if (await landing === "more") {
             dependencies.showNotice(tooFarBackNotice);
         }
@@ -1446,8 +1446,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // A link to a reply opens its thread, and a link to a message lands on it in its conversation,
     // once the conversation it names is the first to open; a page load that fell back to another
-    // conversation, or a person who chose one first, drops it. Past the pages a landing fetches
-    // the link says the message is too far back, as the mentions inbox's jump says it. Made before
+    // conversation, or a person who chose one first, drops it. Past the pages a reply's landing
+    // fetches the link says the reply is too far back. Made before
     // the watch below, which would otherwise close the thread this opens.
     watch(activeChannelId, channelId => {
         const reply = linkedReply;
@@ -1462,7 +1462,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             void sayIfTooFarBack(landOnReply(reply));
         }
         else if (message?.channelId === channelId) {
-            // The landing says itself when the message is too far back.
+            // The landing says itself when the message is not there.
             void landInConversation(channelId, message.messageId);
         }
     });

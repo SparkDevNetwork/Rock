@@ -27,7 +27,7 @@ import { ChatShell } from "../shell.partial";
 import { searchStatus, shownMembers, successorChoices } from "./useMembers.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
-import type { LandingCheck, ReplyLanding } from "./useLandings.partial";
+import type { LandingCheck, ReplyCheck, ReplyLanding } from "./useLandings.partial";
 
 // #region Types
 
@@ -99,7 +99,7 @@ export type SearchColumn = {
     origin: () => ThreadOrigin;
 
     /** Opens a thread at a reply, keeping the list it was opened from. */
-    landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<LandingCheck>;
+    landOnReply: (landing: ReplyLanding, origin: ThreadOrigin) => Promise<ReplyCheck>;
 
     /** Opens a conversation and lands on a message in it, saying when it is too far back. */
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;

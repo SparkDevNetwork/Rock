@@ -15,11 +15,12 @@
 // </copyright>
 //
 // The frame's landings on one message that may not be drawn yet: a reply a push's tap or a link
-// names, opened in its thread, the original a quote jumps to, and a mention the inbox opens in its
-// conversation. All of them fetch at most a few older pages through one loop, and each look checks
-// that the view it started in is still there and that no landing has been asked for since, so only
-// the newest lands. A landing in a conversation that runs out of pages still looking says the
-// message is too far back, itself, so every list that lands there says it the same way and once.
+// names, opened in its thread, the original a quote jumps to, and a message a search, the inbox, a
+// pin or a link opens in its conversation. A message the conversation does not hold, however far
+// back, is opened in a window around it; one the conversation does not have says so, itself, so
+// every list that lands there says it the same way and once. A reply fetches at most a few older
+// pages of its thread. Each look checks that the view it started in is still there and that no
+// landing has been asked for since, so only the newest lands.
 //
 // Kept apart from the frame, which opens and closes the drawer they land in, since a landing has a
 // lifetime of its own: it outlives the move that asked for it, across the pages it waits on.
@@ -35,8 +36,11 @@ import { ThreadPlace } from "./useThreads.partial";
 /** A thread to open in a conversation, at a reply when it names one: from a push's tap, a link, or a message's own thread. */
 export type ReplyLanding = ThreadPlace & { channelId: string };
 
-/** Where a landing stands after a look: its message is held, an older page may hold it, or it is over. */
-export type LandingCheck = "held" | "more" | "stop";
+/** How a landing in a conversation ended: its message is held, the conversation has no such message, or it was overtaken or failed. */
+export type LandingCheck = "held" | "missing" | "stop";
+
+/** Where a landing on a reply stands after a look: its reply is held, an older page may hold it, or it is over. */
+export type ReplyCheck = "held" | "more" | "stop";
 
 /** What the landings read of the frame, which opens and closes the drawer they land in. */
 export type LandingDependencies = {
@@ -74,25 +78,38 @@ export type Landings = {
      * Opens a thread at a reply. Answers "more" when the pages a landing fetches ran out still
      * looking, so a link can say the reply is too far back; "held" once it landed; "stop" otherwise.
      */
-    landOnReply: (landing: ReplyLanding, origin?: ThreadOrigin) => Promise<LandingCheck>;
+    landOnReply: (landing: ReplyLanding, origin?: ThreadOrigin) => Promise<ReplyCheck>;
 
     onJump: (messageId: number, isFromThread: boolean) => Promise<void>;
 
     /**
-     * Opens a conversation, as a sidebar row does, and lands on a message in it. Answers "more"
-     * when the pages a landing fetches ran out still looking, having said the message is too far
-     * back; "held" once it landed; "stop" when it did not and is not still looking.
+     * Opens a conversation, as a sidebar row does, and lands on a message in it, however far back.
+     * Answers "held" once it landed; "missing", having said so, when the conversation has no such
+     * message; "stop" when it was overtaken or a fetch failed.
      */
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
+
+    /**
+     * Leaves the conversation's window for its newest messages: Jump to latest and a send. The
+     * landing goes with it, so the feed drawn for the live timeline never waits for a message it
+     * will not hold.
+     */
+    leaveWindow: (channelId: string) => void;
 };
 
 // #endregion Types
 
-/** A landing fetches at most this many older pages before it stays at the newest. */
+/** A landing on a reply fetches at most this many older pages of its thread before it stays at the newest. */
 const maxLandingOlderPages = 2;
 
-/** What a landing in a conversation says when its message is further back than the pages it fetches. */
+/** What a landing on a reply says when it is further back than the pages it fetches. */
 export const tooFarBackNotice: ToastNotice = { code: "mention-too-far-back", text: "That message is too far back to jump to.", icon: "alert" };
+
+/**
+ * What a landing in a conversation says when the conversation has no such message: one deleted for
+ * good, another room's, or a link typed wrong, alike, so a link never says which.
+ */
+export const messageMissingNotice: ToastNotice = { code: "message-missing", text: "That message isn't available.", icon: "alert" };
 
 /**
  * Creates the frame's landings.
@@ -138,8 +155,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     /**
      * A quote asked to jump to the message it quotes. In a thread, a reply the drawer holds is
      * landed on there; anything else is in the conversation, which a phone brings back to the
-     * front. The original is usually recent, so the timeline nearly always holds it; when not, a
-     * few older pages are fetched, as for a reply a push opened, and past them the jump does nothing.
+     * front, opened in a window around it when the timeline does not hold it.
      */
     async function onJump(messageId: number, isFromThread: boolean): Promise<void> {
         const thisLanding = beginLanding(activeChannelId.value);
@@ -173,7 +189,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
      * closed or replaced meanwhile asks for nothing more and flashes nothing. A reply opened from
      * a list keeps the list to go back to.
      */
-    async function landOnReply(landing: ReplyLanding, origin: ThreadOrigin = null): Promise<LandingCheck> {
+    async function landOnReply(landing: ReplyLanding, origin: ThreadOrigin = null): Promise<ReplyCheck> {
         const thisLanding = beginLanding(landing.channelId);
         // Let go first, and let the drawer see it before landing, so a landing on the reply it
         // last landed on lands again, in the thread already open as in one newly opened.
@@ -201,9 +217,8 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     }
 
     /**
-     * Looks for a message in the conversation on screen, fetching a few older pages while it may
-     * be further back, and lands on it once held. Stops when the person has left the conversation
-     * or asked for another landing meanwhile.
+     * Lands on a message in the conversation on screen, as findInFeed does, and says so when the
+     * conversation has no such message.
      *
      * @param thisLanding The landing's number, which must still be the newest at every look.
      */
@@ -212,35 +227,44 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         // landed on lands again.
         await nextTick();
 
-        return findInFeed(channelId, messageId, thisLanding);
+        const check = await findInFeed(channelId, messageId, thisLanding);
+        if (check === "missing") {
+            showNotice(messageMissingNotice);
+        }
+
+        return check;
     }
 
     /**
-     * The looks of a landing in the conversation on screen, naming the message once it is held.
+     * Names the message for the feed once the rows it draws hold it: the window open, the live
+     * timeline, with any window let go since the feed draws one or the other, or else a window
+     * opened around it, one round trip however far back. A message the conversation does not
+     * show, one deleted for good or a reply kept to its thread, is "missing". Stops when the person
+     * has left the conversation or asked for another landing meanwhile.
      *
      * @param thisLanding The landing's number, which must still be the newest at every look.
      */
-    function findInFeed(channelId: string, messageId: number, thisLanding: number): Promise<LandingCheck> {
-        let oldestSeen: number | undefined;
-        return loadUntilHeld(() => {
-            const timeline = shell.value.timelines.state(channelId);
-            const oldest = timeline.messages[0]?.id;
-            if (thisLanding !== landingCount || activeChannelId.value !== channelId || oldest === undefined) {
-                return "stop";
-            }
+    async function findInFeed(channelId: string, messageId: number, thisLanding: number): Promise<LandingCheck> {
+        const timelines = shell.value.timelines;
+        const isCurrent = (): boolean => thisLanding === landingCount && activeChannelId.value === channelId;
+        if (!isCurrent() || !timelines.state(channelId).isLoaded) {
+            return "stop";
+        }
 
-            if (timeline.messages.some(message => message.id === messageId)) {
-                landingMessageId.value = messageId;
-                return "held";
+        const isInWindow = !!timelines.windowOf(channelId)?.messages.some(message => message.id === messageId);
+        if (!isInWindow && timelines.state(channelId).messages.some(message => message.id === messageId)) {
+            // a window drawn, or one still opening for an earlier landing, gives way to the live timeline
+            timelines.closeWindow(channelId);
+        }
+        else if (!isInWindow) {
+            const check = await timelines.openWindow(channelId, messageId);
+            if (check !== "held" || !isCurrent()) {
+                return isCurrent() ? check : "stop";
             }
+        }
 
-            // An older page that failed or was dropped moved nothing, and one past the message
-            // without it means the conversation does not show it, as a reply kept to its thread
-            // or a message since deleted: neither is too far back.
-            const isStuck = oldest === oldestSeen || oldest < messageId;
-            oldestSeen = oldest;
-            return isStuck || !timeline.hasMore ? "stop" : "more";
-        }, () => shell.value.loadOlder().catch(() => undefined)); // the shell has said why; the look above stops on it
+        landingMessageId.value = messageId;
+        return "held";
     }
 
     /**
@@ -267,15 +291,23 @@ export function useLandings(dependencies: LandingDependencies): Landings {
             landingMessageId.value = null;
         }
 
-        // Past the pages a landing fetches the conversation stays at the newest, and says so.
-        if (check === "more" && thisLanding === landingCount) {
-            showNotice(tooFarBackNotice);
+        // A message that is not there leaves the conversation at the newest, and says so.
+        if (check === "missing" && thisLanding === landingCount) {
+            showNotice(messageMissingNotice);
         }
 
         return check;
     }
 
-    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation };
+    function leaveWindow(channelId: string): void {
+        // ends a landing still looking too, so it never names its message after the window went
+        landingCount++;
+        landingMessageId.value = null;
+        landingChannelId = null;
+        shell.value.timelines.closeWindow(channelId);
+    }
+
+    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, leaveWindow };
 }
 
 /**
@@ -288,7 +320,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
  *
  * @returns The last look's answer: "more" when the pages ran out still looking.
  */
-async function loadUntilHeld(check: () => LandingCheck, loadOlder: () => Promise<void>): Promise<LandingCheck> {
+async function loadUntilHeld(check: () => ReplyCheck, loadOlder: () => Promise<void>): Promise<ReplyCheck> {
     let last = check();
     for (let olderPages = 0; last === "more" && olderPages < maxLandingOlderPages; olderPages++) {
         await loadOlder();

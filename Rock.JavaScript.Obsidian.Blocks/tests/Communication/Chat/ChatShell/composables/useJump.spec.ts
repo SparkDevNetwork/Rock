@@ -234,10 +234,10 @@ describe("a quote's jump", () => {
     test("lands on an original past what is held, in a window around it", async () => {
         const h = await setup();
 
-        await h.jump.onJump(85, false);
+        await h.jump.onJump(50, false);
 
-        expect(h.landed).toEqual([85]);
-        expect(h.timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(85);
+        expect(h.landed).toEqual([50]);
+        expect(h.timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(50);
     });
 
     test("overtaken by a second jump while it fetches, never lands once the second has", async () => {
@@ -317,6 +317,18 @@ describe("a landing in a conversation from elsewhere", () => {
         expect(h.jump.landingMessageId.value).toBeNull();
         expect(h.timelines.windowOf(channel)).toBeNull();
         expect(h.timelines.windowCount(channel)).toBe(2);
+    });
+
+    // The feed draws the window or the live timeline, never both, so a landing on a message the
+    // live timeline holds lets the window go.
+    test("on a recent message while a window shows, lets the window go and lands at the newest end", async () => {
+        const h = await setup();
+        await h.jump.landInConversation(channel, 5);
+
+        await h.jump.onJump(95, false);
+
+        expect(h.timelines.windowOf(channel)).toBeNull();
+        expect(h.landed).toEqual([5, 95]);
     });
 
     test("from a search result or a pin far back, opens the window and lands", async () => {
