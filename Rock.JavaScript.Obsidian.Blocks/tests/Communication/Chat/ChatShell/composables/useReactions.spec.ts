@@ -172,7 +172,7 @@ function memoryStorage(initial: Record<string, string> = {}): FakeStorage {
  * The reactions over real timelines holding the given messages in the open channel, a call path
  * answering each call with the next answer, a deferred one when the test resolves it by hand.
  */
-async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { threads?: unknown, storage?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null } = {}): Promise<{
+async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { threads?: unknown, storage?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null, fetchPage?: (options: { beforeId?: number, afterId?: number }) => TimelineMessage[] } = {}): Promise<{
     reactions: ReturnType<typeof createReactions>,
     timelines: ReturnType<typeof createTimelines>,
     calls: Call[],
@@ -182,7 +182,7 @@ async function setup(messages: TimelineMessage[], answers: Array<CallResult | De
         motion: createMessageMotion(),
         mask: platformMask,
         limits: () => ({ history_page_size: 50 }),
-        fetchPage: async () => ({ messages, read_cursor: null, unread_count: 0, has_more: false })
+        fetchPage: async (_c, page) => ({ messages: options.fetchPage?.(page) ?? messages, read_cursor: null, unread_count: 0, has_more: page.afterId !== undefined })
     });
     await timelines.loadNewest(channel);
 
@@ -1283,4 +1283,36 @@ describe("a block, as what a reaction writes is masked", () => {
     function threadChipsOf(held: TimelineMessage | null | undefined): Array<{ code: string, count: number, mine: boolean }> {
         return ((held as unknown as { reactions?: ReactionRow[] } | null)?.reactions ?? []).map(r => ({ code: r.code, count: r.count, mine: r.mine }));
     }
+});
+
+// A message far back is drawn from a window beside the live timeline, and its chips move there.
+describe("reactions on a message in a window far back", () => {
+    async function windowed(): Promise<Awaited<ReturnType<typeof setup>>> {
+        const held = await setup([message(42, [rx("heart", 1)])], [], {
+            fetchPage: page => page.beforeId !== undefined ? [message(7, [rx("heart", 4)]), message(6)] : page.afterId !== undefined ? [message(8)] : [message(42, [rx("heart", 1)])]
+        });
+        expect(await held.timelines.openWindow(channel, 7)).toBe("held");
+        return held;
+    }
+
+    function windowChips(timelines: ReturnType<typeof createTimelines>): Array<{ code: string, count: number, mine: boolean }> {
+        const held = timelines.windowOf(channel)?.messages.find(m => m.id === 7) as unknown as { reactions?: ReactionRow[] };
+        return (held.reactions ?? []).map(r => ({ code: r.code, count: r.count, mine: r.mine }));
+    }
+
+    test("a live reaction moves the window's chip", async () => {
+        const { reactions, timelines } = await windowed();
+
+        reactions.applyEvent(channel, "reaction.added", added("heart", anna, 5, 7), true);
+
+        expect(windowChips(timelines)).toEqual([{ code: "heart", count: 5, mine: false }]);
+    });
+
+    test("the reader's own press is drawn on the window's chip at once", async () => {
+        const { reactions, timelines } = await windowed();
+
+        void reactions.toggleCode(channel, 7, "heart");
+
+        expect(windowChips(timelines)).toEqual([{ code: "heart", count: 5, mine: true }]);
+    });
 });
