@@ -494,6 +494,21 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
             return GetInitialEntity<Person, PersonService>( RockContext, PageParameterKey.BusinessId );
         }
 
+        /// <inheritdoc/>
+        protected override Rock.Security.SecurityGrant GetSecurityGrant( Person entity )
+        {
+            var securityGrant = base.GetSecurityGrant( entity );
+
+            // The badge list shows badges for the business, which is a Person
+            // record other than the signed-in person, so it needs VIEW on it.
+            if ( entity != null && entity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                securityGrant.AddRule( new Rock.Security.SecurityGrantRules.EntitySecurityGrantRule( entity.TypeId, entity.Id ) );
+            }
+
+            return securityGrant;
+        }
+
         /// <summary>
         /// Gets the box navigation URLs required for the page to operate.
         /// </summary>
