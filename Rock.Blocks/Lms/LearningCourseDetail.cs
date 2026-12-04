@@ -661,14 +661,12 @@ namespace Rock.Blocks.Lms
             }
 
             // Make sure the required requiredCourse exists.
+            // Only an active course, other than this one, that the person may view
+            // can be required. This matches the courses GetActiveCourses offers.
             var requiredCourse = courseService.Queryable()
-                .Where( c => c.Guid == requiredCourseGuid )
-                .Select( c => new
-                {
-                    c.Id,
-                    c.CourseCode,
-                    c.Name
-                } ).FirstOrDefault();
+                .Where( c => c.Guid == requiredCourseGuid && c.IsActive && c.Id != courseId )
+                .ToList()
+                .FirstOrDefault( c => c.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) );
 
             if ( requiredCourse == null )
             {
@@ -751,6 +749,29 @@ namespace Rock.Blocks.Lms
 
             var requirementsRemoved = entity.LearningCourseRequirements.Where( prev => !selectedRequirements.Any( cur => prev.Id == cur.Id ) );
             var newRequirements = selectedRequirements.Where( cur => !entity.LearningCourseRequirements.Any( ex => ex.Id == cur.Id ) ).ToList();
+
+            /*
+                12/04/2026 - MSE
+
+                The required course keys are posted by the client. Only add a new
+                requirement on an active course, other than this one, that the person
+                may view: the same courses GetActiveCourses offers. Existing
+                requirements are kept as they are.
+
+                Reason: A person must not link a course they cannot see.
+            */
+            if ( newRequirements.Any() )
+            {
+                var requestedCourseIds = newRequirements.Select( r => r.RequiredLearningCourseId ).Distinct().ToList();
+                var allowedCourseIds = new LearningCourseService( rockContext ).Queryable()
+                    .Where( c => requestedCourseIds.Contains( c.Id ) && c.IsActive && c.Id != entity.Id )
+                    .ToList()
+                    .Where( c => c.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                    .Select( c => c.Id )
+                    .ToList();
+
+                newRequirements = newRequirements.Where( r => allowedCourseIds.Contains( r.RequiredLearningCourseId ) ).ToList();
+            }
 
             var entityService = new LearningCourseRequirementService( rockContext );
 

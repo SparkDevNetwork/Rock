@@ -374,7 +374,30 @@ namespace Rock.Blocks.Lms
 
                     if ( box.Bag.Location?.NamedLocation != null )
                     {
-                        locationId = box.Bag.Location.NamedLocation.GetEntityId<Location>( RockContext ).ToIntSafe();
+                        /*
+                            12/04/2026 - MSE
+
+                            Only a named location may be attached from the named location
+                            value. The value is a Guid the client posts, so without this check
+                            any address in the database could be attached by its Guid. A blank
+                            value still clears the location, as before.
+
+                            Reason: Keep unnamed addresses out of the named location path.
+                        */
+                        var namedLocationGuid = box.Bag.Location.NamedLocation.Value.AsGuidOrNull();
+
+                        if ( namedLocationGuid.HasValue )
+                        {
+                            var namedLocation = new LocationService( RockContext ).Get( namedLocationGuid.Value );
+
+                            if ( namedLocation == null || !namedLocation.IsNamedLocation )
+                            {
+                                // Keep the current location.
+                                return;
+                            }
+
+                            locationId = namedLocation.Id;
+                        }
                     }
                     else if ( box.Bag.Location?.Address != null )
                     {
@@ -998,10 +1021,22 @@ namespace Rock.Blocks.Lms
                 return ActionBadRequest( $"Not authorized to view {LearningClass.FriendlyTypeName}." );
             }
 
+            /*
+                12/04/2026 - MSE
+
+                Honor security set on each row, but only the rules on the row itself.
+                The class check above already passed, and it includes the facilitator
+                access that LearningClass.IsAuthorized adds. The row's own IsAuthorized
+                walks the parent rules without that override, so it would hide every
+                row from a facilitator who is denied at the course or program.
+
+                Reason: Hide rows an admin denied without hiding them from facilitators.
+            */
             var announcements = new LearningClassAnnouncementService( RockContext )
                 .Queryable()
                 .Where( a => a.LearningClassId == entity.Id )
                 .ToList()
+                .Where( a => Authorization.AuthorizedForEntity( a, Authorization.VIEW, GetCurrentPerson(), false ) ?? true )
                 .OrderBy( a => a.Title );
 
             // Return all announcements for the course's default class.
@@ -1038,6 +1073,8 @@ namespace Rock.Blocks.Lms
                 .Queryable()
                 .Where( c => c.LearningClassId == entity.Id )
                 .ToList()
+                // Rules on the row itself only; see the note in GetAnnouncements.
+                .Where( c => Authorization.AuthorizedForEntity( c, Authorization.VIEW, GetCurrentPerson(), false ) ?? true )
                 .OrderBy( c => c.Title );
 
             // Return all announcements for the course's default class.
