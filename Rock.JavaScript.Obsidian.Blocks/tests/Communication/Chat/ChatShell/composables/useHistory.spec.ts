@@ -2132,6 +2132,47 @@ describe("a block, as what is held is masked where it is written", () => {
         return { ...row, channel_id: channel };
     }
 
+    // A window far back is drawn in place of the live timeline, so the rows an unblock gives back
+    // are given back there too, read again over the window's own range.
+    test("an unblock gives back the rows of a window far back, reading its own range again", async () => {
+        const room = platformRoom(id => id === 10 || id === 30 ? dee : ada);
+        room.count = 60;
+        room.newest = 3;
+        const { timelines, blocks } = masked(room.fetchPage);
+        blocks.setAliases([dee]);
+        await openAsShell(timelines, channel);
+        expect(await timelines.openWindow(channel, 10)).toBe("held");
+        const window = timelines.windowOf(channel);
+        expect(window?.messages.filter(m => m.blocked).map(m => m.id)).toEqual([10, 30]);
+        room.reads.length = 0;
+
+        room.unblock(blocks, dee);
+        timelines.release([dee]);
+        await flush();
+
+        expect(window?.messages.filter(m => m.blocked).map(m => m.id)).toEqual([]);
+        expect(window?.messages.find(m => m.id === 30)?.body).not.toBeNull();
+        expect(room.reads).toContainEqual({ limit: 100, afterId: 0 });
+        expect(room.reads.every(read => read.afterId !== undefined && read.afterId < 35)).toBe(true);
+    });
+
+    test("an unblock reads nothing again for a window holding none of the people let go", async () => {
+        const room = platformRoom(id => id === 50 ? dee : ada);
+        room.count = 60;
+        room.newest = 3;
+        const { timelines, blocks } = masked(room.fetchPage);
+        blocks.setAliases([dee]);
+        await openAsShell(timelines, channel);
+        expect(await timelines.openWindow(channel, 10)).toBe("held");
+        room.reads.length = 0;
+
+        room.unblock(blocks, dee);
+        timelines.release([dee]);
+        await flush();
+
+        expect(room.reads).toEqual([]);
+    });
+
     test("a second unblock while the first one's catch-up is on its way gives back the rows of the second person that pass read while they were still blocked", async () => {
         const room = platformRoom(id => id === 4 ? dee : id === 6 ? sam : ada);
         room.blocked.add(sam);
@@ -3536,5 +3577,35 @@ describe("a window at a message far back", () => {
         expect(ids(window?.messages ?? [])).toEqual(before);
         expect(window?.messages.find(m => m.id === far - 10)?.body).toBe("edited offline");
         expect(fetches).toContainEqual({ limit: 100, afterId: before[0] - 1 });
+    });
+
+    // A reconnect that meets the newest page on its way leaves the live catch-up to that page,
+    // but the window's own range is read by nothing else, so it is read again then too.
+    test("a reconnect while the newest page is being read again still reads the window's own range", async () => {
+        const fetches: Fetch[] = [];
+        let edited = false;
+        let release: (() => void) | null = null;
+        const timelines = opened(async options => {
+            if (options.afterId === undefined && options.beforeId === undefined && edited && !release) {
+                await new Promise<void>(resolve => release = resolve);
+            }
+            const answer = room()(options);
+            return edited ? { ...answer, messages: answer.messages.map(m => m.id === far - 10 ? { ...m, body: "edited offline", edited_at: "2026-09-23T11:00:00Z" } : m) } : answer;
+        }, fetches);
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        await timelines.openWindow(channel, far);
+        const before = ids(timelines.windowOf(channel)?.messages ?? []);
+        edited = true;
+        const reloading = timelines.loadNewest(channel);
+        fetches.length = 0;
+
+        await timelines.onJoined(channel, true);
+        await flushPromisesOf();
+
+        expect(fetches).toContainEqual({ limit: 100, afterId: before[0] - 1 });
+        expect(timelines.windowOf(channel)?.messages.find(m => m.id === far - 10)?.body).toBe("edited offline");
+        (release as (() => void) | null)?.();
+        await reloading;
     });
 });
