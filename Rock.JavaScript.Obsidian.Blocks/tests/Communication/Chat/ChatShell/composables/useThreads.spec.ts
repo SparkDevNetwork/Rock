@@ -2152,3 +2152,76 @@ describe("the open thread's typing", () => {
         expect(told).toEqual(["held 1 2", "held 1 3", "held 1 4"]);
     });
 });
+
+// A root far back is drawn from the window a landing opened, not from the live timeline, so every
+// mark the threads put on a root reaches the window's copy as it reaches the live one.
+describe("a root held in a window far back", () => {
+    /** Threads over timelines holding the newest at 90 and a window around root 40. */
+    async function inWindow(rootExtra: Record<string, unknown>): Promise<{ threads: ReturnType<typeof createThreads>, windowRoot: () => TimelineMessage | undefined, answers: Record<string, CallResult[]> }> {
+        const answers: Record<string, CallResult[]> = {};
+        const page = (messages: TimelineMessage[], hasMore: boolean): HistoryPage => ({ messages, read_cursor: null, unread_count: 0, has_more: hasMore });
+        const timelines = createTimelines({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits: () => ({ history_page_size: 50 }),
+            fetchPage: async (_channelId, options) => options.beforeId !== undefined ? page([root(40, rootExtra)], true)
+                : options.afterId !== undefined ? page([message(41)], true)
+                    : page([message(90)], true)
+        });
+        await timelines.loadNewest(channel);
+        expect(await timelines.openWindow(channel, 40)).toBe("held");
+
+        const threads = createThreads({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits: threadLimits,
+            call: name => Promise.resolve(answers[name]?.shift() ?? { ok: true, data: {} } as CallResult),
+            timelines,
+            personAliasGuid: me,
+            catchUp: () => ({ page: 19, max: 40 }),
+            isBlocked: () => false
+        });
+
+        return { threads, windowRoot: () => timelines.windowOf(channel)?.messages.find(m => m.id === 40), answers };
+    }
+
+    test("opening its thread clears its unread mark", async () => {
+        const { threads, windowRoot } = await inWindow({ thread_following: true, thread_unread: true });
+
+        await threads.openThread(channel, 40);
+
+        expect(windowRoot()?.thread_unread).toBe(false);
+    });
+
+    test("an unfollow draws it not followed, and a follow followed again", async () => {
+        const { threads, windowRoot } = await inWindow({ thread_following: true, thread_unread: false });
+        await threads.openThread(channel, 40);
+
+        await threads.follow(40, false);
+        expect(windowRoot()?.thread_following).toBe(false);
+
+        await threads.follow(40, true);
+        expect(windowRoot()?.thread_following).toBe(true);
+    });
+
+    test("someone else's reply marks the followed root unread", async () => {
+        const { threads, windowRoot } = await inWindow({ thread_following: true, thread_unread: false });
+
+        threads.applyEvent(channel, "thread.updated", threadUpdated(40, [benReplier, annaReplier], 3));
+
+        expect(windowRoot()?.thread_unread).toBe(true);
+    });
+
+    test("leaving its thread takes the bold the platform answers", async () => {
+        const { threads, windowRoot, answers } = await inWindow({ thread_following: true, thread_unread: false });
+        answers.chat_get_thread_history = [threadAnswer(root(40), [reply(43, 40), reply(42, 40), reply(41, 40)], { read_cursor: 41 })];
+        await threads.openThread(channel, 40);
+        threads.seen(42);
+        answers.chat_mark_thread_read = [{ ok: true, data: { read_cursor: 42, last_reply_id: 43, thread_unread: true } }];
+
+        await threads.closeThread();
+        await settle();
+
+        expect(windowRoot()?.thread_unread).toBe(true);
+    });
+});

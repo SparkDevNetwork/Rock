@@ -1302,6 +1302,29 @@ describe("the block's boxes", () => {
         expect(picker.held.value?.layer).toBe("picker");
     });
 
+    // A message far back is drawn from the window a landing opened, which the live timeline does
+    // not hold, so the picker reads the person's own reactions from the conversation's copies.
+    test("draws as the person's own the reactions of a message held only in a window far back", () => {
+        const windowCopy = { id: 7, body: "Hello", reactions: [{ code: "heart", count: 2, mine: true }, { code: "joy", count: 1, mine: false }] } as TimelineMessage;
+        const shell = shallowRef({
+            reactions: { favorites: [], state: reactive({ catalog: null, recents: [] }), loadCatalog: jest.fn(async () => null), reactorNames: jest.fn(), recordRecent: jest.fn(), toggleCode: jest.fn() },
+            timelines: { state: () => ({ messages: [] }), copies: (channelId: string, id: number) => channelId === team && id === 7 ? [windowCopy] : [] },
+            threads: { state: { thread: null } }
+        } as unknown as ChatShell);
+        let bars: ActionBars | null = null;
+        wrapper = mount(defineComponent({
+            setup() {
+                bars = provideActionBars(shell, "Cedar Hill", () => undefined);
+                return () => null;
+            }
+        }));
+        const picker = bars as unknown as ActionBars;
+
+        picker.openReactionPicker("conversation", team, stored(7), document.createElement("button"));
+
+        expect(picker.pickerMine.value).toEqual(["heart"]);
+    });
+
     test("keeps the quick reactions the control that asked already shows, for its tray to leave out", () => {
         const picker = setUp();
         const add = document.createElement("button");
