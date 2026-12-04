@@ -503,6 +503,26 @@ describe("telling the person's other tabs", () => {
 
         expect(told).toEqual([`${other}:21`]);
     });
+
+    // Its save goes only as the person leaves, so a sidebar read meanwhile answers from a position
+    // behind it; the sidebar asks this for what was read here, to put back over that answer.
+    test("says how far the open visit was read, as told, from the stored position until it is left", async () => {
+        const { tracker: t } = telling();
+        t.show(channel);
+        t.seen(12);
+        expect(t.readHere()).toBeNull();
+
+        t.open(channel, 10);
+        await turnEnds();
+        expect(t.readHere()).toEqual({ key: channel, messageId: 12 });
+
+        t.seen(13);
+        await turnEnds();
+        expect(t.readHere()).toEqual({ key: channel, messageId: 13 });
+
+        void t.leave();
+        expect(t.readHere()).toBeNull();
+    });
 });
 
 describe("createTabReads", () => {

@@ -908,6 +908,25 @@ describe("createChatShell", () => {
             expect(h.shell.appBadge()).toBe(0);
         });
 
+        // A sidebar read again, as after a reconnect, answers from the position the platform holds,
+        // which a read here passes until the person leaves; what was seen stays read.
+        test("a sidebar read again after the arrival was seen keeps it read, so the row stays plain on leaving", async () => {
+            const h = await openAtNewest();
+            h.shell.seen(11);
+            await settle();
+
+            // the platform has not been told: its answer still holds 11 unread, with the mention
+            h.bootstrap.value = { channels: [{ ...sidebarRow(channelA), last_message_id: 11, is_unread: true, mention_count: 1 }, sidebarRow(channelB)] };
+            personal(h, "channel.updated", { channel_id: channelB });
+            await settle();
+            expect(h.counts.bootstraps).toBeGreaterThan(1);
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false, mention_count: 0 }));
+
+            void h.shell.selectChannel(channelB);
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
+        });
+
         test("an arrival never on screen, the person scrolled up, leaves the row bold with its mention", async () => {
             const h = await openAtNewest();
 
