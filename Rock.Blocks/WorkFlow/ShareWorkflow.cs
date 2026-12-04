@@ -24,6 +24,7 @@ using Newtonsoft.Json;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility.EntityCoding;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Workflow.ShareWorkflow;
@@ -76,6 +77,22 @@ namespace Rock.Blocks.Workflow
             "WorkflowActionFormAttribute"
         };
 
+        /// <summary>
+        /// Entity types an import may create. These are the records that make up a
+        /// workflow type in an export; any other record in the file must already exist.
+        /// </summary>
+        private static readonly HashSet<string> CreatableImportTypes = new HashSet<string>
+        {
+            "Rock.Model.WorkflowType",
+            "Rock.Model.WorkflowActivityType",
+            "Rock.Model.WorkflowActionType",
+            "Rock.Model.WorkflowActionForm",
+            "Rock.Model.WorkflowActionFormAttribute",
+            "Rock.Model.Attribute",
+            "Rock.Model.AttributeQualifier",
+            "Rock.Model.AttributeValue"
+        };
+
         #endregion Constants
 
         #region Methods
@@ -94,7 +111,7 @@ namespace Rock.Blocks.Workflow
             {
                 var workflowType = WorkflowTypeCache.Get( workflowTypeKey, !PageCache.Layout.Site.DisablePredictableIds );
 
-                if ( workflowType != null )
+                if ( workflowType != null && workflowType.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
                     box.Bag.InitialWorkflowType = new ListItemBag
                     {
@@ -120,6 +137,60 @@ namespace Rock.Blocks.Workflow
             }
 
             return new WorkflowTypeService( RockContext ).Get( workflowTypeValue, !PageCache.Layout.Site.DisablePredictableIds );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may preview or export the workflow type.
+        /// </summary>
+        /// <param name="workflowType">The workflow type.</param>
+        /// <returns><c>true</c> if the current person may edit the workflow type; otherwise <c>false</c>.</returns>
+        private bool CanExportWorkflowType( WorkflowType workflowType )
+        {
+            // The export holds every action's settings, so it needs the same access as editing the type.
+            return workflowType.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Determines whether an import file only creates the records that make up a workflow type.
+        /// </summary>
+        /// <param name="container">The decoded import file.</param>
+        /// <returns><c>true</c> if every record outside <see cref="CreatableImportTypes"/> already exists and keeps its identifier; otherwise <c>false</c>.</returns>
+        private bool IsImportLimitedToWorkflowRecords( ExportedEntitiesContainer container )
+        {
+            /*
+                12/03/26 - JMH
+
+                The decoder creates any record type named in the file and restores every
+                property from it, so the file could otherwise add records unrelated to a
+                workflow, such as security rules or group members. A workflow export
+                also includes records the workflow points to, like defined values or
+                system communications. Those are only reused by the decoder when they
+                already exist, so they are allowed when present and the file is
+                rejected when one would be created.
+
+                Reason: Limit an import to the records of a workflow type.
+            */
+            foreach ( var encodedEntity in container.Entities )
+            {
+                if ( CreatableImportTypes.Contains( encodedEntity.EntityType ) )
+                {
+                    continue;
+                }
+
+                if ( encodedEntity.GenerateNewGuid )
+                {
+                    return false;
+                }
+
+                var entityTypeId = EntityTypeCache.Get( encodedEntity.EntityType, false, RockContext )?.Id;
+
+                if ( !entityTypeId.HasValue || Reflection.GetIEntityForEntityType( entityTypeId.Value, encodedEntity.Guid, RockContext ) == null )
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -159,6 +230,11 @@ namespace Rock.Blocks.Workflow
             if ( workflowType == null )
             {
                 return ActionBadRequest( "Select a workflow type to preview." );
+            }
+
+            if ( !CanExportWorkflowType( workflowType ) )
+            {
+                return ActionForbidden( "You are not authorized to export the selected workflow type." );
             }
 
             var coder = new EntityCoder( RockContext );
@@ -202,6 +278,11 @@ namespace Rock.Blocks.Workflow
             if ( workflowType == null )
             {
                 return ActionBadRequest( "Select a workflow type to export." );
+            }
+
+            if ( !CanExportWorkflowType( workflowType ) )
+            {
+                return ActionForbidden( "You are not authorized to export the selected workflow type." );
             }
 
             var coder = new EntityCoder( RockContext );
@@ -259,6 +340,12 @@ namespace Rock.Blocks.Workflow
                 return ActionBadRequest( "The selected category could not be found." );
             }
 
+            if ( category.EntityTypeId != EntityTypeCache.GetId<WorkflowType>()
+                || !category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to import workflows into the selected category." );
+            }
+
             ExportedEntitiesContainer container;
 
             try
@@ -273,6 +360,11 @@ namespace Rock.Blocks.Workflow
             if ( container == null )
             {
                 return ActionBadRequest( "The uploaded file is not a valid workflow export file." );
+            }
+
+            if ( !IsImportLimitedToWorkflowRecords( container ) )
+            {
+                return ActionBadRequest( "The uploaded file contains records that can't be imported as a workflow." );
             }
 
             var decoder = new EntityDecoder( RockContext );
