@@ -2946,6 +2946,17 @@ namespace Rock.Rest.v2
                     }
                 }
 
+                if ( entity is Person badgePerson )
+                {
+                    var isCurrentPerson = badgePerson.Id == RockRequestContext.CurrentPerson.Id;
+                    var isPersonGranted = grant?.IsAccessGranted( badgePerson, Security.Authorization.VIEW ) == true;
+
+                    if ( !isCurrentPerson && !isPersonGranted )
+                    {
+                        return Unauthorized();
+                    }
+                }
+
                 BadgeCache badge = BadgeCache.Get( options.BadgeTypeGuid );
 
                 if ( badge == null || badge.EntityTypeId.Value != entityTypeCache.Id )
@@ -3017,6 +3028,17 @@ namespace Rock.Rest.v2
                         || grant?.IsAccessGranted( entity, Security.Authorization.VIEW ) == true;
 
                     if ( !isAuthorized )
+                    {
+                        return Unauthorized();
+                    }
+                }
+
+                if ( entity is Person badgePerson )
+                {
+                    var isCurrentPerson = badgePerson.Id == RockRequestContext.CurrentPerson.Id;
+                    var isPersonGranted = grant?.IsAccessGranted( badgePerson, Security.Authorization.VIEW ) == true;
+
+                    if ( !isCurrentPerson && !isPersonGranted )
                     {
                         return Unauthorized();
                     }
