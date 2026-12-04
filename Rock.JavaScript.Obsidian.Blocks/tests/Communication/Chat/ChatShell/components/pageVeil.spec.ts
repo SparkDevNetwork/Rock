@@ -135,6 +135,17 @@ describe("the page veil", () => {
         expect(rule?.[1]).toMatch(/animation:\s*chat-reveal-in var\(--chat-t-base\)/);
     });
 
+    // The column's veil lies over the whole column, its foot padding included, so it pads that foot
+    // as the column does: its stand-in composer stands where the real one will, above Rock's admin
+    // footer for an editor, and nothing moves when the veil lifts. The list's veil sets its own
+    // padding, since the list ends above the sidebar's own foot.
+    test("the column's veil pads the admin footer's room, as the column under it does", () => {
+        const source = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/pageVeil.partial.obs"), "utf8");
+        const rule = source.slice(source.indexOf("<style")).match(/\n\.chat-veil \{([^}]*)\}/);
+
+        expect(rule?.[1]).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\);/);
+    });
+
     // The marks are the first paint's own, so nothing fades them in: a fade would show an empty
     // column first, the flash the skeleton is there to prevent.
     test("draws the marks at once, with no fade in", () => {
