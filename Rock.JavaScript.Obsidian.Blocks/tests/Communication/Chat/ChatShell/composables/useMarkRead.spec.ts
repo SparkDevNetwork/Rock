@@ -246,6 +246,42 @@ describe("createReadTracker", () => {
 // Mark unread moves the person's place back above a message, and the visit holds it there: what
 // they scroll past is not saved until they leave, send, or press Mark as read, so the line and
 // the bold are still there when they come back.
+// A row seen in a window far back counts only when the window holds every message from the read
+// position up to it: rows seen above an unseen gap never mark the gap read.
+describe("rows seen in a window far back", () => {
+    test("a row seen in a window above an unseen gap saves nothing", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 100);
+
+        // the window holds 476 to 525, far above the position at 100
+        t.seen(500, 476);
+        await t.leave();
+
+        expect(saves).toEqual([]);
+    });
+
+    test("a row seen in a window that holds the position saves", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 480);
+
+        t.seen(500, 476);
+        await t.leave();
+
+        expect(saves).toEqual([`${channel}:500`]);
+    });
+
+    // A window reaching the conversation's first message holds everything before its rows.
+    test("a row seen in a window from the first message saves", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, null);
+
+        t.seen(12, 0);
+        await t.leave();
+
+        expect(saves).toEqual([`${channel}:12`]);
+    });
+});
+
 describe("holding a position marked unread", () => {
     test("waits for a save of the room still in flight, so the save cannot land over the mark; from the press, nothing seen is saved, nor is anything on leaving", async () => {
         const saves: string[] = [];

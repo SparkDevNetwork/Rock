@@ -36,7 +36,7 @@ import LoadMoreRow from "../../../../../src/Communication/Chat/ChatShell/ui/load
 import { pageRevealKey } from "../../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
 import { createMessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { createSender, SendResult } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
-import { createTimelines, TimelineState } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
+import { createTimelines, FeedWindow, TimelineState } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { ChannelFacts, PendingMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { Typing, typingWords, TypingWords } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresence.partial";
@@ -207,6 +207,8 @@ type FeedProps = {
     loadOlder?: () => Promise<void>;
     landOnId?: number | null;
     isReadHeld?: boolean;
+    feedWindow?: FeedWindow | null;
+    loadNewer?: () => Promise<void>;
 };
 
 /** Anna typing, as the presence gives it. */
@@ -3457,5 +3459,132 @@ describe("Mark unread in the open conversation", () => {
 
             expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
         });
+    });
+});
+
+describe("a window at a message far back", () => {
+    // The live timeline holds the newest messages, 40 to 45; the window around message 10 is
+    // drawn alone, and the live timeline's read state is the only one the feed reads.
+    function live(extra: Partial<TimelineState> = {}): TimelineState {
+        return timeline([40, 41, 42, 43, 44, 45].map(id => message(id, anna, at(14, id))), { hasMore: true, ...extra });
+    }
+
+    function feedWindow(ids: number[] = [8, 9, 10, 11, 12]): FeedWindow {
+        return reactive({ messages: ids.map(id => message(id, anna, at(13, id))), hasMore: true, hasNewer: true, isLoaded: true }) as FeedWindow;
+    }
+
+    function drawnIds(wrapper: VueWrapper): number[] {
+        return wrapper.findAll("[data-message-id]").map(row => Number(row.attributes("data-message-id")));
+    }
+
+    test("draws the window's rows alone, never the live timeline's", () => {
+        const wrapper = draw({ timeline: live(), feedWindow: feedWindow(), landOnId: 10 });
+
+        expect(drawnIds(wrapper)).toEqual([8, 9, 10, 11, 12]);
+    });
+
+    test("shows Jump to latest even at the window's end, and its press leaves the window", async () => {
+        const wrapper = draw({ timeline: live(), feedWindow: feedWindow(), landOnId: 10 });
+        placeScroll(wrapper, 1500);
+        await nextTick();
+
+        expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(true);
+        expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
+
+        await wrapper.get("[data-testid='jump-latest']").trigger("click");
+        expect(wrapper.emitted("leaveWindow")).toEqual([[]]);
+    });
+
+    test("counts live arrivals on the pill and draws none of them", async () => {
+        const state = live();
+        const wrapper = draw({ timeline: state, feedWindow: feedWindow(), landOnId: 10 });
+        placeScroll(wrapper, 1500);
+        await nextTick();
+
+        state.messages.push(message(46, anna, at(14, 46)), message(47, me, at(14, 47)));
+        await nextTick();
+        await nextTick();
+
+        expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("1 new message");
+        expect(drawnIds(wrapper)).toEqual([8, 9, 10, 11, 12]);
+    });
+
+    test("draws no typing and no pending or failed rows, which belong to the newest end", async () => {
+        const wrapper = draw({ timeline: live(), feedWindow: feedWindow(), landOnId: 10, typing: annaTyping, pending: [pendingRow("a"), pendingRow("b", "failed")] });
+        await nextTick();
+
+        expect(drawnIds(wrapper)).toEqual([8, 9, 10, 11, 12]);
+        expect(wrapper.find("[data-testid='typing-bubble']").exists() && isShown(wrapper, "[data-testid='typing-bubble']")).toBe(false);
+        expect(wrapper.text()).not.toContain("pending a");
+        expect(wrapper.text()).not.toContain("pending b");
+    });
+
+    test("draws the New divider only where its message is in the window, never at the window's top", () => {
+        const above = draw({ timeline: live({ firstUnreadId: 3, unreadCount: 40 }), feedWindow: feedWindow(), landOnId: 10 });
+        const below = draw({ timeline: live({ firstUnreadId: 42, unreadCount: 4 }), feedWindow: feedWindow(), landOnId: 10 });
+        const inside = draw({ timeline: live({ firstUnreadId: 11, unreadCount: 30 }), feedWindow: feedWindow(), landOnId: 10 });
+
+        expect(above.find("[data-testid='unread-divider']").exists()).toBe(false);
+        expect(below.find("[data-testid='unread-divider']").exists()).toBe(false);
+        expect(isBefore(inside.get("[data-testid='unread-divider']").element, inside.get("[data-message-id='11']").element)).toBe(true);
+        expect(isBefore(inside.get("[data-message-id='10']").element, inside.get("[data-testid='unread-divider']").element)).toBe(true);
+    });
+
+    test("Mark unread on a window row draws the divider there and says it once", async () => {
+        document.body.replaceChildren();
+        const state = live({ readCursor: 45 });
+        const wrapper = draw({ timeline: state, feedWindow: feedWindow(), landOnId: 10, readCursor: 45 });
+        await nextTick();
+
+        state.firstUnreadId = 10;
+        state.readCursor = 9;
+        state.unreadMark = { at: 1, cursor: 9, undoes: null };
+        await nextTick();
+
+        expect(isBefore(wrapper.get("[data-testid='unread-divider']").element, wrapper.get("[data-message-id='10']").element)).toBe(true);
+        expect(plain(document.querySelector("[data-testid='announcer-polite']")?.textContent ?? "")).toBe("Marked unread from 1:10 PM");
+    });
+
+    test("Mark as read saves the live timeline's newest, not the window's last row", async () => {
+        const wrapper = draw({ timeline: live({ firstUnreadId: 11, unreadCount: 30 }), feedWindow: feedWindow(), landOnId: 10 });
+        await nextTick();
+
+        await wrapper.get("[data-testid='mark-read']").trigger("click");
+
+        expect(drawnIds(wrapper)).toEqual([8, 9, 10, 11, 12]);
+        expect(wrapper.emitted("markRead")).toEqual([[45]]);
+    });
+
+    test("a newer page drawn below keeps the reader where they were, at the window's end too", async () => {
+        const window = feedWindow();
+        const wrapper = draw({ timeline: live(), feedWindow: window, landOnId: 10 });
+        placeScroll(wrapper, 1500);
+        await nextTick();
+
+        window.messages.push(message(13, anna, at(13, 13)), message(14, anna, at(13, 14)));
+        await nextTick();
+        await nextTick();
+
+        expect((wrapper.get("[data-testid='message-feed']").element as HTMLElement).scrollTop).toBe(1500);
+        expect(wrapper.findAll("[data-testid='feed-newer']").length).toBe(1);
+    });
+
+    test("at the join draws the live timeline in place, counts nothing new and replays no mark", async () => {
+        document.body.replaceChildren();
+        const state = live({ unreadMark: { at: 1, cursor: 9, undoes: null } });
+        const window = feedWindow([36, 37, 38, 39, 40]);
+        const wrapper = draw({ timeline: state, feedWindow: window, landOnId: 38 });
+        placeScroll(wrapper, 1500);
+        await nextTick();
+
+        // the window's rows go into the live timeline, then the window goes
+        state.messages.unshift(...window.messages.slice(0, 4));
+        await wrapper.setProps({ feedWindow: null });
+        await nextTick();
+        await nextTick();
+
+        expect(drawnIds(wrapper)).toEqual([36, 37, 38, 39, 40, 41, 42, 43, 44, 45]);
+        expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent ?? "").toBe("");
     });
 });

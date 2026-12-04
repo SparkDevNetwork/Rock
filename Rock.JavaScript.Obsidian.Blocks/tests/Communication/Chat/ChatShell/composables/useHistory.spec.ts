@@ -3257,3 +3257,284 @@ describe("marking unread", () => {
         expect(timelines.state(channel).unreadMark ?? null).toBeNull();
     });
 });
+
+describe("a window at a message far back", () => {
+    // A landing on a message far back holds a second, read-only list around it beside the live
+    // timeline, which stays exactly as it was: its rows, what it has verified, its catch-up and its
+    // read state. Scrolling down from the window pages forward until it meets the live timeline,
+    // where the two join into one.
+    type Fetch = { limit: number, beforeId?: number, afterId?: number };
+    const newest = 2500;
+    const far = 500;
+
+    /** A room of messages 1 to `newest`, paged as chat_get_history pages it. */
+    function room(top: () => number = () => newest): (options: Fetch) => HistoryPage {
+        return options => {
+            const last = top();
+            if (options.afterId !== undefined) {
+                const from = options.afterId + 1;
+                const to = Math.min(last, options.afterId + options.limit);
+                const found = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+                return { messages: found.map(id => message(id)), read_cursor: null, unread_count: 0, first_unread_id: null, has_more: to < last, rev: 1 };
+            }
+            const before = Math.min(options.beforeId ?? last + 1, last + 1);
+            const from = Math.max(1, before - options.limit);
+            return page(Array.from({ length: before - from }, (_, i) => from + i), { has_more: from > 1, rev: 1 });
+        };
+    }
+
+    function opened(fetch: (options: Fetch) => Promise<HistoryPage> | HistoryPage, fetches: Fetch[] = []): ReturnType<typeof createTimelines> {
+        return createTimelines({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits,
+            fetchPage: async (_c, options) => {
+                fetches.push(options);
+                return fetch(options);
+            }
+        });
+    }
+
+    function range(from: number, to: number): number[] {
+        return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    }
+
+    test("a window 2,000 back is read both ways at once and leaves the live timeline as it was", async () => {
+        const fetches: Fetch[] = [];
+        const timelines = opened(room(), fetches);
+        await timelines.loadNewest(channel);
+        const live = timelines.state(channel);
+        const before = { ids: ids(live.messages), verifiedThrough: live.verifiedThrough, hasMore: live.hasMore };
+        fetches.length = 0;
+
+        const check = await timelines.openWindow(channel, far);
+
+        expect(check).toBe("held");
+        expect(fetches).toEqual(expect.arrayContaining([{ limit: 25, beforeId: far + 1 }, { limit: 25, afterId: far }]));
+        expect(fetches).toHaveLength(2);
+        const window = timelines.windowOf(channel);
+        expect(ids(window?.messages ?? [])).toEqual(range(far - 24, far + 25));
+        expect(window).toEqual(expect.objectContaining({ hasMore: true, hasNewer: true, isLoaded: true }));
+        expect({ ids: ids(live.messages), verifiedThrough: live.verifiedThrough, hasMore: live.hasMore }).toEqual(before);
+    });
+
+    test("both pages are asked before either answers", async () => {
+        const answers: Array<Deferred<HistoryPage>> = [];
+        const timelines = opened(options => {
+            if (options.beforeId === undefined && options.afterId === undefined) {
+                return room()(options);
+            }
+            const answer = deferred<HistoryPage>();
+            answers.push(answer);
+            return answer.promise;
+        });
+        await timelines.loadNewest(channel);
+
+        const opening = timelines.openWindow(channel, far);
+        await flushPromisesOf();
+
+        expect(answers).toHaveLength(2);
+        answers[0].resolve(room()({ limit: 25, beforeId: far + 1 }));
+        answers[1].resolve(room()({ limit: 25, afterId: far }));
+        expect(await opening).toBe("held");
+    });
+
+    test("a live message while a window is open goes to the live timeline only", async () => {
+        const timelines = opened(room());
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, far);
+
+        timelines.applyEvent(channel, "message.created", { ...message(newest + 1), channel_id: channel, parent_id: null, shown_in_channel: false, rev: 2 });
+
+        expect(ids(timelines.state(channel).messages).slice(-1)).toEqual([newest + 1]);
+        expect(ids(timelines.windowOf(channel)?.messages ?? [])).not.toContain(newest + 1);
+    });
+
+    test("a live edit and hide of a window message change it there, and a page read before does not undo them", async () => {
+        const older = deferred<HistoryPage>();
+        let isOlderHeld = false;
+        const timelines = opened(options => isOlderHeld && options.beforeId !== undefined && options.beforeId < far ? older.promise : room()(options));
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, far);
+
+        // a page of the window's older rows, read before the changes and answered after them
+        isOlderHeld = true;
+        const loading = timelines.loadOlder(channel);
+        await flushPromisesOf();
+        timelines.applyEvent(channel, "message.edited", { id: far - 30, channel_id: channel, body: "changed", edited_at: "2026-09-23T10:05:00Z", rev: 2 });
+        timelines.applyEvent(channel, "message.edited", { id: far, channel_id: channel, body: "changed too", edited_at: "2026-09-23T10:05:00Z", rev: 3 });
+        timelines.applyEvent(channel, "message.visibility", { id: far - 1, channel_id: channel, state: "hidden", notice: "Under review.", rev: 4 });
+        older.resolve(room()({ limit: firstPageSize, beforeId: far - 24 }));
+        await loading;
+
+        const window = timelines.windowOf(channel);
+        const copy = (id: number): TimelineMessage | undefined => window?.messages.find(m => m.id === id);
+        expect(copy(far)?.body).toBe("changed too");
+        expect(copy(far - 30)?.body).toBe("changed");
+        expect(copy(far - 1)?.body).toBeNull();
+        expect(copy(far - 1)?.visibility).toBe("hidden");
+    });
+
+    test("a window message's reactions are reached through its copies and kept over a page read before them", async () => {
+        const timelines = opened(room());
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, far);
+
+        const copies = timelines.copies(channel, far);
+        expect(copies).toHaveLength(1);
+        copies[0].reactions = [{ code: ":+1:", count: 1, reacted: true } as never];
+        timelines.recordReactions(far, copies[0].reactions);
+
+        expect(timelines.windowOf(channel)?.messages.find(m => m.id === far)?.reactions).toEqual([expect.objectContaining({ code: ":+1:", count: 1 })]);
+    });
+
+    test("a catch-up past its bound, which replaces the live timeline, does not drop a window page in flight", async () => {
+        let top = newest;
+        const newer = deferred<HistoryPage>();
+        let isNewerHeld = false;
+        const timelines = createTimelines({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits,
+            catchUp: () => ({ page: 100, max: 100 }),
+            fetchPage: async (_c, options) => isNewerHeld && options.afterId === far + 25 ? newer.promise : room(() => top)(options)
+        });
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, far);
+
+        isNewerHeld = true;
+        const loading = timelines.loadNewer(channel);
+        await flushPromisesOf();
+        top = newest + 400;
+        await timelines.onJoined(channel, true);
+        newer.resolve(room(() => top)({ limit: firstPageSize, afterId: far + 25 }));
+        await loading;
+
+        expect(ids(timelines.windowOf(channel)?.messages ?? [])).toEqual(range(far - 24, far + 25 + firstPageSize));
+    });
+
+    test("paging down to the seam joins: every id once, none missing, the live read state and count of pages unchanged", async () => {
+        const timelines = opened(room());
+        await timelines.loadNewest(channel);
+        timelines.markUnread(channel, newest - 3, newest - 4, 4);
+        const live = timelines.state(channel);
+        const before = { pagesRead: live.pagesRead, unreadMark: live.unreadMark, firstUnreadId: live.firstUnreadId, readCursor: live.readCursor };
+        const near = newest - firstPageSize - 60;
+        await timelines.openWindow(channel, near);
+        const windowHasMore = timelines.windowOf(channel)?.hasMore;
+
+        while (timelines.windowOf(channel)) {
+            await timelines.loadNewer(channel);
+        }
+
+        const held = ids(live.messages);
+        expect(held).toEqual(range(held[0], newest));
+        expect(held[0]).toBe(near - 24);
+        expect(live.hasMore).toBe(windowHasMore);
+        expect({ pagesRead: live.pagesRead, unreadMark: live.unreadMark, firstUnreadId: live.firstUnreadId, readCursor: live.readCursor }).toEqual(before);
+        expect(timelines.windowCount(channel)).toBe(1);
+    });
+
+    test("an open whose after page reaches the live timeline joins at once", async () => {
+        const timelines = opened(room());
+        await timelines.loadNewest(channel);
+        // just past what the live timeline holds, so the after page runs into it
+        const near = timelines.state(channel).messages[0].id - 10;
+
+        expect(await timelines.openWindow(channel, near)).toBe("held");
+
+        expect(timelines.windowOf(channel)).toBeNull();
+        const held = ids(timelines.state(channel).messages);
+        expect(held).toContain(near);
+        expect(held).toEqual(range(held[0], newest));
+    });
+
+    test("an after page with no more joins at once", async () => {
+        const timelines = opened(room(() => 30));
+        await timelines.loadNewest(channel);
+
+        expect(await timelines.openWindow(channel, 5)).toBe("held");
+
+        expect(timelines.windowOf(channel)).toBeNull();
+        expect(ids(timelines.state(channel).messages)).toEqual(range(1, 30));
+    });
+
+    test("an id not in the room answers missing and keeps nothing", async () => {
+        const timelines = opened(options => {
+            const answer = room()(options);
+            // the room has no message 500: a deleted one, another room's, or a typo
+            return { ...answer, messages: answer.messages.filter(m => m.id !== far) };
+        });
+        await timelines.loadNewest(channel);
+
+        expect(await timelines.openWindow(channel, far)).toBe("missing");
+        expect(timelines.windowOf(channel)).toBeNull();
+        expect(timelines.windowCount(channel)).toBe(0);
+    });
+
+    test("a failed fetch answers stop, not missing", async () => {
+        const timelines = opened(options => {
+            if (options.afterId !== undefined) {
+                throw new Error("offline");
+            }
+            return room()(options);
+        });
+        await timelines.loadNewest(channel);
+
+        expect(await timelines.openWindow(channel, far)).toBe("stop");
+        expect(timelines.windowOf(channel)).toBeNull();
+    });
+
+    test("a second open before the first answers drops the first", async () => {
+        const first = deferred<HistoryPage>();
+        let isFirstHeld = true;
+        const timelines = opened(options => isFirstHeld && options.beforeId === far + 1 ? first.promise : room()(options));
+        await timelines.loadNewest(channel);
+
+        const opening = timelines.openWindow(channel, far);
+        await flushPromisesOf();
+        isFirstHeld = false;
+        expect(await timelines.openWindow(channel, far + 300)).toBe("held");
+        first.resolve(room()({ limit: 25, beforeId: far + 1 }));
+
+        expect(await opening).toBe("stop");
+        expect(timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(far + 300);
+        expect(timelines.windowOf(channel)?.messages.map(m => m.id)).not.toContain(far);
+    });
+
+    test("closing counts as an open does, and leaving the conversation closes it", async () => {
+        const timelines = opened(room());
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, far);
+        timelines.closeWindow(channel);
+        expect(timelines.windowOf(channel)).toBeNull();
+        expect(timelines.windowCount(channel)).toBe(2);
+
+        await timelines.openWindow(channel, far);
+        timelines.leave(channel);
+        expect(timelines.windowOf(channel)).toBeNull();
+    });
+
+    test("a reconnect reads the window's own range again and does not extend it", async () => {
+        const fetches: Fetch[] = [];
+        let edited = false;
+        const timelines = opened(options => {
+            const answer = room()(options);
+            return edited ? { ...answer, messages: answer.messages.map(m => m.id === far - 10 ? { ...m, body: "edited offline", edited_at: "2026-09-23T11:00:00Z" } : m) } : answer;
+        }, fetches);
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        await timelines.openWindow(channel, far);
+        const before = ids(timelines.windowOf(channel)?.messages ?? []);
+        edited = true;
+        fetches.length = 0;
+
+        await timelines.onJoined(channel, true);
+        await flushPromisesOf();
+
+        const window = timelines.windowOf(channel);
+        expect(ids(window?.messages ?? [])).toEqual(before);
+        expect(window?.messages.find(m => m.id === far - 10)?.body).toBe("edited offline");
+        expect(fetches).toContainEqual({ limit: 100, afterId: before[0] - 1 });
+    });
+});

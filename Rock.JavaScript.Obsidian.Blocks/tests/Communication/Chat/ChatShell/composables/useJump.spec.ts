@@ -15,9 +15,9 @@
 // </copyright>
 //
 // Landing on a message in the conversation: a quote's jump to the original it quotes, and a
-// mention's row in the inbox, which opens its conversation first. A landing fetches at most two
-// older pages, and answers whether it is still looking once they ran out, so the inbox can say
-// the message is too far back. The newest landing asked for is the only one that lands: one
+// mention's row in the inbox, which opens its conversation first. A landing on a message the
+// conversation does not hold, however far back, opens a window around it; one on a message that
+// is not there says so and stays at the newest. The newest landing asked for is the only one that lands: one
 // asked before it, still fetching, never scrolls or flashes once the newer has, and nor does one
 // whose conversation the person left.
 //
@@ -28,7 +28,8 @@
 //       landingReplyId: Ref<number | null>, landingMessageId: Ref<number | null>,
 //       landOnReply(landing, origin?): Promise<void>,
 //       onJump(messageId, isFromThread): Promise<void>,
-//       landInConversation(channelId, messageId): Promise<"held" | "more" | "stop">
+//       landInConversation(channelId, messageId): Promise<"held" | "missing" | "stop">,
+//       leaveWindow(channelId): void
 //   }
 import { mount, VueWrapper } from "@vue/test-utils";
 import { defineComponent, h, reactive, ref, shallowRef, watch } from "vue";
@@ -62,9 +63,17 @@ async function settle(): Promise<void> {
  * A conversation's history, the newest page first, ten to a page: ids 100 down to 1, and in the
  * other conversation 200 down to 101, since a message's id is unique across conversations.
  */
-function fetchPage(channelId: string, options: { limit: number, beforeId?: number }): Promise<HistoryPage> {
+function fetchPage(channelId: string, options: { limit: number, beforeId?: number, afterId?: number }): Promise<HistoryPage> {
     const newest = channelId === otherChannel ? 200 : 100;
-    const top = options.beforeId !== undefined ? options.beforeId - 1 : newest;
+    if (options.afterId !== undefined) {
+        const after: number[] = [];
+        for (let id = Math.max(options.afterId + 1, newest - 99); id <= Math.min(newest, options.afterId + 10); id++) {
+            after.push(id);
+        }
+        const rows = after.map(id => ({ id, parent_id: null, person_alias_guid: "a0000002-0000-4000-8000-000000000000", message_type: "text", body: `m${id}`, created_at: "2026-10-18T09:00:00Z" }) as unknown as TimelineMessage);
+        return Promise.resolve({ messages: rows, read_cursor: newest, unread_count: 0, has_more: options.afterId + 10 < newest });
+    }
+    const top = options.beforeId !== undefined ? Math.min(options.beforeId - 1, newest) : newest;
     const ids: number[] = [];
     for (let id = top; id > top - 10 && id > newest - 100; id--) {
         ids.push(id);
@@ -82,8 +91,8 @@ afterEach(() => {
 
 /**
  * The landings over a stand-in shell with real timelines: selecting a conversation puts it on
- * screen and reads its newest page, as the shell's open does, and each older page waits for the
- * test to let it through while it holds them.
+ * screen and reads its newest page, as the shell's open does, and each page before or after a
+ * message waits for the test to let it through while it holds them.
  *
  * A page opened by a link starts with no conversation on screen, as the page load's first
  * conversation is still to open: the test opens it with openByLoad, as the load does, putting it on
@@ -98,19 +107,31 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     namedAtOpen: Array<number | null>,
     olderPages: Array<Deferred<void>>,
     holdOlderPages: () => void,
-    shell: { selectChannel: (channelId: string) => Promise<void> },
+    shell: { selectChannel: (channelId: string) => Promise<void>, pins: { state: { channelId: string | null } }, search: { state: { rows: unknown[] } } },
     notices: Array<{ code: string, text: string }>,
     openByLoad: (channelId: string) => Promise<void>
 }> {
-    const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage });
+    const olderPages: Array<Deferred<void>> = [];
+    let isHolding = false;
+    const timelines = createTimelines({
+        motion: createMessageMotion(),
+        mask: platformMask,
+        limits: () => ({ history_page_size: 50 }),
+        fetchPage: async (channelId, options) => {
+            if (isHolding && (options.beforeId !== undefined || options.afterId !== undefined)) {
+                const gate = deferred<void>();
+                olderPages.push(gate);
+                await gate.promise;
+            }
+            return fetchPage(channelId, options);
+        }
+    });
     const active = ref<string | null>(link ? null : channel);
     if (!link) {
         await timelines.loadNewest(channel);
     }
 
-    const olderPages: Array<Deferred<void>> = [];
     const notices: Array<{ code: string, text: string }> = [];
-    let isHolding = false;
     let opening: Promise<void> = Promise.resolve();
     // the message named for the feed as each open starts, which the room's feed is drawn with
     const namedAtOpen: Array<number | null> = [];
@@ -130,14 +151,15 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
             await opening;
         },
         loadOlder: async (): Promise<void> => {
-            const channelId = active.value!;
-            if (isHolding) {
-                const gate = deferred<void>();
-                olderPages.push(gate);
-                await gate.promise;
-            }
-            await timelines.loadOlder(channelId);
+            await timelines.loadOlder(active.value!);
         },
+        // the pinned list of the conversation open, and the results of a search
+        pins: { state: { channelId: null as string | null } },
+        search: {
+            state: { rows: [] as unknown[], rooms: {} as Record<string, unknown> },
+            opened: () => undefined
+        },
+        rooms: { searchRoomFound: () => undefined },
         // a thread opens holding its root's next three replies
         threads: {
             state: reactive({ thread: null as { channelId: string, rootId: number, replies: Array<{ id: number }>, hasMore: boolean } | null }),
@@ -175,7 +197,8 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     watch(() => {
         const id = jump.landingMessageId.value;
         const channelId = active.value;
-        return id !== null && channelId !== null && timelines.state(channelId).messages.some(message => message.id === id) ? id : null;
+        const drawn = channelId === null ? [] : timelines.windowOf(channelId)?.messages ?? timelines.state(channelId).messages;
+        return id !== null && drawn.some(message => message.id === id) ? id : null;
     }, id => {
         if (id !== null) {
             landed.push(id);
@@ -208,12 +231,13 @@ describe("a quote's jump", () => {
         expect(h.landed).toEqual([95]);
     });
 
-    test("fetches an older page for an original just past the newest", async () => {
+    test("lands on an original past what is held, in a window around it", async () => {
         const h = await setup();
 
         await h.jump.onJump(85, false);
 
         expect(h.landed).toEqual([85]);
+        expect(h.timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(85);
     });
 
     test("overtaken by a second jump while it fetches, never lands once the second has", async () => {
@@ -222,12 +246,12 @@ describe("a quote's jump", () => {
 
         const first = h.jump.onJump(85, false);
         await settle();
-        expect(h.olderPages).toHaveLength(1);
+        expect(h.olderPages).toHaveLength(2);
 
         await h.jump.onJump(95, false);
         expect(h.landed).toEqual([95]);
 
-        h.olderPages[0].resolve();
+        h.olderPages.forEach(gate => gate.resolve());
         await first;
 
         expect(h.landed).toEqual([95]);
@@ -256,27 +280,59 @@ describe("a landing in a conversation from elsewhere", () => {
         expect(h.namedAtOpen).toEqual([195]);
     });
 
-    test("past two older pages, stays at the newest and answers that it was still looking", async () => {
+    // However far back: the live timeline keeps its newest page, and the window holds the message.
+    test("far back, opens a window around the message and lands, saying nothing", async () => {
         const h = await setup();
 
         const check = await h.jump.landInConversation(channel, 5);
 
-        expect(check).toBe("more");
-        expect(h.landed).toEqual([]);
-        // let go, so the feed paints the newest page
-        expect(h.jump.landingMessageId.value).toBeNull();
-        // the newest page and two older ones, ten each
-        expect(h.timelines.state(channel).messages.length).toBe(30);
+        expect(check).toBe("held");
+        expect(h.landed).toEqual([5]);
+        expect(h.jump.landingMessageId.value).toBe(5);
+        expect(h.timelines.state(channel).messages.length).toBe(10);
+        expect(h.notices).toEqual([]);
     });
 
-    // A message the conversation does not show, as a reply kept to its thread, ends the landing.
-    test("that stops lets its message go, so the feed paints the newest page", async () => {
+    // A message the conversation does not show, as one deleted for good or a reply kept to its
+    // thread, ends the landing and says so, so the feed paints the newest page.
+    test("on a message that is not there lets it go and says it is not available", async () => {
         const h = await setup();
 
         const check = await h.jump.landInConversation(otherChannel, 1000);
 
-        expect(check).toBe("stop");
+        expect(check).toBe("missing");
         expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.timelines.windowOf(otherChannel)).toBeNull();
+        expect(h.notices.map(n => n.text)).toEqual(["That message isn't available."]);
+    });
+
+    // Jump to latest and a send leave the window: the feed drawn again for the live timeline
+    // must not wait for a message it will not hold.
+    test("leaving its window lets the landing go and closes the window", async () => {
+        const h = await setup();
+        await h.jump.landInConversation(channel, 5);
+
+        h.jump.leaveWindow(channel);
+
+        expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.timelines.windowOf(channel)).toBeNull();
+        expect(h.timelines.windowCount(channel)).toBe(2);
+    });
+
+    test("from a search result or a pin far back, opens the window and lands", async () => {
+        const h = await setup();
+        h.shell.search.state.rows = [{ channel_id: otherChannel, parent_id: null, message: { id: 105 } }];
+
+        h.jump.onSearchOpen(105);
+        for (let i = 0; i < 5; i++) {
+            await settle();
+        }
+        expect(h.landed).toEqual([105]);
+
+        h.shell.pins.state.channelId = otherChannel;
+        await h.jump.onPinOpen(120);
+        expect(h.landed).toEqual([105, 120]);
+        expect(h.notices).toEqual([]);
     });
 
     // A feed drawn again for the conversation later would otherwise hold its skeleton for it.
@@ -297,15 +353,16 @@ describe("a landing in a conversation from elsewhere", () => {
 
         const landing = h.jump.landInConversation(channel, 85);
         await settle();
-        expect(h.olderPages).toHaveLength(1);
+        expect(h.olderPages).toHaveLength(2);
 
         h.active.value = otherChannel;
-        h.olderPages[0].resolve();
+        h.olderPages.forEach(gate => gate.resolve());
 
         expect(await landing).toBe("stop");
         expect(h.landed).toEqual([]);
         expect(h.jump.landingMessageId.value).toBeNull();
-        expect(h.olderPages).toHaveLength(1);
+        expect(h.olderPages).toHaveLength(2);
+        expect(h.timelines.windowOf(channel)).toBeNull();
     });
 
     // Leaving the conversation ends its landing, so coming back before the look finishes opens it
@@ -316,13 +373,13 @@ describe("a landing in a conversation from elsewhere", () => {
 
         const landing = h.jump.landInConversation(channel, 85);
         await settle();
-        expect(h.olderPages).toHaveLength(1);
+        expect(h.olderPages).toHaveLength(2);
 
         h.active.value = otherChannel;
         await settle();
         h.active.value = channel;
         await settle();
-        h.olderPages[0].resolve();
+        h.olderPages.forEach(gate => gate.resolve());
 
         expect(await landing).toBe("stop");
         expect(h.landed).toEqual([]);
@@ -349,12 +406,11 @@ describe("a landing in a conversation from elsewhere", () => {
         await settle();
         await h.jump.onJump(95, false);
 
-        h.olderPages[0].resolve();
-        await settle();
-        h.olderPages[1]?.resolve();
+        h.olderPages.forEach(gate => gate.resolve());
 
         expect(await landing).toBe("stop");
         expect(h.landed).toEqual([95]);
+        expect(h.timelines.windowOf(channel)).toBeNull();
     });
 
     test("asked twice for the same message, as a double click asks, lands once the conversation is in", async () => {
@@ -384,7 +440,7 @@ describe("a link to a message", () => {
         expect(h.notices).toEqual([]);
     });
 
-    test("fetches an older page for a message just past the newest", async () => {
+    test("lands on a message just past the newest", async () => {
         const h = await setup({ linkedMessage: { channelId: channel, messageId: 85 } });
 
         await h.openByLoad(channel);
@@ -392,19 +448,18 @@ describe("a link to a message", () => {
         expect(h.landed).toEqual([85]);
     });
 
-    test("further back than the pages a landing fetches, stays at the newest and says it is too far back", async () => {
+    test("far back, lands on it in a window, saying nothing", async () => {
         const h = await setup({ linkedMessage: { channelId: channel, messageId: 5 } });
 
         await h.openByLoad(channel);
 
-        expect(h.landed).toEqual([]);
-        expect(h.jump.landingMessageId.value).toBeNull();
-        expect(h.notices.map(n => n.code)).toEqual(["mention-too-far-back"]);
+        expect(h.landed).toEqual([5]);
+        expect(h.notices).toEqual([]);
     });
 
     // A message deleted since the email went, or a reply kept to its thread, is not in the
-    // conversation; it is not too far back either, so the conversation simply opens.
-    test("the conversation does not show, opens the conversation at its newest, saying nothing", async () => {
+    // conversation, so the conversation opens at its newest and says the message is not there.
+    test("the conversation does not show, opens the conversation at its newest and says so", async () => {
         const h = await setup({ linkedMessage: { channelId: channel, messageId: 1000 } });
 
         await h.openByLoad(channel);
@@ -412,7 +467,7 @@ describe("a link to a message", () => {
         expect(h.active.value).toBe(channel);
         expect(h.landed).toEqual([]);
         expect(h.jump.landingMessageId.value).toBeNull();
-        expect(h.notices).toEqual([]);
+        expect(h.notices.map(n => n.text)).toEqual(["That message isn't available."]);
     });
 
     // The page load falls back to another conversation when the linked one cannot open, and a
@@ -460,23 +515,26 @@ describe("a link to a message", () => {
     });
 });
 
-// The rule "fetch older pages, then say it is too far back" is the landing's own, so the inbox,
-// search and every list that lands in a conversation say it the same way and once.
-describe("a landing too far back", () => {
-    test("says the message is too far back to jump to", async () => {
+// Saying a message is not there is the landing's own, so the inbox, search and every list that
+// lands in a conversation say it the same way and once; no landing in a conversation is too far back.
+describe("a landing on a message that is not there", () => {
+    test("says the message isn't available, once", async () => {
         const h = await setup();
 
-        await h.jump.landInConversation(channel, 5);
+        await h.jump.landInConversation(channel, 1000);
 
-        expect(h.notices.map(n => n.text)).toEqual(["That message is too far back to jump to."]);
+        expect(h.notices.map(n => n.text)).toEqual(["That message isn't available."]);
     });
 
-    test("says nothing when it landed or stopped", async () => {
+    test("says nothing when it landed, near or far, or stopped", async () => {
         const h = await setup();
 
         await h.jump.landInConversation(otherChannel, 195);
-        await h.jump.landInConversation(otherChannel, 1000);
+        await h.jump.landInConversation(otherChannel, 105);
+        const overtaken = h.jump.landInConversation(channel, 1000);
+        await h.jump.landInConversation(channel, 95);
 
+        expect(await overtaken).toBe("stop");
         expect(h.notices).toEqual([]);
     });
 });
