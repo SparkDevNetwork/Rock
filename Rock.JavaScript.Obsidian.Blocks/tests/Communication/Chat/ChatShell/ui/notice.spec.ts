@@ -246,11 +246,12 @@ describe("the notices", () => {
 describe("the notices' look", () => {
     const style = styleOf("notice.partial.obs");
 
-    test("stack centred 14px above the foot of the place the frame gives them, over the conversation", () => {
+    // At a column's foot the admin footer's room is added, so Rock's footer never covers a notice.
+    test("stack centred 14px above the foot of the place the frame gives them, and above the admin footer's room, over the conversation", () => {
         const host = ruleOf(style, ".chat-notices");
 
         expect(host).toMatch(/position:\s*absolute/);
-        expect(host).toMatch(/bottom:\s*14px/);
+        expect(host).toMatch(/bottom:\s*calc\(14px \+ var\(--chat-page-foot, 0px\)\)/);
         expect(host).toMatch(/z-index:\s*var\(--chat-z-notice\)/);
         expect(host).toMatch(/align-items:\s*center/);
     });

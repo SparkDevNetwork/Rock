@@ -23,7 +23,7 @@
     */
     --chat-focus-ring: 2px solid var(--chat-brand-ink);
 
-    /* What Rock draws over the window's foot, which the chat's height leaves room for; none by default. */
+    /* What Rock draws over the window's foot, which each surface reaching the foot pads its own by; none by default. */
     --chat-page-foot: 0px;
     --chat-brand-tint: var(--chat-brand-tint-light, #FDECE0);
     --chat-brand-wash: var(--chat-brand-wash-light, #F9EBE6);
@@ -830,8 +830,8 @@
 /*
     Rock's admin footer, drawn for a person who can edit the page, is fixed to the window's foot,
     36px tall, and see-through until hovered on a wide screen, so it took the presses meant for
-    the sidebar's foot and the drawer's last row. The chat ends above it; Rock's footer keeps its
-    own look.
+    the sidebar's foot and the drawer's last row. The chat's surfaces still paint to the window's
+    foot, under it, and keep their content above it; Rock's footer keeps its own look.
 */
 body:has(#cms-admin-footer) .chat-shell {
     --chat-page-foot: 36px;

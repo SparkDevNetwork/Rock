@@ -23,12 +23,14 @@
 <style scoped>
 /*
     One place for every floating notice: centred, 14px above the foot of the place the frame gives
-    it, which is the composer's top edge, so nothing covers the conversation's first lines.
+    it, which is the composer's top edge, so nothing covers the conversation's first lines. Where
+    that place is a column's foot, the admin footer's room is added, so Rock's footer never
+    covers a notice or its Dismiss.
 */
 .chat-notices {
     position: absolute;
     right: 0;
-    bottom: 14px;
+    bottom: calc(14px + var(--chat-page-foot, 0px));
     left: 0;
     z-index: var(--chat-z-notice);
     display: flex;

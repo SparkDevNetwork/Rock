@@ -71,14 +71,17 @@
 </template>
 
 <style scoped>
-/* Over the chat's frame, not the page: the host places the dialog inside the frame. */
+/*
+    Over the chat's frame, not the page: the host places the dialog inside the frame. The shade
+    runs to the window's foot; the dialog stays above the admin footer's room, as the columns do.
+*/
 .chat-modal {
     position: absolute;
     inset: 0;
     z-index: var(--chat-z-modal);
     display: grid;
     place-items: center;
-    padding: 16px;
+    padding: 16px 16px calc(16px + var(--chat-page-foot, 0px));
     background: var(--chat-scrim);
     animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);
 }
@@ -186,7 +189,7 @@
 /* On a phone a dialog that asks for it rises from the bottom as a sheet. */
 .chat-modal.is-sheet {
     place-items: end stretch;
-    padding: 0;
+    padding: 0 0 var(--chat-page-foot, 0px);
 }
 
 .chat-modal.is-sheet .chat-dialog-head {

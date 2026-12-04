@@ -665,17 +665,19 @@
 
 <style scoped>
 /*
-    The height is the room Rock's header, the context slicer and, for an editor, Rock's admin
-    footer leave on a Full Worksurface page, written out because Rock wraps a block in containers a
-    percentage cannot reach through. The chat's sheet names the footer's room, none without it. The
+    The height is the room Rock's header and the context slicer leave on a Full Worksurface page,
+    written out because Rock wraps a block in containers a percentage cannot reach through. The
     page's own padding and empty rows are taken away in the chat's sheet, so nothing else remains
-    to subtract.
+    to subtract. It runs to the window's foot even under Rock's admin footer, so no strip of the
+    page shows below it: each surface reaching the foot pads its own by the footer's room, which
+    the chat's sheet names (none without the footer), so its background reaches the foot and its
+    content ends above the footer.
 */
 .chat-shell {
     position: relative;
     display: flex;
     flex-direction: column;
-    height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px) - var(--chat-page-foot, 0px));
+    height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
 }
 
 .chat-frame {
@@ -712,6 +714,7 @@
     min-height: 0;
 }
 
+/* The sidebar draws its own look, so it pads its own foot; this column and the panel pad theirs. */
 .chat-frame-main {
     position: relative;
     display: flex;
@@ -719,6 +722,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
     background: var(--chat-surface);
 }
 
@@ -817,6 +821,7 @@
     grid-area: panel;
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
     overflow: hidden;
     background: var(--chat-surface);
 }
@@ -921,7 +926,9 @@
     display: contents;
 }
 
+/* On the composer's top edge, which already stands above the admin footer's room. */
 .chat-notice-place {
+    --chat-page-foot: 0px;
     position: relative;
     flex: none;
     height: 0;
@@ -937,7 +944,7 @@
     animation: chat-reveal-in var(--chat-d-reveal) var(--chat-ease-in) both;
 }
 
-/* A full view over the conversation, which stays laid out and inert underneath. */
+/* A full view over the conversation, which stays laid out and inert underneath; it pads the foot it reaches, as the column does. */
 .chat-main-view {
     position: absolute;
     inset: 0;
@@ -945,6 +952,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
     background: var(--chat-surface);
     animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
 }
