@@ -706,7 +706,7 @@ namespace Rock.Security.Authentication
                     peopleQuery = personService.Queryable().AsNoTracking();
                 }
 
-                var personIdsByPhoneNumber = phoneNumberService.GetPersonIdsByNumber( phoneNumber );
+                var personIdsByPhoneNumber = phoneNumberService.GetPersonIdsByExactDigits( phoneNumber );
 
                 peopleQuery = peopleQuery.Where( p => personIdsByPhoneNumber.Contains( p.Id ) );
             }
