@@ -167,7 +167,7 @@
                                  @jump="onJump($event, false)"
                                  @messageAction="onMessageAction($event, null)"
                                  @retry="onRetry"
-                                 @discard="shell.sender.discard" />
+                                 @discard="onDiscardRow($event, 'main')" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
                         {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}
@@ -487,7 +487,7 @@
                                       @follow="onFollowThread"
                                       @seen="shell.threads.seen"
                                       @retry="onRetry"
-                                      @discard="shell.sender.discard"
+                                      @discard="onDiscardRow($event, 'panel')"
                                       @jump="onJump($event, true)"
                                       @messageAction="onMessageAction($event, drawnThread.rootId)">
                             <template #composer>
@@ -1002,6 +1002,7 @@
     import ThreadDrawer from "./ChatShell/components/threadDrawer.partial.obs";
     import ThreadsPanel from "./ChatShell/components/threadsPanel.partial.obs";
     import { provideShellReaders } from "./ChatShell/shellReaders.partial";
+    import type { FocusStopOptions } from "./ChatShell/composables/useFrameFocus.partial";
     import { useFrameView } from "./ChatShell/composables/useFrameView.partial";
     import { ActivityTab } from "./ChatShell/composables/usePanelsView.partial";
     import { provideActionBars } from "./ChatShell/composables/useActionBar.partial";
@@ -1307,6 +1308,19 @@
         if (activeChannelId.value) {
             void shell.value.rooms.join(activeChannelId.value);
         }
+    }
+
+    /**
+     * A failed row's own Delete: the send goes, and focus, which was on the row's marker and goes
+     * with it, is put in the box of the place it was written in, or on the line saying why that box
+     * is locked. The frame's focus owner skips the box on a phone, so no keyboard rises unasked.
+     *
+     * @param localId The failed send's key.
+     * @param within The column the row was in: the conversation's, or the thread drawer's panel.
+     */
+    function onDiscardRow(localId: string, within: NonNullable<FocusStopOptions["within"]>): void {
+        shell.value.sender.discard(localId);
+        void askFocus(["composer", "composer-locked"], { within });
     }
 
     /**

@@ -78,6 +78,7 @@
             </template>
         </div>
         <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
+        <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
     </template>
 </template>
 
@@ -434,6 +435,22 @@
     padding: 1px 12px 0;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
+}
+
+/*
+    A refusal's sentence lands as state where it stands, faded in as a card arriving on a row
+    already drawn is; the feed's follow keeps the newest line in view while the rows above step up.
+*/
+.chat-notice.is-refusal.is-arriving {
+    animation: chat-fade-in var(--chat-t-base) var(--chat-ease-in);
+}
+
+/*
+    The reader's own bubble and its meta line sit at the end, so a refusal's sentence that wraps
+    lines up with them rather than with the far edge. Only a refusal's: a server notice keeps its place.
+*/
+.is-own .chat-notice.is-refusal {
+    text-align: end;
 }
 
 /*

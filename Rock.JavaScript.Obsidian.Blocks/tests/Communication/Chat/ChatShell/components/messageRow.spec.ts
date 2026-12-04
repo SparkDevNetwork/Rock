@@ -1179,7 +1179,17 @@ describe("a failed send's row", () => {
     });
 
     test("the line fades in as it arrives, on the sheet's fade and time", () => {
-        expect(rule(".chat-notice.is-refusal")).toMatch(/animation:\s*chat-fade-in var\(--chat-t-base\) var\(--chat-ease-in\)/);
+        expect(rule(".chat-notice.is-refusal.is-arriving")).toMatch(/animation:\s*chat-fade-in var\(--chat-t-base\) var\(--chat-ease-in\)/);
+    });
+
+    // A row drawn already refused, as on coming back to its room, shows its line as it was left.
+    test.each([["a direct message", false], ["a channel", true]] as const)("the line fades in only when the refusal lands on a row already drawn in %s", async (_kind, isChannel) => {
+        const refused = { status: "failed" as const, errorCode: refusal.code, refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } };
+        const landing = draw({ pending: pendingRow({ status: "sending", errorCode: null }), isOwn: true, isChannel, position: "single" });
+        await landing.setProps({ pending: pendingRow(refused) });
+
+        expect(landing.get("[data-testid='message-refusal']").classes()).toContain("is-arriving");
+        expect(draw({ pending: pendingRow(refused), isOwn: true, isChannel, position: "single" }).get("[data-testid='message-refusal']").classes()).not.toContain("is-arriving");
     });
 
     // Each message keeps its own reason where a screen reader reads the marker and a pointer rests

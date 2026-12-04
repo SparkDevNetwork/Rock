@@ -2,14 +2,15 @@
 <template>
     <div class="chat-composer" :class="{ 'is-channel': isChannel, 'is-thread': isThread, 'is-phone': isPhone }" @dragover="onDragOver" @drop="onDrop">
         <!--
-            The person's failed sends here, each marked Not sent on its message: what happened, the
-            reason and the choices, by the box they type in. Over a locked box too, so a send that
-            cannot go can still be deleted; Try again waits for the box to open. Its going gives
-            back the space it held smoothly, so the feed above does not jump. Keyed by the place,
-            so moving to another one takes the strip with it rather than playing its exit there.
+            The person's failed sends here that can still go, each marked Not sent on its message:
+            what happened, the reason and the choices, by the box they type in. A send refused for
+            good says why on its own row and is deleted there, so it never draws this. Over a locked
+            box too, so a send can still be deleted; Try again waits for the box to open. Its going
+            gives back the space it held smoothly, so the feed above does not jump. Keyed by the
+            place, so moving to another one takes the strip with it rather than playing its exit there.
         -->
         <Transition name="chat-strip" :key="conversationKey">
-            <div v-if="sendFailure" ref="stripElement" class="chat-composer-failed-wrap">
+            <div v-if="sendFailure && sendFailure.count > 0" ref="stripElement" class="chat-composer-failed-wrap">
                 <InlineNotice class="chat-composer-failed" :note="failedNote" :retryAttrs="{ 'data-testid': 'composer-failed-retry' }" data-testid="composer-failed">
                     <b data-testid="composer-failed-lead">{{ failedLead }}</b>
                     <span v-if="failedReason" class="chat-composer-failed-reason" data-testid="composer-failed-reason">{{ failedReason }}</span>
@@ -25,7 +26,7 @@
         </Transition>
 
         <!-- A paused service, or a room the person cannot post in, in the server's own words. -->
-        <div v-if="isClosed" ref="lockedElement" class="chat-composer-locked" tabindex="-1" data-testid="composer-locked">
+        <div v-if="isClosed" ref="lockedElement" class="chat-composer-locked" tabindex="-1" data-testid="composer-locked" data-focus-stop="composer-locked">
             <span class="chat-composer-locked-mark"><Icon name="lock" /></span>
             <span>{{ lockedReason || "Sending is paused for maintenance." }}</span>
         </div>
@@ -1310,15 +1311,24 @@
 
     // #region Watchers
 
-    // A failure is said as it happens, by the strip holding it then. One already there when the
-    // box opens, comes back to a room or takes it over from the thread's strip was said when it
-    // happened, or in a place not on screen, so moving between places says nothing.
+    // A failure is said as it happens, by the box whose place holds it then. One already there when
+    // the box opens, comes back to a room or takes it over from the thread's box was said when it
+    // happened, or in a place not on screen, so moving between places says nothing. A send refused
+    // for good draws no strip, so it is said in its row's own sentence, one at a time however many
+    // came before; any other is said as the strip reads.
     watch(() => props.lastFailure?.count, () => {
         const failure = props.sendFailure;
         const news = props.lastFailure;
-        if (failure && news && failure.localIds.includes(news.localId)) {
-            announce(failedReason.value ? `${failedLead.value}. ${failedReason.value}` : `${failedLead.value}.`, "assertive");
+        if (!failure || !news || !failure.localIds.includes(news.localId)) {
+            return;
         }
+
+        if (news.isRefused) {
+            announce(news.reason ? `Your message wasn't sent. ${news.reason}` : "Your message wasn't sent.", "assertive");
+            return;
+        }
+
+        announce(failedReason.value ? `${failedLead.value}. ${failedReason.value}` : `${failedLead.value}.`, "assertive");
     });
 
     // GIFs refused as off go at once, the picker and a GIF waiting to go with them, so nothing

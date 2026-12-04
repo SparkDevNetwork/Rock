@@ -1826,7 +1826,10 @@ describe("the conversation's failed sends", () => {
     /** Chooses Delete on the marker of the refused row in a column. */
     async function deleteRefusedRow(w: VueWrapper, column: "frame-main" | "frame-panel"): Promise<void> {
         const row = w.findAll(`[data-testid='${column}'] [data-testid='pending-row']`).find(one => one.find("[data-testid='message-refusal']").exists());
-        await row!.get("[data-testid='message-failed-actions']").trigger("click");
+        const marker = row!.get("[data-testid='message-failed-actions']");
+        // pressed as a person presses it, which puts focus on it first
+        (marker.element as HTMLElement).focus();
+        await marker.trigger("click");
         await settle();
         Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']")).find(item => item.textContent?.trim() === "Delete")!.click();
         await fadeOut();

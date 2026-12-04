@@ -1396,8 +1396,10 @@
         reader.toNewest();
     });
 
-    // A send that fails opens the strip over the composer, which takes its height from the feed
-    // and would leave the failed message under the feed's bottom fade, so the feed brings it into view.
+    // A send that fails grows the feed's foot: one that can still go opens the strip over the
+    // composer, which takes its height from the feed, and one refused for good draws its sentence on
+    // the line under it. Either would leave the failed message under the feed's bottom fade, so the
+    // feed brings it into view, at once, with no glide.
     watch(() => channelPending.value.filter(row => row.status === "failed").length, async (failed, previous) => {
         if (failed > previous) {
             await nextTick();

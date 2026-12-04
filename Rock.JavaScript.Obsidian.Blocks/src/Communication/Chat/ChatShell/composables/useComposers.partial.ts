@@ -29,7 +29,7 @@ import { AttachmentTray, canAttach } from "./useAttachments.partial";
 import { ComposerDraft } from "./useDrafts.partial";
 import { PanelKind } from "./usePanelsView.partial";
 import { Typing } from "./usePresence.partial";
-import { failedSends, isOwnedByConversation, lockedReason, retryableSends, sendFailure, SendFailure } from "./useSend.partial";
+import { isOwnedByConversation, lockedReason, retryableSends, sendFailure, SendFailure } from "./useSend.partial";
 import { OpenThreadState } from "./useThreads.partial";
 
 /** What the composers read from the block. */
@@ -244,8 +244,9 @@ export function useComposers(dependencies: ComposersDependencies) {
         onRetry(retryableSends(sends).map(row => row.localId));
     }
 
+    /** A strip's Delete drops the sends it speaks for; one refused for good is deleted from its own row. */
     function onDiscardFailed(sends: PendingMessage[]): void {
-        failedSends(sends).forEach(row => shell.value.sender.discard(row.localId));
+        retryableSends(sends).forEach(row => shell.value.sender.discard(row.localId));
     }
 
     /** A place's files waiting to go, or null where the platform answered no limits for files. */

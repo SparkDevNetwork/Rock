@@ -214,13 +214,26 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
     /**
      * Why a failed send failed, where anything was said. The strip over the composer says one
-     * reason for all of a place's failures, so each message keeps its own on its marker, for a
-     * screen reader and a pointer resting on it.
+     * reason for a place's sends that can still go, so each message keeps its own on its marker,
+     * for a screen reader and, where it can go again, a pointer resting on it.
      */
     const failedReason = computed((): string | null => props.pending?.status === "failed" ? props.pending.reason?.alone ?? null : null);
 
     /** Try again is offered unless the send was refused for good, which the same text under the same key can only meet again. */
     const canRetryFailed = computed((): boolean => !props.pending?.refusal);
+
+    /**
+     * The sentence of a send refused for good, shown on the line under its row, or null. It can
+     * only be deleted, so the person reads why on the message itself, each refused row its own,
+     * and the box below stays clean.
+     */
+    const refusalNote = computed((): string | null => props.pending?.status === "failed" && props.pending.refusal ? props.pending.reason?.alone ?? null : null);
+
+    /**
+     * A refusal that lands on a row already drawn fades its line in; a row drawn already refused,
+     * coming back to its room or redrawn, does not play it again. Read once, as the row is first drawn.
+     */
+    const isRefusalArriving = refusalNote.value === null;
 
     const state = computed((): RowState => {
         if (props.pending) {
@@ -468,6 +481,8 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         isSendingShown,
         failedReason,
         canRetryFailed,
+        refusalNote,
+        isRefusalArriving,
         preview,
         isPreviewMounted,
         isPreviewArriving,

@@ -73,6 +73,8 @@
             <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :items="view.files" :isPending="view.isPending" />
             <LinkPreview v-if="view.isPreviewMounted && !view.isEditorShown" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
             <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
+            <!-- Why a send refused for good was refused, for the eye; the marker is where a screen reader hears it. -->
+            <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
             <!-- The same pill and chips as a direct message's, under the text at the text column's left edge. -->
             <MessageReactions v-if="view.message && (view.hasThread || view.isReactable)" v-bind="view.reactionsProps" isCommunity v-on="on.reactions">
                 <template v-if="view.hasThread" #default>
@@ -161,6 +163,11 @@
     padding: 1px 0 0;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
+}
+
+/* A refusal's sentence lands as state where it stands, faded in as a card arriving on a drawn row is. */
+.chat-notice.is-refusal.is-arriving {
+    animation: chat-fade-in var(--chat-t-base) var(--chat-ease-in);
 }
 
 /* A channel does not mirror the reader's own messages, so its row starts at the text's left edge, 4px below it. */

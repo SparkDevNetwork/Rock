@@ -132,31 +132,46 @@ function failureReason(error: ChatError, isFinal: boolean, isConnectionLost: boo
 
 /** What the strip over a composer says for the person's failed sends in the place it types into. */
 export type SendFailure = {
-    /** How many sends failed there. */
+    /**
+     * How many sends failed there that can still go. A send refused for good says why on its own
+     * row and is deleted there, so the strip never counts it; at none the strip is not drawn.
+     */
     count: number;
 
     /**
-     * Why, or null where nothing was said: the newest refusal's sentence, since a message refused
-     * for good can only be deleted and the person must read why, else the newest failure's. Each
-     * message's own reason is also on its Not sent marker.
+     * Why, or null where nothing was said: the newest of those sends' reasons. Each message's own
+     * reason is also on its Not sent marker.
      */
     reason: FailureWords | null;
 
-    /** Whether any of them can be tried again; one refused for good offers only Delete. */
+    /** Whether any of them can be tried again, which is whenever any is counted. */
     canRetry: boolean;
 
-    /** The failed sends' keys, oldest first, so the strip can tell a failure it holds as it happens. */
+    /**
+     * Every failed send's key there, oldest first, refused ones included, so the box whose place
+     * holds a failure can tell it is the one to say it as it happens.
+     */
     localIds: string[];
 };
 
-/** The latest send to fail: its key, and how many failures the sender has had, so each is news once. */
+/**
+ * The latest send to fail: its key, how many failures the sender has had, so each is news once,
+ * its row's words, and whether it was refused for good. A refusal draws no strip, so the box whose
+ * place holds it says it from here, in the words its row shows.
+ */
 export type SendFailureNews = {
     localId: string;
     count: number;
+
+    /** The row's own words for why, where any were said. */
+    reason: string | null;
+
+    /** Whether the send can never pass, so it is said from its row's words rather than the strip's. */
+    isRefused: boolean;
 };
 
 /**
- * The sends a strip's Delete drops: every one that failed.
+ * The sends that failed, oldest first, refused for good or not.
  *
  * @param rows The pending and failed sends in one place, oldest first.
  *
@@ -167,12 +182,13 @@ export function failedSends(rows: PendingMessage[]): PendingMessage[] {
 }
 
 /**
- * The sends a strip's Try again resends: every failed one not refused for good, oldest first, so
- * they land in the order they were written.
+ * The sends a strip speaks for: every failed one not refused for good, oldest first, so Try again
+ * lands them in the order they were written and Delete drops only those. A refused one keeps its
+ * row and sentence until its own marker deletes it.
  *
  * @param rows The pending and failed sends in one place, oldest first.
  *
- * @returns The ones to send again.
+ * @returns The ones to send again or drop.
  */
 export function retryableSends(rows: PendingMessage[]): PendingMessage[] {
     return failedSends(rows).filter(row => !row.refusal);
@@ -191,13 +207,12 @@ export function sendFailure(rows: PendingMessage[]): SendFailure | null {
         return null;
     }
 
-    const refused = failed.filter(row => row.refusal);
-    const telling = refused.length > 0 ? refused : failed;
+    const retryable = retryableSends(rows);
 
     return {
-        count: failed.length,
-        reason: telling[telling.length - 1].reason ?? null,
-        canRetry: retryableSends(rows).length > 0,
+        count: retryable.length,
+        reason: retryable.length > 0 ? retryable[retryable.length - 1].reason ?? null : null,
+        canRetry: retryable.length > 0,
         localIds: failed.map(row => row.localId)
     };
 }
@@ -701,7 +716,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 dependencies.onHandBack?.(row, notice);
                 return false;
             }
-            failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1 };
             // The kind of room is stamped as the row ends, the one moment the refusal is in hand,
             // so the row, the strip and the toast all word it for that kind.
             const error = inRoomKind(result.error, dependencies.roomKind?.(row.channelId));
@@ -718,6 +732,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
             if (reason) {
                 row.reason = reason === offlineWords ? unreachedReason as unknown as FailureWords : reason;
             }
+            // Told once its words are on the row, so a refusal, which draws no strip, is said in them.
+            failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isFinal };
             if (finalRefusals.roomRefusals.includes(error.code)) {
                 dependencies.onRoomRefused?.(row.channelId, error);
             }

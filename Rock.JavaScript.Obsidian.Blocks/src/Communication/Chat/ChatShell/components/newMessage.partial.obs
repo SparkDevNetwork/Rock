@@ -667,7 +667,7 @@
     const isLocked = computed((): boolean => props.draft?.status === "starting");
 
     /** The first message's latest failure, the news its strip says aloud. */
-    const draftNews = computed((): SendFailureNews | null => failedCount.value > 0 ? { localId: draftKey, count: failedCount.value } : null);
+    const draftNews = computed((): SendFailureNews | null => failedCount.value > 0 ? { localId: draftKey, count: failedCount.value, reason: null, isRefused: false } : null);
 
     const isFound = computed((): boolean => props.lookup.status === "found");
 

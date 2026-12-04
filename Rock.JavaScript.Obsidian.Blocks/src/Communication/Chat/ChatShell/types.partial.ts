@@ -35,6 +35,7 @@ export type RoomKind = "channel" | "person" | "group";
 export type FocusStop =
     | "header"
     | "composer"
+    | "composer-locked"
     | "join"
     | "row"
     | "new-message"
