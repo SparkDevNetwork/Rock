@@ -158,7 +158,7 @@ namespace RockWeb.Blocks.Core
                 SetGroupTypeContext( groupTypeGuid );
             }
 
-            var rockContext = new RockContext();
+            var rockContext = RockApp.Current.CreateRockContext();
             var qryGroups = GetConfiguredGroupQuery( rockContext );
 
             // no results

@@ -23,6 +23,7 @@ using System.Linq;
 using Rock.Attribute;
 using Rock.Enums.Cms;
 using Rock.Model;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Core.ScheduleContextSetter;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
@@ -128,6 +129,11 @@ namespace Rock.Blocks.Core
         /// </summary>
         private ScheduleContextSetterOptionsBag _options;
 
+        /// <summary>
+        /// The schedules this block offers the current person, built once per request.
+        /// </summary>
+        private List<NamedScheduleCache> _availableSchedules;
+
         #endregion
 
         #region Methods
@@ -178,7 +184,12 @@ namespace Rock.Blocks.Core
             {
                 var schedule = new ScheduleService( RockContext ).Get( scheduleKey, !PageCache.Layout.Site.DisablePredictableIds );
 
-                currentSchedule = SetScheduleContext( schedule, false, null, out _ );
+                // An unknown schedule clears the context; a schedule this block
+                // doesn't offer the person leaves the current context alone.
+                if ( schedule == null || GetAvailableSchedules().Any( s => s.Id == schedule.Id ) )
+                {
+                    currentSchedule = SetScheduleContext( schedule, false, null, out _ );
+                }
             }
 
             _options = new ScheduleContextSetterOptionsBag
@@ -254,20 +265,39 @@ namespace Rock.Blocks.Core
         }
 
         /// <summary>
-        /// Gets the schedules configured in the block settings, ordered by
-        /// name. This is also used by the block action so that only an offered
-        /// schedule can be selected.
+        /// Gets the schedules configured in the block settings that the current person can view, ordered by name.
         /// </summary>
         /// <returns>The list of schedules that may be selected.</returns>
         private List<NamedScheduleCache> GetAvailableSchedules()
         {
-            return GetAttributeValue( AttributeKey.ScheduleGroup )
+            if ( _availableSchedules != null )
+            {
+                return _availableSchedules;
+            }
+
+            var cachedSchedules = GetAttributeValue( AttributeKey.ScheduleGroup )
                 .SplitDelimitedValues()
                 .AsGuidList()
                 .Select( g => NamedScheduleCache.Get( g ) )
                 .Where( s => s != null )
+                .ToList();
+            var cachedScheduleIds = cachedSchedules.Select( s => s.Id ).ToList();
+
+            // View is checked on the schedule itself because the cached schedule
+            // doesn't inherit security from its category.
+            var viewableScheduleIds = new ScheduleService( RockContext ).Queryable()
+                .Where( s => cachedScheduleIds.Contains( s.Id ) )
+                .ToList()
+                .Where( s => s.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                .Select( s => s.Id )
+                .ToList();
+
+            _availableSchedules = cachedSchedules
+                .Where( s => viewableScheduleIds.Contains( s.Id ) )
                 .OrderBy( s => s.Name )
                 .ToList();
+
+            return _availableSchedules;
         }
 
         /// <summary>
