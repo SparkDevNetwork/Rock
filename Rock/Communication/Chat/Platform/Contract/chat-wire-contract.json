@@ -433,6 +433,13 @@
   },
   "limits": {
     "dm_max_others": 8,
+    "report_reasons": [
+      "harassment",
+      "inappropriate",
+      "spam",
+      "at_risk",
+      "other"
+    ],
     "body_max_length": 5000,
     "search_page_max": 50,
     "attachment_types": [
@@ -470,6 +477,7 @@
     "attachment_max_files": 10,
     "presence_idle_seconds": 600,
     "typing_first_after_ms": 700,
+    "report_note_max_length": 1000,
     "highlight_word_max_length": 40,
     "highlight_word_min_length": 2
   },
