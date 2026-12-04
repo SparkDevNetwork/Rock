@@ -589,6 +589,8 @@
 
             <!-- Reporting a message or a person to the church's chat moderators, asked from a message's menu, a card or a profile. -->
             <ReportDialog :subject="shell.reports.state.subject"
+                          :reasons="shell.reports.reasons()"
+                          :noteLimit="shell.reports.noteLimit()"
                           :reason="shell.reports.state.reason"
                           :note="shell.reports.state.note"
                           :isAlsoBlocking="shell.reports.state.isAlsoBlocking"

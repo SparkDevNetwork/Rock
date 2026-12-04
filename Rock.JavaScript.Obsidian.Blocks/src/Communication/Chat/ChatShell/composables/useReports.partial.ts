@@ -24,6 +24,10 @@
 // person can fix it or cancel. An answer that outlives its dialog, closed or replaced while the
 // call was out, is still told: a report taken was sent, so it thanks and blocks as asked; a
 // refusal goes to a toast, since its line is gone.
+//
+// The reasons and the note's limit are the platform's, read from its settings on every exchange,
+// so a reason it adds or a limit it moves reaches the dialog without a release. The words for each
+// reason are this client's; a reason it has no words for is left out rather than shown bare.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { failureWords } from "../errors.partial";
@@ -31,20 +35,20 @@ import { CallResult } from "../platformCall.partial";
 import { ChatError, ChatPerson } from "../types.partial";
 import { ActionNotice } from "./useMessageActions.partial";
 
-/** A reason a report may give, as the platform's reports accept them. */
-export type ReportReason = "harassment" | "inappropriate" | "spam" | "at_risk" | "other";
+/** A reason a report may give, as the platform lists them. */
+export type ReportReason = string;
 
-/** The reasons in the order the dialog lists them, each in the words it is shown in. */
-export const reportReasons: ReadonlyArray<{ value: ReportReason, label: string }> = [
-    { value: "harassment", label: "Harassment or bullying" },
-    { value: "inappropriate", label: "Inappropriate content" },
-    { value: "spam", label: "Spam" },
-    { value: "at_risk", label: "Someone may be at risk" },
-    { value: "other", label: "Something else" }
-];
+/** A reason as the dialog lists it, in the words it is shown in. */
+export type ReportReasonChoice = { value: ReportReason, label: string };
 
-/** The most characters a note may hold, as the platform takes it. */
-export const reportNoteLimit = 1000;
+/** The words each reason the platform lists is shown in. */
+export const reportReasonWords: Readonly<Record<string, string>> = {
+    harassment: "Harassment or bullying",
+    inappropriate: "Inappropriate content",
+    spam: "Spam",
+    at_risk: "Someone may be at risk",
+    other: "Something else"
+};
 
 /** What a report taken says, the same each time, since no outcome is ever reported back. */
 export const reportThanks = "Thanks. Your report was sent to your church's chat moderators.";
@@ -88,11 +92,20 @@ export type ReportsDependencies = {
 
     /** Whether the shell's live connection is lost, which a call that reached nothing needs to say offline. */
     isOffline?: () => boolean;
+
+    /** The platform's reasons, in its order, and its note limit, as the latest exchange answered them. */
+    limits: () => { report_reasons: string[], report_note_max_length: number };
 };
 
 /** The reports a shell holds. */
 export type Reports = {
     state: ReportsState;
+
+    /** The reasons the dialog lists: the platform's, in its order, those this client has words for. */
+    reasons: () => ReportReasonChoice[];
+
+    /** The most characters the note holds, as the platform takes it. */
+    noteLimit: () => number;
 
     /** Opens the dialog for a message or a person, with nothing chosen. */
     ask: (subject: ReportSubject) => void;
@@ -143,12 +156,29 @@ export function createReports(dependencies: ReportsDependencies): Reports {
         return failureWords(error, dependencies.isOffline?.()).alone;
     }
 
+    function reasons(): ReportReasonChoice[] {
+        return dependencies.limits().report_reasons
+            .filter(value => Object.prototype.hasOwnProperty.call(reportReasonWords, value))
+            .map(value => ({ value, label: reportReasonWords[value] }));
+    }
+
+    function noteLimit(): number {
+        return dependencies.limits().report_note_max_length;
+    }
+
     function canSend(): boolean {
-        return !isStopped && !!state.subject && !!state.reason && !state.isSending && state.note.length <= reportNoteLimit;
+        const reason = state.reason;
+        return !isStopped && !!state.subject && !!reason && !state.isSending
+            && state.note.length <= noteLimit()
+            && reasons().some(choice => choice.value === reason);
     }
 
     return {
         state,
+
+        reasons,
+
+        noteLimit,
 
         ask: (subject: ReportSubject): void => {
             if (isStopped) {

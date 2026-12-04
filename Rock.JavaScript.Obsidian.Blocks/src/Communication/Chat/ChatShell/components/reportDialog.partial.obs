@@ -8,7 +8,7 @@
                 :returnFocus="returnFocus"
                 @close="emit('close')">
             <div class="chat-rd-list" role="radiogroup" aria-label="Reason" data-testid="report-reasons">
-                <label v-for="choice in reportReasons"
+                <label v-for="choice in reasons"
                        :key="choice.value"
                        class="chat-rd-opt"
                        :class="{ 'is-on': reason === choice.value }"
@@ -17,7 +17,7 @@
                            :name="groupName"
                            :value="choice.value"
                            :checked="reason === choice.value"
-                           :data-autofocus="choice.value === reportReasons[0].value ? '' : undefined"
+                           :data-autofocus="choice.value === reasons[0]?.value ? '' : undefined"
                            data-testid="report-radio"
                            @change="emit('update:reason', choice.value)" />
                     <span class="chat-rd-n">{{ choice.label }}</span>
@@ -29,7 +29,7 @@
                    placeholder="Add a note (optional)"
                    aria-label="Note for the moderators"
                    autocomplete="off"
-                   :maxlength="reportNoteLimit"
+                   :maxlength="noteLimit"
                    data-testid="report-note"
                    :modelValue="note"
                    @update:modelValue="emit('update:note', $event)" />
@@ -159,7 +159,7 @@
     import SettingSwitch from "../ui/settingSwitch.partial.obs";
     import { personName } from "../ui/face.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
-    import { ReportReason, reportNoteLimit, reportReasons, ReportSubject } from "../composables/useReports.partial";
+    import { ReportReason, ReportReasonChoice, ReportSubject } from "../composables/useReports.partial";
 
     // The report's question: why, an optional note for the moderators, and whether to block the
     // person too. What it holds is the reports' state, which the dialog only draws and asks to change.
@@ -168,6 +168,18 @@
         subject: {
             type: Object as PropType<ReportSubject | null>,
             default: null
+        },
+
+        /** The reasons to list, the platform's in its order, each in its words. */
+        reasons: {
+            type: Array as PropType<ReportReasonChoice[]>,
+            required: true
+        },
+
+        /** The most characters the note holds, as the platform takes it. */
+        noteLimit: {
+            type: Number,
+            required: true
         },
 
         reason: {

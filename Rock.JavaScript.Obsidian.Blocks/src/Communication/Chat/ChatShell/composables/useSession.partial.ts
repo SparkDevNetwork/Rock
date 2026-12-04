@@ -64,11 +64,19 @@ export type PlatformLimits = {
 
     /** The longest highlight word, in characters after trimming. */
     highlight_word_max_length: number;
+
+    /** The most characters a report's note holds. */
+    report_note_max_length: number;
 };
 
 /** The file types a message may carry, bare, as the platform lists them; empty takes no files. */
 export type AttachmentTypes = {
     attachment_types: string[];
+};
+
+/** The reasons a report may give, in the platform's order; empty takes no report. */
+export type ReportReasons = {
+    report_reasons: string[];
 };
 
 /** The settings the token exchange answers, every key filled. Names are the platform's own. */
@@ -81,7 +89,7 @@ export type ChatSettings = {
         reconnect_base_ms: number, reconnect_cap_ms: number, catch_up_page: number, catch_up_max: number, problem_reports_per_load: number,
         tally_reports_per_load: number, gap_reorder_ms: number, gap_repair_wait_ms: number, stale_reload_ms: number,
         typing_interval_ms: number, typing_expiry_ms: number, typing_first_after_ms: number, typing_min_show_ms: number
-    } & PlatformLimits & AttachmentTypes;
+    } & PlatformLimits & AttachmentTypes & ReportReasons;
     /**
      * Switches by name; gifs is whether the church may search for and send GIFs, typing whether
      * its conversations show who is typing, online whether people's online status is shared, and
@@ -111,7 +119,7 @@ const pushPrompts = ["off", "offer", "after_send"];
  * The defaults when the platform sends nothing for a key. The reconnect and catch-up figures are
  * estimates, not measurements; the platform can change them without a release.
  */
-export const defaultLimits: Omit<ChatSettings["limits"], keyof PlatformLimits | keyof AttachmentTypes> = {
+export const defaultLimits: Omit<ChatSettings["limits"], keyof PlatformLimits | keyof AttachmentTypes | keyof ReportReasons> = {
     reconnect_base_ms: 1000,
     reconnect_cap_ms: 30000,
     catch_up_page: 100,
@@ -155,8 +163,14 @@ const platformLimitKeys: Array<keyof PlatformLimits> = [
     "presence_idle_seconds",
     "highlight_words_max",
     "highlight_word_min_length",
-    "highlight_word_max_length"
+    "highlight_word_max_length",
+    "report_note_max_length"
 ];
+
+/** A copy of a list of strings, or empty for anything else, a list holding a non-string included. */
+function stringList(value: unknown): string[] {
+    return Array.isArray(value) && value.every(item => typeof item === "string") ? [...value as string[]] : [];
+}
 
 /** An object's own value for a key, or undefined when the value is not an object. */
 function section(value: unknown, key: string): Record<string, unknown> {
@@ -224,10 +238,9 @@ export function readSettings(raw: unknown): ChatSettings {
             typing_first_after_ms: limit("typing_first_after_ms"),
             typing_min_show_ms: limit("typing_min_show_ms"),
             ...platformLimits,
-            // a list of anything but strings is no list, so files are refused rather than guessed at
-            attachment_types: Array.isArray(limits.attachment_types) && limits.attachment_types.every(type => typeof type === "string")
-                ? [...limits.attachment_types as string[]]
-                : []
+            // a list of anything but strings is no list, so files and reports are refused rather than guessed at
+            attachment_types: stringList(limits.attachment_types),
+            report_reasons: stringList(limits.report_reasons)
         },
         // only the JSON true turns a switch on, so a value this client cannot read leaves it off
         flags: { ...flags, gifs: flags.gifs === true, typing: flags.typing === true, online: flags.online === true, missed_email: flags.missed_email === true },

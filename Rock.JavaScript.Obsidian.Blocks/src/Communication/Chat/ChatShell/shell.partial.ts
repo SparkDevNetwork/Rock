@@ -1012,7 +1012,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         call,
         block: person => blocks.block(person),
         notify: notice => options.notify?.(notice),
-        isOffline: () => state.connection !== null
+        isOffline: () => state.connection !== null,
+        limits: () => session.settings().limits
     });
 
     const attachments = createAttachments({
