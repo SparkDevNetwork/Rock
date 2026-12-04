@@ -76,6 +76,9 @@ namespace Rock.Utility
             EncryptComponentAttribute( "Rock.Storage.Provider.AzureBlobStorage", "AccountKey", rockContext );
             EncryptComponentAttribute( "Rock.UniversalSearch.IndexComponents.Elasticsearch", "Password", rockContext );
             EncryptQualifiedAttribute( "Rock.Model.AssetStorageProvider", "EntityTypeId", EntityTypeCache.Get( "Rock.Storage.AssetStorage.AmazonS3Component", false, rockContext )?.Id.ToString(), "AWSSecretKey", rockContext );
+            EncryptQualifiedAttribute( "Rock.Model.FinancialGateway", "EntityTypeId", EntityTypeCache.Get( "Rock.NMI.Gateway", false, rockContext )?.Id.ToString(), "SecurityKey", rockContext );
+            EncryptQualifiedAttribute( "Rock.Model.FinancialGateway", "EntityTypeId", EntityTypeCache.Get( "Rock.NMI.Gateway", false, rockContext )?.Id.ToString(), "AdminPassword", rockContext );
+            EncryptQualifiedAttribute( "Rock.Model.FinancialGateway", "EntityTypeId", EntityTypeCache.Get( "Rock.PayFlowPro.Gateway", false, rockContext )?.Id.ToString(), "Password", rockContext );
             EncryptQualifiedAttribute( "Rock.Model.ServiceJob", "Class", "Rock.Jobs.IndexRockSite", "Password", rockContext );
             EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_CLIENT_SECRET.AsGuid(), rockContext );
             EncryptAttribute( Rock.SystemGuid.Attribute.DEFINED_TYPE_POWERBI_ACCOUNTS_ACCESS_TOKEN.AsGuid(), rockContext );
