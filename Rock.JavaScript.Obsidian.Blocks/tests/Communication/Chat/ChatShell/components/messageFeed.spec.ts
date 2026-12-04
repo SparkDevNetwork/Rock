@@ -3492,7 +3492,64 @@ describe("a window at a message far back", () => {
         expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
 
         await wrapper.get("[data-testid='jump-latest']").trigger("click");
-        expect(wrapper.emitted("leaveWindow")).toEqual([[]]);
+        expect(wrapper.emitted("leaveWindow")).toEqual([[false]]);
+    });
+
+    // The feed drawn at the newest is a new one, and the pill that had focus goes with the old,
+    // so the press says whether it had focus and the new feed gives its newest row focus.
+    test("pressed from the keyboard, says it had focus as it leaves the window", async () => {
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: live(), feedWindow: feedWindow(), landOnId: 10 },
+            attachTo: document.body
+        }));
+        placeScroll(wrapper, 1500);
+        await nextTick();
+
+        const jump = wrapper.get("[data-testid='jump-latest']");
+        (jump.element as HTMLElement).focus();
+        await jump.trigger("click");
+
+        expect(wrapper.emitted("leaveWindow")).toEqual([[true]]);
+        wrapper.unmount();
+    });
+
+    test("a feed drawn at the newest after a keyboard's Jump to latest gives its newest row focus as it paints", async () => {
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: live(), isNewestFocused: true },
+            attachTo: document.body
+        }));
+        await nextTick();
+        await nextTick();
+
+        expect(document.activeElement).toBe(wrapper.get("[data-message-id='45']").element);
+        wrapper.unmount();
+    });
+
+    test("a feed drawn at the newest by the pointer leaves focus where it was", async () => {
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: live() },
+            attachTo: document.body
+        }));
+        await nextTick();
+        await nextTick();
+
+        expect(wrapper.element.contains(document.activeElement)).toBe(false);
+        wrapper.unmount();
+    });
+
+    // The pill always shows in a window and stands over the feed's foot, so the end row that
+    // pages newer messages, its Try again included, keeps the pill's room below it.
+    test("gives the end row the pill's room while newer messages remain, and not once they are all in", async () => {
+        const window = feedWindow();
+        const wrapper = draw({ timeline: live(), feedWindow: window, landOnId: 10, loadNewer: async () => undefined });
+        await nextTick();
+
+        expect(wrapper.find("[data-testid='feed-newer']").exists()).toBe(true);
+        expect(wrapper.get(".chat-feed-frame").classes()).toContain("has-newer");
+
+        window.hasNewer = false;
+        await nextTick();
+        expect(wrapper.get(".chat-feed-frame").classes()).not.toContain("has-newer");
     });
 
     test("counts live arrivals on the pill and draws none of them", async () => {

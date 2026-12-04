@@ -317,6 +317,25 @@ describe("a landing in a conversation from elsewhere", () => {
         expect(h.jump.landingMessageId.value).toBeNull();
         expect(h.timelines.windowOf(channel)).toBeNull();
         expect(h.timelines.windowCount(channel)).toBe(2);
+        expect(h.jump.isNewestFocused.value).toBe(false);
+    });
+
+    // Jump to latest pressed from the keyboard is destroyed with the feed drawn afresh, so the
+    // focus it had is carried across: the feed drawn at the newest gives its newest row focus.
+    test("left from the keyboard, the feed drawn at the newest is told to give its newest row focus, until the next landing or room", async () => {
+        const h = await setup();
+        await h.jump.landInConversation(channel, 5);
+
+        h.jump.leaveWindow(channel, true);
+        expect(h.jump.isNewestFocused.value).toBe(true);
+
+        await h.jump.landInConversation(channel, 5);
+        expect(h.jump.isNewestFocused.value).toBe(false);
+
+        h.jump.leaveWindow(channel, true);
+        h.active.value = otherChannel;
+        await settle();
+        expect(h.jump.isNewestFocused.value).toBe(false);
     });
 
     // The feed draws the window or the live timeline, never both, so a landing on a message the

@@ -4639,6 +4639,25 @@ describe("edit in place", () => {
     });
 });
 
+// Jump to latest in a window far back draws the feed afresh at the newest, so the focus the pill
+// had from the keyboard is handed to the new feed, which gives its newest row focus.
+describe("Jump to latest from a window far back", () => {
+    test("from the keyboard, tells the feed at the newest to give its newest row focus; by the pointer, not", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const feed = (): ReturnType<VueWrapper["findComponent"]> => w.findComponent(MessageFeedComponent);
+
+        feed().vm.$emit("leaveWindow", true);
+        await settle();
+        expect(mockShell!.timelines.closeWindow).toHaveBeenCalledWith(team.channel_id);
+        expect(feed().props("isNewestFocused")).toBe(true);
+
+        feed().vm.$emit("leaveWindow", false);
+        await settle();
+        expect(feed().props("isNewestFocused")).toBe(false);
+    });
+});
+
 // A reaction asked for anywhere in the block reaches the shell's reactions with the conversation
 // it was asked in, and the picker opens beside what asked for it, one at a time.
 describe("reactions", () => {
