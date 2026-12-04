@@ -1115,6 +1115,73 @@ describe("the bar beside a bubble", () => {
 
             expect(placed(w, cut)).toEqual({ top: inset, endIn: endInset });
         });
+
+        // A panel opening beside the feed, as a thread opened from a hovered message's replies,
+        // narrows the column under a still pointer: no scroll and no window resize happens, only
+        // the column's size changes. The box goes with its row's new end and takes the narrow
+        // column's form, never left at the old end, over the panel now drawn there.
+        test("follows its row's end as its column narrows under it, taking the narrow form, never left where the wider column ended", async () => {
+            const watched: { callback: ResizeObserverCallback, targets: Element[] }[] = [];
+            const was = window.ResizeObserver;
+            window.ResizeObserver = class {
+                private readonly entry: { callback: ResizeObserverCallback, targets: Element[] };
+                constructor(callback: ResizeObserverCallback) {
+                    this.entry = { callback, targets: [] };
+                    watched.push(this.entry);
+                }
+                observe(target: Element): void {
+                    this.entry.targets.push(target);
+                }
+                unobserve(target: Element): void {
+                    this.entry.targets = this.entry.targets.filter(t => t !== target);
+                }
+                disconnect(): void {
+                    this.entry.targets = [];
+                }
+            } as unknown as typeof ResizeObserver;
+
+            try {
+                let width = 900;
+                const row = { left: 0, right: 900, top: 200 };
+                const rect = (left: number, right: number, top: number, bottom: number): DOMRect => ({ x: left, y: top, top, left, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}) }) as DOMRect;
+                const scroller = document.createElement("div");
+                scroller.setAttribute("data-chat-scroller", "");
+                scroller.getBoundingClientRect = () => rect(0, width, 0, 600);
+                Object.defineProperty(scroller, "clientWidth", { get: () => width });
+                Object.defineProperty(scroller, "clientHeight", { value: 600 });
+                const host = document.createElement("div");
+                scroller.append(host);
+                document.body.append(scroller);
+
+                wrapper = mount(ActionBar, { props: { message: message(), isCommunity: true, isShown: true, favorites }, attachTo: host });
+                await settle();
+                const guard = wrapper.get("[data-testid='action-bar-guard']").element as HTMLElement;
+                const anchor = guard.parentElement?.parentElement as HTMLElement;
+                anchor.getBoundingClientRect = () => rect(row.left, row.right, row.top, row.top + 44);
+                await wrapper.setProps({ message: message({ id: 43 }) });
+                for (let i = 0; i < 40; i++) {
+                    await settle();
+                }
+                expect(placed(wrapper, row)).toEqual({ top: row.top - lift, endIn: endInset });
+                expect(toolLabels(wrapper)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
+
+                // The thread panel takes the column's right part: the column and its row end at 520.
+                width = 520;
+                row.right = 520;
+                for (const { callback, targets } of watched.filter(entry => entry.targets.includes(scroller))) {
+                    callback(targets.map(target => ({ target, contentRect: target.getBoundingClientRect() }) as unknown as ResizeObserverEntry), {} as ResizeObserver);
+                }
+                for (let i = 0; i < 40; i++) {
+                    await settle();
+                }
+
+                expect(placed(wrapper, row)).toEqual({ top: row.top - lift, endIn: endInset });
+                expect(toolLabels(wrapper)).toEqual(["React with thumbs up", "More reactions", "Reply in thread", "Quote", "More actions"]);
+            }
+            finally {
+                window.ResizeObserver = was;
+            }
+        });
     });
 });
 
