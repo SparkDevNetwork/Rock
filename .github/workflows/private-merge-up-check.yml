@@ -39,9 +39,12 @@ name: Merge-up Check
 #      hits several PRs gets one proposal, on the first PR, and approving it
 #      there covers the others. claude-code-action refuses push events, so a
 #      check started by a branch move proposes nothing itself: it starts a
-#      dispatched run of this workflow, which does. A failed proposal's comment
-#      shows the conflict, says when it's leftover drift, and is deleted once
-#      that conflict is gone from the PR.
+#      dispatched run of this workflow, which does (its actor is
+#      github-actions[bot], the one bot the `propose` step lets through). A
+#      failed proposal's comment shows the conflict, says when it's leftover
+#      drift, and is deleted once that conflict is gone from the PR. Failed
+#      proposals are tried again only when MU_AI_PROPOSER_VERSION in the
+#      helpers file is raised.
 #   4. By hand: `ship-only`, then the merge-up in SmartGit. `learn` records
 #      that resolution once it reaches public.
 #
@@ -399,6 +402,13 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           track_progress: false
+          # The action refuses runs started by a bot. The dispatched run that
+          # `check` starts after a push (see "Check each PR") is started with
+          # this repository's GITHUB_TOKEN, so its actor is
+          # github-actions[bot]. Allow only that bot, and only on a dispatched
+          # run: GITHUB_TOKEN can't start any other kind of run, and a person
+          # dispatching by hand is checked as a person anyway.
+          allowed_bots: ${{ github.event_name == 'workflow_dispatch' && 'github-actions[bot]' || '' }}
           prompt: |
             This is Rock RMS (C#, TypeScript and Vue). The repository is in the middle of a
             merge: `${{ steps.prepare.outputs.from }}` is being merged into
@@ -590,7 +600,8 @@ jobs:
 
       - name: Report failure
         # Recorded as a failed attempt for this conflict, so the next check
-        # doesn't spend another run on it. A changed conflict gets a new try.
+        # doesn't spend another run on it. A changed conflict gets a new try,
+        # and so does every failure once MU_AI_PROPOSER_VERSION is raised.
         if: failure() && steps.prepare.outputs.key != ''
         env:
           KEY: ${{ steps.prepare.outputs.key }}
@@ -609,7 +620,8 @@ jobs:
             rm -rf "$1/proposed/pr-$PR"
             mkdir -p "$1/proposed/pr-$PR"
             jq -n --arg pr "$PR" --arg key "$KEY" --arg reason "$reason" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-              '{pr: ($pr | tonumber), key: $key, status: "failed", reason: $reason, proposedAt: $at, files: []}' \
+              --argjson version "$MU_AI_PROPOSER_VERSION" \
+              '{pr: ($pr | tonumber), key: $key, status: "failed", reason: $reason, proposedAt: $at, version: $version, files: []}' \
               > "$1/proposed/pr-$PR/proposal.json"
           }
           mu_save_cache "- Recorded a failed AI conflict resolution for PR #$PR." record_failure || true
