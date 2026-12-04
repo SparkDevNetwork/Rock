@@ -61,7 +61,7 @@ export type ReactionsDependencies = {
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
     /** The conversations' messages, whose reactions change in place and are recorded as they do. */
-    timelines: Pick<Timelines, "state" | "recordReactions">;
+    timelines: Pick<Timelines, "state" | "copies" | "recordReactions">;
 
     /**
      * The open thread. A reply shown only in its thread is on no timeline, and the drawer's root
@@ -439,9 +439,9 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
     // one an answer speaks only for the reader's mark, the event's counts and faces kept.
     const outstanding = new Map<number, Outstanding>();
 
-    /** The conversation's copy of a message, if its timeline holds it. */
-    function timelineCopy(channelId: string, messageId: number): TimelineMessage | undefined {
-        return dependencies.timelines.state(channelId).messages.find(message => message.id === messageId);
+    /** The conversation's copies of a message: its live timeline's, and a window's far back that holds it. */
+    function timelineCopies(channelId: string, messageId: number): TimelineMessage[] {
+        return dependencies.timelines.copies(channelId, messageId);
     }
 
     /** The open thread's copies of a message: its root, or a reply it holds. */
@@ -457,8 +457,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
 
     /** Every copy of a message the client holds now, the conversation's first, each once. */
     function copiesOf(channelId: string, messageId: number): TimelineMessage[] {
-        return [...new Set([timelineCopy(channelId, messageId), ...threadCopies(channelId, messageId)])]
-            .filter((copy): copy is TimelineMessage => !!copy);
+        return [...new Set([...timelineCopies(channelId, messageId), ...threadCopies(channelId, messageId)])];
     }
 
     /**
@@ -475,10 +474,10 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
      * read before the change does not take it back.
      */
     function changeTimeline(channelId: string, messageId: number, apply: (copy: TimelineMessage) => void): void {
-        const onTimeline = timelineCopy(channelId, messageId);
-        if (onTimeline) {
-            write(onTimeline, apply);
-            dependencies.timelines.recordReactions(messageId, onTimeline.reactions ?? []);
+        const onTimeline = timelineCopies(channelId, messageId);
+        onTimeline.forEach(copy => write(copy, apply));
+        if (onTimeline.length > 0) {
+            dependencies.timelines.recordReactions(messageId, onTimeline[0].reactions ?? []);
         }
     }
 
@@ -492,8 +491,8 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
             if (isStopped) {
                 return;
             }
-            const onTimeline = timelineCopy(channelId, messageId);
-            threadCopies(channelId, messageId).filter(copy => copy !== onTimeline).forEach(copy => write(copy, apply));
+            const onTimeline = timelineCopies(channelId, messageId);
+            threadCopies(channelId, messageId).filter(copy => !onTimeline.includes(copy)).forEach(copy => write(copy, apply));
         });
     }
 
@@ -648,7 +647,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
 
         // A message the conversation is still reloading is not held yet, but its next page may
         // have been read before this answer, so the answer is recorded all the same.
-        if (scope === "whole" && !timelineCopy(channelId, messageId)) {
+        if (scope === "whole" && timelineCopies(channelId, messageId).length === 0) {
             dependencies.timelines.recordReactions(messageId, reactions);
         }
     }
@@ -745,10 +744,10 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
         applyEvent: (channelId: string, event: "reaction.added" | "reaction.removed", payload: unknown, isLive: boolean): void => {
             const moved = isStopped ? null : eventChange(event, payload);
             if (moved) {
-                const copy = timelineCopy(channelId, moved.messageId);
+                const held = timelineCopies(channelId, moved.messageId);
                 // one held while the first page was read is part of that page, and no chip of it is drawn yet
-                if (moved.landed && copy && isLive) {
-                    noteLanded(channelId, moved.messageId, moved.landed, [copy]);
+                if (moved.landed && held.length > 0 && isLive) {
+                    noteLanded(channelId, moved.messageId, moved.landed, held);
                 }
                 changeTimeline(channelId, moved.messageId, moved.apply);
             }
@@ -758,9 +757,9 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
             const moved = isStopped ? null : eventChange(event, payload);
             if (moved) {
                 // the copies this change writes, which the conversation's change leaves to it
-                const onTimeline = timelineCopy(channelId, moved.messageId);
+                const onTimeline = timelineCopies(channelId, moved.messageId);
                 if (moved.landed) {
-                    noteLanded(channelId, moved.messageId, moved.landed, threadCopies(channelId, moved.messageId).filter(copy => copy !== onTimeline));
+                    noteLanded(channelId, moved.messageId, moved.landed, threadCopies(channelId, moved.messageId).filter(copy => !onTimeline.includes(copy)));
                 }
                 changeThread(channelId, moved.messageId, moved.apply);
             }
