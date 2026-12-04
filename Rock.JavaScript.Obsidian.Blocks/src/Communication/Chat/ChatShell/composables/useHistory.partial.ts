@@ -1469,10 +1469,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * Reads the window's own range again after the socket was down, from its oldest up to its
-     * newest and no further, so an edit, a delete or a hide made meanwhile is drawn; the live
-     * timeline's catch-up reads its own. Stops when the window goes or a page fails, which the
-     * next reconnect reads again.
+     * Reads the window's own range again after the socket was down or an unblock, from its oldest
+     * up to its newest and no further, so an edit, a delete or a hide made meanwhile is drawn, and
+     * a row withheld for someone let go is given back; the live timeline's catch-up reads its own.
+     * Stops when the window goes or a page fails, which the next reconnect reads again.
      */
     async function rereadWindow(channelId: string): Promise<void> {
         const window = windows.get(channelId);
@@ -1637,6 +1637,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
             const channelSync = sync(channelId);
 
+            // A window far back reads its own range again beside the live timeline's catch-up,
+            // whenever that runs: no catch-up reads it, a newest page's included.
+            if (isAfterDrop) {
+                void rereadWindow(channelId);
+            }
+
             // Nothing on screen yet, or a newest page on its way that may replace it: the join is
             // caught up once that page is in, from it.
             if (channelSync.isLoading || !state(channelId).isLoaded) {
@@ -1646,10 +1652,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
             // What was sent while the topic was down is missing until this catch-up reads it, so
             // the room says so from the join; the pass's end, a refusal or a leave says it no longer.
-            // A window reads its own range again beside it.
             if (isAfterDrop) {
                 state(channelId).isBehind = true;
-                void rereadWindow(channelId);
             }
             await requestCatchUp(channelId);
         },
@@ -1776,8 +1780,18 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         release: (aliases: readonly string[]): void => {
             // one moment for all of them: a row read before it is out of date, one read after it is not
             const at = ++seq;
-            for (const alias of aliases) {
-                released.set(alias.toLowerCase(), at);
+            const letGo = new Set(aliases.map(alias => alias.toLowerCase()));
+            for (const alias of letGo) {
+                released.set(alias, at);
+            }
+
+            // A window far back is read by no catch-up pass, so one holding a row withheld for a
+            // person let go reads its own range again, which gives the row back.
+            const isLetGo = (alias: string | null | undefined): boolean => !!alias && letGo.has(alias.toLowerCase());
+            for (const [channelId, window] of windows) {
+                if (window.messages.some(m => (m.blocked && isLetGo(m.person_alias_guid)) || (m.quoted?.blocked && isLetGo(m.quoted.person_alias_guid)))) {
+                    void rereadWindow(channelId);
+                }
             }
         },
 
