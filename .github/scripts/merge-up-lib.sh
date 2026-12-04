@@ -563,11 +563,20 @@ mu_can_propose() {
   [ -z "$(printf '%s\n' "$content" | grep -vxF -f <(cut -f2 "$1/merge-rr" 2> /dev/null) || true)" ]
 }
 
+# Saved with every failed AI proposal. A failed proposal isn't tried again, so
+# that a conflict Claude can't resolve doesn't cost a run on every check. When
+# a fix to the `propose` job means the earlier failures deserve another try,
+# raise this: failures saved with a lower number are then proposed again, once.
+#   2: dispatched runs (started by `check` after a push) were refused because
+#      their actor is github-actions[bot].
+MU_AI_PROPOSER_VERSION=2
+
 # Prints "<pr> <status>" for the proposal that covers conflict key $1, if
 # any: one queued earlier in this run ("queued"), or one saved on the
 # rerere-cache branch ("pending", waiting for approval, or "failed": Claude
 # couldn't propose one). A proposal on a closed PR doesn't count, so the
-# conflict is proposed again for an open one.
+# conflict is proposed again for an open one. Neither does a failure recorded
+# by an older MU_AI_PROPOSER_VERSION, so it gets one more try.
 mu_find_proposal() {
   local key=$1 file pr status
   if [ -f "$RUNNER_TEMP/propose-keys" ]; then
@@ -582,6 +591,9 @@ mu_find_proposal() {
     [ "$(jq -r '.key // empty' "$file")" = "$key" ] || continue
     pr=$(jq -r '.pr' "$file")
     status=$(jq -r '.status // empty' "$file")
+    if [ "$status" = "failed" ] && [ "$(jq -r '.version // 1' "$file")" -lt "$MU_AI_PROPOSER_VERSION" ]; then
+      continue
+    fi
     if [ "$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json state -q .state 2> /dev/null)" = "OPEN" ]; then
       echo "$pr ${status:-pending}"
       return 0
