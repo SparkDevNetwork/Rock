@@ -1257,7 +1257,7 @@
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteBody, isOwnQuote,
-        editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
+        editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
 
@@ -1317,15 +1317,26 @@
     }
 
     /**
-     * The composer's send. A window far back goes first, so the feed drawn at the newest is open
-     * as the send's row goes up, and the person sees what they sent arrive.
+     * The conversation composer acts at the newest end, which a window far back does not draw: a
+     * send and Up's edit of the person's newest message both leave the window first, so the feed
+     * drawn at the newest is open as the row they act on goes up or opens.
      */
-    function onSend(body: string): Promise<void> {
+    function toNewest(): void {
         if (activeChannelId.value) {
             leaveWindow(activeChannelId.value);
         }
+    }
 
+    /** The composer's send, seen arriving at the newest. */
+    function onSend(body: string): Promise<void> {
+        toNewest();
         return shell.value.send(body);
+    }
+
+    /** Up in the empty conversation composer: the person's newest message opens in place, at the newest. */
+    function onEditLast(): void {
+        toNewest();
+        editNewestOwn();
     }
 
     function onJoin(): void {
