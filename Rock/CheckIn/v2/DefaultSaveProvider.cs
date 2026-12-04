@@ -107,7 +107,8 @@ namespace Rock.CheckIn.v2
                     || r.Area == null
                     || r.Group == null
                     || r.Location == null
-                    || r.Schedule == null )
+                    || r.Schedule == null
+                    || r.Group.GroupTypeId != r.Area.Id )
                 .Any();
 
             // At this point, we don't even have enough data to display who
@@ -690,7 +691,7 @@ namespace Rock.CheckIn.v2
         {
             int? threshold;
 
-            if ( sessionRequest.IsOverride )
+            if ( Session.IsOverrideEnabled )
             {
                 threshold = request.Location.FirmRoomThreshold;
             }
