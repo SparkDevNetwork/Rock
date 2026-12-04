@@ -4567,6 +4567,30 @@ describe("the toasts", () => {
         expect(w.find("[data-testid='frame-panel'] [data-testid='error-toast']").exists()).toBe(false);
         expect(w.find("[data-testid='frame-main'] [data-testid='error-toast']").exists()).toBe(true);
     });
+
+    // The notices and the feed's Jump to latest both stand 14px above the composer, centred, so
+    // while the pill shows the notices stand above it, its height and the notices' own gap higher.
+    test("stand above Jump to latest while the feed shows it, never over it", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+        const rules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
+        const feedSource = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs"), "utf8");
+        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(feedSource)?.[1]);
+        const noticeSource = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/ui/notice.partial.obs"), "utf8");
+        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
+        const feed = w.get(".chat-feed-frame").element;
+        const place = w.get(".chat-notice-place").element;
+
+        // the lift's rule, matched against the frame as drawn with the pill shown and not
+        const lifts = rules.filter(r => /translateY\(-\d+px\)/.test(r.body));
+        const matched = (): typeof lifts => lifts.filter(r => r.selector.split(",").some(part => place.matches(part.trim())));
+        expect(matched()).toEqual([]);
+        feed.classList.add("has-jump");
+        expect(matched()).toHaveLength(1);
+        expect(Number(/translateY\(-(\d+)px\)/.exec(matched()[0].body)?.[1])).toBe(pillHeight + noticeGap);
+    });
 });
 
 // An editor closed, saved or cancelled, gives focus back to the composer of the place it was

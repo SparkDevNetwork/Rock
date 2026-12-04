@@ -22,7 +22,9 @@ import { createChatShell, PlatformClientLike, ShellOptions } from "../../../../s
 import { churchTokenFromAction, refusalMessage } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
 import { channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
 import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
-import { computed, toRaw, watch, watchEffect } from "vue";
+import { computed, defineComponent, h as vueH, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
+import { mount } from "@vue/test-utils";
+import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
 import { HistoryPage, MentionRow, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
@@ -810,15 +812,113 @@ describe("createChatShell", () => {
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
         });
 
-        test("reads what arrives as before once the window is left for the newest", async () => {
+        test("reads what arrives as before once the window is left for the newest and the arrival is seen", async () => {
             const { h, opening } = await inWindow();
             await holdWindow(h, opening);
             h.shell.timelines.closeWindow(channelA);
 
             personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
             await settle();
+            h.shell.seen(11);
+            await settle();
 
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 0 }));
+        });
+
+        // A landing opens its conversation with the feed held blank until the window holds the
+        // message, so the newest page read first is never on screen, nor what arrives meanwhile.
+        test("a landing from another room keeps what arrives while the room's newest page is read, bold with its badge after leaving", async () => {
+            const h = build({ linkedChannelId: channelB });
+            h.bootstrap.value = { channels: [sidebarRow(channelA), sidebarRow(channelB)] };
+            const starting = h.shell.start();
+            await settle();
+            answerHistory(h, channelB, 20);
+            await starting;
+            await settle();
+
+            let frame!: Frame;
+            const activeChannelId = computed(() => h.shell.state.activeChannelId);
+            const host = mount(defineComponent({
+                setup() {
+                    frame = useFrameView({ shell: shallowRef(h.shell), activeChannelId, rootElement: ref(), linkedReply: null, linkedMessage: null, campuses: [], showNotice: () => undefined });
+                    return () => vueH("div");
+                }
+            }));
+
+            const landing = frame.landInConversation(channelA, 5);
+            await settle();
+            expect(h.history[channelA]).toHaveLength(1);
+            // the room's newest page is still on its way as Bo writes, naming the person
+            personal(h, "channel.unread", { channel_id: channelA, message_id: 11, id: "5e0000b3-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+            await settle();
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(11), read_cursor: 10, unread_count: 1 }));
+            await settle();
+            await holdWindow(h, landing);
+            expect(frame.landingMessageId.value).toBe(5);
+
+            await leaveForB(h);
+            host.unmount();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+            expect(h.shell.appBadge()).toBe(1);
+        });
+    });
+
+    // A room counts as read only once its messages have been on the person's screen: the feed
+    // reports each row it draws in view, and the read tracker's newest seen moves the row.
+    describe("what arrives in a room open at its newest", () => {
+        function sidebarRow(channelId: string): Partial<SidebarRow> {
+            return { channel_id: channelId, name: channelId, room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 };
+        }
+
+        async function openAtNewest(): Promise<ReturnType<typeof build>> {
+            const h = build();
+            h.bootstrap.value = { channels: [sidebarRow(channelA), sidebarRow(channelB)] };
+            const starting = h.shell.start();
+            await settle();
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), read_cursor: 10, unread_count: 0 }));
+            await starting;
+            await settle();
+            h.shell.seen(10);
+            await settle();
+            personal(h, "channel.unread", { channel_id: channelA, message_id: 11, id: "5e0000b4-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+            await settle();
+            return h;
+        }
+
+        test("an arrival seen on screen reads the row while it is open, and it stays plain on leaving before the save answers", async () => {
+            const h = await openAtNewest();
+            // not on screen yet: the row keeps it, drawn plain while the room is open
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+            expect(h.shell.appBadge()).toBe(0);
+
+            h.shell.seen(11);
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false, mention_count: 0 }));
+
+            const before = h.saves.length;
+            void h.shell.selectChannel(channelB);
+            await settle();
+            // the leave's save is out and unanswered, and the row is already plain: no bold flash
+            expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:11`]);
+            expect(h.shell.state.activeChannelId).toBe(channelB);
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
+            expect(h.shell.appBadge()).toBe(0);
+        });
+
+        test("an arrival never on screen, the person scrolled up, leaves the row bold with its mention", async () => {
+            const h = await openAtNewest();
+
+            const toB = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await toB;
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+            expect(h.shell.appBadge()).toBe(1);
         });
     });
 

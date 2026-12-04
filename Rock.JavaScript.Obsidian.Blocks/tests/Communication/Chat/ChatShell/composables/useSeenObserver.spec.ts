@@ -141,6 +141,30 @@ describe("marking messages seen", () => {
         expect(onSeen).not.toHaveBeenCalled();
     });
 
+    // A row that came on screen while the page was hidden was told nothing, and the observer says
+    // nothing more of a row that has not moved; the page shown again tells it then.
+    it("tells a row that came on screen while the page was hidden once the page is shown again", async () => {
+        const scroller = feed();
+        await settle();
+        seen.observeAll(scroller, "[data-message-id]");
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        const row = scroller.querySelector("[data-message-id='2']") as HTMLElement;
+        observers[0].see(row);
+        expect(onSeen).not.toHaveBeenCalled();
+
+        Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+
+        expect(onSeen.mock.calls).toEqual([[row]]);
+
+        // and no more once the list is gone
+        wrapper?.unmount();
+        wrapper = null;
+        onSeen.mockReset();
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(onSeen).not.toHaveBeenCalled();
+    });
+
     it("tells nothing again in a page the reader is not looking at", async () => {
         const scroller = feed();
         await settle();

@@ -133,13 +133,81 @@ describe("createChannelStore", () => {
         expect(s.rows.map(r => r.channel_id)).toEqual([one, two]);
     });
 
-    test("a signal for the channel on screen does not bold it", () => {
+    // A room counts as read only once its messages have been on the person's screen, so the room
+    // on screen keeps what arrives in it, unread and named, until a read moves its position; the
+    // sidebar and the app's icon leave the open room out while it is open.
+    test("a signal and a mention for the channel on screen leave its row unread with the mention counted", () => {
         const { store: s } = store();
         s.setActive(one);
 
         s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
 
-        expect(s.rows.find(r => r.channel_id === one)?.is_unread).toBe(false);
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ last_message_id: 11, is_unread: true, mention_count: 1 }));
+    });
+
+    test("a read here up to the newest clears the open row's unread and its mentions", () => {
+        const { store: s } = store();
+        s.setActive(one);
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: true });
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, all_mention_count: 1 }));
+
+        // the read tracker's word for what was on screen, as another tab's read comes
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 11 });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false, mention_count: 0, all_mention_count: 0 }));
+    });
+
+    test("a read short of the newest keeps the row unread and drops only the mentions it passed", () => {
+        const { store: s } = store();
+        s.setActive(one);
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 13 });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 12, parent_id: null, in_channel: true, all: true });
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, parent_id: null, in_channel: true, all: false });
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 12 });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 12, is_unread: true, mention_count: 1, all_mention_count: 0 }));
+
+        // a room not open takes the same rule
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 12 });
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false });
+        s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 12, parent_id: null, in_channel: true, all: false });
+        s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 11 });
+        expect(s.rowOf(two)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
+    });
+
+    // The platform's counts carry no ids, so a read short of the newest takes from them nothing it
+    // cannot name; the next sidebar read or save to the newest settles them.
+    test("a read short of the newest drops only mentions counted live since the last sidebar or mark", () => {
+        const { store: s } = store();
+        s.setActive(one);
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
+        s.setSidebar([row(one, { last_message_id: 13, read_cursor: 10, is_unread: true, mention_count: 2 }), row(two)]);
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 12 });
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 2 }));
+
+        s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 14, parent_id: null, in_channel: true, all: false });
+        s.applyMarkRead(one, { read_cursor: 8, last_message_id: 14, is_marked_unread: true, first_unread_id: 9, unread_count: 5, mention_count: 3, all_mention_count: 0 });
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 14, last_message_id: 15 });
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 3 }));
+    });
+
+    // The read here can reach the row before the signal of the message it read does: the signal
+    // moves the pointer but bolds nothing the position already passed.
+    test("an unread signal at or below the read position moves the pointer and bolds nothing, open or not", () => {
+        const { store: s } = store();
+        s.setActive(one);
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 11 });
+        s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 12 });
+
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 12 });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ last_message_id: 11, read_cursor: 11, is_unread: false }));
+        expect(s.rowOf(two)).toEqual(expect.objectContaining({ last_message_id: 12, read_cursor: 12, is_unread: false }));
     });
 
     test("a membership change reloads the sidebar", () => {
@@ -179,14 +247,19 @@ describe("createChannelStore", () => {
         expect(saved?.last_message_id).toBe(11);
     });
 
-    test("a save that comes back while its channel is on screen again does not bold it", () => {
+    // The open row is drawn plain by the sidebar, so the row itself keeps the answer's truth; a
+    // read here since, of what came on screen, is never taken back by an answer behind it.
+    test("a save that comes back while its channel is on screen again is taken as stated, and one behind a read here takes nothing back", () => {
         const { store: s } = store();
         s.setActive(one);
 
         s.applyMarkRead(one, { read_cursor: 10, last_message_id: 11 });
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 10, is_unread: true }));
 
-        expect(s.rows.find(r => r.channel_id === one)?.is_unread).toBe(false);
-        expect(s.rows.find(r => r.channel_id === one)?.read_cursor).toBe(10);
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 11 });
+        s.applyMarkRead(one, { read_cursor: 10, last_message_id: 11 }, s.saveSent());
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false }));
     });
 
     test("a save that caught up clears the bold", () => {
@@ -243,14 +316,14 @@ describe("createChannelStore", () => {
         expect(mentioned?.mention_count).toBe(0);
     });
 
-    test("a mention in the conversation on screen moves nothing, but one in another conversation does", () => {
+    test("a mention counts in the conversation on screen as in any other, until a read passes it", () => {
         const { store: s } = store();
         s.setActive(one);
 
         s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 11, parent_id: null, in_channel: true, all: false });
         s.applyPersonalEvent("channel.mention", { channel_id: two, message_id: 11, parent_id: null, in_channel: true, all: false });
 
-        expect(s.rows.find(r => r.channel_id === one)?.mention_count).toBe(0);
+        expect(s.rows.find(r => r.channel_id === one)?.mention_count).toBe(1);
         expect(s.rows.find(r => r.channel_id === two)?.mention_count).toBe(1);
     });
 
@@ -374,7 +447,8 @@ describe("dm.preview", () => {
         expect(s.rows.map(r => r.channel_id)).toEqual([starredRoom, dmOne, dmTwo, one]);
     });
 
-    test("bolds the row only when the message is not the reader's, not on screen and past their place", () => {
+    // The room on screen keeps its unread until the message is seen; the sidebar draws it plain while it is open.
+    test("bolds the row only when the message is not the reader's and past their place, on screen too", () => {
         const { store: s } = dmStore([dm(dmOne), dm(dmTwo), dm(starredRoom, { read_cursor: 12 }), dm(hidden)]);
         s.setActive(dmTwo);
 
@@ -387,7 +461,7 @@ describe("dm.preview", () => {
         const unread = (id: string): boolean | undefined => s.rows.find(r => r.channel_id === id)?.is_unread;
         expect(unread(dmOne)).toBe(false);
         expect(s.rows.find(r => r.channel_id === dmOne)?.last_message_is_own).toBe(true);
-        expect(unread(dmTwo)).toBe(false);
+        expect(unread(dmTwo)).toBe(true);
         expect(unread(starredRoom)).toBe(false);
         expect(unread(hidden)).toBe(true);
     });
@@ -699,16 +773,14 @@ describe("a read position marked unread", () => {
         expect(s.rows[0]).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true }));
     });
 
-    // The room on screen is read as things arrive in it, except while its visit holds a mark: that
-    // visit saves nothing on leaving, so no answer would put the row right, and the row must keep
-    // what the platform holds, unread, with every mention that arrived counted.
+    // The room on screen is read only as its messages are seen, and a visit holding a mark sees
+    // nothing: it saves nothing on leaving, so the row keeps what the platform holds, unread, with
+    // every mention that arrived counted.
     describe("while the open room's visit holds the mark", () => {
         const dmOne = "d0000001-0000-4000-8000-000000000000";
-        const held = new Set<string>();
 
         function heldStore(rows: SidebarRow[]): ReturnType<typeof createChannelStore> {
-            held.clear();
-            const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined, isAwayFromNewest: channelId => held.has(channelId) });
+            const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
             s.setSidebar(rows);
             return s;
         }
@@ -717,13 +789,11 @@ describe("a read position marked unread", () => {
             const s = heldStore([row(dmOne, { channel_type: "dm", room_kind: "person", last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(dmOne);
             s.applyMarkRead(dmOne, marked);
-            held.add(dmOne);
 
             s.applyPersonalEvent("dm.preview", {
                 channel_id: dmOne, message_id: 13, preview: "still there?", sent_at: "2026-11-28T10:00:00Z", sender: { nick_name: "Ben", last_name: "Okafor" },
                 is_own: false, posted_by_rock: false, preview_line: "still there?", id: "5e000027-0000-4000-8000-000000000000"
             });
-            held.delete(dmOne);
             s.setActive(two);
 
             expect(s.rowOf(dmOne)).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
@@ -733,34 +803,35 @@ describe("a read position marked unread", () => {
             const s = heldStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
             s.applyMarkRead(one, marked);
-            held.add(one);
 
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 2 }));
         });
 
-        test("a room open but not held still reads what arrives, as before", () => {
+        test("a room open but not held reads what is seen: its mention counts until the read passes it", () => {
             const s = heldStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
 
+            s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 13 });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1 }));
 
-            expect(s.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 0 }));
+            s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 13 });
+
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
         });
     });
 
     // A window far back draws none of what arrives at the newest end, and a row seen in it saves
-    // nothing above an unseen gap, so the room on screen reads nothing that arrives while it shows:
-    // the row keeps the platform's unread and counts every mention, and is bold, with its badge,
-    // once the person leaves. The sidebar still draws the open row plain while it is open.
+    // nothing above an unseen gap, so nothing that arrives while it shows is read: the row keeps
+    // the platform's unread and counts every mention, and is bold, with its badge, once the person
+    // leaves. The sidebar still draws the open row plain while it is open.
     describe("while the open room shows a window far back", () => {
         const dmOne = "d0000001-0000-4000-8000-000000000000";
-        const away = new Set<string>();
 
         function awayStore(rows: SidebarRow[]): ReturnType<typeof createChannelStore> {
-            away.clear();
-            const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined, isAwayFromNewest: channelId => away.has(channelId) });
+            const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
             s.setSidebar(rows);
             return s;
         }
@@ -768,10 +839,8 @@ describe("a read position marked unread", () => {
         test("a channel's arrival leaves its row unread, bold once the person leaves", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
 
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 13, id: "5e000031-0000-4000-8000-000000000000" });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
@@ -780,12 +849,10 @@ describe("a read position marked unread", () => {
         test("a mention arriving is counted, by name and @all apart, so the badge and the app's icon count it after leaving", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
 
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 13, id: "5e000032-0000-4000-8000-000000000000" });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 14, in_channel: true, all: true });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 1, all_mention_count: 1 }));
@@ -794,13 +861,11 @@ describe("a read position marked unread", () => {
         test("a direct message's new message leaves its row unread", () => {
             const s = awayStore([row(dmOne, { channel_type: "dm", room_kind: "person", last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(dmOne);
-            away.add(dmOne);
 
             s.applyPersonalEvent("dm.preview", {
                 channel_id: dmOne, message_id: 13, preview: "you there?", sent_at: "2026-12-04T10:00:00Z", sender: { nick_name: "Bo", last_name: "Hale" },
                 is_own: false, posted_by_rock: false, preview_line: "you there?", id: "5e000033-0000-4000-8000-000000000000"
             });
-            away.delete(dmOne);
             s.setActive(two);
 
             expect(s.rowOf(dmOne)).toEqual(expect.objectContaining({ last_message_id: 13, is_unread: true }));
@@ -809,11 +874,9 @@ describe("a read position marked unread", () => {
         test("another device reading partway leaves the row unread over what it did not read", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 15, id: "5e000034-0000-4000-8000-000000000000" });
 
             s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 13, last_message_id: 15 });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 13, is_unread: true }));
@@ -822,12 +885,10 @@ describe("a read position marked unread", () => {
         test("another device reading to the newest leaves the row read, its mentions with it", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 13, id: "5e000035-0000-4000-8000-000000000000" });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
 
             s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 13, last_message_id: 13 });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
@@ -836,12 +897,10 @@ describe("a read position marked unread", () => {
         test("a sidebar read again after a reconnect keeps the platform's unread, and later arrivals add to it", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
 
             s.setSidebar([row(one, { last_message_id: 14, read_cursor: 12, is_unread: true, mention_count: 1 }), row(two)]);
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 15, id: "5e000036-0000-4000-8000-000000000000" });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 15, in_channel: true, all: false });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, mention_count: 2 }));
@@ -851,25 +910,22 @@ describe("a read position marked unread", () => {
         test("Mark as read from the window leaves the row read with no mention, as it stays after leaving", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
             s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 14, id: "5e000037-0000-4000-8000-000000000000" });
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 14, in_channel: true, all: false });
 
             s.applyMarkRead(one, { read_cursor: 14, last_message_id: 14 });
-            away.delete(one);
             s.setActive(two);
 
             expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, mention_count: 0 }));
         });
 
-        test("once the window is left for the newest, what arrives is read as it arrives again", () => {
+        test("once the window is left for the newest and it is seen, what arrived in the window and after is read", () => {
             const s = awayStore([row(one, { last_message_id: 12, read_cursor: 12 }), row(two)]);
             s.setActive(one);
-            away.add(one);
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 13, in_channel: true, all: false });
-            away.delete(one);
 
             s.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 14, in_channel: true, all: false });
+            expect(s.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 2 }));
             // the newest seen and saved, as Jump to latest draws it
             s.applyMarkRead(one, { read_cursor: 14, last_message_id: 14 });
             s.setActive(two);

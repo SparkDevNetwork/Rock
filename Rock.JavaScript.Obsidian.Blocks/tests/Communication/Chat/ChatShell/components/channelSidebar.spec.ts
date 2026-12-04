@@ -1679,3 +1679,22 @@ describe("the open room marked unread", () => {
         expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("false");
     });
 });
+
+// The store keeps the open room's unread and mentions until its messages are seen, so the row on
+// screen is drawn plain by the sidebar itself, and bold with its badge the moment another opens.
+describe("the open room's unread row", () => {
+    const open = row({ ...youth, is_unread: true, mention_count: 2 });
+
+    test("draws plain with no badge while open, and bold with its badge once another room is open", async () => {
+        const w = mountSidebar({ rows: [open, team], activeChannelId: youth.channel_id });
+
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("false");
+        expect(rowOf(w, youth.channel_id).classes()).not.toContain("is-unread");
+        expect(rowOf(w, youth.channel_id).find("[data-testid='row-mention-badge']").exists()).toBe(false);
+
+        await w.setProps({ activeChannelId: team.channel_id });
+
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("true");
+        expect(rowOf(w, youth.channel_id).get("[data-testid='row-mention-badge']").text()).toContain("2");
+    });
+});
