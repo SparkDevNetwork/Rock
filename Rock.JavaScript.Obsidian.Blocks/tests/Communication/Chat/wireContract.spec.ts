@@ -19,6 +19,7 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 import { defaultLimits } from "../../../src/Communication/Chat/ChatShell/composables/useSession.partial";
 import { searchPageSize, searchQueryMin, searchWordsMax } from "../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
+import { reportReasonWords } from "../../../src/Communication/Chat/ChatShell/composables/useReports.partial";
 
 /*
     9/16/26 - CLAUDE
@@ -117,5 +118,15 @@ describe("chat wire contract", () => {
             searchQueryMin: contract.limits.search_query_min,
             searchWordsMax: contract.limits.search_words_max
         });
+    });
+
+    // A report's reasons are the platform's list, read at run time; the dialog has words for each,
+    // so a reason the contract adds without words here fails before it is left out of the dialog.
+    it("lists a report's reasons, each with the dialog's words, and the note's limit", () => {
+        const contract = readContract();
+
+        expect(contract.limits.report_reasons).toEqual(expect.arrayContaining(["harassment"]));
+        expect(Object.keys(reportReasonWords).sort()).toEqual([...contract.limits.report_reasons as string[]].sort());
+        expect(contract.limits.report_note_max_length).toEqual(expect.any(Number));
     });
 });

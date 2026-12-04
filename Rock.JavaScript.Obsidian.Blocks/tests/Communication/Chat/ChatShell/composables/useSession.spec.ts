@@ -524,8 +524,12 @@ describe("settings from the token exchange", () => {
             highlight_words_max: 0,
             highlight_word_min_length: 0,
             highlight_word_max_length: 0,
+            // no note limit, so a report takes no note rather than guess a length
+            report_note_max_length: 0,
             // no list takes no files
-            attachment_types: []
+            attachment_types: [],
+            // no reasons, so no report can be sent rather than guess the platform's reasons
+            report_reasons: []
         },
         // GIFs, typing, online status and missed chat emails are off unless the platform says the church has them on
         flags: { gifs: false, typing: false, online: false, missed_email: false },
@@ -1493,6 +1497,16 @@ describe("a refresh's reason, and what the page reads of the session", () => {
 
         expect(told).toEqual(["start false start", "start false start", "start true null", "early true null"]);
         expect(exchanges).toHaveLength(4);
+    });
+});
+
+describe("a report's reasons and note limit", () => {
+    test("the reasons are the platform's list in its order, and the note limit a positive whole number, else 0", () => {
+        const limits = { report_reasons: ["harassment", "inappropriate", "spam", "at_risk", "other"], report_note_max_length: 1000 };
+        expect(readSettings({ limits }).limits).toMatchObject(limits);
+        expect(readSettings({ limits: { report_reasons: ["spam", 7], report_note_max_length: "1000" } }).limits)
+            .toMatchObject({ report_reasons: [], report_note_max_length: 0 });
+        expect(readSettings({ limits: { report_reasons: "spam" } }).limits.report_reasons).toEqual([]);
     });
 });
 

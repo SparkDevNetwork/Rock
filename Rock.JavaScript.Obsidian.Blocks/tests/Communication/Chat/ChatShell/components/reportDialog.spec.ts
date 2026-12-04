@@ -22,8 +22,9 @@
 //
 // The component these tests are written to, reportDialog.partial.obs:
 //
-//   props: subject: ReportSubject | null (null draws nothing), reason, note, isAlsoBlocking,
-//          canAlsoBlock, isSending, error: string | null, returnFocus
+//   props: subject: ReportSubject | null (null draws nothing), reasons (the platform's, each in
+//          its words), noteLimit (the platform's), reason, note, isAlsoBlocking, canAlsoBlock,
+//          isSending, error: string | null, returnFocus
 //   emits: close, confirm, update:reason, update:note, update:isAlsoBlocking
 //   marks: the dialog's own (dialog, dialog-cancel), report-reasons, report-reason, report-radio,
 //          report-note, switch-also_block, report-error, report-confirm
@@ -40,11 +41,20 @@ const jim = { person_alias_guid: "a0000005-0000-4000-8000-000000000000", nick_na
 const aboutMessage: ReportSubject = { kind: "message", channelId: channel, messageId: 42, person: jim };
 const aboutPerson: ReportSubject = { kind: "person", channelId: channel, person: jim };
 
+/** The reasons as the reports hand them over: the platform's list, each in its words. */
+const reasons = [
+    { value: "harassment", label: "Harassment or bullying" },
+    { value: "inappropriate", label: "Inappropriate content" },
+    { value: "spam", label: "Spam" },
+    { value: "at_risk", label: "Someone may be at risk" },
+    { value: "other", label: "Something else" }
+];
+
 let wrapper: VueWrapper | null = null;
 
 function draw(props: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(ReportDialog, {
-        props: { subject: aboutMessage, ...props },
+        props: { subject: aboutMessage, reasons, noteLimit: 1000, ...props },
         attachTo: document.body,
         global: { provide: providedSession({}) }
     });
@@ -106,6 +116,18 @@ describe("the choices", () => {
 
         const chosen = w.findAll("[data-testid='report-reason']").filter(row => row.classes("is-on"));
         expect(chosen.map(row => row.text())).toEqual(["Spam"]);
+    });
+
+    test("the reasons drawn are the ones handed over, in their order", () => {
+        const w = draw({ reasons: [reasons[2], reasons[0]] });
+
+        expect(w.findAll("[data-testid='report-reason']").map(row => row.text())).toEqual(["Spam", "Harassment or bullying"]);
+    });
+
+    test("the note is held to the limit handed over", () => {
+        const w = draw({ noteLimit: 20 });
+
+        expect(w.get("[data-testid='report-note']").attributes("maxlength")).toBe("20");
     });
 
     test("the note is the shared text box, held to a thousand characters, and typing asks for it", async () => {

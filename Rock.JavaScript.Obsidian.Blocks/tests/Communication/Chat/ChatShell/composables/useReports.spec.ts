@@ -23,7 +23,7 @@
 // A refusal is the call path's own: { ok: false, status, error: { code, severity, text? }, retryAfterSeconds },
 // a call that reached nothing { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" } }.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { createReports, reportReasons, ReportSubject, reportThanks } from "../../../../../src/Communication/Chat/ChatShell/composables/useReports.partial";
+import { createReports, ReportSubject, reportThanks } from "../../../../../src/Communication/Chat/ChatShell/composables/useReports.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
 import { ChatPerson } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -56,9 +56,12 @@ function refused(code: string, status: number, text?: string): CallResult {
     return { ok: false, status, error: { code, severity: code.startsWith("authz.") ? "permission" : "failed", ...(text ? { text } : {}) }, retryAfterSeconds: null };
 }
 
+/** The reasons and the note limit as the platform's exchange answers them. */
+const platformLimits = { report_reasons: ["harassment", "inappropriate", "spam", "at_risk", "other"], report_note_max_length: 1000 };
+
 const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
 
-function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: { isOffline?: boolean, blockAnswer?: boolean | Deferred<boolean> } = {}): {
+function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: { isOffline?: boolean, blockAnswer?: boolean | Deferred<boolean>, limits?: { report_reasons: string[], report_note_max_length: number } } = {}): {
     reports: ReturnType<typeof createReports>,
     calls: Array<{ name: string, args: Record<string, unknown> }>,
     notices: string[],
@@ -87,18 +90,43 @@ function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: 
             notices.push(notice.text);
             order.push("notify");
         },
-        isOffline: () => options.isOffline ?? false
+        isOffline: () => options.isOffline ?? false,
+        limits: () => options.limits ?? platformLimits
     });
     return { reports, calls, notices, blocked, order };
 }
 
 describe("the report dialog's choices", () => {
-    test("five reasons, from harassment to something else, with at-risk in its own words", () => {
-        expect(reportReasons.map(reason => reason.value)).toEqual(["harassment", "inappropriate", "spam", "at_risk", "other"]);
-        expect(reportReasons.find(reason => reason.value === "at_risk")?.label).toBe("Someone may be at risk");
-        for (const reason of reportReasons) {
+    test("the platform's reasons, in its order, each in its own words, with at-risk in its own", () => {
+        const { reports } = build();
+
+        expect(reports.reasons().map(reason => reason.value)).toEqual(["harassment", "inappropriate", "spam", "at_risk", "other"]);
+        expect(reports.reasons().find(reason => reason.value === "at_risk")?.label).toBe("Someone may be at risk");
+        for (const reason of reports.reasons()) {
             expect(reason.label.trim()).not.toBe("");
         }
+    });
+
+    test("the reasons follow the platform's list: its order, and one this client has no words for left out", () => {
+        const { reports } = build([], { limits: { report_reasons: ["spam", "doxxing", "harassment"], report_note_max_length: 1000 } });
+
+        expect(reports.reasons().map(reason => reason.value)).toEqual(["spam", "harassment"]);
+    });
+
+    test("a reason the platform does not list is not sent", async () => {
+        const { reports, calls } = build([], { limits: { report_reasons: ["spam"], report_note_max_length: 1000 } });
+        reports.ask(aboutMessage);
+        reports.state.reason = "harassment";
+
+        expect(reports.canSend()).toBe(false);
+        expect(await reports.confirm()).toBe(false);
+        expect(calls).toEqual([]);
+    });
+
+    test("with no reasons from the platform, nothing can be reported", () => {
+        const { reports } = build([], { limits: { report_reasons: [], report_note_max_length: 1000 } });
+
+        expect(reports.reasons()).toEqual([]);
     });
 
     test("asking opens it with no reason, no note and no block, and calls nothing", () => {
@@ -126,8 +154,9 @@ describe("the report dialog's choices", () => {
         expect(reports.canSend()).toBe(true);
     });
 
-    test("a note longer than a thousand characters is not sent", async () => {
+    test("a note longer than the platform's limit is not sent", async () => {
         const { reports, calls } = build();
+        expect(reports.noteLimit()).toBe(1000);
         reports.ask(aboutMessage);
         reports.state.reason = "other";
         reports.state.note = "x".repeat(1001);
@@ -138,6 +167,16 @@ describe("the report dialog's choices", () => {
 
         reports.state.note = "x".repeat(1000);
         expect(reports.canSend()).toBe(true);
+    });
+
+    test("the note limit is whatever the platform says, not a number of the client's own", () => {
+        const { reports } = build([], { limits: { ...platformLimits, report_note_max_length: 20 } });
+        reports.ask(aboutMessage);
+        reports.state.reason = "other";
+        reports.state.note = "x".repeat(21);
+
+        expect(reports.noteLimit()).toBe(20);
+        expect(reports.canSend()).toBe(false);
     });
 
     test("cancelling closes it and calls nothing", async () => {

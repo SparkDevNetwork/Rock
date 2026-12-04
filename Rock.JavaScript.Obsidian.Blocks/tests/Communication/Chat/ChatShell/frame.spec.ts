@@ -397,6 +397,8 @@ function fakeReports(): Record<string, unknown> {
             Object.assign(state, { subject, reason: null, note: "", isAlsoBlocking: false, isSending: false, error: null });
         }),
         canSend: () => !!state.subject && !!state.reason,
+        reasons: () => [{ value: "spam", label: "Spam" }, { value: "other", label: "Something else" }],
+        noteLimit: () => 1000,
         confirm: jest.fn(async () => {
             state.subject = null;
             return true;
