@@ -684,9 +684,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A room opened from outside the list is known by its facts, asked only once a room has none.
         factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
         // a room marked unread while not open here takes the platform's line on the page it holds
-        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount),
-        // the open room's visit, held at a mark unread or showing a window far back, reads nothing that arrives in it
-        isAwayFromNewest: channelId => tracker.isHeld(channelId) || timelines.isAwayFromNewest(channelId)
+        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount)
     });
 
     // The count of what waits, and the tab's title drawn from it while the page is hidden.
@@ -725,7 +723,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
             applySave(channelId, result, sentAt);
             live.noteSave(channelId, result, sentAt);
         },
-        tell: (channelId, messageId) => tabReads?.tell(channelId, messageId)
+        // The newest message on the person's screen, told once a turn: the one word that a message
+        // was read here. The other tabs take it, and so does this tab's sidebar, by the same route
+        // as another tab's read, so the row, the Mentions inbox and a sidebar read in flight move
+        // only from what was seen, never from what merely arrived.
+        tell: (channelId, messageId) => {
+            tabReads?.tell(channelId, messageId);
+            // the signal's own key names
+            /* eslint-disable-next-line @typescript-eslint/naming-convention */
+            onPersonalEvent("channel.read", { channel_id: channelId, read_cursor: messageId });
+        }
     });
 
     // a reply shown only in its thread lands nowhere else, so the open thread settles its send

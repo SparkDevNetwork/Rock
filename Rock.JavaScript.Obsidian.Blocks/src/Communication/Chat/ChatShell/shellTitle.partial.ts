@@ -81,8 +81,8 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     // count drawn and given back when the page is seen or the person signs out.
     let rockTitle: string | null = null;
 
-    // The room left open is read by nobody while the page is hidden, though the sidebar counts it
-    // read: the messages that count in it meanwhile, the first new one of a conversation between
+    // The room left open is read by nobody while the page is hidden, though the count of what waits
+    // leaves it out, as it does the room on screen: the messages that count in it meanwhile, the first new one of a conversation between
     // people and each naming the person in a channel, by the same rule as the icon. Emptied when
     // the page is seen, since the person is then reading it.
     const awayInOpen = reactive({ channelId: null as string | null, ids: new Set<number>() });
@@ -119,7 +119,8 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
 
     /**
      * A signal on the person's own topic, heard for the room left open while the page is hidden:
-     * the sidebar's store takes none for the open room, which it counts as being read.
+     * the count of what waits leaves the open room out, as the sidebar draws it plain, so the
+     * title counts here what arrives in it while nobody is reading it.
      */
     function hearInOpen(event: string, payload: unknown): void {
         // the signal's own key names

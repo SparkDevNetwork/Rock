@@ -938,6 +938,15 @@
     flex: none;
     height: 0;
     z-index: var(--chat-z-notice);
+    transition: transform var(--chat-d-move) var(--chat-ease-in);
+}
+
+/*
+    The feed's Jump to latest stands 14px above the composer too, centred, so while it shows the
+    notices stand above it: its 34px and the notices' own 8px gap higher, never over it.
+*/
+.chat-feed-frame.has-jump ~ .chat-notice-place {
+    transform: translateY(-42px);
 }
 
 /*

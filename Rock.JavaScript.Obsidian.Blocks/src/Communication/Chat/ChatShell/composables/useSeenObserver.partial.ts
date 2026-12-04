@@ -76,7 +76,30 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
         return observer;
     }
 
+    /** Tells again the rows on screen once the page is shown, which were told nothing while it was hidden. */
+    function reportInView(): void {
+        if (document.visibilityState !== "visible") {
+            return;
+        }
+
+        const list = root();
+        for (const row of Array.from(inView)) {
+            if (!list?.contains(row)) {
+                inView.delete(row);
+                continue;
+            }
+
+            onSeen(row);
+        }
+    }
+
+    // A row that came on screen while the page was hidden is told nothing, and the browser says no
+    // more of a row that has not moved, so the page shown again tells what is in front of the
+    // reader: a tab come back to, a phone woken, is read from what it shows without a scroll.
+    document.addEventListener("visibilitychange", reportInView);
+
     onScopeDispose(() => {
+        document.removeEventListener("visibilitychange", reportInView);
         observer?.disconnect();
         observer = null;
         inView.clear();
@@ -97,21 +120,7 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
             });
         },
 
-        reportInView(): void {
-            if (document.visibilityState !== "visible") {
-                return;
-            }
-
-            const list = root();
-            for (const row of Array.from(inView)) {
-                if (!list?.contains(row)) {
-                    inView.delete(row);
-                    continue;
-                }
-
-                onSeen(row);
-            }
-        }
+        reportInView
     };
 }
 

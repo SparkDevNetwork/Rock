@@ -25,6 +25,12 @@
 // A mention, unlike that signal, arrives for every message that names the person, so the row's
 // @ count keeps rising while they stay behind.
 //
+// One rule for every room, the one on screen included: a message counts as read only once it has
+// been on the person's screen. The row keeps the platform's unread and mentions until a read moves
+// its position, a save's answer, another device's or tab's read, or the open room's own read of
+// what the feed showed, which reaches the store by the same route as another tab's. The sidebar
+// and the app's icon leave the open room out while it is open, so it is drawn plain meanwhile.
+//
 // A direct message's row is kept whole instead: its preview, time and order follow every change
 // to the room's last message, on the sender's own devices too. A channel's row only bolds.
 //
@@ -60,14 +66,6 @@ export type ChannelStoreDependencies = {
      * if any, takes the platform's line, position and count now, so its next open does not step.
      */
     markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
-
-    /**
-     * Whether the open visit of a room reads nothing that arrives in it: it holds a position marked
-     * unread, or it shows a window far back, which draws none of the newest end and saves nothing
-     * above an unseen gap. The tracker's and the timelines' answer, never a copy, so what arrives
-     * then stays unread.
-     */
-    isAwayFromNewest?: (channelId: string) => boolean;
 };
 
 /** The sidebar a shell holds. */
@@ -236,20 +234,33 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     let moves = 0;
     const movedAt = new Map<string, number>();
 
+    // The mentions each row counted live since its last fresh sidebar or mark, by message, so a
+    // read short of the newest drops those it passed; the platform's own counts name no message,
+    // and wait for the next save to the newest or sidebar read. A plain map, since nothing draws it.
+    let liveMentions = new Map<string, Array<{ id: number, isAll: boolean }>>();
+
     /** The row of a channel, if the sidebar holds it. */
     function find(channelId: string): SidebarRow | undefined {
         return store.rows.find(row => row.channel_id === channelId);
     }
 
-    /**
-     * Whether what arrives in a room is read as it arrives: the room is on screen at its newest and
-     * its visit saves what is seen. A visit held at a mark unread, or showing a window far back,
-     * saves nothing of what arrives, not even on leaving, so no answer would put the row right
-     * later; it keeps the platform's unread and counts its mentions. The one rule every signal and
-     * answer reads.
-     */
-    function isReadOnArrival(channelId: string): boolean {
-        return channelId === store.activeChannelId && dependencies.isAwayFromNewest?.(channelId) !== true;
+    /** Drops the live-counted mentions a read position has passed, taking each from its count. */
+    function dropMentionsRead(row: SidebarRow): void {
+        const counted = liveMentions.get(row.channel_id);
+        if (!counted || row.read_cursor === null) {
+            return;
+        }
+
+        const cursor = row.read_cursor;
+        for (const mention of counted.filter(m => m.id <= cursor)) {
+            if (mention.isAll) {
+                row.all_mention_count = Math.max(0, row.all_mention_count - 1);
+            }
+            else {
+                row.mention_count = Math.max(0, row.mention_count - 1);
+            }
+        }
+        liveMentions.set(row.channel_id, counted.filter(m => m.id > cursor));
     }
 
     /**
@@ -272,17 +283,22 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         const row = find(signal.channel_id);
         unhideOnNew(row);
 
-        // The person is looking at it; their save when they leave settles it.
-        if (isReadOnArrival(signal.channel_id)) {
-            return;
-        }
-
+        // A reload would add no row for the room on screen that the sidebar leaves out, a room
+        // being previewed; its row comes with the join.
         if (!row) {
-            dependencies.reloadSidebar();
+            if (signal.channel_id !== store.activeChannelId) {
+                dependencies.reloadSidebar();
+            }
             return;
         }
 
-        row.is_unread = true;
+        // The read here of what was on screen can reach the row before the signal of the message
+        // it read, so a message at or below the position is already read: it moves the pointer
+        // and bolds nothing.
+        const messageId = typeof signal.message_id === "number" ? signal.message_id : null;
+        if (messageId === null || row.read_cursor === null || messageId > row.read_cursor) {
+            row.is_unread = true;
+        }
         if (typeof signal.message_id === "number" && (row.last_message_id === null || signal.message_id > row.last_message_id)) {
             row.last_message_id = signal.message_id;
             movedAt.set(row.channel_id, ++moves);
@@ -296,8 +312,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     function applyMention(payload: unknown, isReplay: boolean): void {
         const signal = payload as Partial<Record<keyof ChannelMentionEvent, unknown>> | null;
         // The sidebar counts what the conversation shows; a reply kept to its thread counts in
-        // the thread. The conversation on screen is read as it arrives, so it counts nothing.
-        if (!signal || typeof signal.channel_id !== "string" || signal.in_channel !== true || isReadOnArrival(signal.channel_id)) {
+        // the thread. The conversation on screen counts too, until what names the person is seen.
+        if (!signal || typeof signal.channel_id !== "string" || signal.in_channel !== true) {
             return;
         }
 
@@ -320,11 +336,15 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         }
 
         // Kept apart so the app's icon, which counts mentions by name only, still reads its own.
-        if (signal.all === true) {
+        const isAll = signal.all === true;
+        if (isAll) {
             row.all_mention_count++;
         }
         else {
             row.mention_count++;
+        }
+        if (typeof signal.message_id === "number") {
+            liveMentions.set(row.channel_id, [...liveMentions.get(row.channel_id) ?? [], { id: signal.message_id, isAll }]);
         }
     }
 
@@ -375,9 +395,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         row.preview_line = typeof signal.preview_line === "string" ? signal.preview_line : "";
 
         // Worked out again from the new pointer rather than only set, so a walk-back past an unread
-        // message that was deleted leaves the row read. A message the person typed, or one in the
-        // room on screen, is read already, unless that room's visit holds a mark unread.
-        row.is_unread = messageId !== null && !isReadByOwnLast(row) && !isReadOnArrival(row.channel_id)
+        // message that was deleted leaves the row read. A message the person typed is read
+        // already, unless they marked the room unread; one at or below the position was seen here.
+        row.is_unread = messageId !== null && !isReadByOwnLast(row)
             && (row.read_cursor === null || messageId > row.read_cursor);
 
         sortRows();
@@ -435,23 +455,25 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         }
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
 
-        // A save that comes back after the person has returned to the channel leaves it read:
-        // they are looking at its newest, and their next save settles it. A visit away from the
-        // newest saves nothing that settles it, so the answer is taken as stated, and so is a mark,
-        // the platform's word that the room is unread, open or not: the sidebar draws the open row
-        // plain or by the visit's hold, and the row is bold as the person leaves.
-        row.is_unread = (isMark || !isReadOnArrival(channelId)) && !isTyped && isUnreadAfterSave(saved);
+        // Taken as stated for the room on screen too: the sidebar draws the open row plain, or by
+        // its visit's hold, and the row is bold as the person leaves only over what they never saw.
+        row.is_unread = !isTyped && isUnreadAfterSave(saved);
 
         // A mark's counts are the platform's, worked out from the new position. A save that
-        // reached the newest message read every mention in it; one behind may not have, and the
-        // next save settles it.
+        // reached the newest message read every mention in it; one behind read those it passed
+        // that were counted here, and the next save to the newest settles the rest.
         if (typeof result.mention_count === "number" && typeof result.all_mention_count === "number") {
             row.mention_count = result.mention_count;
             row.all_mention_count = result.all_mention_count;
+            liveMentions.delete(channelId);
         }
         else if (!isUnreadAfterSave(saved)) {
             row.mention_count = 0;
             row.all_mention_count = 0;
+            liveMentions.delete(channelId);
+        }
+        else {
+            dropMentionsRead(row);
         }
 
         // A room held but not open here takes the platform's line now; one open keeps its visit.
@@ -501,6 +523,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             store.rows = [...rows, ...kept];
             store.loadState = "loaded";
             answerPointers = new Map(rows.map(row => [row.channel_id, row.last_message_id]));
+            // the fresh counts are the platform's, which name no message
+            liveMentions = new Map();
             const at = ++moves;
             movedAt.clear();
             rows.forEach(row => movedAt.set(row.channel_id, at));
