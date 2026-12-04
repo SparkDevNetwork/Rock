@@ -26,6 +26,7 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 
@@ -273,7 +274,7 @@ namespace RockWeb.Blocks.Core
 
                 // if there is a query parameter, ensure that the Schedule Context cookie is set (and has an updated expiration)
                 // note, the Schedule Context might already match due to the query parameter, but has a different cookie context, so we still need to ensure the cookie context is updated
-                currentSchedule = SetScheduleContext( scheduleId, false );
+                currentSchedule = SetScheduleContext( scheduleId, false ) ?? currentSchedule;
             }
 
             if ( currentSchedule != null )
@@ -298,8 +299,10 @@ namespace RockWeb.Blocks.Core
 
                 schedules.AddRange( new ScheduleService( RockApp.Current.CreateRockContext() ).Queryable()
                     .Where( a => selectedScheduleList.Contains( a.Guid ) )
+                    .OrderBy( a => a.Name )
+                    .ToList()
+                    .Where( a => a.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                     .Select( a => new ScheduleItem { Name = a.Name, Id = a.Id } )
-                    .OrderBy( s => s.Name )
                     .ToList()
                 );
             }
@@ -378,11 +381,23 @@ namespace RockWeb.Blocks.Core
         /// </summary>
         /// <param name="scheduleId">The schedule identifier.</param>
         /// <param name="refreshPage">if set to <c>true</c> [refresh page].</param>
-        /// <returns></returns>
+        /// <returns>The selected schedule, a placeholder schedule when the selection was cleared, or <c>null</c> when the schedule is not one this block offers to the current person.</returns>
         protected Schedule SetScheduleContext( int scheduleId, bool refreshPage = false )
         {
             bool pageScope = GetAttributeValue( AttributeKey.ContextScope ) == "Page";
             var schedule = new ScheduleService( RockApp.Current.CreateRockContext() ).Get( scheduleId );
+
+            if ( schedule != null )
+            {
+                var isScheduleOffered = schedule.IsAuthorized( Authorization.VIEW, CurrentPerson )
+                    && ( GetAttributeValue( AttributeKey.ScheduleGroup ) ?? string.Empty ).Split( ',' ).AsGuidList().Contains( schedule.Guid );
+
+                if ( !isScheduleOffered )
+                {
+                    return null;
+                }
+            }
+
             if ( schedule == null )
             {
                 // clear the current schedule context
