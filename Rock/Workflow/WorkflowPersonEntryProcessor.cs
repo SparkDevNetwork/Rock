@@ -24,6 +24,7 @@ using Rock.Model;
 using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Workflow;
 using Rock.Web.Cache;
+using Rock.Workflow.FormBuilder;
 
 namespace Rock.Workflow
 {
@@ -147,10 +148,10 @@ namespace Rock.Workflow
         /// <summary>
         /// Updates the person from the values entered on the form.
         /// </summary>
-        /// <param name="form">The form configuration data.</param>
+        /// <param name="settings">The effective person entry settings of the form.</param>
         /// <param name="person">The person to be updated.</param>
         /// <param name="personBag">The bag that describes the changes to make to <paramref name="person"/>.</param>
-        private void UpdatePersonFromEntryValues( WorkflowActionFormCache form, Person person, PersonBasicEditorBag personBag )
+        private void UpdatePersonFromEntryValues( FormPersonEntrySettings settings, Person person, PersonBasicEditorBag personBag )
         {
             // If the entered first name matches the existing nick name (case-insensitive),
             // the submitter is referring to the matched person by their nickname. Preserve
@@ -173,12 +174,12 @@ namespace Rock.Workflow
                 person.NickName = personBag.FirstName;
             }
 
-            if ( form.PersonEntryEmailEntryOption != WorkflowActionFormPersonEntryOption.Hidden )
+            if ( settings.Email != WorkflowActionFormPersonEntryOption.Hidden )
             {
                 person.Email = personBag.Email;
             }
 
-            if ( form.PersonEntryMobilePhoneEntryOption != WorkflowActionFormPersonEntryOption.Hidden )
+            if ( settings.MobilePhone != WorkflowActionFormPersonEntryOption.Hidden )
             {
                 var existingMobilePhone = person.GetPhoneNumber( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid(), _rockContext );
 
@@ -200,12 +201,12 @@ namespace Rock.Workflow
                 person.UpdatePhoneNumber( numberTypeMobile.Id, personBag.MobilePhoneCountryCode, personBag.MobilePhoneNumber, messagingEnabled, isUnlisted, _rockContext );
             }
 
-            if ( form.PersonEntryBirthdateEntryOption != WorkflowActionFormPersonEntryOption.Hidden && personBag.PersonBirthDate != null )
+            if ( settings.Birthdate != WorkflowActionFormPersonEntryOption.Hidden && personBag.PersonBirthDate != null )
             {
                 person.SetBirthDate( new DateTime( personBag.PersonBirthDate.Year, personBag.PersonBirthDate.Month, personBag.PersonBirthDate.Day ) );
             }
 
-            if ( form.PersonEntryGenderEntryOption != WorkflowActionFormPersonEntryOption.Hidden )
+            if ( settings.Gender != WorkflowActionFormPersonEntryOption.Hidden )
             {
                 person.Gender = personBag.PersonGender ?? Gender.Unknown;
             }
@@ -242,12 +243,12 @@ namespace Rock.Workflow
         /// <summary>
         /// Creates or updates person from person form.
         /// </summary>
-        /// <param name="form">The form configuration data.</param>
+        /// <param name="settings">The effective person entry settings of the form.</param>
         /// <param name="existingPerson">The existing person to potentially update.</param>
         /// <param name="limitMatchToFamily">Limit matches to people in specified family</param>
         /// <param name="personBag">The person values.</param>
         /// <returns></returns>
-        private Person CreateOrUpdatePersonFromEntryValues( WorkflowActionFormCache form, Person existingPerson, Group limitMatchToFamily, PersonBasicEditorBag personBag )
+        private Person CreateOrUpdatePersonFromEntryValues( FormPersonEntrySettings settings, Person existingPerson, Group limitMatchToFamily, PersonBasicEditorBag personBag )
         {
             var personService = new PersonService( _rockContext );
             Person personEntryPerson;
@@ -294,19 +295,26 @@ namespace Rock.Workflow
                 if ( existingPerson != null )
                 {
                     personEntryPerson = personService.Get( existingPerson.Id );
-                    UpdatePersonFromEntryValues( form, personEntryPerson, personBag );
+                    UpdatePersonFromEntryValues( settings, personEntryPerson, personBag );
 
                     return personEntryPerson;
                 }
             }
 
             // Match or Create Person from personValues
-            var personMatchQuery = new PersonService.PersonMatchQuery( personBag.FirstName, personBag.LastName, personBag.Email, $"{personBag.MobilePhoneCountryCode}{personBag.MobilePhoneNumber}" )
+            var matchEmail = settings.Email != WorkflowActionFormPersonEntryOption.Hidden
+                ? personBag.Email
+                : null;
+            var matchMobilePhone = settings.MobilePhone != WorkflowActionFormPersonEntryOption.Hidden
+                ? $"{personBag.MobilePhoneCountryCode}{personBag.MobilePhoneNumber}"
+                : null;
+
+            var personMatchQuery = new PersonService.PersonMatchQuery( personBag.FirstName, personBag.LastName, matchEmail, matchMobilePhone )
             {
-                Gender = form.PersonEntryGenderEntryOption != WorkflowActionFormPersonEntryOption.Hidden
+                Gender = settings.Gender != WorkflowActionFormPersonEntryOption.Hidden
                     ? personBag.PersonGender
                     : null,
-                BirthDate = form.PersonEntryBirthdateEntryOption != WorkflowActionFormPersonEntryOption.Hidden && personBag.PersonBirthDate != null
+                BirthDate = settings.Birthdate != WorkflowActionFormPersonEntryOption.Hidden && personBag.PersonBirthDate != null
                     ? ( DateTime? ) new DateTime( personBag.PersonBirthDate.Year, personBag.PersonBirthDate.Month, personBag.PersonBirthDate.Day )
                     : null
             };
@@ -365,12 +373,12 @@ namespace Rock.Workflow
             if ( personEntryPerson != null )
             {
                 // if a match was found, update that person
-                UpdatePersonFromEntryValues( form, personEntryPerson, personBag );
+                UpdatePersonFromEntryValues( settings, personEntryPerson, personBag );
             }
             else
             {
                 personEntryPerson = new Person();
-                UpdatePersonFromEntryValues( form, personEntryPerson, personBag );
+                UpdatePersonFromEntryValues( settings, personEntryPerson, personBag );
             }
 
             return personEntryPerson;
@@ -384,8 +392,9 @@ namespace Rock.Workflow
         public void SetFormPersonEntryValues( int? currentPersonId, PersonEntryValuesBag personEntryValues )
         {
             var form = _action.ActionTypeCache?.WorkflowForm;
+            var template = _action.Activity.Workflow.WorkflowTypeCache?.FormBuilderTemplate;
 
-            if ( form == null || !form.AllowPersonEntry )
+            if ( form == null || !form.GetAllowPersonEntry( template ) )
             {
                 return;
             }
@@ -411,11 +420,30 @@ namespace Rock.Workflow
                 throw new ArgumentNullException( nameof( form ) );
             }
 
+            var settings = form.GetFormPersonEntrySettings( _action.Activity.Workflow.WorkflowTypeCache?.FormBuilderTemplate );
+
+            if ( settings == null )
+            {
+                return;
+            }
+
             // If we have a person and the person entry was set to hide if known, then
             // we just store the current person and spouse values.
-            if ( currentPersonId.HasValue && form.PersonEntryHideIfCurrentPersonKnown )
+            if ( currentPersonId.HasValue && settings.HideIfCurrentPersonKnown )
             {
-                SavePersonEntryToAttributeValues( form, existingPerson.Id, existingSpouse?.Id, existingPerson.PrimaryFamily );
+                // Without Autofill Current Person there is no existing person
+                // yet, so use the current person as the WebForms block does.
+                if ( existingPerson == null )
+                {
+                    existingPerson = new PersonService( _rockContext ).Get( currentPersonId.Value );
+                    existingSpouse = existingPerson?.GetSpouse();
+                }
+
+                if ( existingPerson != null )
+                {
+                    SavePersonEntryToAttributeValues( form, existingPerson.Id, existingSpouse?.Id, existingPerson.PrimaryFamily );
+                }
+
                 return;
             }
 
@@ -428,26 +456,60 @@ namespace Rock.Workflow
             int? campusId = null;
             int? maritalStatusId = null;
 
-            // Translate our Guid values into Id values.
+            /*
+                12/04/26 - JMH
+
+                Only accept a campus or marital status the form offered, or the
+                person's own current value. A value that was not offered is
+                ignored and leaves the stored value as it was, rather than
+                setting it to null, so a rejected value never blanks a family's
+                campus or a person's marital status.
+
+                Reason: Person entry saves only the choices the form showed.
+            */
+            var applyCampus = true;
+
             if ( personEntryValues.CampusGuid.HasValue )
             {
-                campusId = CampusCache.Get( personEntryValues.CampusGuid.Value, _rockContext )?.Id;
+                var postedCampus = CampusCache.Get( personEntryValues.CampusGuid.Value, _rockContext );
+                var offeredCampuses = Rock.Workflow.Action.UserEntryForm.GetOfferedCampuses( settings, _rockContext );
+
+                if ( postedCampus != null && ( offeredCampuses.Any( c => c.Id == postedCampus.Id ) || postedCampus.Id == existingPerson?.PrimaryCampusId ) )
+                {
+                    campusId = postedCampus.Id;
+                }
+                else
+                {
+                    applyCampus = false;
+                }
             }
 
-            if ( personEntryValues.MaritalStatusGuid.HasValue )
+            var applyMaritalStatus = settings.MaritalStatus != WorkflowActionFormPersonEntryOption.Hidden;
+
+            if ( applyMaritalStatus && personEntryValues.MaritalStatusGuid.HasValue )
             {
-                maritalStatusId = DefinedValueCache.Get( personEntryValues.MaritalStatusGuid.Value, _rockContext )?.Id;
+                var maritalStatusType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.PERSON_MARITAL_STATUS.AsGuid(), _rockContext );
+                var postedStatus = DefinedValueCache.Get( personEntryValues.MaritalStatusGuid.Value, _rockContext );
+
+                if ( postedStatus != null && postedStatus.DefinedTypeId == maritalStatusType.Id && ( postedStatus.IsActive || postedStatus.Id == existingPerson?.MaritalStatusValueId ) )
+                {
+                    maritalStatusId = postedStatus.Id;
+                }
+                else
+                {
+                    applyMaritalStatus = false;
+                }
             }
 
             var recordSourceValueId = RecordSourceHelper.GetSessionRecordSourceValueId()
-                ?? form.PersonEntryRecordSourceValueId
+                ?? settings.RecordSourceValueId
                 ?? DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.RECORD_SOURCE_TYPE_WORKFLOW.AsGuid() )?.Id;
 
-            var personEntryPerson = CreateOrUpdatePersonFromEntryValues( form, existingPerson, null, personEntryValues.Person );
+            var personEntryPerson = CreateOrUpdatePersonFromEntryValues( settings, existingPerson, null, personEntryValues.Person );
             if ( personEntryPerson.Id == 0 )
             {
-                personEntryPerson.ConnectionStatusValueId = form.PersonEntryConnectionStatusValueId;
-                personEntryPerson.RecordStatusValueId = form.PersonEntryRecordStatusValueId;
+                personEntryPerson.ConnectionStatusValueId = settings.ConnectionStatusValueId;
+                personEntryPerson.RecordStatusValueId = settings.RecordStatusValueId;
                 personEntryPerson.RecordSourceValueId = recordSourceValueId;
                 PersonService.SaveNewPerson( personEntryPerson, _rockContext, campusId );
             }
@@ -460,7 +522,7 @@ namespace Rock.Workflow
                 existingSpouse = matchedPersonsSpouse;
             }
 
-            if ( form.PersonEntryMaritalStatusEntryOption != WorkflowActionFormPersonEntryOption.Hidden )
+            if ( applyMaritalStatus )
             {
                 personEntryPerson.MaritalStatusValueId = maritalStatusId;
             }
@@ -476,13 +538,13 @@ namespace Rock.Workflow
             var personService = new PersonService( _rockContext );
             var primaryFamily = personService.GetSelect( personEntryPersonId, s => s.PrimaryFamily );
 
-            if ( personEntryValues.Spouse != null && personEntryValues.Spouse.FirstName.IsNotNullOrWhiteSpace() )
+            if ( settings.SpouseEntry != WorkflowActionFormPersonEntryOption.Hidden && personEntryValues.Spouse != null && personEntryValues.Spouse.FirstName.IsNotNullOrWhiteSpace() )
             {
-                var personEntryPersonSpouse = CreateOrUpdatePersonFromEntryValues( form, existingSpouse, primaryFamily, personEntryValues.Spouse );
+                var personEntryPersonSpouse = CreateOrUpdatePersonFromEntryValues( settings, existingSpouse, primaryFamily, personEntryValues.Spouse );
                 if ( personEntryPersonSpouse.Id == 0 )
                 {
-                    personEntryPersonSpouse.ConnectionStatusValueId = form.PersonEntryConnectionStatusValueId;
-                    personEntryPersonSpouse.RecordStatusValueId = form.PersonEntryRecordStatusValueId;
+                    personEntryPersonSpouse.ConnectionStatusValueId = settings.ConnectionStatusValueId;
+                    personEntryPersonSpouse.RecordStatusValueId = settings.RecordStatusValueId;
                     personEntryPersonSpouse.RecordSourceValueId = recordSourceValueId;
 
                     // if adding/editing the 2nd Person (should normally be the spouse), set both people to selected Marital Status
@@ -500,8 +562,15 @@ namespace Rock.Workflow
                      *  and it was decided we shouldn't do anything to prevent this type of problem.
                      
                      */
-                    personEntryPersonSpouse.MaritalStatusValueId = maritalStatusId;
-                    personEntryPerson.MaritalStatusValueId = maritalStatusId;
+                    // A new spouse is only linked when both people are Married,
+                    // so default to Married when no offered status was given,
+                    // as the WebForms block does.
+                    var spouseMaritalStatusId = applyMaritalStatus && maritalStatusId.HasValue
+                        ? maritalStatusId
+                        : DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_MARITAL_STATUS_MARRIED.AsGuid() );
+
+                    personEntryPersonSpouse.MaritalStatusValueId = spouseMaritalStatusId;
+                    personEntryPerson.MaritalStatusValueId = spouseMaritalStatusId;
 
                     var groupRoleId = GroupTypeCache.GetFamilyGroupType( _rockContext ).Roles
                         .First( r => r.Guid == Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT.AsGuid() )
@@ -516,18 +585,18 @@ namespace Rock.Workflow
 
             SavePersonEntryToAttributeValues( form, personEntryPerson.Id, personEntryPersonSpouseId, primaryFamily );
 
-            if ( form.PersonEntryCampusIsVisible )
+            if ( settings.ShowCampus && applyCampus )
             {
                 primaryFamily.CampusId = campusId;
             }
 
-            if ( form.PersonEntryAddressEntryOption != WorkflowActionFormPersonEntryOption.Hidden && form.PersonEntryGroupLocationTypeValueId.HasValue && personEntryValues.Address != null )
+            if ( settings.Address != WorkflowActionFormPersonEntryOption.Hidden && settings.AddressTypeValueId.HasValue && personEntryValues.Address != null )
             {
                 // a Person should always have a PrimaryFamilyId, but check to make sure, just in case
                 if ( primaryFamily != null )
                 {
                     var groupLocationService = new GroupLocationService( _rockContext );
-                    var familyLocation = primaryFamily.GroupLocations.Where( a => a.GroupLocationTypeValueId == form.PersonEntryGroupLocationTypeValueId.Value ).FirstOrDefault();
+                    var familyLocation = primaryFamily.GroupLocations.Where( a => a.GroupLocationTypeValueId == settings.AddressTypeValueId.Value ).FirstOrDefault();
 
                     var newOrExistingLocation = new LocationService( _rockContext ).Get(
                             personEntryValues.Address.Street1,
@@ -543,7 +612,7 @@ namespace Rock.Workflow
                         {
                             familyLocation = new GroupLocation
                             {
-                                GroupLocationTypeValueId = form.PersonEntryGroupLocationTypeValueId.Value,
+                                GroupLocationTypeValueId = settings.AddressTypeValueId.Value,
                                 GroupId = primaryFamily.Id,
                                 IsMailingLocation = true,
                                 IsMappedLocation = true
