@@ -1861,6 +1861,19 @@ describe("the conversation's failed sends", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='composer-locked']").element);
     });
 
+    // A phone skips the box, whose keyboard would rise unasked, so focus goes on to the
+    // conversation's title rather than staying on the going row's marker and falling to the body.
+    test("a refused row's Delete on a phone puts focus on the conversation's title", async () => {
+        const w = await mountBlock(390);
+        (mockShell!.sender as { pending: () => unknown[] }).pending = sends;
+        await openRow(w, team.channel_id);
+
+        await deleteRefusedRow(w, "frame-main");
+
+        expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["l3"]]);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='header-details']").element);
+    });
+
     /** Every failure said aloud on the page, by any strip, through the announcer. */
     function saidAloud(w: VueWrapper): string[] {
         return w.findAll("[data-testid='announcer-assertive']").map(region => region.text()).filter(text => text !== "");
