@@ -2021,8 +2021,8 @@ describe("the phone's action sheet", () => {
 
         test("Tab stays inside the sheet, from its last item back to its first reaction", async () => {
             await openSheet({ message: message() });
-            // Block is the last item on another person's message
-            sheetItem("Block").focus();
+            // Report is the last item on another person's message
+            sheetItem("Report").focus();
 
             document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
 

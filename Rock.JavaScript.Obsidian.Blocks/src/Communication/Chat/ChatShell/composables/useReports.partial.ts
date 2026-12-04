@@ -1,0 +1,223 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Reporting a message or a person to the church's chat moderators: the one dialog's choices, the
+// call, and what the person is told. A report changes nothing anyone sees; the platform keeps it
+// as a case only Rock reads, and the person reported is never told. "Also block" is the person's
+// answer to the block's question, so it blocks by the blocks' own path once the report is taken,
+// with no second question; a refused report blocks nobody.
+//
+// A refusal stays in the dialog, in the line under its choices, with every choice kept, so the
+// person can fix it or cancel. An answer that outlives its dialog, closed or replaced while the
+// call was out, is still told: a report taken was sent, so it thanks and blocks as asked; a
+// refusal goes to a toast, since its line is gone.
+/* eslint-disable @typescript-eslint/naming-convention */
+import { reactive } from "vue";
+import { failureWords } from "../errors.partial";
+import { CallResult } from "../platformCall.partial";
+import { ChatError, ChatPerson } from "../types.partial";
+import { ActionNotice } from "./useMessageActions.partial";
+
+/** A reason a report may give, as the platform's reports accept them. */
+export type ReportReason = "harassment" | "inappropriate" | "spam" | "at_risk" | "other";
+
+/** The reasons in the order the dialog lists them, each in the words it is shown in. */
+export const reportReasons: ReadonlyArray<{ value: ReportReason, label: string }> = [
+    { value: "harassment", label: "Harassment or bullying" },
+    { value: "inappropriate", label: "Inappropriate content" },
+    { value: "spam", label: "Spam" },
+    { value: "at_risk", label: "Someone may be at risk" },
+    { value: "other", label: "Something else" }
+];
+
+/** The most characters a note may hold, as the platform takes it. */
+export const reportNoteLimit = 1000;
+
+/** What a report taken says, the same each time, since no outcome is ever reported back. */
+export const reportThanks = "Thanks. Your report was sent to your church's chat moderators.";
+
+/**
+ * What is being reported: a message, by its id, with its sender; or a person, with the room their
+ * card was opened in, which the platform reads them for.
+ */
+export type ReportSubject =
+    | { kind: "message", channelId: string, messageId: number, person: ChatPerson }
+    | { kind: "person", channelId: string, person: ChatPerson };
+
+/** What the dialog holds. */
+export type ReportsState = {
+    /** What the dialog is open for; null while it is closed. */
+    subject: ReportSubject | null;
+
+    reason: ReportReason | null;
+
+    note: string;
+
+    /** Whether the person is blocked too, once the report is taken. */
+    isAlsoBlocking: boolean;
+
+    /** The report is out, so Report waits for it. */
+    isSending: boolean;
+
+    /** Why the last Report was refused, in the line under the choices; null when it was not. */
+    error: string | null;
+};
+
+/** What the reports reach outside themselves. */
+export type ReportsDependencies = {
+    /** The shell's one call path. */
+    call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
+
+    /** Blocks a person with no question of its own, as the blocks' confirmed block does; true once taken. */
+    block: (person: ChatPerson) => Promise<boolean>;
+
+    notify: (notice: ActionNotice) => void;
+
+    /** Whether the shell's live connection is lost, which a call that reached nothing needs to say offline. */
+    isOffline?: () => boolean;
+};
+
+/** The reports a shell holds. */
+export type Reports = {
+    state: ReportsState;
+
+    /** Opens the dialog for a message or a person, with nothing chosen. */
+    ask: (subject: ReportSubject) => void;
+
+    /** Whether Report may be pressed now: a reason chosen, a note within its limit, and nothing out. */
+    canSend: () => boolean;
+
+    /** Sends the report the dialog holds; true once the platform took it. */
+    confirm: () => Promise<boolean>;
+
+    /** Closes the dialog; a report already out still lands. */
+    cancel: () => void;
+
+    /** The session ended: nothing more is asked, and no answer reaches the screen. */
+    stop: () => void;
+};
+
+/**
+ * Creates the reports.
+ *
+ * @param dependencies The call path, the block, the toast and the connection.
+ *
+ * @returns The reports.
+ */
+export function createReports(dependencies: ReportsDependencies): Reports {
+    const state = reactive<ReportsState>({ subject: null, reason: null, note: "", isAlsoBlocking: false, isSending: false, error: null }) as ReportsState;
+    let isStopped = false;
+
+    // Each opening of the dialog takes the next number; a refusal is laid in the dialog only while
+    // the dialog it was sent from is still the one open.
+    let opening = 0;
+
+    /**
+     * Why a report was refused, in its own words where a report's differ from a send's: being
+     * slowed, and what it was about being gone. Offline, and anything else, as every save says it.
+     */
+    function refusalWords(subject: ReportSubject, error: ChatError): string {
+        if (error.code === "rpc.rate_limited") {
+            return "You've sent a lot of reports. Try again later.";
+        }
+
+        // Reportable when it was offered, so refused as not reportable now it has gone since.
+        const isGone = error.code === "rpc.message_not_found" || error.code === "rpc.person_not_found" || error.code === "rpc.not_reportable";
+        if (isGone) {
+            return subject.kind === "message" ? "This message is no longer available." : "This person is no longer available.";
+        }
+
+        return failureWords(error, dependencies.isOffline?.()).alone;
+    }
+
+    function canSend(): boolean {
+        return !isStopped && !!state.subject && !!state.reason && !state.isSending && state.note.length <= reportNoteLimit;
+    }
+
+    return {
+        state,
+
+        ask: (subject: ReportSubject): void => {
+            if (isStopped) {
+                return;
+            }
+
+            opening++;
+            Object.assign(state, { subject, reason: null, note: "", isAlsoBlocking: false, isSending: false, error: null });
+        },
+
+        canSend,
+
+        confirm: async (): Promise<boolean> => {
+            const subject = state.subject;
+            const reason = state.reason;
+            if (!canSend() || !subject || !reason) {
+                return false;
+            }
+
+            const asked = opening;
+            const isAlsoBlocking = state.isAlsoBlocking;
+            const note = state.note.trim() || null;
+            state.isSending = true;
+            state.error = null;
+
+            const result = subject.kind === "message"
+                ? await dependencies.call("chat_report_message", { p_message_id: subject.messageId, p_reason: reason, p_note: note })
+                : await dependencies.call("chat_report_person", { p_person_alias_guid: subject.person.person_alias_guid, p_channel_id: subject.channelId, p_reason: reason, p_note: note });
+            if (isStopped) {
+                return false;
+            }
+
+            const isStillOpen = asked === opening && state.subject !== null;
+            if (isStillOpen) {
+                state.isSending = false;
+            }
+
+            if (!result.ok) {
+                const words = refusalWords(subject, result.error);
+                if (isStillOpen) {
+                    state.error = words;
+                }
+                else {
+                    dependencies.notify({ code: result.error.code, text: words, icon: "alert" });
+                }
+                return false;
+            }
+
+            if (isStillOpen) {
+                state.subject = null;
+            }
+            dependencies.notify({ code: "reported", text: reportThanks, icon: "check" });
+            if (isAlsoBlocking) {
+                // the blocks say whether it was taken, in their own toast
+                void dependencies.block(subject.person);
+            }
+            return true;
+        },
+
+        cancel: (): void => {
+            opening++;
+            state.subject = null;
+            state.isSending = false;
+            state.error = null;
+        },
+
+        stop: (): void => {
+            isStopped = true;
+            state.subject = null;
+        }
+    };
+}

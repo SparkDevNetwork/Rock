@@ -31,8 +31,8 @@
 
             <!--
                 One row: the way to the person, Details for their full profile at the same width, and a
-                square More for Block. Their own card leads to Chat settings, where their details' switch
-                is; a blocked person's card says so and keeps only the More that undoes it.
+                square More for Block and Report. Their own card leads to Chat settings, where their details'
+                switch is; a blocked person's card says so and keeps only the More, with Unblock and Report.
             -->
             <div class="chat-pc-acts" data-testid="profile-actions">
                 <div v-if="person.is_blocked" class="chat-pc-muted" data-testid="profile-blocked">
@@ -280,6 +280,8 @@
         /** Block, which a confirmation asks first, and Unblock, which needs none. */
         (e: "block", person: PersonProfile): void;
         (e: "unblock", person: PersonProfile): void;
+        /** Report, to the church's chat moderators, which its dialog asks first. */
+        (e: "report", person: PersonProfile): void;
     }>();
 
     // #region Values
@@ -353,10 +355,16 @@
         return id ? props.campuses.find(campus => campus.guid?.toLowerCase() === id)?.name ?? "" : "";
     });
 
-    /** Block for anyone else, Unblock for someone blocked; held while either is out. */
-    const moreItems = computed((): MenuItem[] => props.person.is_blocked
-        ? [{ key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }]
-        : [{ key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy }]);
+    /**
+     * Block for anyone else, Unblock for someone blocked, held while either is out; then Report
+     * either way, since blocking first and reporting later is the common order.
+     */
+    const moreItems = computed((): MenuItem[] => [
+        props.person.is_blocked
+            ? { key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }
+            : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
+        { key: "report", label: "Report", icon: "flag" }
+    ]);
 
     /** Where the popover places the card and grows it from, toward what opened it; in place where nothing did. */
     const cardStyles = computed((): Record<string, string> => props.anchor ? { ...popover.floatingStyles.value, ...popover.origin.value } : popover.origin.value);
@@ -384,6 +392,9 @@
         }
         else if (key === "unblock") {
             emit("unblock", props.person);
+        }
+        else if (key === "report") {
+            emit("report", props.person);
         }
     }
 

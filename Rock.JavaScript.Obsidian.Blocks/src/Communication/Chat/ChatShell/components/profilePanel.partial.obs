@@ -18,8 +18,8 @@
 
             <!--
                 Message first, then View profile, Rock's page for this person in a new tab where Rock
-                found this viewer may view it, then a square More for Block. Their own panel leads to
-                Chat settings alone; a blocked person's says so and keeps the More that undoes it.
+                found this viewer may view it, then a square More for Block and Report. Their own panel leads to
+                Chat settings alone; a blocked person's says so and keeps the More, with Unblock and Report.
             -->
             <div class="chat-pp-acts" data-testid="profile-actions">
                 <div v-if="person.is_blocked" class="chat-pp-muted" data-testid="profile-blocked">
@@ -527,6 +527,8 @@
         /** Block, which a confirmation asks first, and Unblock, which needs none. */
         (e: "block", person: PersonProfile): void;
         (e: "unblock", person: PersonProfile): void;
+        /** Report, to the church's chat moderators, which its dialog asks first. */
+        (e: "report", person: PersonProfile): void;
         /** A shared conversation, to open its room. */
         (e: "openRoom", channelId: string): void;
     }>();
@@ -575,10 +577,16 @@
      */
     const profileUrl = computed((): string => props.mayViewProfile && props.rock.kind === "answered" ? props.rock.details.personProfileUrl ?? "" : "");
 
-    /** Block for anyone else, Unblock for someone blocked; held while either is out. */
-    const moreItems = computed((): MenuItem[] => props.person.is_blocked
-        ? [{ key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }]
-        : [{ key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy }]);
+    /**
+     * Block for anyone else, Unblock for someone blocked, held while either is out; then Report
+     * either way, since blocking first and reporting later is the common order.
+     */
+    const moreItems = computed((): MenuItem[] => [
+        props.person.is_blocked
+            ? { key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }
+            : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
+        { key: "report", label: "Report", icon: "flag" }
+    ]);
 
     /** The conversations the two share as the platform listed them; none on the person's own panel. */
     const sharedRooms = computed((): SharedConversation[] => props.person.is_self ? [] : props.person.shared_conversations ?? []);
@@ -618,6 +626,9 @@
         }
         else if (key === "unblock") {
             emit("unblock", props.person);
+        }
+        else if (key === "report") {
+            emit("report", props.person);
         }
     }
 

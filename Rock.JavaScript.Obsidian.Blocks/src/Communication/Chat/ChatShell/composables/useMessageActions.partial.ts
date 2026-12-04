@@ -16,7 +16,8 @@
 //
 // Acting on a message: editing the person's own message, deleting it behind a confirm, removing
 // its link's preview, copying its text, quoting it into the next message, pinning it to its room,
-// marking another's message unread, and running an action the server listed on it. The message's
+// marking another's message unread, running an action the server listed on it, and a Chat
+// Administrator removing another person's message from a channel. The message's
 // menu is one list here, drawn alike by the hover bar's More and the phone's sheet, so a new action
 // is one key more in one place.
 //
@@ -44,6 +45,9 @@ import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 
 export type { MessageAction } from "../types.partial";
 
+/** What a removed message says in its place, for everyone in the room, as the platform writes it. */
+export const removedNotice = "Removed by a moderator.";
+
 /** A toast the actions ask the shell to show. */
 export type ActionNotice = {
     code: string;
@@ -60,7 +64,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "pin" | "unpin" | "markUnread" | "removePreview", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -125,8 +129,11 @@ export type MessageActionsState = {
     /** The message being edited in place, whether its save is out, and the refusal it met. */
     editing: { channelId: string, messageId: number, isSaving: boolean, error: ChatError | null } | null;
 
-    /** The message the delete confirm is open for. */
-    confirmingDelete: { channelId: string, message: TimelineMessage } | null;
+    /**
+     * The message the delete confirm is open for: the person's own, deleted, or another's a
+     * moderator removes, which the same confirm asks in its own words.
+     */
+    confirmingDelete: { kind: "delete" | "remove", channelId: string, message: TimelineMessage } | null;
 
     /** The message being quoted into the next send, by conversation or thread key. */
     quotes: Record<string, TimelineMessage>;
@@ -160,10 +167,13 @@ export type MessageActions = {
     /** Opens the delete confirm; nothing is called until it is confirmed. */
     askDelete: (channelId: string, message: TimelineMessage) => void;
 
+    /** Opens the delete confirm for a moderator's remove of another person's message; nothing is called until it is confirmed. */
+    askRemove: (channelId: string, message: TimelineMessage) => void;
+
     /** Closes the delete confirm. */
     cancelDelete: () => void;
 
-    /** Deletes the message the confirm is open for; true once the platform took it. */
+    /** Deletes or removes the message the confirm is open for; true once the platform took it. */
     confirmDelete: () => Promise<boolean>;
 
     /**
@@ -328,10 +338,57 @@ export function canPinIn(kind: RoomKind | null | undefined, isLeader: boolean, i
 }
 
 /**
+ * Whether a message may be reported: another person's live, shown message, signed by a person, so
+ * never the reader's own, a system line or a post from the church. A message by someone the
+ * reader blocked still is, since blocking first and reporting later is the common order; the
+ * platform reads it by its id, whatever the reader is shown of it.
+ *
+ * @param message The message.
+ * @param isOwn Whether the reader sent it.
+ *
+ * @returns True when its menu offers Report.
+ */
+export function isReportable(message: TimelineMessage, isOwn: boolean): boolean {
+    return !isOwn
+        && !!message.person_alias_guid
+        && message.message_type !== "system"
+        && !message.deleted_at
+        && (message.visibility ?? "visible") === "visible";
+}
+
+/**
+ * Whether the reader may remove a message from its room: one they could report, where they
+ * moderate.
+ *
+ * @param message The message.
+ * @param isOwn Whether the reader sent it.
+ * @param isModerator Whether the reader moderates the room, by canRemoveIn.
+ *
+ * @returns True when its menu offers Remove message.
+ */
+export function isRemovable(message: TimelineMessage, isOwn: boolean, isModerator: boolean): boolean {
+    return isModerator && isReportable(message, isOwn);
+}
+
+/**
+ * Whether the reader moderates a room, as the platform decides it: a Chat Administrator, in a
+ * channel. A direct message or a group has no moderator, since what two or a few people say to
+ * each other is theirs.
+ *
+ * @param kind The room's kind.
+ * @param isChatAdministrator Whether the reader is a Chat Administrator.
+ *
+ * @returns True when Remove message may be offered there.
+ */
+export function canRemoveIn(kind: RoomKind | null | undefined, isChatAdministrator: boolean): boolean {
+    return kind === "channel" && isChatAdministrator;
+}
+
+/**
  * The menu's keys, one per action: a server action by its place in the message's list, since its
  * id is the server's and may be anything.
  */
-export type MessageMenuKey = "edit" | "copy" | "markUnread" | "pin" | "unpin" | "delete" | "block" | `action ${number}`;
+export type MessageMenuKey = "edit" | "copy" | "markUnread" | "pin" | "unpin" | "delete" | "block" | "report" | "remove" | `action ${number}`;
 
 /**
  * The menu's groups, in order, split by a separator: the message itself, its place in the room,
@@ -364,14 +421,18 @@ export type MessageMenuContext = {
 
     /** The reader may pin in the room, by canPinIn. */
     canPin: boolean;
+
+    /** The reader moderates the room, by canRemoveIn. */
+    isModerator: boolean;
 };
 
 /**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
  * the reader's own and Copy; Mark unread on another's message in the feed, and Pin or Unpin for
  * one who may pin there; the server's actions,
- * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own
- * and Block for another person's. Each group is split from the next by a separator where drawn.
+ * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own,
+ * and for another person's Block, Report, and Remove message for one who moderates the room. Each
+ * group is split from the next by a separator where drawn.
  *
  * @param message The message.
  * @param context Who is asking and where.
@@ -412,6 +473,14 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
 
     if (isSenderBlockable(message, context.isOwn)) {
         entries.push({ key: "block", label: "Block", icon: "ban", group: "end" });
+    }
+
+    if (isReportable(message, context.isOwn)) {
+        entries.push({ key: "report", label: "Report", icon: "flag", group: "end" });
+    }
+
+    if (isRemovable(message, context.isOwn, context.isModerator)) {
+        entries.push({ key: "remove", label: "Remove message", icon: "eye-off", group: "end", isDanger: true });
     }
 
     return entries;
@@ -493,7 +562,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
             choose: (key: MessageMenuKey, message: TimelineMessage): void => {
-                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "pin" || key === "unpin" || key === "markUnread") {
+                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "report" || key === "remove" || key === "pin" || key === "unpin" || key === "markUnread") {
                     place.request({ kind: key, message });
                     return;
                 }
@@ -686,7 +755,15 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return;
             }
 
-            state.confirmingDelete = { channelId, message };
+            state.confirmingDelete = { kind: "delete", channelId, message };
+        },
+
+        askRemove: (channelId: string, message: TimelineMessage): void => {
+            if (isStopped) {
+                return;
+            }
+
+            state.confirmingDelete = { kind: "remove", channelId, message };
         },
 
         cancelDelete: (): void => {
@@ -702,7 +779,8 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             // The dialog closes on the press; the tombstone comes with the answer. A delete is
             // not overtaken by a switch: it took place, and the timeline it lands in is held.
             state.confirmingDelete = null;
-            const result = await dependencies.call("chat_delete_message", { p_message_id: confirming.message.id });
+            const isRemove = confirming.kind === "remove";
+            const result = await dependencies.call(isRemove ? "chat_remove_message" : "chat_delete_message", { p_message_id: confirming.message.id });
             if (isStopped) {
                 return false;
             }
@@ -710,6 +788,19 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             if (!result.ok) {
                 notifyRefusal(confirming.channelId, result.error);
                 return false;
+            }
+
+            // Laid as the platform's own hide is heard live, so the row turns to the notice every
+            // member sees at once, and the live change that follows writes the same over it.
+            if (isRemove) {
+                applyAnswer(confirming.channelId, "message.visibility", {
+                    id: confirming.message.id,
+                    channel_id: confirming.channelId,
+                    state: "removed",
+                    notice: removedNotice
+                });
+                dependencies.notify({ code: "message-removed", text: "Message removed", icon: "eye-off" });
+                return true;
             }
 
             const answer = (result.data ?? {}) as { deleted_at?: string };

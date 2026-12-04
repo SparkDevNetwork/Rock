@@ -182,6 +182,7 @@ export const finalRefusals = {
         "rpc.not_editable",
         "rpc.not_markable",
         "rpc.not_pinnable",
+        "rpc.not_removable",
         "rpc.not_reportable",
         "rpc.person_not_found",
         "rpc.attachment_type",
@@ -236,6 +237,16 @@ const besideRetryWords: Record<string, string> = {
 };
 
 /**
+ * The client's own words for refusals of reporting and removing, said where the server sent none,
+ * so a refusal of a moderator's act always says what happened rather than that something went wrong.
+ */
+const refusalTexts: Record<string, string> = {
+    "rpc.not_reportable": "This can't be reported.",
+    "rpc.not_removable": "This message can't be removed.",
+    "authz.not_moderator": "Only chat moderators can remove messages."
+};
+
+/**
  * Whether no later ask of the same can pass: the contract's final refusals, and an ended session,
  * which needs the page refreshed. The one rule every place asks before it offers Try again, and
  * the one a send asks before it ends its message.
@@ -287,14 +298,15 @@ function answeredWords(error: ChatError): FailureWords {
         return finalWords("Your chat session has ended. Refresh the page to continue.");
     }
 
-    const serverSentence = isSentence(error.text, error.code) ? error.text : null;
+    // the server's words, else the client's own for a refusal it words itself
+    const sentence = isSentence(error.text, error.code) ? error.text : refusalTexts[error.code] ?? null;
     if (!isServiceClosed(error) && !isRefusedForGood(error)) {
-        const words = failedWords(besideRetryWords[error.code] ?? wentWrong);
-        return serverSentence ? { ...words, alone: serverSentence } : words;
+        const words = failedWords(besideRetryWords[error.code] ?? refusalTexts[error.code] ?? wentWrong);
+        return sentence ? { ...words, alone: sentence } : words;
     }
 
-    if (serverSentence) {
-        return finalWords(serverSentence);
+    if (sentence) {
+        return finalWords(sentence);
     }
 
     if (error.code === "rpc.read_only") {

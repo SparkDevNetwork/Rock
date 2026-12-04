@@ -450,7 +450,7 @@ img.chat-sheet-glyph {
     import { attachmentViewsKey } from "../composables/useAttachments.partial";
     import { ListItemAttrs, useRowKeys } from "../composables/useListKeys.partial";
     import { useLongPress } from "../composables/useLongPress.partial";
-    import { canPinIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, MessageMenuKey, messageRowRequests } from "../composables/useMessageActions.partial";
+    import { canPinIn, canRemoveIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, MessageMenuKey, messageRowRequests } from "../composables/useMessageActions.partial";
     import { ThreadPlace, threadPlaceOf } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { blockedRunText, FeedLayout, RowPosition } from "../feedLayout.partial";
@@ -728,8 +728,11 @@ img.chat-sheet-glyph {
     const canPin = computed((): boolean => !props.isInThread
         && canPinIn(props.isChannel ? "channel" : "group", props.isPersonLeader, session.isChatAdministrator?.value ?? false));
 
+    /** Whether the reader moderates here: a Chat Administrator in a channel, the feed's or a thread's alike. */
+    const isModerator = computed((): boolean => canRemoveIn(props.isChannel ? "channel" : "group", session.isChatAdministrator?.value ?? false));
+
     /** What the menu needs beyond the message, one object for the bar and the sheet; the bar opens only on a room the reader has joined. */
-    const menuContext = computed((): MessageMenuContext => ({ isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value }));
+    const menuContext = computed((): MessageMenuContext => ({ isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value, isModerator: isModerator.value }));
 
     /** Chips to draw under the message. */
     const hasReactions = computed((): boolean => isReactable.value && (props.message?.reactions?.length ?? 0) > 0);

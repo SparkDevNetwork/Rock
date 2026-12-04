@@ -274,7 +274,7 @@ img.chat-tool-glyph {
         /** What More's menu needs beyond the message, as the row builds it for its sheet too. */
         menu: {
             type: Object as PropType<MessageMenuContext>,
-            default: (): MessageMenuContext => ({ isOwn: false, isInThread: false, isJoined: true, canPin: false })
+            default: (): MessageMenuContext => ({ isOwn: false, isInThread: false, isJoined: true, canPin: false, isModerator: false })
         },
 
         /** The column shows its one box on this message: the pointer rested here, or a keyboard reached it. */

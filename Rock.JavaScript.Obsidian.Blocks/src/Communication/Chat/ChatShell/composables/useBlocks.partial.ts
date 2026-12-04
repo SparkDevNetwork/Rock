@@ -134,6 +134,12 @@ export type Blocks = {
     /** Blocks the person the confirmation is open for; true once the platform took it. */
     confirm: () => Promise<boolean>;
 
+    /**
+     * Blocks a person the person already chose to block elsewhere, as a report's Also block, with
+     * no confirmation of its own; told as a confirmed block is. True once the platform took it.
+     */
+    block: (person: ChatPerson) => Promise<boolean>;
+
     /** Unblocks a person, with no confirmation, as everything comes back as it was; true once taken. */
     unblock: (person: ChatPerson, isFromList: boolean) => Promise<boolean>;
 
@@ -574,6 +580,8 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
             state.confirming = null;
             return person ? change("chat_block_person", person, false) : false;
         },
+
+        block: (person: ChatPerson): Promise<boolean> => change("chat_block_person", person, false),
 
         unblock: (person: ChatPerson, isFromList: boolean): Promise<boolean> => change("chat_unblock_person", person, isFromList),
 
