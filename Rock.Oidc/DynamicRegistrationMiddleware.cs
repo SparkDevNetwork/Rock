@@ -16,6 +16,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 
 using Microsoft.Owin;
@@ -24,6 +25,7 @@ using Rock.Configuration;
 using Rock.Model;
 using Rock.Oidc.Configuration;
 using Rock.Security;
+using Rock.Utility;
 using Rock.Web.Cache;
 
 namespace Rock.Oidc
@@ -63,6 +65,47 @@ namespace Rock.Oidc
   ""token_endpoint_auth_methods_supported"": [""client_secret_basic"", ""client_secret_post"", ""none""]
 }}
 ";
+
+        /// <summary>
+        /// The rate limiter key used to count client registration requests
+        /// per client IP address.
+        /// </summary>
+        private const string RegisterRateLimitKey = "oidc-dcr-register-ip";
+
+        /// <summary>
+        /// The rate limiter key used to count client registration requests
+        /// from all clients combined. It must not start with
+        /// <see cref="RegisterRateLimitKey"/> so the two counts stay separate.
+        /// </summary>
+        private const string RegisterAllRateLimitKey = "oidc-dcr-register-all";
+
+        /// <summary>
+        /// The largest registration request body, in bytes, that will be read.
+        /// Real registration bodies are a few hundred bytes.
+        /// </summary>
+        private const int MaxRegisterBodyBytes = 16 * 1024;
+
+        /// <summary>
+        /// The maximum number of redirect URIs a single registration can include.
+        /// </summary>
+        private const int MaxRedirectUris = 10;
+
+        /// <summary>
+        /// The maximum number of registration requests allowed from a single
+        /// client IP address within <see cref="RegisterRateLimitPeriod"/>.
+        /// </summary>
+        private const int MaxRegistrationsPerIpPerPeriod = 20;
+
+        /// <summary>
+        /// The maximum number of registration requests allowed from all
+        /// clients combined within <see cref="RegisterRateLimitPeriod"/>.
+        /// </summary>
+        private const int MaxRegistrationsPerPeriod = 500;
+
+        /// <summary>
+        /// The window that registration requests are counted in.
+        /// </summary>
+        private static readonly TimeSpan RegisterRateLimitPeriod = TimeSpan.FromHours( 1 );
 
         #endregion
 
@@ -114,8 +157,89 @@ namespace Rock.Oidc
                 // The request is to dynamically register a new client
                 // application. This is used by legacy MCP clients to create
                 // a new client for each connected instance.
-                var json = Encoding.UTF8.GetString( context.Request.Body.ReadBytesToEnd() );
-                var request = json.FromJsonOrThrow<RegisterRequest>();
+
+                // Count every registration request, valid or not, across all
+                // clients and per client IP address before doing any work.
+                // The shared limit is checked first so a refused request adds
+                // no per-address entry.
+                var isAllowedForAll = RateLimiterCache.TryRecordAction( RegisterAllRateLimitKey, string.Empty, RegisterRateLimitPeriod, MaxRegistrationsPerPeriod );
+                var isAllowed = isAllowedForAll;
+
+                if ( isAllowedForAll )
+                {
+                    var clientIpAddress = WebRequestHelper.GetClientIpAddress( context );
+
+                    isAllowed = RateLimiterCache.TryRecordAction( RegisterRateLimitKey, clientIpAddress, RegisterRateLimitPeriod, MaxRegistrationsPerIpPerPeriod );
+
+                    if ( !isAllowed )
+                    {
+                        RateLimiterCache.ReleaseAction( RegisterAllRateLimitKey, string.Empty );
+                    }
+                }
+
+                if ( !isAllowed )
+                {
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers.Set( "Retry-After", "3600" );
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write( new
+                    {
+                        error = "temporarily_unavailable",
+                        error_description = "Too many registration requests. Try again later."
+                    }.ToJson() );
+
+                    return;
+                }
+
+                var bodyBytes = ReadBodyWithLimit( context.Request, MaxRegisterBodyBytes );
+
+                if ( bodyBytes == null )
+                {
+                    context.Response.StatusCode = 413;
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write( new
+                    {
+                        error = "invalid_client_metadata",
+                        error_description = "The request is too large."
+                    }.ToJson() );
+
+                    return;
+                }
+
+                var json = Encoding.UTF8.GetString( bodyBytes );
+                RegisterRequest request;
+
+                try
+                {
+                    request = json.FromJsonOrThrow<RegisterRequest>();
+                }
+                catch
+                {
+                    // Error code from RFC 7591 section 3.2.2.
+                    context.Response.StatusCode = 400;
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write( new
+                    {
+                        error = "invalid_client_metadata",
+                        error_description = "The request body is not valid."
+                    }.ToJson() );
+
+                    return;
+                }
+
+                if ( request?.redirect_uris != null && request.redirect_uris.Count > MaxRedirectUris )
+                {
+                    // Error code from RFC 7591 section 3.2.2.
+                    context.Response.StatusCode = 400;
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write( new
+                    {
+                        error = "invalid_redirect_uri",
+                        error_description = "One or more redirect URIs are not allowed."
+                    }.ToJson() );
+
+                    return;
+                }
 
                 var clientId = $"{AuthClientService.DynamicClientIdPrefix}{Guid.NewGuid()}";
                 var clientSecret = Guid.NewGuid().ToString();
@@ -229,6 +353,45 @@ namespace Rock.Oidc
             }
 
             return uriBuilder.Uri;
+        }
+
+        /// <summary>
+        /// Reads the request body, stopping once more than the maximum number
+        /// of bytes has been read. The Content-Length header is checked first
+        /// so a declared large body is refused without reading it.
+        /// </summary>
+        /// <param name="request">The OWIN request whose body will be read.</param>
+        /// <param name="maxBytes">The maximum number of bytes allowed in the body.</param>
+        /// <returns>The body bytes, or <c>null</c> if the body is larger than <paramref name="maxBytes"/>.</returns>
+        private static byte[] ReadBodyWithLimit( IOwinRequest request, int maxBytes )
+        {
+            var contentLength = request.Headers["Content-Length"].AsIntegerOrNull();
+
+            if ( contentLength.HasValue && contentLength.Value > maxBytes )
+            {
+                return null;
+            }
+
+            // Read up to one byte past the limit so a body without a
+            // Content-Length header that is too large can be detected.
+            using ( var memoryStream = new MemoryStream() )
+            {
+                var buffer = new byte[4096];
+                var bytesRead = 0;
+
+                while ( memoryStream.Length <= maxBytes
+                    && ( bytesRead = request.Body.Read( buffer, 0, ( int ) Math.Min( buffer.Length, maxBytes + 1 - memoryStream.Length ) ) ) > 0 )
+                {
+                    memoryStream.Write( buffer, 0, bytesRead );
+                }
+
+                if ( memoryStream.Length > maxBytes )
+                {
+                    return null;
+                }
+
+                return memoryStream.ToArray();
+            }
         }
 
         #endregion
