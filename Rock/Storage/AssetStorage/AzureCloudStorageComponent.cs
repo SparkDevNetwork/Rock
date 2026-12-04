@@ -163,6 +163,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -199,6 +200,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -236,6 +238,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -271,6 +274,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFile( asset );
 
             try
@@ -346,6 +350,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -378,6 +383,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -453,6 +459,7 @@ namespace Rock.Storage.AssetStorage
 
                 var path = GetPathFromKey( originalAsset.Key );
                 newAsset.Key = $"{path}{newName}";
+                VerifyKeyIsWithinRoot( assetStorageProvider, newAsset.Key );
 
                 UploadObject( assetStorageProvider, newAsset );
                 DeleteAsset( assetStorageProvider, originalAsset );
@@ -532,6 +539,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKey.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
