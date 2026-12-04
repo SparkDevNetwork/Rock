@@ -875,6 +875,55 @@ describe("Search", () => {
         expect(frame.pane.value).toBe("panel");
         expect(frame.panelKind.value).toBe("search");
     });
+
+    // The phone's Search, from the header's More menu, is a way to the results as Back is: the
+    // results it holds are under the conversation, out of sight, so the press brings them over it
+    // rather than closing what the person cannot see.
+    test("on a phone, Search while a result's conversation covers the results brings them back over it, as they were", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell, state } = mounted;
+        resize(frame, 390);
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch();
+        searchFinds(shell, [{ channel_id: team, parent_id: null, message: { id: 2 } }]);
+        frame.onSearchOpen(2);
+        await settle();
+        expect(frame.pane.value).toBe("conversation");
+
+        await frame.openSearch();
+        await settle();
+
+        expect(frame.panelKind.value).toBe("search");
+        expect(frame.pane.value).toBe("panel");
+        expect(frame.paneOrder.value).toEqual(["list", "conversation", "panel"]);
+        expect(calls).not.toContain("search.close");
+        expect(calls.filter(call => call.startsWith("search.begin"))).toHaveLength(1);
+
+        // Shown, the same press closes them, as beside the conversation, and the conversation is in front.
+        await frame.openSearch();
+        expect(frame.panelKind.value).toBeNull();
+        expect(frame.pane.value).toBe("conversation");
+    });
+
+    test("on a phone, a result's conversation left for its newest by Jump to latest still goes Back to the results", async () => {
+        mounted = mountFrame();
+        const { frame, shell, state } = mounted;
+        resize(frame, 390);
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch();
+        searchFinds(shell, [{ channel_id: team, parent_id: null, message: { id: 2 } }]);
+        frame.onSearchOpen(2);
+        await settle();
+
+        frame.leaveWindow(team);
+        await settle();
+        await frame.onBack();
+
+        expect(frame.pane.value).toBe("panel");
+        expect(frame.panelKind.value).toBe("search");
+    });
 });
 
 // The header's full row needs the conversation's least width, which a block keeps beside a panel
