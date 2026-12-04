@@ -280,35 +280,6 @@
     },
     {
       "schema": "public",
-      "name": "chat_flag_reason",
-      "values": [
-        "inappropriate",
-        "spam",
-        "harassment",
-        "hate",
-        "other"
-      ]
-    },
-    {
-      "schema": "public",
-      "name": "chat_flag_status",
-      "values": [
-        "open",
-        "dismissed",
-        "actioned"
-      ]
-    },
-    {
-      "schema": "public",
-      "name": "chat_flag_verdict",
-      "values": [
-        "false_positive",
-        "unclear",
-        "actionable"
-      ]
-    },
-    {
-      "schema": "public",
       "name": "chat_label_source",
       "values": [
         "regex",
@@ -440,6 +411,7 @@
       "rpc.not_editable",
       "rpc.not_markable",
       "rpc.not_pinnable",
+      "rpc.not_reportable",
       "rpc.person_not_found",
       "rpc.pin_limit",
       "rpc.rate_limited",
@@ -539,6 +511,7 @@
       "rpc.not_editable",
       "rpc.not_markable",
       "rpc.not_pinnable",
+      "rpc.not_reportable",
       "rpc.person_not_found",
       "rpc.attachment_type",
       "rpc.attachment_size",
