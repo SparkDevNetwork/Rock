@@ -197,7 +197,7 @@ namespace Rock.Blocks.Core
 
             var bag = GetCommonEntityBag( entity );
 
-            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeIncluded );
+            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeIncludedForView );
 
             return bag;
         }
@@ -367,6 +367,16 @@ namespace Rock.Blocks.Core
         {
             // Don't include the special attributes "Order" and "Active".
             return attribute.Key != "Order" && attribute.Key != "Active";
+        }
+
+        /// <summary>
+        /// Determines if the attribute should be included in the view mode bag, which never carries a credential.
+        /// </summary>
+        /// <param name="attribute">The attribute to be checked.</param>
+        /// <returns><c>true</c> if the attribute should be included in view mode, <c>false</c> otherwise.</returns>
+        private bool IsAttributeIncludedForView( AttributeCache attribute )
+        {
+            return IsAttributeIncluded( attribute ) && attribute.FieldType?.Field?.IsSensitive() != true;
         }
 
         #endregion
