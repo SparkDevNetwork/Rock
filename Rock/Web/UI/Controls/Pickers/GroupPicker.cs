@@ -23,6 +23,7 @@ using System.Web.UI.WebControls;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 
 namespace Rock.Web.UI.Controls
 {
@@ -259,6 +260,24 @@ namespace Rock.Web.UI.Controls
                 ItemId = Constants.None.IdValue;
                 ItemName = Constants.None.TextHtml;
             }
+        }
+
+        /// <summary>
+        /// Determines whether the person may view the selected group.
+        /// </summary>
+        /// <param name="itemId">The group identifier posted by the browser.</param>
+        /// <returns><c>true</c> if the group may be selected; otherwise, <c>false</c>.</returns>
+        protected override bool IsSelectedItemAuthorized( string itemId )
+        {
+            var id = itemId.AsIntegerOrNull();
+            if ( !id.HasValue || id.Value <= 0 )
+            {
+                return true;
+            }
+
+            var group = new GroupService( new RockContext() ).Get( id.Value );
+
+            return group != null && group.IsAuthorized( Authorization.VIEW, SelectingPerson );
         }
 
         /// <summary>

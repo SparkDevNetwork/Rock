@@ -289,12 +289,14 @@ namespace Rock.Web.UI.Controls
         {
             get
             {
-                EnsureChildControls();
-                return _hfAttributeMatrixGuid.Value.AsGuidOrNull();
+                return ViewState["AttributeMatrixGuid"] as Guid?;
             }
 
             set
             {
+                ViewState["AttributeMatrixGuid"] = value;
+
+                // The hidden field is only rendered for the page script, never read back.
                 EnsureChildControls();
                 _hfAttributeMatrixGuid.Value = value.ToString();
                 BindGrid( value );
@@ -338,14 +340,7 @@ namespace Rock.Web.UI.Controls
             if ( this.Page.IsPostBack )
             {
                 EnsureChildControls();
-                Guid? attributeMatrixGuid = this.AttributeMatrixGuid;
-                if ( !attributeMatrixGuid.HasValue )
-                {
-                    // if the AttributeMatrixGuid isn't known yet, try to scrape it from the PostBack Params
-                    AttributeMatrixGuid = attributeMatrixGuid = this.Page.Request.Params[_hfAttributeMatrixGuid.UniqueID].AsGuidOrNull();
-                }
-
-                BindGrid( attributeMatrixGuid );
+                BindGrid( this.AttributeMatrixGuid );
             }
         }
 
@@ -361,9 +356,8 @@ namespace Rock.Web.UI.Controls
 
             // If the matrixItemId has value we are in edit mode, create the edit mode controls so their state can be preserved,
             // this is necessary since they are created dynamically.
-            if ( matrixItemId.HasValue )
+            if ( matrixItemId.HasValue && this.AttributeMatrixGuid.HasValue )
             {
-                AttributeMatrixGuid = this.Page.Request.Params[_hfAttributeMatrixGuid.UniqueID].AsGuidOrNull();
                 EditMatrixItem( matrixItemId.Value, false );
             }
         }
@@ -574,9 +568,13 @@ namespace Rock.Web.UI.Controls
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                if ( matrixItemId > 0 )
+                var matrixGuid = this.AttributeMatrixGuid;
+                if ( matrixItemId > 0 && matrixGuid.HasValue )
                 {
-                    attributeMatrixItem = new AttributeMatrixItemService( rockContext ).Get( matrixItemId );
+                    // Only load a row from the matrix this editor was loaded with.
+                    attributeMatrixItem = new AttributeMatrixItemService( rockContext )
+                        .Queryable()
+                        .FirstOrDefault( i => i.Id == matrixItemId && i.AttributeMatrix.Guid == matrixGuid.Value );
                 }
 
                 if ( attributeMatrixItem == null )
