@@ -26,6 +26,9 @@ export type RequesterPersonBag = {
     /** Gets or sets the age of the requester. */
     age?: number | null;
 
+    /** Gets or sets a security grant token that lets the badge list render this person's badges. */
+    badgeSecurityGrantToken?: string | null;
+
     /** Gets or sets the connection status. */
     connectionStatus?: string | null;
 
