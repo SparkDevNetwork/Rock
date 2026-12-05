@@ -841,6 +841,7 @@ mission. We are so grateful for your commitment.</p>
             public const string TransactionGuid = "TransactionGuid";
             public const string CreatedScheduledTransactionId = "CreatedScheduledTransactionId";
             public const string IsTargetPersonVerified = "IsTargetPersonVerified";
+            public const string CaptchaNonce = "CaptchaNonce";
         }
 
         #endregion ViewState Keys
@@ -878,6 +879,21 @@ mission. We are so grateful for your commitment.</p>
         #region fields
 
         private Control _hostedPaymentInfoControl;
+
+        /// <summary>
+        /// The cache key prefix for the server-side proof that this block's CAPTCHA was solved.
+        /// </summary>
+        private const string CaptchaNonceCachePrefix = "TransactionEntryV2:captcha:";
+
+        /// <summary>
+        /// Makes checking and removing a CAPTCHA proof a single step, so one proof allows one charge attempt.
+        /// </summary>
+        private static readonly object _captchaNonceLock = new object();
+
+        /// <summary>
+        /// Whether this block requires a CAPTCHA solve before a charge.
+        /// </summary>
+        private bool _isCaptchaInUse;
 
         /// <summary>
         /// use FinancialGateway instead
@@ -988,6 +1004,15 @@ mission. We are so grateful for your commitment.</p>
         }
 
         /// <summary>
+        /// Gets or sets the identifier of the server-side proof that this page solved the CAPTCHA.
+        /// </summary>
+        protected string CaptchaNonce
+        {
+            get { return ViewState[ViewStateKey.CaptchaNonce] as string ?? string.Empty; }
+            set { ViewState[ViewStateKey.CaptchaNonce] = value; }
+        }
+
+        /// <summary>
         /// Gets or sets the identifier of the scheduled transaction created on this page, which
         /// an anonymous giver is allowed to manage.
         /// </summary>
@@ -1014,8 +1039,9 @@ mission. We are so grateful for your commitment.</p>
             this.AddConfigurationUpdateTrigger( upnlContent );
 
             // Don't use captcha if the block is set to disable (DisableCaptchaSupport==true) it or if is not configured (IsAvailable==false)
-            var disableCaptchaSupport = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCaptchaSupport ).AsBoolean() );
-            cpCaptcha.Visible = !( disableCaptchaSupport || !cpCaptcha.IsAvailable );
+            var disableCaptchaSupport = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCaptchaSupport ).AsBoolean() ) || !cpCaptcha.IsAvailable;
+            _isCaptchaInUse = !disableCaptchaSupport;
+            cpCaptcha.Visible = !disableCaptchaSupport;
             cpCaptcha.TokenReceived += CpCaptcha_TokenReceived;
 
             btnGiveNow.Visible = !cpCaptcha.Visible;
@@ -1119,6 +1145,10 @@ mission. We are so grateful for your commitment.</p>
         {
             if ( e.IsValid )
             {
+                var nonce = Guid.NewGuid().ToString( "N" );
+                RockCache.AddOrUpdate( CaptchaNonceCachePrefix + BlockId + ":" + nonce, null, true, RockDateTime.Now.AddMinutes( 30 ) );
+                CaptchaNonce = nonce;
+
                 hfHostPaymentInfoSubmitScript.Value = this.FinancialGatewayComponent.GetHostPaymentInfoSubmitScript( this.FinancialGateway, _hostedPaymentInfoControl );
                 cpCaptcha.Visible = false;
                 
@@ -2894,6 +2924,34 @@ mission. We are so grateful for your commitment.</p>
         }
 
         /// <summary>
+        /// Uses up this page's proof of a CAPTCHA solve, so the solve allows exactly one charge attempt.
+        /// </summary>
+        /// <returns><c>true</c> if a valid, unused proof existed; otherwise <c>false</c>.</returns>
+        private bool TryConsumeCaptchaNonce()
+        {
+            var nonce = CaptchaNonce;
+            CaptchaNonce = string.Empty;
+
+            if ( nonce.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var key = CaptchaNonceCachePrefix + BlockId + ":" + nonce;
+
+            lock ( _captchaNonceLock )
+            {
+                if ( RockCache.Get( key ) == null )
+                {
+                    return false;
+                }
+
+                RockCache.Remove( key );
+                return true;
+            }
+        }
+
+        /// <summary>
         /// Processes the transaction.
         /// </summary>
         /// <returns></returns>
@@ -2919,6 +2977,17 @@ mission. We are so grateful for your commitment.</p>
             if ( transactionAlreadyExists )
             {
                 ShowTransactionSummary();
+                return;
+            }
+
+            if ( _isCaptchaInUse && !TryConsumeCaptchaNonce() )
+            {
+                // Send the giver back to the first step, where the CAPTCHA is shown again.
+                NavigateToStep( EntryStep.PromptForAmounts );
+                cpCaptcha.Visible = true;
+                hfHostPaymentInfoSubmitScript.Value = string.Empty;
+                nbPromptForAmountsWarning.Text = "Please complete the verification again to continue.";
+                nbPromptForAmountsWarning.Visible = true;
                 return;
             }
 
