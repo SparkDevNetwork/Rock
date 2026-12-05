@@ -736,6 +736,7 @@ mission. We are so grateful for your commitment.</p>
             public const string SelectedAccountsJSON = "SelectedAccountsJSON";
             public const string CaptchaFailCount = "CaptchaFailCount";
             public const string TransactionGuid = "TransactionGuid";
+            public const string CaptchaNonce = "CaptchaNonce";
         }
 
         #endregion Block Keys
@@ -805,6 +806,15 @@ mission. We are so grateful for your commitment.</p>
             set { ViewState[ViewStateKey.TransactionGuid] = value; }
         }
 
+        /// <summary>
+        /// Gets or sets the identifier of the server-side proof that this page solved the CAPTCHA.
+        /// </summary>
+        protected string CaptchaNonce
+        {
+            get { return ViewState[ViewStateKey.CaptchaNonce] as string ?? string.Empty; }
+            set { ViewState[ViewStateKey.CaptchaNonce] = value; }
+        }
+
         protected bool DisplayPhone
         {
             get { return ViewState[ViewStateKey.DisplayPhone].ToString().AsBoolean(); }
@@ -858,6 +868,21 @@ mission. We are so grateful for your commitment.</p>
         #region fields
 
         private Control _hostedPaymentInfoControl;
+
+        /// <summary>
+        /// The cache key prefix for the server-side proof that this block's CAPTCHA was solved.
+        /// </summary>
+        private const string CaptchaNonceCachePrefix = "UtilityPaymentEntry:captcha:";
+
+        /// <summary>
+        /// Makes checking and removing a CAPTCHA proof a single step, so one proof allows one charge attempt.
+        /// </summary>
+        private static readonly object _captchaNonceLock = new object();
+
+        /// <summary>
+        /// Whether this block requires a CAPTCHA solve before a charge.
+        /// </summary>
+        private bool _isCaptchaInUse;
 
         /// <summary>
         /// use FinancialGateway instead
@@ -936,8 +961,9 @@ mission. We are so grateful for your commitment.</p>
 
             RegisterScript();
 
-            var disableCaptchaSupport = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCaptchaSupport ).AsBoolean() );
-            cpCaptcha.Visible = !( disableCaptchaSupport || !cpCaptcha.IsAvailable );
+            var disableCaptchaSupport = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCaptchaSupport ).AsBoolean() ) || !cpCaptcha.IsAvailable;
+            _isCaptchaInUse = !disableCaptchaSupport;
+            cpCaptcha.Visible = !disableCaptchaSupport;
             cpCaptcha.TokenReceived += CpCaptcha_TokenReceived;
 
             InitializeFinancialGatewayControls();
@@ -952,6 +978,10 @@ mission. We are so grateful for your commitment.</p>
         {
             if ( e.IsValid )
             {
+                var nonce = Guid.NewGuid().ToString( "N" );
+                RockCache.AddOrUpdate( CaptchaNonceCachePrefix + BlockId + ":" + nonce, null, true, RockDateTime.Now.AddMinutes( 30 ) );
+                CaptchaNonce = nonce;
+
                 nbPaymentTokenError.Visible = false;
                 nbPaymentTokenError.Text = string.Empty;
 
@@ -3439,6 +3469,70 @@ mission. We are so grateful for your commitment.</p>
         #region Methods for the confirmation Page (panel)
 
         /// <summary>
+        /// Determines whether a charge may go ahead with respect to the CAPTCHA, using up the page's proof of a solve when one is needed.
+        /// </summary>
+        /// <returns><c>true</c> if the charge may go ahead; otherwise <c>false</c>.</returns>
+        private bool IsCaptchaSatisfiedForCharge()
+        {
+            if ( !_isCaptchaInUse )
+            {
+                return true;
+            }
+
+            // A saved account never passes through the CAPTCHA, and can't be used to try new cards.
+            var isSavedAccount = rblSavedAccount.Items.Count > 0 && ( rblSavedAccount.SelectedValueAsId() ?? 0 ) > 0;
+            if ( isSavedAccount )
+            {
+                return true;
+            }
+
+            return TryConsumeCaptchaNonce();
+        }
+
+        /// <summary>
+        /// Uses up this page's proof of a CAPTCHA solve, so the solve allows exactly one charge attempt.
+        /// </summary>
+        /// <returns><c>true</c> if a valid, unused proof existed; otherwise <c>false</c>.</returns>
+        private bool TryConsumeCaptchaNonce()
+        {
+            var nonce = CaptchaNonce;
+            CaptchaNonce = string.Empty;
+
+            if ( nonce.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var key = CaptchaNonceCachePrefix + BlockId + ":" + nonce;
+
+            lock ( _captchaNonceLock )
+            {
+                if ( RockCache.Get( key ) == null )
+                {
+                    return false;
+                }
+
+                RockCache.Remove( key );
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Returns the giver to the first step with the CAPTCHA shown and the payment fields hidden until it is solved.
+        /// </summary>
+        private void ShowCaptchaAgain()
+        {
+            SetPage( EntryStep.PromptForAmount );
+            cpCaptcha.Visible = true;
+            hfHostPaymentInfoSubmitScript.Value = string.Empty;
+
+            if ( _hostedPaymentInfoControl != null )
+            {
+                _hostedPaymentInfoControl.Visible = false;
+            }
+        }
+
+        /// <summary>
         /// Processes the transaction.
         /// </summary>
         /// <param name="errorMessage">The error message.</param>
@@ -3455,6 +3549,13 @@ mission. We are so grateful for your commitment.</p>
                 if ( gateway == null )
                 {
                     errorMessage = "There was a problem creating the payment gateway information";
+                    return false;
+                }
+
+                if ( !IsCaptchaSatisfiedForCharge() )
+                {
+                    ShowCaptchaAgain();
+                    errorMessage = "Please complete the verification again to continue.";
                     return false;
                 }
 
