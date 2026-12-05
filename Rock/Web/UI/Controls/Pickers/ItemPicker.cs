@@ -331,6 +331,7 @@ namespace Rock.Web.UI.Controls
             get
             {
                 EnsureChildControls();
+                RemoveUnauthorizedPostedItemIds();
 
                 if ( IsItemIdEquivalentToEmpty( _hfItemId.Value ) )
                 {
@@ -364,7 +365,60 @@ namespace Rock.Web.UI.Controls
                         _hfItemId.Value = value;
                     }
                 }
+
+                ServerItemIdValue = _hfItemId.Value;
             }
+        }
+
+        /// <summary>
+        /// Gets or sets the item id value last set by server code.
+        /// </summary>
+        /// <value>
+        /// The hidden field value the server set, or <c>null</c> if the server has not set one.
+        /// </value>
+        private string ServerItemIdValue
+        {
+            get
+            {
+                return ViewState["ServerItemIdValue"] as string;
+            }
+
+            set
+            {
+                ViewState["ServerItemIdValue"] = value;
+            }
+        }
+
+        /// <summary>
+        /// Removes posted item ids the person may not select from the hidden field.
+        /// </summary>
+        private void RemoveUnauthorizedPostedItemIds()
+        {
+            /*
+                12/4/26 - JMH
+
+                The hidden field is posted back with every postback, not only from the Select button,
+                so posted ids are checked whenever the value is read.
+                Ids the server set are always kept, so a saved value the person cannot view is not erased on save.
+
+                Reason: Only allow ids the person could have picked from the tree.
+            */
+            var postedValue = _hfItemId.Value;
+            var serverValue = ServerItemIdValue;
+
+            if ( postedValue == _checkedItemIdValue || postedValue == serverValue || IsItemIdEquivalentToEmpty( postedValue ) )
+            {
+                return;
+            }
+
+            var serverValues = ( serverValue ?? string.Empty ).Split( ',' );
+            var allowedValues = postedValue.Split( ',' )
+                .Where( v => serverValues.Contains( v )
+                    || IsSelectedItemAuthorized( UseCategorySelection ? v.Replace( CategoryPrefix, string.Empty ) : v ) )
+                .ToList();
+
+            _hfItemId.Value = allowedValues.Any() ? string.Join( ",", allowedValues ) : Constants.None.IdValue;
+            _checkedItemIdValue = _hfItemId.Value;
         }
 
         /// <summary>
@@ -391,6 +445,7 @@ namespace Rock.Web.UI.Controls
             get
             {
                 EnsureChildControls();
+                RemoveUnauthorizedPostedItemIds();
                 var ids = new List<string>();
 
                 if ( !string.IsNullOrWhiteSpace( _hfItemId.Value ) )
@@ -429,6 +484,7 @@ namespace Rock.Web.UI.Controls
                 }
 
                 _hfItemId.Value = newValue;
+                ServerItemIdValue = newValue;
             }
         }
 
@@ -631,6 +687,14 @@ namespace Rock.Web.UI.Controls
         /// </value>
         public bool HidePickerLabel { get; set; }
 
+        /// <summary>
+        /// Gets the person who is selecting items in the picker.
+        /// </summary>
+        /// <value>
+        /// The current person of the page, or <c>null</c> when nobody is signed in.
+        /// </value>
+        protected Rock.Model.Person SelectingPerson => ( this.Page as RockPage )?.CurrentPerson;
+
         #endregion
 
         #region Fields
@@ -639,6 +703,11 @@ namespace Rock.Web.UI.Controls
         /// The category prefix used when <see cref="UseCategorySelection"/> is true.
         /// </summary>
         public const string CategoryPrefix = "C";
+
+        /// <summary>
+        /// The hidden field value that has already been checked during this request.
+        /// </summary>
+        private string _checkedItemIdValue;
 
         #endregion
 
@@ -1117,6 +1186,20 @@ $@"Rock.controls.itemPicker.initialize({{
         {
             ItemIds = ids != null ? ids.Select( i => i.ToString() ) : new List<string>();
             SetValuesOnSelect();
+        }
+
+        /// <summary>
+        /// Determines whether the person may select the item with the posted identifier.
+        /// </summary>
+        /// <param name="itemId">The item identifier posted by the browser.</param>
+        /// <returns><c>true</c> if the item may be selected; otherwise, <c>false</c>.</returns>
+        /// <remarks>
+        /// The default allows every item.
+        /// Pickers whose tree only lists items the person may view override this to apply the same check.
+        /// </remarks>
+        protected virtual bool IsSelectedItemAuthorized( string itemId )
+        {
+            return true;
         }
 
         /// <summary>
