@@ -75,6 +75,7 @@
                                 <BadgeList :entityTypeGuid="EntityType.Person"
                                            :entityKey="requestDetails.requesterPerson.idKey ?? ''"
                                            :badgeTypeGuids="options.badgeGuids"
+                                           :securityGrantToken="requestDetails.requesterPerson.badgeSecurityGrantToken"
                                            class="docked-panel-header-connection-request-badge-list" />
                             </div>
                             <div class="docked-panel-header-connection-request-person-actions">
