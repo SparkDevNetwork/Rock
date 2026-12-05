@@ -2,27 +2,39 @@
 <template>
     <LoadingIndicator v-if="isLoadingTypes" />
     <NotificationBox v-else-if="loadError" alertType="danger">{{ loadError }}</NotificationBox>
-    <div v-else class="data-view-filter-editor">
+    <div v-else class="data-view-filter-editor" :class="{ 'is-filter-dragging': isDragging }">
         <DataViewFilterNode v-model="internalValue"
                             :entityTypeGuid="entityTypeGuid"
                             :availableFilterTypes="availableFilterTypes"
+                            :dragOptions="dragOptions"
                             :isRoot="true" />
     </div>
 </template>
 
+<style scoped>
+/* While dragging, show empty groups as drop zones. */
+.is-filter-dragging :deep(.filter-group-list-empty) {
+    display: flex;
+    min-height: 48px;
+    border: 1px dashed var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+}
+</style>
+
 <script setup lang="ts">
-    import { PropType, ref, watch } from "vue";
+    import { PropType, provide, ref, watch } from "vue";
     import DataViewFilterNode from "./Internal/DataViewFilter/dataViewFilterNode.obs";
     import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import type { Guid } from "@Obsidian/Types";
     import { useSecurityGrantToken } from "@Obsidian/Utility/block";
     import { useHttp } from "@Obsidian/Utility/http";
+    import { IDragSourceOptions } from "@Obsidian/Directives/dragDrop";
     import { DataFilterTypeItemBag } from "@Obsidian/ViewModels/Controls/dataFilterTypeItemBag";
     import { DataViewFilterBag } from "@Obsidian/ViewModels/Reporting/dataViewFilterBag";
     import { DataFilterGetAvailableTypesOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/dataFilterGetAvailableTypesOptionsBag";
     import { FilterExpressionType } from "@Obsidian/Enums/Reporting/filterExpressionType";
-    import { newGuid } from "@Obsidian/Utility/guid";
+    import { areEqual, newGuid } from "@Obsidian/Utility/guid";
 
     const props = defineProps({
         modelValue: {
@@ -53,6 +65,108 @@
     const isLoadingTypes = ref<boolean>(false);
     const loadError = ref<string>("");
     const isApplyingExternalModel = ref<boolean>(false);
+    const isDragging = ref<boolean>(false);
+
+    /**
+     * The number of server requests filter nodes are waiting on, either to
+     * load a newly chosen filter type or to turn an edit into a selection.
+     * The filter tree does not have that change until the request answers.
+     */
+    const pendingRequestCount = ref<number>(0);
+
+    /** The DOM node that followed the dragged element when the drag began. */
+    let dragOriginNextSibling: Node | null = null;
+
+    provide("dataViewFilterPendingRequestCount", pendingRequestCount);
+    provide("dataViewFilterIsDragging", isDragging);
+
+    // The filters and groups the person has collapsed. A node moved to another
+    // group is recreated, and reads this to come back collapsed.
+    provide("dataViewFilterCollapsedNodeGuids", new Set<string>());
+
+    /*
+        11/28/26 - CLAUDE
+
+        Vue and the drag library both move elements in a group's child list.
+        Vue draws the list from the filter tree and marks its start and end
+        with empty text nodes. The drag library moves the dragged element
+        itself and only sees elements, so an item dropped at the end of a
+        list lands after Vue's end marker. Vue does not correct that, and the
+        next filter added shows above it while the tree has it below. Once
+        the page and the tree disagree, a move based on element positions
+        moves the wrong filter.
+
+        Vue is therefore the only thing that decides the order:
+
+        1. When a drag starts, dragBegin remembers the node that follows the
+           dragged element. That node can be Vue's end marker.
+        2. When a drag ends for any reason, dragEnd puts the element back in
+           front of that node, which undoes whatever the drag library did.
+        3. dragDrop applies the move to the filter tree only, using the unique
+           identifiers of the moved node and the node it was dropped in front
+           of. Vue then redraws the lists from the tree.
+
+        Reason: The drag library and Vue disagree about element order after a drop.
+    */
+    const dragOptions: IDragSourceOptions = {
+        id: newGuid(),
+        copyElement: false,
+        startDrag(operation, handle): boolean {
+            // Only start from a drag handle that belongs to an item directly
+            // in this container, not to an item in a nested group.
+            if (!handle.closest(".filter-drag-handle")) {
+                return false;
+            }
+
+            // Moving a filter to another group recreates its editor. An edit
+            // the server has not answered yet would be lost, so wait for it.
+            if (pendingRequestCount.value > 0) {
+                return false;
+            }
+
+            return handle.closest(".filter-group-list") === operation.sourceContainer;
+        },
+        acceptDrop(operation): boolean {
+            // A group can't be dropped into itself or one of its own descendants.
+            return !!operation.targetContainer && !operation.element.contains(operation.targetContainer);
+        },
+        dragBegin(operation): void {
+            isDragging.value = true;
+            dragOriginNextSibling = operation.element.nextSibling;
+        },
+        dragEnd(operation): void {
+            isDragging.value = false;
+
+            // Runs after a drop and after a cancelled drag. Undo whatever the
+            // drag library did to the page; Vue applies any move from the tree.
+            const isOriginInSource = dragOriginNextSibling?.parentNode === operation.sourceContainer;
+            operation.sourceContainer.insertBefore(operation.element, isOriginInSource ? dragOriginNextSibling : null);
+            dragOriginNextSibling = null;
+        },
+        dragDrop(operation): void {
+            const movedGuid = getElementFilterGuid(operation.element);
+            const targetGroupGuid = (operation.targetContainer as HTMLElement | undefined)?.dataset.filterGroupGuid;
+
+            // A request that began after the drag started would lose its
+            // answer in a move, so leave the node where it was.
+            if (!movedGuid || !targetGroupGuid || pendingRequestCount.value > 0) {
+                return;
+            }
+
+            // Find the node the element was dropped in front of. Skip the
+            // drag library's preview copy, which carries the moved node's
+            // identifier, and anything that isn't a filter node.
+            let sibling: Element | null = operation.targetSibling ?? null;
+            let beforeGuid = sibling ? getElementFilterGuid(sibling) : undefined;
+
+            while (sibling && (!beforeGuid || areEqual(beforeGuid, movedGuid))) {
+                sibling = sibling.nextElementSibling;
+                beforeGuid = sibling ? getElementFilterGuid(sibling) : undefined;
+            }
+
+            moveFilterNode(movedGuid, targetGroupGuid, beforeGuid ?? null);
+        }
+    };
 
     // #endregion Values
 
@@ -87,6 +201,114 @@
 
     function createDefaultDataViewFilter(): DataViewFilterBag {
         return createGroupNode(FilterExpressionType.GroupAll);
+    }
+
+    /**
+     * Finds the filter group with the given unique identifier in the tree.
+     *
+     * @param node The node to start searching from.
+     * @param guid The unique identifier of the group to find.
+     *
+     * @returns The matching group or undefined if it was not found.
+     */
+    function findGroupNode(node: DataViewFilterBag, guid: Guid): DataViewFilterBag | undefined {
+        if (node.expressionType === FilterExpressionType.Filter) {
+            return undefined;
+        }
+
+        if (areEqual(node.guid, guid)) {
+            return node;
+        }
+
+        for (const child of node.childFilters ?? []) {
+            const match = findGroupNode(child, guid);
+
+            if (match) {
+                return match;
+            }
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Finds the filter group that directly contains the node with the given
+     * unique identifier.
+     *
+     * @param node The group to start searching from.
+     * @param guid The unique identifier of the child node to find.
+     *
+     * @returns The containing group or undefined if the node was not found.
+     */
+    function findParentGroupNode(node: DataViewFilterBag, guid: Guid): DataViewFilterBag | undefined {
+        for (const child of node.childFilters ?? []) {
+            if (areEqual(child.guid, guid)) {
+                return node;
+            }
+
+            const match = findParentGroupNode(child, guid);
+
+            if (match) {
+                return match;
+            }
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Gets the unique identifier of the filter node an element displays.
+     *
+     * @param element The element of a filter or group in a group's list.
+     *
+     * @returns The unique identifier or undefined if the element isn't a filter node.
+     */
+    function getElementFilterGuid(element: Element): Guid | undefined {
+        const nodeElement = element.matches("[data-filter-guid]")
+            ? element
+            : element.querySelector("[data-filter-guid]");
+
+        return (nodeElement as HTMLElement | null)?.dataset.filterGuid || undefined;
+    }
+
+    /**
+     * Moves a filter or group to a position in the same or another filter
+     * group.
+     *
+     * @param movedGuid The unique identifier of the node being moved.
+     * @param targetGroupGuid The unique identifier of the group the node is being moved into.
+     * @param beforeGuid The unique identifier of the node in the target group to place the moved node in front of, or null to place it last.
+     *
+     * @returns true if the node was moved; otherwise false.
+     */
+    function moveFilterNode(movedGuid: Guid, targetGroupGuid: Guid, beforeGuid: Guid | null): boolean {
+        const tree = cloneFilterNode(internalValue.value);
+        const sourceGroup = findParentGroupNode(tree, movedGuid);
+        const targetGroup = findGroupNode(tree, targetGroupGuid);
+
+        if (!sourceGroup?.childFilters || !targetGroup) {
+            return false;
+        }
+
+        const sourceIndex = sourceGroup.childFilters.findIndex(c => areEqual(c.guid, movedGuid));
+        const [movedNode] = sourceGroup.childFilters.splice(sourceIndex, 1);
+
+        // Moving a group into itself or its own descendant would detach it from the tree.
+        if (findGroupNode(movedNode, targetGroupGuid)) {
+            return false;
+        }
+
+        targetGroup.childFilters = targetGroup.childFilters ?? [];
+
+        const beforeIndex = beforeGuid ? targetGroup.childFilters.findIndex(c => areEqual(c.guid, beforeGuid)) : -1;
+        const targetIndex = beforeIndex >= 0 ? beforeIndex : targetGroup.childFilters.length;
+
+        targetGroup.childFilters.splice(targetIndex, 0, movedNode);
+
+        // The watcher only emits when the tree actually changed.
+        internalValue.value = tree;
+
+        return true;
     }
 
     async function loadAvailableFilterTypes(): Promise<void> {
@@ -129,6 +351,11 @@
         if (serializeNodeValue(nextValue) === serializeNodeValue(internalValue.value)) {
             return;
         }
+
+        // Replacing the tree can remove the list a drag started in, and the
+        // drag directive then never reports the end of that drag. Clear the
+        // flag here so adding and removing filters is not left disabled.
+        isDragging.value = false;
 
         isApplyingExternalModel.value = true;
         internalValue.value = nextValue;
