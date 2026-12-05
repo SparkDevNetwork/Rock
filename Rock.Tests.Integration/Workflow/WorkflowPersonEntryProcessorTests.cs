@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -396,7 +397,7 @@ namespace Rock.Tests.Integration.Workflow
 
                 var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "NotOffered" );
 
-                Assert.That.IsNull( person.PrimaryFamily.CampusId );
+                Assert.IsNull( person.PrimaryFamily.CampusId );
             }
         }
 
@@ -425,7 +426,7 @@ namespace Rock.Tests.Integration.Workflow
 
                 var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "OtherType" );
 
-                Assert.That.IsNull( person.MaritalStatusValueId );
+                Assert.IsNull( person.MaritalStatusValueId );
             }
         }
 
@@ -455,7 +456,7 @@ namespace Rock.Tests.Integration.Workflow
 
                 var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "Offered" );
 
-                Assert.That.AreEqual( marriedId, person.MaritalStatusValueId );
+                Assert.AreEqual( marriedId, person.MaritalStatusValueId );
             }
         }
 
@@ -489,8 +490,8 @@ namespace Rock.Tests.Integration.Workflow
 
                 var personService = new PersonService( rockContext );
 
-                Assert.That.IsTrue( personService.Queryable().Any( p => p.FirstName == "Spouse" && p.LastName == "Hidden" ) );
-                Assert.That.IsFalse( personService.Queryable().Any( p => p.FirstName == "Unoffered" && p.LastName == "Hidden" ) );
+                Assert.IsTrue( personService.Queryable().Any( p => p.FirstName == "Spouse" && p.LastName == "Hidden" ) );
+                Assert.IsFalse( personService.Queryable().Any( p => p.FirstName == "Unoffered" && p.LastName == "Hidden" ) );
             }
         }
 
@@ -547,7 +548,7 @@ namespace Rock.Tests.Integration.Workflow
 
                 var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "EmailHidden" );
 
-                Assert.That.IsTrue( person.Email.IsNullOrWhiteSpace() );
+                Assert.IsTrue( person.Email.IsNullOrWhiteSpace() );
             }
         }
 
@@ -607,8 +608,8 @@ namespace Rock.Tests.Integration.Workflow
 
                 var person = new PersonService( rockContext ).Queryable().Single( p => p.LastName == "Statuses" );
 
-                Assert.That.AreEqual( visitorId, person.ConnectionStatusValueId );
-                Assert.That.AreEqual( pendingId, person.RecordStatusValueId );
+                Assert.AreEqual( visitorId, person.ConnectionStatusValueId );
+                Assert.AreEqual( pendingId, person.RecordStatusValueId );
             }
         }
 
@@ -644,8 +645,8 @@ namespace Rock.Tests.Integration.Workflow
 
                 var people = new PersonService( rockContext ).Queryable().Where( p => p.LastName == "HiddenStatus" ).ToList();
 
-                Assert.That.AreEqual( 2, people.Count );
-                Assert.That.IsTrue( people.All( p => p.MaritalStatusValueId == marriedId ) );
+                Assert.AreEqual( 2, people.Count );
+                Assert.IsTrue( people.All( p => p.MaritalStatusValueId == marriedId ) );
             }
         }
 
@@ -676,7 +677,7 @@ namespace Rock.Tests.Integration.Workflow
                 var personAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.PersonAttribute.Key ).AsGuid();
                 var formPerson = personAliasService.GetPerson( personAliasGuid );
 
-                Assert.That.AreNotEqual( tedDecker.Id, formPerson.Id );
+                Assert.AreNotEqual( tedDecker.Id, formPerson.Id );
             }
         }
 
@@ -701,7 +702,7 @@ namespace Rock.Tests.Integration.Workflow
                 var personAliasGuid = config.Action.Activity.Workflow.GetAttributeValue( config.PersonAttribute.Key ).AsGuid();
                 var formPerson = personAliasService.GetPerson( personAliasGuid );
 
-                Assert.That.AreEqual( tedDecker.Id, formPerson.Id );
+                Assert.AreEqual( tedDecker.Id, formPerson.Id );
             }
         }
 
