@@ -3723,6 +3723,20 @@ namespace Rock.Blocks.Engagement
         }
 
         /// <summary>
+        /// Gets a security grant token that lets the badge list render the requester's badges.
+        /// </summary>
+        /// <param name="requester">The person who submitted the connection request being viewed.</param>
+        /// <returns>A security grant token giving VIEW access to the requester, for the badge list.</returns>
+        private string GetRequesterBadgeGrantToken( Rock.Model.Person requester )
+        {
+            var securityGrant = new Rock.Security.SecurityGrant();
+
+            securityGrant.AddRule( new Rock.Security.SecurityGrantRules.EntitySecurityGrantRule( requester.TypeId, requester.Id ) );
+
+            return securityGrant.ToToken();
+        }
+
+        /// <summary>
         /// Builds the Connection Request Details Bag for the given Connection Request,
         /// containing all data needed to render the request detail panel. This includes
         /// request state and status, requester and connector details, placement group
@@ -3940,7 +3954,8 @@ namespace Rock.Blocks.Engagement
                 ConnectionStatus = connectionStatus,
                 Age = requesterPerson.Age,
                 Gender = requesterPerson.Gender.ToString(),
-                MaritalStatus = maritalStatus
+                MaritalStatus = maritalStatus,
+                BadgeSecurityGrantToken = GetRequesterBadgeGrantToken( requesterPerson )
             };
 
             var additionalRequestSettings = connectionRequest.ConnectionOpportunity.ConnectionType.GetConnectionTypeAdditionalSettings()?.AdditionalRequestsToShow;
