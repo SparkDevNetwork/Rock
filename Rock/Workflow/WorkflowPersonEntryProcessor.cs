@@ -191,7 +191,7 @@ namespace Rock.Workflow
                 // When it is hidden the individual never saw the checkbox, so its unshown
                 // (unchecked) client value must not leave the number as not messaging-enabled.
                 var messagingEnabled = existingMobilePhone?.IsMessagingEnabled ?? true;
-                if ( form.PersonEntrySmsOptInEntryOption == WorkflowActionFormShowHideOption.Show )
+                if ( settings.SmsOptIn == WorkflowActionFormShowHideOption.Show )
                 {
                     messagingEnabled = personBag.IsMessagingEnabled ?? messagingEnabled;
                 }
