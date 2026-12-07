@@ -401,6 +401,40 @@ namespace Rock.Obsidian.UI
                     return null;
                 }
 
+                /*
+                    12/04/2026 - MSE
+
+                    The browser sends its own page URL as FromUrl, so the value can be anything.
+                    It is saved as the communication's UrlReferrer and later shown as an
+                    "Originated from" link, so only a path on this site is saved. An http(s)
+                    URL keeps just its path, query and fragment: matching its host against the
+                    request host would drop real links from pages opened on a host that is not
+                    a site domain (UrlProxySafe swaps that host for PublicApplicationRoot).
+                    Anything else is kept only when it is already a safe local path.
+
+                    Reason: Prevent a stored link to another site or a script URL.
+                */
+                var fromUrl = communicationBag.FromUrl?.Trim();
+                string urlReferrer = null;
+
+                if ( Uri.TryCreate( fromUrl, UriKind.Absolute, out var fromUri ) )
+                {
+                    if ( fromUri.Scheme == Uri.UriSchemeHttp || fromUri.Scheme == Uri.UriSchemeHttps )
+                    {
+                        urlReferrer = fromUri.PathAndQuery + fromUri.Fragment;
+                    }
+                }
+                else if ( fromUrl.IsSafeRedirectUrl( new string[0] ) )
+                {
+                    urlReferrer = fromUrl;
+                }
+
+                // "https://other.com//evil.com/" has the path "//evil.com/", which a browser treats as another site.
+                if ( urlReferrer != null && ( !urlReferrer.StartsWith( "/" ) || urlReferrer.StartsWith( "//" ) || urlReferrer.StartsWith( "/\\" ) ) )
+                {
+                    urlReferrer = null;
+                }
+
                 // Create the blank communication to be filled in later.
                 var communicationRockContext = RockApp.Current.CreateRockContext();
                 var communicationService = new CommunicationService( communicationRockContext );
@@ -413,7 +447,7 @@ namespace Rock.Obsidian.UI
                     SenderPersonAliasId = currentPersonAliasId
                 };
 
-                communication.UrlReferrer = communicationBag.FromUrl.TrimForMaxLength( communication, nameof( Rock.Model.Communication.UrlReferrer ) );
+                communication.UrlReferrer = urlReferrer.TrimForMaxLength( communication, nameof( Rock.Model.Communication.UrlReferrer ) );
 
                 // Save communication to get the Id.
                 communicationService.Add( communication );
