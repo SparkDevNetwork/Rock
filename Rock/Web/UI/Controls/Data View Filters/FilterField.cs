@@ -851,8 +851,17 @@ namespace Rock.Web.UI.Controls
                 component = Rock.Reporting.DataFilterContainer.GetComponent( FilterEntityTypeName );
                 if ( component != null )
                 {
+                    /*
+                        12/04/2026 - MSE
+
+                        The client format selection builds plain text from values read out of the
+                        page (selected item names, textbox values), so it must be set with .text()
+                        and not .html(), or those values would be parsed as markup.
+
+                        Reason: Filter descriptions are plain text, not HTML.
+                    */
                     clientFormatString =
-                       string.Format( "if ($(this).find('.filter-view-state').children('i').hasClass('ti-chevron-up')) {{ var $article = $(this).parents('article').first(); var $content = $article.children('div.panel-body'); $article.find('div.filter-item-description').first().html({0}); }}", component.GetClientFormatSelection( FilteredEntityType ) );
+                       string.Format( "if ($(this).find('.filter-view-state').children('i').hasClass('ti-chevron-up')) {{ var $article = $(this).parents('article').first(); var $content = $article.children('div.panel-body'); $article.find('div.filter-item-description').first().text({0}); }}", component.GetClientFormatSelection( FilteredEntityType ) );
                 }
 
                 if ( filterControls.Length >= 1 && filterControls[0] is ObsidianDynamicComponentWrapper )
@@ -939,7 +948,8 @@ namespace Rock.Web.UI.Controls
                 }
                 else if ( component != null )
                 {
-                    filterHeaderSelectionHtml = component.FormatSelection( FilteredEntityType, this.GetSelection() );
+                    // FormatSelection returns plain text that can include saved filter values and entity names.
+                    filterHeaderSelectionHtml = component.FormatSelection( FilteredEntityType, this.GetSelection() ).EncodeHtml();
                 }
                 else
                 {
