@@ -98,10 +98,11 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
 
     /** The open room's count while the page is hidden; a covered one already counts in what waits. */
     function waitingInOpen(): number {
-        if (!isReadHere(awayInOpen.channelId)) {
+        const channelId = awayInOpen.channelId;
+        if (channelId === null || !isReadHere(channelId)) {
             return 0;
         }
-        const isChannel = channels.roomKindOf(awayInOpen.channelId) === "channel";
+        const isChannel = channels.roomKindOf(channelId) === "channel";
         return isChannel ? awayInOpen.ids.size : Math.min(awayInOpen.ids.size, 1);
     }
 
