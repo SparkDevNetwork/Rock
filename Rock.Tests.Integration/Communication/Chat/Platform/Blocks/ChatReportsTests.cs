@@ -437,7 +437,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var banListKey = GroupCache.Get( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() ).IdKey;
                 var caseUrl = new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL, new Dictionary<string, string> { ["CaseId"] = "1" } ).BuildUrl();
 
-                StringAssert.StartsWith( url, new Rock.Web.PageReference( PageCache.Get( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER.AsGuid() ).Id ).BuildUrl() + "?", "Rock's new member screen" );
+                // Built as Rock builds any page link: a page with routes and no route table, as here, is
+                // an address without its id, so the page is judged by the same builder, not by its id.
+                var expected = new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, new Dictionary<string, string>
+                {
+                    ["GroupMemberId"] = "0",
+                    ["GroupId"] = banListKey,
+                    ["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( someone ),
+                    ["returnUrl"] = caseUrl
+                } ).BuildUrl();
+                Assert.AreEqual( expected, url, "Rock's new member screen" );
                 Assert.AreEqual( "0", query["GroupMemberId"], "a new member" );
                 StringAssert.Contains( url, banListKey, "of the Chat Ban List" );
                 Assert.AreEqual( Rock.Utility.IdHasher.Instance.GetHash( someone ), query["PersonId"], "with the case's person chosen" );
