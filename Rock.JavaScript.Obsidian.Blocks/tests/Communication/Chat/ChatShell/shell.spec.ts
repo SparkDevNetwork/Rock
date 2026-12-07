@@ -2440,6 +2440,31 @@ describe("the tab's title", () => {
         expect(h.pageDocument.title).toBe("Chat | Rock");
     });
 
+    // A room open but covered, under a full view or behind a phone's list or thread, is not being
+    // read: the app's icon counts what it holds, as the sidebar draws it, and the title counts each
+    // mention once while the page is hidden too; uncovered, it is read again and counts nothing.
+    test("a channel open but covered counts its mention in the app's icon, once in the title while hidden, and none once uncovered", async () => {
+        const h = await startedWith([titleRow(channelA, "channel")]);
+        const panes = (h.shell.state as unknown as { hiddenPanes: { conversation: boolean; thread: boolean } });
+        panes.hiddenPanes = { conversation: true, thread: true };
+        await settle();
+
+        personal(h, "channel.mention", { channel_id: channelA, message_id: 11, parent_id: null, in_channel: true, all: false });
+        await settle();
+        expect(h.shell.appBadge()).toBe(1);
+
+        await hide(h);
+        personal(h, "channel.mention", { channel_id: channelA, message_id: 12, parent_id: null, in_channel: true, all: false });
+        await settle();
+        expect(h.shell.appBadge()).toBe(2);
+        expect(h.pageDocument.title).toBe("(2) Chat | Rock");
+
+        await show(h);
+        panes.hiddenPanes = { conversation: false, thread: false };
+        await settle();
+        expect(h.shell.appBadge()).toBe(0);
+    });
+
     test("signing out gives Rock's title back", async () => {
         const h = await startedWith([titleRow(channelA, "channel"), titleRow(ben, "person", { is_unread: true })]);
         await hide(h);
