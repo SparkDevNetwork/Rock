@@ -804,9 +804,15 @@ namespace Rock.Blocks.Engagement
                 var enrollment = new StreakService( rockContext ).Get( enrollmentId );
                 var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageReference.Parameters );
                 var breadCrumbName = "";
+                var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+
                 if ( enrollment == null || enrollment.Id == 0 )
                 {
                     breadCrumbName = "New Enrollment";
+                }
+                else if ( !enrollment.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    breadCrumbName = "Streak";
                 }
                 else
                 {
