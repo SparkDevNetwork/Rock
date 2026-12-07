@@ -218,6 +218,10 @@ namespace Rock.Blocks.Communication.Chat
             var lastChange = moderationCase.Events.LastOrDefault( e => e.Action == "removed" || e.Action == "restored" );
             var isRemoved = lastChange?.Action == "removed";
 
+            // The case is handled by its own last act. A ban from chat is in its history but acts
+            // on the person, not the case, so the case stays open until a moderator answers it.
+            var lastAct = moderationCase.Events.LastOrDefault( e => EventLabel( e.Action ) != null );
+
             var events = moderationCase.Events
                 .Where( e => EventLabel( e.Action ) != null )
                 .Select( e => new ChatReportEventBag
@@ -259,6 +263,8 @@ namespace Rock.Blocks.Communication.Chat
                     } )
                     .ToList(),
                 Events = events,
+                HandledBy = lastAct == null ? null : lastAct.ByAlias.HasValue ? PersonOf( lastAct.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
+                HandledAt = lastAct?.At.ToOrganizationDateTime(),
                 BanListUrl = BanListUrl()
             };
         }

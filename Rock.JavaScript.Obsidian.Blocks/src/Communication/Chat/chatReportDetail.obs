@@ -180,7 +180,7 @@
 
     const reports = computed(() => theCase.value?.reports ?? []);
 
-    /** The moderators' acts, oldest first; the last says who handled the case. */
+    /** The moderators' acts, oldest first, a ban from chat since the case opened among them. */
     const events = computed(() => theCase.value?.events ?? []);
 
     const facts = computed((): ValueDetailListItem[] => {
@@ -213,9 +213,9 @@
             builder.addTextValue("Reports", "None, a moderator removed it in chat");
         }
 
-        const last = events.value.length > 0 ? events.value[events.value.length - 1] : null;
-        if (last) {
-            builder.addTextValue("Handled By", `${personName(last.by)}, ${formatTime(last.at)}`);
+        // The server names who answered the case; a ban from chat, in History, never does.
+        if (theCaseValue.handledBy) {
+            builder.addTextValue("Handled By", `${personName(theCaseValue.handledBy)}, ${formatTime(theCaseValue.handledAt)}`);
         }
         else {
             builder.addHtmlValue("Handled By", `<span class="text-muted">Not handled yet</span>`);
