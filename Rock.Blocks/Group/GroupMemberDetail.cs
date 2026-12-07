@@ -345,8 +345,9 @@ namespace Rock.Blocks.Group
         /// <summary>
         /// Applies default values to a new <see cref="GroupMember"/> from
         /// the GroupId page parameter, and the person from the PersonId page
-        /// parameter when a link names who is being added. Returns null when
-        /// no valid group was supplied, since a member cannot be added without one.
+        /// parameter when a link names who is being added and the current
+        /// person may edit the group. Returns null when no valid group was
+        /// supplied, since a member cannot be added without one.
         /// </summary>
         /// <param name="entity">The new group member entity.</param>
         /// <returns>The defaulted entity, or null when the group is missing.</returns>
@@ -369,9 +370,11 @@ namespace Rock.Blocks.Group
             entity.DateTimeAdded = RockDateTime.Now;
 
             // Only chooses the person; nothing is saved until the person editing saves, and a key
-            // that matches nobody leaves the picker empty as a plain add does.
+            // that matches nobody leaves the picker empty as a plain add does. Someone who cannot
+            // edit the group could never add the person, so the parameter is ignored for them and
+            // the page shows no one's name or photo, as it did before a person could be named.
             var personKey = PageParameter( PageParameterKey.PersonId );
-            var person = personKey.IsNotNullOrWhiteSpace()
+            var person = personKey.IsNotNullOrWhiteSpace() && IsAuthorizedToEdit( group )
                 ? new PersonService( RockContext ).Get( personKey, !PageCache.Layout.Site.DisablePredictableIds )
                 : null;
 
