@@ -62,14 +62,23 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     const { state, channels, isStopped } = dependencies;
 
     /**
+     * The open room while nothing covers it, which is being read: the frame's word on its panes,
+     * the same the sidebar draws its open row by. One open under a full view or behind a phone's
+     * list or thread counts by what it holds, as any room not open does.
+     */
+    function isReadHere(channelId: string | null): boolean {
+        return channelId !== null && channelId === state.activeChannelId && !state.hiddenPanes.conversation;
+    }
+
+    /**
      * What waits for the person, as the phone app's icon counts it: a conversation between people
      * is addressed to them, so it counts once however many messages it holds; a channel counts
-     * only its mentions by name, as a mention push does. The room on screen is being read, and one
+     * only its mentions by name, as a mention push does. The room being read is left out, and one
      * not joined has no reading of theirs to be behind.
      */
     function waiting(): number {
         return channels.rows.reduce((sum, row) => {
-            if (!row.is_member || row.channel_id === state.activeChannelId) {
+            if (!row.is_member || isReadHere(row.channel_id)) {
                 return sum;
             }
             return sum + (row.room_kind === "channel" ? row.mention_count ?? 0 : row.is_unread ? 1 : 0);
@@ -87,9 +96,9 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     // the page is seen, since the person is then reading it.
     const awayInOpen = reactive({ channelId: null as string | null, ids: new Set<number>() });
 
-    /** The open room's count while the page is hidden. */
+    /** The open room's count while the page is hidden; a covered one already counts in what waits. */
     function waitingInOpen(): number {
-        if (awayInOpen.channelId === null || awayInOpen.channelId !== state.activeChannelId) {
+        if (!isReadHere(awayInOpen.channelId)) {
             return 0;
         }
         const isChannel = channels.roomKindOf(awayInOpen.channelId) === "channel";
