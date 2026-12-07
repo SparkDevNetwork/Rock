@@ -23,12 +23,12 @@
 
 import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
 
-/** One thing a moderator did to a chat moderation case. */
+/** One thing a moderator did about a chat moderation case. */
 export type ChatReportEventBag = {
-    /** Gets or sets what was done, as a sentence's verb: "Removed the message". */
+    /** Gets or sets what was done: Removed, Restored, Dismissed or Banned. */
     action?: string | null;
 
-    /** Gets or sets when. */
+    /** Gets or sets when, in the organization's time. */
     at: string;
 
     /** Gets or sets who did it. */

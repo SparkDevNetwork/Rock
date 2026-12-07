@@ -22,12 +22,12 @@ using Rock.ViewModels.Core.Grid;
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
 {
     /// <summary>
-    /// One thing a moderator did to a chat moderation case.
+    /// One thing a moderator did about a chat moderation case.
     /// </summary>
     public class ChatReportEventBag
     {
         /// <summary>
-        /// Gets or sets what was done, as a sentence's verb: "Removed the message".
+        /// Gets or sets what was done: Removed, Restored, Dismissed or Banned.
         /// </summary>
         public string Action { get; set; }
 
@@ -37,8 +37,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public PersonFieldBag By { get; set; }
 
         /// <summary>
-        /// Gets or sets when.
+        /// Gets or sets when, in the organization's time.
         /// </summary>
-        public DateTimeOffset At { get; set; }
+        public DateTime At { get; set; }
     }
 }

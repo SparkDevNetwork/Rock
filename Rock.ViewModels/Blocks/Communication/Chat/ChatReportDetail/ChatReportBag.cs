@@ -16,7 +16,6 @@
 //
 
 using System;
-using System.Collections.Generic;
 
 using Rock.ViewModels.Core.Grid;
 
@@ -43,13 +42,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public string Note { get; set; }
 
         /// <summary>
-        /// Gets or sets when they reported.
+        /// Gets or sets when they reported, in the organization's time.
         /// </summary>
-        public DateTimeOffset CreatedAt { get; set; }
-
-        /// <summary>
-        /// Gets or sets what the reporter saw, oldest first; empty for a person.
-        /// </summary>
-        public List<ChatReportMessageBag> Snapshot { get; set; }
+        public DateTime CreatedAt { get; set; }
     }
 }

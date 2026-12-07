@@ -34,7 +34,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
 
         /// <summary>
         /// Gets or sets whether the person may act on the case: remove or restore its message,
-        /// dismiss it or open it again. Reading it needs View alone.
+        /// dismiss it or ban its person from chat. Reading it needs View alone.
         /// </summary>
         public bool CanAct { get; set; }
 

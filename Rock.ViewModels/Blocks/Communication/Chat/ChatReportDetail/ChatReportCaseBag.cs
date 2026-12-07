@@ -44,6 +44,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public PersonFieldBag Subject { get; set; }
 
         /// <summary>
+        /// Gets or sets the subject's person profile, or null where Rock no longer has them.
+        /// </summary>
+        public string SubjectUrl { get; set; }
+
+        /// <summary>
         /// Gets or sets the room: a channel's name, or what kind of conversation it is.
         /// </summary>
         public string Room { get; set; }
@@ -54,7 +59,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public bool IsChannel { get; set; }
 
         /// <summary>
-        /// Gets or sets Open, Dismissed or Actioned.
+        /// Gets or sets Open, Removed, Restored or Dismissed.
         /// </summary>
         public string Status { get; set; }
 
@@ -64,14 +69,14 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public bool IsOpen { get; set; }
 
         /// <summary>
-        /// Gets or sets Report, or Moderator for a removal a moderator made in chat.
+        /// Gets or sets whether a moderator's own removal in chat opened the case, rather than a report.
         /// </summary>
-        public string Source { get; set; }
+        public bool IsFromModerator { get; set; }
 
         /// <summary>
-        /// Gets or sets when the case opened.
+        /// Gets or sets when the case opened, in the organization's time.
         /// </summary>
-        public DateTimeOffset OpenedAt { get; set; }
+        public DateTime OpenedAt { get; set; }
 
         /// <summary>
         /// Gets or sets whether the message is removed now, by the case's last removal or restore.
@@ -79,8 +84,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public bool IsRemoved { get; set; }
 
         /// <summary>
-        /// Gets or sets what a removal kept of the message and those before it, oldest first;
-        /// empty where nothing was removed.
+        /// Gets or sets the case's one conversation, oldest first: what the first reporter saw, or
+        /// what a moderator's removal kept where nobody reported; empty for a person.
         /// </summary>
         public List<ChatReportMessageBag> Snapshot { get; set; }
 
@@ -90,15 +95,10 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public List<ChatReportBag> Reports { get; set; }
 
         /// <summary>
-        /// Gets or sets what moderators did, oldest first.
+        /// Gets or sets what moderators did, oldest first: removed, restored or dismissed it here, or
+        /// banned the person from chat since it opened.
         /// </summary>
         public List<ChatReportEventBag> Events { get; set; }
-
-        /// <summary>
-        /// Gets or sets the screen where the subject is banned from the room, or null where there is
-        /// none: a direct message or group conversation, or a room Rock no longer has.
-        /// </summary>
-        public string RoomBanUrl { get; set; }
 
         /// <summary>
         /// Gets or sets the Chat Ban List's screen, or null where Rock has no such list.

@@ -29,7 +29,7 @@ export type ChatReportMessageBag = {
     /** Gets or sets the message's blocks as the chat builds them, as JSON, or null. */
     blocksJson?: string | null;
 
-    /** Gets or sets when it was sent. */
+    /** Gets or sets when it was sent, in the organization's time. */
     createdAt?: string | null;
 
     /** Gets or sets the message's id. */
@@ -43,6 +43,9 @@ export type ChatReportMessageBag = {
 
     /** Gets or sets the name the message was sent under. */
     senderName?: string | null;
+
+    /** Gets or sets the sender's photo as Rock draws it, or null where Rock no longer has them. */
+    senderPhotoUrl?: string | null;
 
     /** Gets or sets the text, or the sentence shown in place of a deleted or hidden message. */
     text?: string | null;

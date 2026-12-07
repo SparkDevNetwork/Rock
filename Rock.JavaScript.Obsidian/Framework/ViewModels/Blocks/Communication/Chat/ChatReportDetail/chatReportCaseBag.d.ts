@@ -34,7 +34,10 @@ export type ChatReportCaseBag = {
     /** Gets or sets the Chat Ban List's screen, or null where Rock has no such list. */
     banListUrl?: string | null;
 
-    /** Gets or sets what moderators did, oldest first. */
+    /**
+     * Gets or sets what moderators did, oldest first: removed, restored or dismissed it here, or
+     * banned the person from chat since it opened.
+     */
     events?: ChatReportEventBag[] | null;
 
     /** Gets or sets the case's id. */
@@ -42,6 +45,9 @@ export type ChatReportCaseBag = {
 
     /** Gets or sets whether the room is a channel, where a person can be banned from the room. */
     isChannel: boolean;
+
+    /** Gets or sets whether a moderator's own removal in chat opened the case, rather than a report. */
+    isFromModerator: boolean;
 
     /** Gets or sets whether the case is about a message, rather than a person. */
     isMessage: boolean;
@@ -52,7 +58,7 @@ export type ChatReportCaseBag = {
     /** Gets or sets whether the message is removed now, by the case's last removal or restore. */
     isRemoved: boolean;
 
-    /** Gets or sets when the case opened. */
+    /** Gets or sets when the case opened, in the organization's time. */
     openedAt: string;
 
     /** Gets or sets the reports, first first. */
@@ -62,23 +68,17 @@ export type ChatReportCaseBag = {
     room?: string | null;
 
     /**
-     * Gets or sets the screen where the subject is banned from the room, or null where there is
-     * none: a direct message or group conversation, or a room Rock no longer has.
-     */
-    roomBanUrl?: string | null;
-
-    /**
-     * Gets or sets what a removal kept of the message and those before it, oldest first;
-     * empty where nothing was removed.
+     * Gets or sets the case's one conversation, oldest first: what the first reporter saw, or
+     * what a moderator's removal kept where nobody reported; empty for a person.
      */
     snapshot?: ChatReportMessageBag[] | null;
 
-    /** Gets or sets Report, or Moderator for a removal a moderator made in chat. */
-    source?: string | null;
-
-    /** Gets or sets Open, Dismissed or Actioned. */
+    /** Gets or sets Open, Removed, Restored or Dismissed. */
     status?: string | null;
 
     /** Gets or sets whom the case is about: the reported person, or the message's author. */
     subject?: PersonFieldBag | null;
+
+    /** Gets or sets the subject's person profile, or null where Rock no longer has them. */
+    subjectUrl?: string | null;
 };

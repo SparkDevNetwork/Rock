@@ -35,9 +35,14 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public string SenderName { get; set; }
 
         /// <summary>
-        /// Gets or sets when it was sent.
+        /// Gets or sets the sender's photo as Rock draws it, or null where Rock no longer has them.
         /// </summary>
-        public DateTimeOffset? CreatedAt { get; set; }
+        public string SenderPhotoUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets when it was sent, in the organization's time.
+        /// </summary>
+        public DateTime? CreatedAt { get; set; }
 
         /// <summary>
         /// Gets or sets the text, or the sentence shown in place of a deleted or hidden message.

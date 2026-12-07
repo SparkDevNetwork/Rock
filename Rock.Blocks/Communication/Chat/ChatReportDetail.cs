@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.Entity;
 using System.Linq;
 using System.Threading;
 
@@ -37,9 +38,9 @@ using Rock.Web.Cache;
 namespace Rock.Blocks.Communication.Chat
 {
     /// <summary>
-    /// One chat moderation case: whom it is about, where, each report with what its reporter saw,
-    /// what moderators did, and the moderator's actions: remove or restore the message, dismiss
-    /// the case or open it again.
+    /// One chat moderation case: whom it is about, where, the conversation its first reporter saw,
+    /// each report, what moderators did, and the moderator's actions: remove or restore the
+    /// message, dismiss the case, or ban its person from chat on Rock's Chat Ban List.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -83,15 +84,13 @@ namespace Rock.Blocks.Communication.Chat
 
         private const string NotRemovableMessage = "This can't be done to the message now: it was deleted by its author, or it is already removed or restored.";
 
-        private const string ConflictMessage = "Another open report holds this message or person, so this one can't be reopened. Work that one instead.";
-
         // One call each. An estimate: a case is read in well under a second.
         private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds( 15 );
 
         /// <summary>
         /// The actions a moderator takes, by the platform's names.
         /// </summary>
-        private static readonly HashSet<string> Actions = new HashSet<string> { "remove", "restore", "dismiss", "reopen" };
+        private static readonly HashSet<string> Actions = new HashSet<string> { "remove", "restore", "dismiss" };
 
         private bool? _isViewer;
 
@@ -195,13 +194,21 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// A case as its page shows it, every alias named by the person who holds it now.
+        /// A case as its page shows it, every alias named by the person who holds it now and every
+        /// time the organization's, as the Chat Reports list shows them.
         /// </summary>
         private ChatReportCaseBag ToBag( ChatPlatformSyncHelper.ModerationCase moderationCase )
         {
+            // One conversation per case: what the first reporter saw, so the case is judged as it
+            // was first brought; a moderator's removal keeps its own where nobody reported.
+            var conversation = moderationCase.Reports.Select( r => r.Snapshot ).FirstOrDefault( s => s != null && s.Count > 0 )
+                ?? moderationCase.Snapshot;
+            var bans = BansSince( moderationCase );
             var aliases = new[] { moderationCase.SubjectAlias }
                 .Concat( moderationCase.Reports.Select( r => r.Reporter ) )
-                .Concat( moderationCase.Events.Where( e => e.ByAlias.HasValue ).Select( e => e.ByAlias.Value ) );
+                .Concat( moderationCase.Events.Where( e => e.ByAlias.HasValue ).Select( e => e.ByAlias.Value ) )
+                .Concat( bans.Where( b => b.ByAlias.HasValue ).Select( b => b.ByAlias.Value ) )
+                .Concat( SenderAliases( conversation ) );
             var people = ChatReports.PeopleByAlias( aliases, RockContext );
             var rooms = ChatReports.RoomsByChannel( new[] { moderationCase.ChannelId }, RockContext );
             var hasRoom = rooms.TryGetValue( moderationCase.ChannelId, out var room );
@@ -209,39 +216,49 @@ namespace Rock.Blocks.Communication.Chat
             // The message's state is the last removal or restore: the case's status stays actioned
             // after a restore, so it cannot say.
             var lastChange = moderationCase.Events.LastOrDefault( e => e.Action == "removed" || e.Action == "restored" );
+            var isRemoved = lastChange?.Action == "removed";
+
+            var events = moderationCase.Events
+                .Where( e => EventLabel( e.Action ) != null )
+                .Select( e => new ChatReportEventBag
+                {
+                    Action = EventLabel( e.Action ),
+                    By = e.ByAlias.HasValue ? PersonOf( e.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
+                    At = e.At.ToOrganizationDateTime()
+                } )
+                .Concat( bans.Select( b => new ChatReportEventBag
+                {
+                    Action = "Banned",
+                    By = b.ByAlias.HasValue ? PersonOf( b.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
+                    At = b.At
+                } ) )
+                .OrderBy( e => e.At )
+                .ToList();
 
             return new ChatReportCaseBag
             {
                 Id = moderationCase.Id,
                 IsMessage = moderationCase.SubjectKind == "message",
                 Subject = PersonOf( moderationCase.SubjectAlias, people ),
+                SubjectUrl = ProfileUrl( moderationCase.SubjectAlias ),
                 Room = hasRoom ? room.Name : "A deleted conversation",
                 IsChannel = hasRoom && room.IsChannel,
-                Status = ChatReports.StatusLabel( moderationCase.Status ),
+                Status = StatusOf( moderationCase.Status, isRemoved ),
                 IsOpen = moderationCase.Status == "open",
-                Source = moderationCase.Source == "moderator" ? "Moderator" : "Report",
-                OpenedAt = moderationCase.OpenedAt,
-                IsRemoved = lastChange?.Action == "removed",
-                Snapshot = ToMessages( moderationCase.Snapshot, moderationCase.MessageId ),
+                IsFromModerator = moderationCase.Source == "moderator",
+                OpenedAt = moderationCase.OpenedAt.ToOrganizationDateTime(),
+                IsRemoved = isRemoved,
+                Snapshot = ToMessages( conversation, moderationCase.MessageId, people ),
                 Reports = moderationCase.Reports
                     .Select( r => new ChatReportBag
                     {
                         Reporter = PersonOf( r.Reporter, people ),
                         Reason = ChatReports.ReasonLabel( r.Reason ),
                         Note = r.Note,
-                        CreatedAt = r.CreatedAt,
-                        Snapshot = ToMessages( r.Snapshot, moderationCase.MessageId )
+                        CreatedAt = r.CreatedAt.ToOrganizationDateTime()
                     } )
                     .ToList(),
-                Events = moderationCase.Events
-                    .Select( e => new ChatReportEventBag
-                    {
-                        Action = EventLabel( e.Action ),
-                        By = e.ByAlias.HasValue ? PersonOf( e.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
-                        At = e.At
-                    } )
-                    .ToList(),
-                RoomBanUrl = hasRoom && room.IsChannel ? RoomBanUrl( moderationCase ) : null,
+                Events = events,
                 BanListUrl = BanListUrl()
             };
         }
@@ -252,35 +269,113 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// A moderator's act as the case's history says it.
+        /// Where the case stands, in plain words: a removal holds until a restore, so an actioned
+        /// case reads Removed or Restored by what became of the message.
+        /// </summary>
+        private static string StatusOf( string status, bool isRemoved )
+        {
+            switch ( status )
+            {
+                case "open":
+                    return "Open";
+
+                case "dismissed":
+                    return "Dismissed";
+
+                case "actioned":
+                    return isRemoved ? "Removed" : "Restored";
+
+                default:
+                    return ChatReports.StatusLabel( status );
+            }
+        }
+
+        /// <summary>
+        /// A moderator's act as the case's history says it, or null for one the page leaves out:
+        /// a reopen, which the page no longer offers, kept by older cases.
         /// </summary>
         private static string EventLabel( string action )
         {
             switch ( action )
             {
                 case "removed":
-                    return "Removed the message";
+                    return "Removed";
 
                 case "restored":
-                    return "Restored the message";
+                    return "Restored";
 
                 case "dismissed":
-                    return "Dismissed the report";
-
-                case "reopened":
-                    return "Reopened the report";
+                    return "Dismissed";
 
                 default:
-                    return action;
+                    return null;
             }
         }
 
         /// <summary>
-        /// A snapshot as the chat's parts draw it, oldest first as a conversation reads. The
-        /// platform keeps it newest first. The structured parts go on as the chat wrote them,
-        /// since the chat's own parts read them; a file is its summary only, never a link.
+        /// Each time the case's person was put on the Chat Ban List since the case opened, and who
+        /// put them there. A ban is Rock's own act on its own list, so Rock's record of it is the
+        /// history; the chat platform never hears which case it answered.
         /// </summary>
-        private static List<ChatReportMessageBag> ToMessages( JArray snapshot, long? subjectMessageId )
+        private List<(DateTime At, Guid? ByAlias)> BansSince( ChatPlatformSyncHelper.ModerationCase moderationCase )
+        {
+            var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
+            var opened = moderationCase.OpenedAt.ToOrganizationDateTime();
+            var personId = new PersonAliasService( RockContext ).Queryable()
+                .Where( a => a.Guid == moderationCase.SubjectAlias )
+                .Select( a => ( int? ) a.PersonId )
+                .FirstOrDefault();
+
+            if ( !personId.HasValue )
+            {
+                return new List<(DateTime At, Guid? ByAlias)>();
+            }
+
+            return new GroupMemberService( RockContext ).Queryable().AsNoTracking()
+                .Where( m => m.Group.Guid == banListGuid
+                    && m.PersonId == personId.Value
+                    && m.CreatedDateTime.HasValue
+                    && m.CreatedDateTime >= opened )
+                .Select( m => new { m.CreatedDateTime, By = ( Guid? ) m.CreatedByPersonAlias.Guid } )
+                .ToList()
+                .Select( m => (m.CreatedDateTime.Value, m.By) )
+                .ToList();
+        }
+
+        /// <summary>
+        /// The person's profile, or null where Rock no longer has them.
+        /// </summary>
+        private string ProfileUrl( Guid alias )
+        {
+            var personId = new PersonAliasService( RockContext ).Queryable()
+                .Where( a => a.Guid == alias )
+                .Select( a => ( int? ) a.PersonId )
+                .FirstOrDefault();
+
+            return personId.HasValue
+                ? new Rock.Web.PageReference( Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES, new Dictionary<string, string> { ["PersonId"] = personId.Value.ToString() } ).BuildUrl()
+                : null;
+        }
+
+        /// <summary>
+        /// The aliases a snapshot's messages were sent under, for their photos.
+        /// </summary>
+        private static IEnumerable<Guid> SenderAliases( JArray snapshot )
+        {
+            return ( snapshot ?? new JArray() )
+                .OfType<JObject>()
+                .Select( row => Guid.TryParse( ( string ) row["person_alias_guid"], out var alias ) ? alias : ( Guid? ) null )
+                .Where( alias => alias.HasValue )
+                .Select( alias => alias.Value );
+        }
+
+        /// <summary>
+        /// A snapshot as the page draws it, oldest first as a conversation reads. The platform
+        /// keeps it newest first. The name is the one members saw; the photo is Rock's. The
+        /// structured parts go on as the chat wrote them, since the chat's own parts read them; a
+        /// file is its summary only, never a link.
+        /// </summary>
+        private static List<ChatReportMessageBag> ToMessages( JArray snapshot, long? subjectMessageId, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )
         {
             if ( snapshot == null )
             {
@@ -294,12 +389,14 @@ namespace Rock.Blocks.Communication.Chat
                 {
                     var id = row["id"]?.Type == JTokenType.Integer ? ( long ) row["id"] : 0;
                     var isShown = row["deleted_at"]?.Type != JTokenType.String && ( ( string ) row["visibility"] ?? "visible" ) == "visible";
+                    var sender = Guid.TryParse( ( string ) row["person_alias_guid"], out var alias ) && people.TryGetValue( alias, out var person ) ? person : null;
 
                     return new ChatReportMessageBag
                     {
                         Id = id,
                         SenderName = $"{( string ) row["sender_nick_name"]} {( string ) row["sender_last_name"]}".Trim(),
-                        CreatedAt = ReadTime( row["created_at"] ),
+                        SenderPhotoUrl = sender?.PhotoUrl,
+                        CreatedAt = ReadTime( row["created_at"] )?.ToOrganizationDateTime(),
                         Text = isShown ? ( string ) row["body"] : ( ( string ) row["visibility_notice"] ?? "This message was deleted." ),
                         IsSubject = subjectMessageId.HasValue && id == subjectMessageId.Value,
                         PiecesJson = isShown ? JsonOf( row["pieces"] ) : null,
@@ -320,44 +417,6 @@ namespace Rock.Blocks.Communication.Chat
             var value = token != null && token.Type == JTokenType.String ? ( string ) token : null;
 
             return value != null && DateTimeOffset.TryParse( value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed ) ? parsed : ( DateTimeOffset? ) null;
-        }
-
-        /// <summary>
-        /// Where the subject is banned from the room: their membership's own screen, where the
-        /// room's ban is set, or the room's group where they hold no membership of it.
-        /// </summary>
-        private string RoomBanUrl( ChatPlatformSyncHelper.ModerationCase moderationCase )
-        {
-            var group = new GroupService( RockContext ).Queryable()
-                .Where( g => g.Guid == moderationCase.ChannelId )
-                .Select( g => new { g.Id } )
-                .FirstOrDefault();
-            if ( group == null )
-            {
-                return null;
-            }
-
-            var subjectPersonId = new PersonAliasService( RockContext ).Queryable()
-                .Where( a => a.Guid == moderationCase.SubjectAlias )
-                .Select( a => ( int? ) a.PersonId )
-                .FirstOrDefault();
-            var memberId = subjectPersonId.HasValue
-                ? new GroupMemberService( RockContext ).Queryable()
-                    .Where( m => m.GroupId == group.Id && m.PersonId == subjectPersonId.Value )
-                    .Select( m => ( int? ) m.Id )
-                    .FirstOrDefault()
-                : null;
-
-            if ( memberId.HasValue )
-            {
-                return new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, new Dictionary<string, string>
-                {
-                    ["GroupMemberId"] = memberId.Value.ToString(),
-                    ["GroupId"] = group.Id.ToString()
-                } ).BuildUrl();
-            }
-
-            return new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_VIEWER, new Dictionary<string, string> { ["GroupId"] = group.Id.ToString() } ).BuildUrl();
         }
 
         /// <summary>
@@ -408,7 +467,7 @@ namespace Rock.Blocks.Communication.Chat
         /// Acts on one case as the person asking, and answers the case as it is after.
         /// </summary>
         /// <param name="caseId">The case.</param>
-        /// <param name="action">remove, restore, dismiss or reopen.</param>
+        /// <param name="action">remove, restore or dismiss.</param>
         /// <returns>The case after the act, or a refusal or error.</returns>
         /// <remarks>
         /// The case is read first, so one about the person asking is refused as no case before
@@ -467,9 +526,6 @@ namespace Rock.Blocks.Communication.Chat
 
                 case "rpc.not_removable":
                     return ActionBadRequest( NotRemovableMessage );
-
-                case "rpc.case_conflict":
-                    return ActionBadRequest( ConflictMessage );
 
                 default:
                     ExceptionLogService.LogException( new InvalidOperationException( "A chat report could not be changed: " + acted.Failure ) );

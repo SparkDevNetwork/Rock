@@ -22,11 +22,10 @@
 //
 
 import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
-import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
 
 /** One person's report under a chat moderation case. */
 export type ChatReportBag = {
-    /** Gets or sets when they reported. */
+    /** Gets or sets when they reported, in the organization's time. */
     createdAt: string;
 
     /** Gets or sets the reporter's own words, or null. */
@@ -37,7 +36,4 @@ export type ChatReportBag = {
 
     /** Gets or sets who reported. */
     reporter?: PersonFieldBag | null;
-
-    /** Gets or sets what the reporter saw, oldest first; empty for a person. */
-    snapshot?: ChatReportMessageBag[] | null;
 };

@@ -4,152 +4,141 @@
         {{ config.errorMessage }}
     </NotificationBox>
 
-    <Panel v-else
-           :title="title"
-           titleIconCssClass="ti ti-flag"
-           :hasFullscreen="false">
-        <NotificationBox v-if="loadError" alertType="warning">
-            {{ loadError }}
-        </NotificationBox>
+    <NotificationBox v-else-if="loadError" alertType="warning">
+        {{ loadError }}
+    </NotificationBox>
 
-        <LoadingIndicator v-else-if="!theCase" />
+    <LoadingIndicator v-else-if="!theCase" />
 
-        <template v-else>
-            <dl class="chat-report-facts">
-                <div>
-                    <dt>About</dt>
-                    <dd>{{ personName(theCase.subject) }}</dd>
-                </div>
-                <div>
-                    <dt>Room</dt>
-                    <dd>{{ theCase.room }}</dd>
-                </div>
-                <div>
-                    <dt>Status</dt>
-                    <dd>{{ theCase.status }}</dd>
-                </div>
-                <div>
-                    <dt>Source</dt>
-                    <dd>{{ theCase.source }}</dd>
-                </div>
-                <div>
-                    <dt>Opened</dt>
-                    <dd>{{ formatTime(theCase.openedAt) }}</dd>
-                </div>
-            </dl>
+    <template v-else>
+        <DetailBlock :title="title"
+                     :labels="labels"
+                     showLabelsInHeader
+                     entityTypeName="Chat Report"
+                     :isAuditHidden="true"
+                     :isBadgesVisible="false"
+                     :isDeleteVisible="false"
+                     :isEditVisible="false"
+                     :isFollowVisible="false"
+                     :isSecurityHidden="true"
+                     :isTagsVisible="false"
+                     :isFullScreenVisible="false"
+                     :footerActions="footerActions">
+            <template #view>
+                <NotificationBox v-if="actError" alertType="warning">
+                    {{ actError }}
+                </NotificationBox>
 
-            <NotificationBox v-if="actError" alertType="warning">
-                {{ actError }}
-            </NotificationBox>
-
-            <div class="chat-report-actions">
-                <template v-if="config.canAct">
-                    <RockButton v-if="theCase.isMessage && !theCase.isRemoved"
-                                btnType="danger"
-                                :disabled="isActing"
-                                @click="onAct('remove')">Remove message</RockButton>
-                    <RockButton v-if="theCase.isMessage && theCase.isRemoved"
-                                btnType="default"
-                                :disabled="isActing"
-                                @click="onAct('restore')">Restore message</RockButton>
-                    <RockButton v-if="theCase.isOpen"
-                                btnType="default"
-                                :disabled="isActing"
-                                @click="onAct('dismiss')">Dismiss</RockButton>
-                    <RockButton v-else
-                                btnType="default"
-                                :disabled="isActing"
-                                @click="onAct('reopen')">Reopen</RockButton>
-                </template>
-                <a v-if="theCase.roomBanUrl" class="btn btn-link" :href="theCase.roomBanUrl">Ban in this room</a>
-                <a v-if="theCase.banListUrl" class="btn btn-link" :href="theCase.banListUrl">Ban List</a>
-            </div>
-
-            <section v-if="caseSnapshot.length > 0" class="chat-report-section">
-                <h4>What was removed</h4>
-                <div class="chat-shell chat-report-snapshot" :ref="onSnapshotRoot">
-                    <div v-for="message in caseSnapshot"
-                         :key="message.id"
-                         class="chat-report-message"
-                         :class="{ 'is-subject': message.isSubject }">
-                        <div class="chat-report-message-head">
-                            <span class="chat-report-message-name">{{ message.senderName }}</span>
-                            <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
-                        </div>
-                        <MessageBody :text="message.text ?? null"
-                                     :pieces="message.pieces"
-                                     :blocks="message.blocks"
-                                     :isConversation="!theCase.isChannel" />
-                        <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
+                <div class="row">
+                    <div class="col-md-4">
+                        <ValueDetailList :modelValue="facts" />
                     </div>
-                </div>
-            </section>
 
-            <section class="chat-report-section">
-                <h4>Reports</h4>
-                <p v-if="reports.length === 0" class="text-muted">A moderator removed this in chat; nobody reported it.</p>
-                <div v-for="(report, index) in reports" :key="index" class="chat-report-report">
-                    <div class="chat-report-report-head">
-                        <strong>{{ personName(report.reporter) }}</strong>
-                        <span class="text-muted">{{ report.reason }} &middot; {{ formatTime(report.createdAt) }}</span>
-                    </div>
-                    <p v-if="report.note" class="chat-report-note">{{ report.note }}</p>
-                    <div v-if="report.messages.length > 0" class="chat-shell chat-report-snapshot" :ref="onSnapshotRoot">
-                        <div v-for="message in report.messages"
-                             :key="message.id"
-                             class="chat-report-message"
-                             :class="{ 'is-subject': message.isSubject }">
-                            <div class="chat-report-message-head">
-                                <span class="chat-report-message-name">{{ message.senderName }}</span>
-                                <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
+                    <div class="col-md-8">
+                        <SectionHeader title="Conversation" :description="conversationDescription" />
+
+                        <NotificationBox v-if="!theCase.isMessage" alertType="info">
+                            {{ personNotice }}
+                        </NotificationBox>
+
+                        <div v-else-if="conversation.length > 0" class="chat-shell chat-report-conversation" :ref="onSnapshotRoot">
+                            <div v-for="message in conversation"
+                                 :key="message.id"
+                                 class="chat-report-message"
+                                 :class="{ 'is-subject': message.isSubject }">
+                                <PersonAvatar :photoUrl="message.photoUrl" :photoSize="32" alwaysShowAvatar />
+                                <div class="chat-report-message-body">
+                                    <div class="chat-report-message-head">
+                                        <span class="chat-report-message-name">{{ message.senderName }}</span>
+                                        <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
+                                        <span v-if="message.isSubject" class="label" :class="subjectMark.cssClass">{{ subjectMark.text }}</span>
+                                    </div>
+                                    <MessageBody :text="message.text ?? null"
+                                                 :pieces="message.pieces"
+                                                 :blocks="message.blocks"
+                                                 :isConversation="!theCase.isChannel" />
+                                    <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
+                                    <div v-if="message.isSubject && theCase.isRemoved" class="chat-report-message-gone">
+                                        Members see "Removed by a moderator." in its place.
+                                    </div>
+                                </div>
                             </div>
-                            <MessageBody :text="message.text ?? null"
-                                         :pieces="message.pieces"
-                                         :blocks="message.blocks"
-                                         :isConversation="!theCase.isChannel" />
-                            <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
                         </div>
+
+                        <p v-else class="text-muted">No messages were kept with this report.</p>
                     </div>
                 </div>
-            </section>
+            </template>
 
-            <section class="chat-report-section">
-                <h4>History</h4>
-                <p v-if="(theCase.events ?? []).length === 0" class="text-muted">No moderator has acted on this report.</p>
-                <ul v-else class="list-unstyled">
-                    <li v-for="(event, index) in theCase.events ?? []" :key="index">
-                        <strong>{{ personName(event.by) }}</strong> {{ (event.action ?? "").toLowerCase() }} &middot;
-                        <span class="text-muted">{{ formatTime(event.at) }}</span>
-                    </li>
-                </ul>
-            </section>
+            <template v-if="isBanSecondary" #footerSecondaryActions>
+                <a class="btn btn-default btn-sm" :href="theCase.banListUrl ?? undefined">Ban from Chat</a>
+            </template>
+        </DetailBlock>
 
-            <a v-if="config.listUrl" :href="config.listUrl">Back to Chat Reports</a>
-        </template>
-    </Panel>
+        <Grid v-if="reports.length > 0"
+              :data="reportRows"
+              keyField="key"
+              title="Reports"
+              itemTerm="Report"
+              class="chat-report-grid"
+              disablePreferences
+              :showExport="false"
+              isFooterHidden>
+            <PersonColumn name="reporter" title="Reporter" field="reporter" />
+            <TextColumn name="reason" title="Reason" field="reason" />
+            <Column name="note" title="Note" field="note">
+                <template #format="{ row }">
+                    <span :class="{ 'text-muted': !row.hasNote }">{{ row.note }}</span>
+                </template>
+            </Column>
+            <DateTimeColumn name="createdAt" title="Reported" field="createdAt" />
+        </Grid>
+
+        <Grid v-if="events.length > 0"
+              :data="historyRows"
+              keyField="key"
+              title="History"
+              itemTerm="Entry"
+              class="chat-report-grid"
+              disablePreferences
+              :showExport="false"
+              isFooterHidden>
+            <DateTimeColumn name="at" title="Date" field="at" />
+            <TextColumn name="action" title="Action" field="action" />
+            <TextColumn name="by" title="By" field="by" />
+        </Grid>
+    </template>
 </template>
 
 <script setup lang="ts">
     import { computed, ComponentPublicInstance, ref } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
-    import { DateTimeFormat, RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
+    import { ValueDetailListItemBuilder } from "@Obsidian/Core/Controls/valueDetailListItemBuilder";
+    import { ValueDetailListItem } from "@Obsidian/Types/Controls/valueDetailListItem";
+    import { PanelAction } from "@Obsidian/Types/Controls/panelAction";
+    import DetailBlock from "@Obsidian/Templates/detailBlock";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
-    import Panel from "@Obsidian/Controls/panel.obs";
-    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import ValueDetailList from "@Obsidian/Controls/valueDetailList.obs";
+    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
+    import PersonAvatar from "@Obsidian/Controls/personAvatar.obs";
+    import Grid, { Column, DateTimeColumn, PersonColumn, TextColumn } from "@Obsidian/Controls/grid";
+    import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
     import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
     import { ChatReportDetailInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportDetailInitializationBox";
     import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
-    import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import Attachments from "./ChatShell/components/attachments.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { AttachmentItem } from "./ChatShell/types.partial";
 
-    /** A snapshot's message with its structured parts read back from the wire. */
+    /** A conversation's message with its structured parts read back from the wire. */
     type DrawnMessage = {
         id: number;
         senderName: string;
+        photoUrl: string;
         createdAt: string | null;
         text: string | null;
         isSubject: boolean;
@@ -157,6 +146,8 @@
         blocks: unknown[] | null;
         attachments: AttachmentItem[];
     };
+
+    type ModeratorAction = "remove" | "restore" | "dismiss";
 
     const config = useConfigurationValues<ChatReportDetailInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
@@ -172,17 +163,168 @@
 
     // #region Computed Values
 
-    const title = computed((): string => theCase.value?.isMessage === false ? "Reported Person" : "Reported Message");
+    const title = computed((): string => `${personName(theCase.value?.subject)} Chat Report`);
 
-    const caseSnapshot = computed((): DrawnMessage[] => toDrawn(theCase.value?.snapshot));
+    /** What the case is about, then where it stands, as Rock's detail blocks label an entity. */
+    const labels = computed((): PanelAction[] => {
+        const theCaseValue = theCase.value;
+        if (!theCaseValue) {
+            return [];
+        }
 
-    const reports = computed(() => (theCase.value?.reports ?? []).map(report => ({
-        reporter: report.reporter ?? null,
-        reason: report.reason ?? "",
-        note: report.note ?? "",
-        createdAt: report.createdAt,
-        messages: toDrawn(report.snapshot)
+        return [
+            { type: "type", title: theCaseValue.isMessage ? "Message" : "Person" },
+            { type: statusLabelType(theCaseValue), title: theCaseValue.status ?? "" }
+        ];
+    });
+
+    const reports = computed(() => theCase.value?.reports ?? []);
+
+    /** The moderators' acts, oldest first; the last says who handled the case. */
+    const events = computed(() => theCase.value?.events ?? []);
+
+    const facts = computed((): ValueDetailListItem[] => {
+        const theCaseValue = theCase.value;
+        if (!theCaseValue) {
+            return [];
+        }
+
+        const builder = new ValueDetailListItemBuilder();
+        const name = personName(theCaseValue.subject);
+        const subjectTitle = theCaseValue.isMessage ? "Message By" : "Reported Person";
+
+        if (theCaseValue.subjectUrl) {
+            builder.addHtmlValue(subjectTitle, `<a href="${escapeHtml(theCaseValue.subjectUrl)}">${escapeHtml(name)}</a>`);
+        }
+        else {
+            builder.addTextValue(subjectTitle, name);
+        }
+
+        builder.addTextValue("Room", theCaseValue.room ?? "");
+
+        if (reports.value.length > 0) {
+            builder.addTextValue("Reason", reasonSummary());
+            builder.addTextValue("Reported", reportedSpan());
+            builder.addTextValue("Reports", reports.value.length === 1 ? "1" : `${reports.value.length} people`);
+        }
+        else {
+            // A moderator's own removal in chat opens a case nobody reported.
+            builder.addTextValue("Opened", formatTime(theCaseValue.openedAt));
+            builder.addTextValue("Reports", "None, a moderator removed it in chat");
+        }
+
+        const last = events.value.length > 0 ? events.value[events.value.length - 1] : null;
+        if (last) {
+            builder.addTextValue("Handled By", `${personName(last.by)}, ${formatTime(last.at)}`);
+        }
+        else {
+            builder.addHtmlValue("Handled By", `<span class="text-muted">Not handled yet</span>`);
+        }
+
+        return builder.build();
+    });
+
+    const conversation = computed((): DrawnMessage[] => (theCase.value?.snapshot ?? []).map(message => ({
+        id: message.id,
+        senderName: message.senderName || "Unknown person",
+        photoUrl: message.senderPhotoUrl ?? "",
+        createdAt: message.createdAt ?? null,
+        text: message.text ?? null,
+        isSubject: message.isSubject,
+        pieces: parseList<unknown>(message.piecesJson),
+        blocks: parseList<unknown>(message.blocksJson),
+        attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? []
     })));
+
+    /** Says whose eyes the conversation is kept through: the first reporter's, or a removal's. */
+    const conversationDescription = computed((): string => {
+        if (!theCase.value?.isMessage || conversation.value.length === 0) {
+            return "";
+        }
+
+        const verb = theCase.value.isFromModerator ? "removed" : "reported";
+        const before = conversation.value.length - 1;
+
+        return before > 0
+            ? `The ${verb} message and the ${before} before it, as members saw them when it was ${verb}.`
+            : `The ${verb} message, as members saw it when it was ${verb}.`;
+    });
+
+    /** The mark on the message the case is about, by what has become of it. */
+    const subjectMark = computed((): { text: string, cssClass: string } => {
+        if (theCase.value?.isRemoved) {
+            return { text: "Removed", cssClass: "label-danger" };
+        }
+
+        return theCase.value?.isFromModerator
+            ? { text: "Restored", cssClass: "label-default" }
+            : { text: "Reported", cssClass: "label-warning" };
+    });
+
+    /** Why a person case has no conversation, and where its first report came from. */
+    const personNotice = computed((): string => {
+        const theCaseValue = theCase.value;
+        const first = reports.value[0];
+        const notice = "Reports about a person carry no messages.";
+        if (!theCaseValue || !first) {
+            return notice;
+        }
+
+        // A channel by its name; a direct message or group conversation by what it is.
+        const room = theCaseValue.isChannel
+            ? theCaseValue.room ?? ""
+            : `a ${(theCaseValue.room ?? "conversation").replace(/^a /i, "").toLowerCase()}`;
+
+        return `${notice} ${personName(first.reporter)} reported ${personName(theCaseValue.subject)} from ${theCaseValue.subject?.nickName ?? "their"}'s person card in ${room}.`;
+    });
+
+    /** Ban from Chat sits on the footer's right beside a message's own actions. */
+    const isBanSecondary = computed((): boolean => !!config.canAct && !!theCase.value?.isMessage && !!theCase.value?.banListUrl);
+
+    const footerActions = computed((): PanelAction[] => {
+        const theCaseValue = theCase.value;
+        if (!config.canAct || !theCaseValue) {
+            return [];
+        }
+
+        const actions: PanelAction[] = [];
+
+        if (theCaseValue.isMessage) {
+            actions.push(theCaseValue.isRemoved
+                ? { type: "default", title: "Restore Message", handler: () => onAct("restore") }
+                : { type: "primary", title: "Remove Message", handler: () => onAct("remove") });
+        }
+        else if (theCaseValue.banListUrl) {
+            const banListUrl = theCaseValue.banListUrl;
+            actions.push({ type: "primary", title: "Ban from Chat", handler: () => { window.location.href = banListUrl; } });
+        }
+
+        if (theCaseValue.isOpen) {
+            actions.push({ type: "default", title: "Dismiss", handler: () => onAct("dismiss") });
+        }
+
+        return actions;
+    });
+
+    const reportRows = computed((): GridDataBag => ({
+        rows: reports.value.map((report, index) => ({
+            key: index,
+            reporter: report.reporter,
+            reason: report.reason ?? "",
+            note: report.note || "No note",
+            hasNote: !!report.note,
+            createdAt: report.createdAt
+        }))
+    }));
+
+    const historyRows = computed((): GridDataBag => ({
+        rows: events.value.map((event, index) => ({
+            key: index,
+            at: event.at,
+            action: event.action ?? "",
+            by: personName(event.by)
+        }))
+    }));
 
     // #endregion Computed Values
 
@@ -206,30 +348,54 @@
         }
     }
 
-    function toDrawn(messages: ChatReportMessageBag[] | null | undefined): DrawnMessage[] {
-        return (messages ?? []).map(message => ({
-            id: message.id,
-            senderName: message.senderName || "Unknown person",
-            createdAt: message.createdAt ?? null,
-            text: message.text ?? null,
-            isSubject: message.isSubject,
-            pieces: parseList<unknown>(message.piecesJson),
-            blocks: parseList<unknown>(message.blocksJson),
-            attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? []
-        }));
-    }
-
     function personName(person: PersonFieldBag | null | undefined): string {
         return `${person?.nickName ?? ""} ${person?.lastName ?? ""}`.trim() || "Unknown person";
     }
 
-    function formatTime(value: string | null | undefined): string {
-        return value ? RockDateTime.parseISO(value)?.toLocaleString(DateTimeFormat.DateTimeShort) ?? "" : "";
+    /** A time as Rock's grids show it; the server sends the organization's time. */
+    function formatTime(value: string | null | undefined, format = "g"): string {
+        return value ? RockDateTime.parseISO(value)?.toASPString(format) ?? "" : "";
+    }
+
+    function statusLabelType(theCaseValue: ChatReportCaseBag): string {
+        if (theCaseValue.isOpen) {
+            return "info";
+        }
+
+        return theCaseValue.isRemoved ? "danger" : "default";
+    }
+
+    /** Each reason once, in the order first given; counted where more than one person reported. */
+    function reasonSummary(): string {
+        const counts = new Map<string, number>();
+        for (const report of reports.value) {
+            const reason = report.reason ?? "";
+            counts.set(reason, (counts.get(reason) ?? 0) + 1);
+        }
+
+        if (reports.value.length === 1) {
+            return Array.from(counts.keys())[0];
+        }
+
+        return Array.from(counts.entries()).map(([reason, count]) => `${reason} (${count})`).join(", ");
+    }
+
+    /** The first report's time, through the last's where there are more; the date said once. */
+    function reportedSpan(): string {
+        const first = reports.value[0].createdAt;
+        const last = reports.value[reports.value.length - 1].createdAt;
+        if (reports.value.length === 1 || !first || !last) {
+            return formatTime(first);
+        }
+
+        const sameDay = RockDateTime.parseISO(first)?.date.toMilliseconds() === RockDateTime.parseISO(last)?.date.toMilliseconds();
+
+        return `${formatTime(first)} to ${formatTime(last, sameDay ? "t" : "g")}`;
     }
 
     /**
-     * Gives each snapshot the church's colour and the page's theme, as the chat gives its own
-     * root, so the chat's parts draw as members saw them.
+     * Gives the conversation the church's colour and the page's theme, as the chat gives its own
+     * root, so the chat's parts draw the messages as members saw them.
      */
     function onSnapshotRoot(element: Element | ComponentPublicInstance | null): void {
         if (element instanceof HTMLElement) {
@@ -253,7 +419,12 @@
 
     // #region Event Handlers
 
-    async function onAct(action: "remove" | "restore" | "dismiss" | "reopen"): Promise<void> {
+    async function onAct(action: ModeratorAction): Promise<void> {
+        // Rock's footer buttons carry no busy state, so a second press waits for the first.
+        if (isActing.value) {
+            return;
+        }
+
         isActing.value = true;
         actError.value = "";
 
@@ -280,70 +451,53 @@
 </script>
 
 <style scoped>
-.chat-report-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 32px;
-    margin: 0 0 16px;
-}
-
-.chat-report-facts dt {
-    font-weight: 600;
-}
-
-.chat-report-facts dd {
-    margin: 0;
-}
-
-.chat-report-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 24px;
-}
-
-.chat-report-section {
-    margin-bottom: 24px;
-}
-
-.chat-report-report {
-    margin-bottom: 16px;
-}
-
-.chat-report-note {
-    margin: 4px 0 8px;
-    white-space: pre-wrap;
-}
-
-.chat-report-snapshot {
-    background: var(--chat-surface);
-    color: var(--chat-text);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-card, 8px);
-    padding: 8px 12px;
+.chat-report-conversation {
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+    overflow: hidden;
 }
 
 .chat-report-message {
-    padding: 6px 0 6px 10px;
-    border-left: 3px solid transparent;
+    display: flex;
+    gap: var(--spacing-small);
+    padding: var(--spacing-small) var(--spacing-medium);
+}
+
+.chat-report-message + .chat-report-message {
+    border-top: 1px solid var(--color-interface-softer);
 }
 
 .chat-report-message.is-subject {
-    border-left-color: var(--chat-brand-line);
+    background: var(--color-warning-soft);
+}
+
+.chat-report-message-body {
+    flex: 1 1 0;
+    min-width: 0;
 }
 
 .chat-report-message-head {
     display: flex;
-    gap: 8px;
-    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--spacing-xsmall);
+    align-items: center;
 }
 
 .chat-report-message-name {
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
-.chat-report-message-time {
-    color: var(--chat-muted);
-    font-size: 0.85em;
+.chat-report-message-time,
+.chat-report-message-gone {
+    color: var(--color-interface-medium);
+    font-size: var(--font-size-small);
+}
+
+.chat-report-message-gone {
+    font-style: italic;
+}
+
+.chat-report-grid {
+    margin-top: var(--spacing-large);
 }
 </style>
