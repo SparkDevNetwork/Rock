@@ -285,7 +285,7 @@ namespace Rock.Blocks.Communication.Chat
                     return "Dismissed";
 
                 case "actioned":
-                    return "Actioned";
+                    return "Action taken";
 
                 default:
                     return status ?? string.Empty;
@@ -508,7 +508,7 @@ namespace Rock.Blocks.Communication.Chat
             public string Source { get; set; }
 
             /// <summary>
-            /// Gets or sets Open, Dismissed or Actioned.
+            /// Gets or sets Open, Dismissed or Action taken.
             /// </summary>
             public string Status { get; set; }
         }

@@ -58,7 +58,7 @@
     const statusItems: ListItemBag[] = [
         { value: "open", text: "Open" },
         { value: "dismissed", text: "Dismissed" },
-        { value: "actioned", text: "Actioned" },
+        { value: "actioned", text: "Action taken" },
         { value: "all", text: "All" }
     ];
 
