@@ -854,6 +854,7 @@
     <Compile Include="Controllers\CodeGenerated\WorkflowTypesController.CodeGenerated.cs" />
     <Compile Include="Controllers\ConnectionRequestsController.Partial.cs" />
     <Compile Include="Controllers\EntityTypesController.Partial.cs" />
+    <Compile Include="Controllers\LearningClassActivityCompletionsController.Partial.cs" />
     <Compile Include="Controllers\ExceptionLogsController.Partial.cs" />
     <Compile Include="Controllers\FileBrowserController.cs" />
     <Compile Include="Controllers\FinancialAccountsController.Partial.cs" />
