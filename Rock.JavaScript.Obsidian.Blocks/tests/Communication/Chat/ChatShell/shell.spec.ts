@@ -941,6 +941,157 @@ describe("createChatShell", () => {
         });
     });
 
+    // The platform's unread signal goes only to a member whose saved position reached the room's
+    // newest, and the open room's position is saved only as the person leaves, so a line seen
+    // here but not yet saved gets no signal for the next arrival. The room's own topic hears every
+    // arrival, and the row takes each one this tab hears as it takes the signal; only seeing it
+    // clears it.
+    describe("an arrival the open room's topic hears", () => {
+        const ada = "a0000001-0000-4000-8000-000000000000";
+        const sam = "a0000005-0000-4000-8000-000000000000";
+
+        function sidebarRow(channelId: string, extra: Partial<SidebarRow> = {}): Partial<SidebarRow> {
+            return { channel_id: channelId, name: channelId, room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10, ...extra };
+        }
+
+        /** Crew open at its newest, its line seen here and not saved, its topic joined. */
+        async function seenUnsaved(rows: Partial<SidebarRow>[] = [sidebarRow(channelA), sidebarRow(channelB)], me: Record<string, unknown> = {}): Promise<ReturnType<typeof build>> {
+            const h = build();
+            h.bootstrap.value = { channels: rows, me };
+            const starting = h.shell.start();
+            await settle();
+            // the page reads the position the sidebar holds for the room
+            const readCursor = rows.find(row => row.channel_id === channelA)?.read_cursor ?? 10;
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), read_cursor: readCursor, unread_count: 10 - readCursor }));
+            await starting;
+            await settle();
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            h.shell.seen(10);
+            await settle();
+            return h;
+        }
+
+        function cover(h: ReturnType<typeof build>, isCovered: boolean): void {
+            (h.shell.state as unknown as { hiddenPanes: { conversation: boolean; thread: boolean } }).hiddenPanes = { conversation: isCovered, thread: false };
+        }
+
+        function arrives(h: ReturnType<typeof build>, message: Record<string, unknown>): void {
+            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({
+                event: "message.created",
+                payload: { channel_id: channelA, parent_id: null, shown_in_channel: false, person_alias_guid: ada, message_type: "text", created_at: "2026-12-07T10:00:00Z", ...message }
+            });
+        }
+
+        test("a line seen but not saved, the room covered, then an arrival with no signal: the row is unread", async () => {
+            const h = await seenUnsaved();
+            cover(h, true);
+            await settle();
+
+            arrives(h, { id: 11, body: "m11" });
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 11 }));
+        });
+
+        test("uncovered, the arrival is unread until seen, and the row stays plain on leaving before the save answers", async () => {
+            const h = await seenUnsaved();
+
+            arrives(h, { id: 11, body: "m11" });
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: true }));
+            expect(h.shell.appBadge()).toBe(0);
+
+            h.shell.seen(11);
+            await settle();
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false }));
+
+            void h.shell.selectChannel(channelB);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelB);
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false }));
+        });
+
+        test("the person's own message, a reply kept to its thread and a message from someone they blocked each leave the row read", async () => {
+            const h = await seenUnsaved(undefined, { blocked_aliases: [sam] });
+            cover(h, true);
+            await settle();
+
+            arrives(h, { id: 11, body: "mine", person_alias_guid: person });
+            arrives(h, { id: 12, body: "in the thread", parent_id: 10, shown_in_channel: false });
+            arrives(h, { id: 13, body: "hidden words", person_alias_guid: sam });
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false }));
+        });
+
+        test("an arrival at or below the read position, a replay or the signal's duplicate, bolds nothing", async () => {
+            const h = await seenUnsaved();
+            cover(h, true);
+            await settle();
+
+            arrives(h, { id: 9, body: "m9" });
+            arrives(h, { id: 10, body: "m10" });
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 10 }));
+        });
+
+        test("an arrival for a room the sidebar does not hold reads no sidebar", async () => {
+            const h = await seenUnsaved([sidebarRow(channelB)]);
+            const before = h.counts.bootstraps;
+
+            arrives(h, { id: 11, body: "m11" });
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before);
+            expect(h.shell.channels.rowOf(channelA)).toBeUndefined();
+        });
+
+        // The row's pointer moved past the save while it was out, so its answer keeps the arrival.
+        test("an arrival while a save is out keeps the row unread when the save answers short of it", async () => {
+            const h = await seenUnsaved([sidebarRow(channelA, { read_cursor: 9, is_unread: true }), sidebarRow(channelB)]);
+            const before = h.saves.length;
+            h.fireBlur();
+            await settle();
+            expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
+            cover(h, true);
+
+            arrives(h, { id: 11, body: "m11" });
+            await settle();
+            h.saves[before].answer.resolve(fakeResponse(200, { read_cursor: 10, last_message_id: 10 }));
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 10, last_message_id: 11, is_unread: true }));
+        });
+
+        // A conversation's preview is the platform's, in either order with the room's copy.
+        test.each([["the message first", true], ["the preview first", false]])("a conversation open and covered keeps the preview's fields and reads unread, %s", async (_order, isMessageFirst) => {
+            const h = await seenUnsaved([sidebarRow(channelA, { room_kind: "person" }), sidebarRow(channelB)]);
+            cover(h, true);
+            await settle();
+            const preview = {
+                channel_id: channelA, message_id: 11, preview: "hi there", sent_at: "2026-12-07T10:00:00Z", sender: { nick_name: "Ada", last_name: "Member" },
+                is_own: false, posted_by_rock: true, preview_line: "Ada: hi there", id: "5e0000e1-0000-4000-8000-000000000000"
+            };
+
+            if (isMessageFirst) {
+                arrives(h, { id: 11, body: "hi there" });
+                personal(h, "dm.preview", preview);
+            }
+            else {
+                personal(h, "dm.preview", preview);
+                arrives(h, { id: 11, body: "hi there" });
+            }
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({
+                is_unread: true, last_message_id: 11, last_message_preview: "hi there", preview_line: "Ada: hi there",
+                last_sender_nick_name: "Ada", last_message_is_own: false, last_message_posted_by_rock: true
+            }));
+        });
+    });
+
     test("a message seen while the open's catch-up is still out is saved on leaving", async () => {
         const h = build();
         const starting = h.shell.start();
@@ -2463,6 +2614,27 @@ describe("the tab's title", () => {
         panes.hiddenPanes = { conversation: false, thread: false };
         await settle();
         expect(h.shell.appBadge()).toBe(0);
+    });
+
+    // A conversation between people sends its preview, never the unread signal, so the title
+    // counts the open one by its row, as it counts every other.
+    test("a conversation left open counts a message that arrives while the page is hidden, and Rock's title comes back when it is seen", async () => {
+        const h = await startedWith([titleRow(channelA, "person")]);
+        await hide(h);
+
+        topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({
+            event: "message.created",
+            payload: { id: 11, channel_id: channelA, parent_id: null, shown_in_channel: false, person_alias_guid: "a0000001-0000-4000-8000-000000000000", message_type: "text", body: "hi", created_at: "2026-12-07T10:00:00Z" }
+        });
+        personal(h, "dm.preview", {
+            channel_id: channelA, message_id: 11, preview: "hi", sent_at: "2026-12-07T10:00:00Z", sender: { nick_name: "Ada", last_name: "Member" },
+            is_own: false, posted_by_rock: false, preview_line: "Ada: hi", id: "5e0000e2-0000-4000-8000-000000000000"
+        });
+        await settle();
+        expect(h.pageDocument.title).toBe("(1) Chat | Rock");
+
+        await show(h);
+        expect(h.pageDocument.title).toBe("Chat | Rock");
     });
 
     test("signing out gives Rock's title back", async () => {
