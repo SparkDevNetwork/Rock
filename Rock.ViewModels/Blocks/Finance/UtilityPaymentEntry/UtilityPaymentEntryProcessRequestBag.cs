@@ -172,5 +172,11 @@ namespace Rock.ViewModels.Blocks.Finance.UtilityPaymentEntry
         /// entered phone number.
         /// </summary>
         public bool IsBusinessContactSmsOptIn { get; set; }
+
+        /// <summary>
+        /// Gets or sets the single-use proof returned by the confirmation step, required when the
+        /// confirmation step and CAPTCHA are both on.
+        /// </summary>
+        public string ConfirmationToken { get; set; }
     }
 }
