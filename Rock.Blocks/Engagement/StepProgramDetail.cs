@@ -292,7 +292,7 @@ namespace Rock.Blocks.Engagement
             bag.ShowChart = ShowActivitySummary( entity );
             bag.Kpi = GetKpi( defaultDateRange, entity );
             bag.DefaultDateRange = GetSlidingDateRangeBag( defaultDateRange );
-            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.Id}/flow" );
+            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.IdKey}/flow" );
 
             var showActivitySummary = ShowActivitySummary( entity );
 

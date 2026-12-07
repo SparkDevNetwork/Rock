@@ -198,7 +198,7 @@ namespace RockWeb.Blocks.Steps
             InitializeChartScripts();
             InitializeChartFilter();
             InitializeSettingsNotification( upStepProgram );
-            hlStepFlow.NavigateUrl = ResolveUrl( string.Format( "~//steps/program/{0}/flow", _stepProgramId ) );
+            hlStepFlow.NavigateUrl = ResolveUrl( string.Format( "~//steps/program/{0}/flow", Rock.Utility.IdHasher.Instance.GetHash( _stepProgramId ) ) );
 
             var editAllowed = IsUserAuthorized( Authorization.EDIT );
             if ( !editAllowed && _program != null )

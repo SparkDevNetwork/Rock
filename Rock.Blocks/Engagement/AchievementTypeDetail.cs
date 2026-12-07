@@ -860,17 +860,16 @@ namespace Rock.Blocks.Engagement
                 return ActionNotFound();
             }
 
+            if ( !TryGetEntityForEditAction( idKey, out var checkedEntity, out var actionError ) )
+            {
+                return actionError;
+            }
+
             var achievementType = new AchievementType() { Id = 0, ComponentEntityTypeId = entityType.Id, Guid = Guid.Empty };
 
-            if ( !string.IsNullOrWhiteSpace( idKey ) )
+            if ( idKey.IsNotNullOrWhiteSpace() && checkedEntity.ComponentEntityTypeId == entityType.Id )
             {
-                var achievementTypeService = new AchievementTypeService( RockContext );
-                var existingEntity = achievementTypeService.Get( idKey, !PageCache.Layout.Site.DisablePredictableIds );
-
-                if ( existingEntity.ComponentEntityTypeId == entityType.Id )
-                {
-                    achievementType = existingEntity;
-                }
+                achievementType = checkedEntity;
             }
 
             achievementType.LoadAttributes();
@@ -1057,6 +1056,13 @@ namespace Rock.Blocks.Engagement
         [BlockAction]
         public BlockActionResult RefreshChart( string dateRange )
         {
+            var achievementType = GetAchievementTypeCache();
+
+            if ( achievementType == null || !achievementType.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "Not authorized to view this Achievement Type." );
+            }
+
             var query = GetChartQuery();
             var hasData = query?.Any() == true;
 
