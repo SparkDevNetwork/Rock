@@ -40,6 +40,12 @@ import { isEditableMessage, isSenderBlockable } from "../../../../../src/Communi
 import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 
 /**
+ * The session's files, as the shell provides them to every row: nothing copied or linked yet.
+ * Without them a row's files are drawn as they are outside the chat, as summaries.
+ */
+const noLinksYet = { localCopyOf: () => null, links: { subscribe: () => () => undefined, linkOf: () => null, isFresh: () => true, fresh: async () => null } };
+
+/**
  * A mount with the reader, the phone flag and the church in the session, as the shell provides
  * them: a spec names them with the rest of a mount's props, and they move into the session here.
  */
@@ -51,7 +57,7 @@ function inSession(options: { props?: Record<string, unknown>, global?: { provid
         me: { personAliasGuid: (personAliasGuid as string | undefined) ?? "", name: (personName as string | undefined) ?? "", photoUrl: (personPhotoUrl as string | null | undefined) ?? null },
         churchName: (organizationName as string | undefined) ?? ""
     });
-    return { ...options, props, global: { ...options.global, provide: { ...session, ...options.global?.provide } } } as never;
+    return { ...options, props, global: { ...options.global, provide: { [attachmentViewsKey as symbol]: noLinksYet, ...session, ...options.global?.provide } } } as never;
 }
 
 const me = "a0000001-0000-4000-8000-000000000000";
