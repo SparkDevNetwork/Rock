@@ -114,13 +114,6 @@ namespace Rock.Rest
                     return BadRequest( $"Related records in '{relatedPropertyName}' cannot be saved with this item. Save them separately." );
                 }
 
-                if ( !entity.IsValid )
-                {
-                    var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
-
-                    return BadRequest( errorMessage );
-                }
-
                 /*
                     11/16/2026 - MSE
 
@@ -150,6 +143,23 @@ namespace Rock.Rest
                 if ( CheckIsSystem( entity, out var isSystemResult ) )
                 {
                     return isSystemResult;
+                }
+
+                /*
+                    12/04/2026 - MSE
+
+                    Validation can read related records (such as the person, group and group type of
+                    a group member) and its messages can include their names. It runs only after the
+                    caller is authorized to edit the record, as in Update and Patch, so a caller who
+                    may not edit it cannot learn those names from a rejected create.
+
+                    Reason: Authorize before validating a new record.
+                */
+                if ( !entity.IsValid )
+                {
+                    var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
+
+                    return BadRequest( errorMessage );
                 }
 
                 using ( var rockContext = new RockContext() )
