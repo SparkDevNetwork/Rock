@@ -149,6 +149,7 @@ namespace Rock.Blocks.Group
             public const string GroupId = "GroupId";
             public const string GroupMemberId = "GroupMemberId";
             public const string LocationId = "LocationId";
+            public const string PersonId = "PersonId";
             public const string RegistrationId = "RegistrationId";
             public const string ScheduleId = "ScheduleId";
             public const string ReturnUrl = "returnUrl";
@@ -343,8 +344,9 @@ namespace Rock.Blocks.Group
 
         /// <summary>
         /// Applies default values to a new <see cref="GroupMember"/> from
-        /// the GroupId page parameter. Returns null when no valid group was
-        /// supplied, since a member cannot be added without one.
+        /// the GroupId page parameter, and the person from the PersonId page
+        /// parameter when a link names who is being added. Returns null when
+        /// no valid group was supplied, since a member cannot be added without one.
         /// </summary>
         /// <param name="entity">The new group member entity.</param>
         /// <returns>The defaulted entity, or null when the group is missing.</returns>
@@ -365,6 +367,19 @@ namespace Rock.Blocks.Group
             entity.GroupRoleId = GroupTypeCache.Get( group.GroupTypeId )?.DefaultGroupRoleId ?? 0;
             entity.GroupMemberStatus = GroupMemberStatus.Active;
             entity.DateTimeAdded = RockDateTime.Now;
+
+            // Only chooses the person; nothing is saved until the person editing saves, and a key
+            // that matches nobody leaves the picker empty as a plain add does.
+            var personKey = PageParameter( PageParameterKey.PersonId );
+            var person = personKey.IsNotNullOrWhiteSpace()
+                ? new PersonService( RockContext ).Get( personKey, !PageCache.Layout.Site.DisablePredictableIds )
+                : null;
+
+            if ( person != null )
+            {
+                entity.PersonId = person.Id;
+                entity.Person = person;
+            }
 
             return entity;
         }
