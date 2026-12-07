@@ -474,9 +474,11 @@ function hasBlocks(message: TimelineMessage): boolean {
 
 /**
  * Whether a message joins the group of the one before it: the same sender within five minutes.
- * Community also starts a group at a quote, so its reply line sits on a head row, and at a live
+ * Community also starts a group at a quote, so its reply line sits on a head row, and at any
  * message after a tombstone: a row there has no fill or ring of its own, so under the tombstone
- * it would read as that line's caption.
+ * it would read as that line's caption. Only the row before is asked whether it is a tombstone,
+ * never the row itself, so a message deleted or hidden live stays in its group: moving to another
+ * would draw its row again and lose the crossfade the change plays.
  */
 function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean {
     if (previous.sender !== entry.sender || entry.at.getTime() - previous.at.getTime() > groupWindowMs) {
@@ -487,7 +489,7 @@ function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean 
         return true;
     }
 
-    if (isTombstone(previous) && !isTombstone(entry)) {
+    if (isTombstone(previous)) {
         return false;
     }
 
