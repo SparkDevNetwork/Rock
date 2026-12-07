@@ -415,6 +415,36 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Ban from Chat opens Rock's new member screen for the Chat Ban List with the case's
+        /// person already chosen, so the moderator confirms the ban there with Save or leaves it
+        /// with Cancel, either way back on the case.
+        /// </summary>
+        [TestMethod]
+        public void BanFromChatOpensTheBanListsNewMemberWithTheCasesPersonChosen()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                Assert.IsNotNull( bag.BanListUrl );
+                var url = bag.BanListUrl;
+                var query = System.Web.HttpUtility.ParseQueryString( url.Contains( "?" ) ? url.Substring( url.IndexOf( '?' ) ) : string.Empty );
+                var banListKey = GroupCache.Get( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() ).IdKey;
+                var caseUrl = new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL, new Dictionary<string, string> { ["CaseId"] = "1" } ).BuildUrl();
+
+                StringAssert.StartsWith( url, new Rock.Web.PageReference( PageCache.Get( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER.AsGuid() ).Id ).BuildUrl() + "?", "Rock's new member screen" );
+                Assert.AreEqual( "0", query["GroupMemberId"], "a new member" );
+                StringAssert.Contains( url, banListKey, "of the Chat Ban List" );
+                Assert.AreEqual( Rock.Utility.IdHasher.Instance.GetHash( someone ), query["PersonId"], "with the case's person chosen" );
+                Assert.AreEqual( caseUrl, query["returnUrl"], "and Save or Cancel comes back to the case" );
+            }
+        }
+
         #endregion What the case page shows
 
         #region Support

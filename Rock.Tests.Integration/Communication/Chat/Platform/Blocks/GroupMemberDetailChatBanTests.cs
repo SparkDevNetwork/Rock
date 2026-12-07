@@ -89,6 +89,26 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// A new member opened with a person named starts with that person chosen, as Ban from
+        /// Chat opens the Chat Ban List's new member for a reported person; the member is not
+        /// saved until whoever opened it saves.
+        /// </summary>
+        [TestMethod]
+        public void ANewMemberOpenedWithAPersonNamedStartsWithThatPersonChosen()
+        {
+            using ( var scene = new BanScene( isPlatformConfigured: true, isPreviousProviderConfigured: false ) )
+            {
+                var personId = scene.AddPerson();
+
+                var box = scene.LoadNew( personId );
+
+                Assert.IsTrue( box.IsEditable );
+                Assert.AreEqual( scene.PrimaryAliasGuid( personId ).ToString(), box.Entity.Person?.Value, "the person named is chosen" );
+                Assert.IsFalse( scene.IsMember( personId ), "and nothing is saved by opening it" );
+            }
+        }
+
         #endregion Load
 
         #region Save
@@ -200,9 +220,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         /// <returns>The box the screen is given.</returns>
         internal static DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadThroughBlock( int memberId )
         {
+            return LoadThroughBlock( new Dictionary<string, string> { ["GroupMemberId"] = memberId.ToString() } );
+        }
+
+        /// <summary>
+        /// Loads the block with these page parameters, as opening the page with them does.
+        /// </summary>
+        /// <param name="pageParameters">The page's parameters.</param>
+        /// <returns>The box the screen is given.</returns>
+        private static DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadThroughBlock( Dictionary<string, string> pageParameters )
+        {
             using ( var rockContext = new RockContext() )
             {
-                var box = ( DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> ) CreateBlock( rockContext, memberId ).GetObsidianBlockInitialization();
+                var box = ( DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> ) CreateBlock( rockContext, pageParameters ).GetObsidianBlockInitialization();
                 Assert.IsNull( box.ErrorMessage, box.ErrorMessage );
 
                 return box;
@@ -237,7 +267,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             using ( var rockContext = new RockContext() )
             {
-                return CreateBlock( rockContext, memberId ).Save( box, false, true );
+                return CreateBlock( rockContext, new Dictionary<string, string> { ["GroupMemberId"] = memberId.ToString() } ).Save( box, false, true );
             }
         }
 
@@ -248,7 +278,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         /// The page and block instance only answer the block's own settings and the page's site,
         /// so any placed block will do; the Group Member Detail one is preferred when it exists.
         /// </remarks>
-        private static GroupMemberDetail CreateBlock( RockContext rockContext, int memberId )
+        private static GroupMemberDetail CreateBlock( RockContext rockContext, Dictionary<string, string> pageParameters )
         {
             var blockTypeGuid = typeof( GroupMemberDetail ).GetCustomAttribute<Rock.SystemGuid.BlockTypeGuidAttribute>().Guid;
 
@@ -272,7 +302,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             {
                 CurrentUser = new UserLogin { Person = administrator, PersonId = administrator.Id }
             };
-            requestContext.SetPageParameters( new Dictionary<string, string> { ["GroupMemberId"] = memberId.ToString() } );
+            requestContext.SetPageParameters( pageParameters );
 
             return new GroupMemberDetail
             {
@@ -342,6 +372,40 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
 
             public DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> Load( int memberId ) => LoadThroughBlock( memberId );
+
+            public int AddPerson() => _fixture.AddPerson( "MemberDetail" );
+
+            public Guid PrimaryAliasGuid( int personId ) => _fixture.PrimaryAliasGuid( personId );
+
+            /// <summary>
+            /// Opens a new member of the room with this person named, by their keys, as Ban from
+            /// Chat links to it.
+            /// </summary>
+            public DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadNew( int personId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var groupId = new GroupService( rockContext ).Get( _room ).Id;
+
+                    return LoadThroughBlock( new Dictionary<string, string>
+                    {
+                        ["GroupMemberId"] = "0",
+                        ["GroupId"] = Rock.Utility.IdHasher.Instance.GetHash( groupId ),
+                        ["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( personId )
+                    } );
+                }
+            }
+
+            /// <summary>
+            /// Whether the person is in the room, archived or not, past every cache.
+            /// </summary>
+            public bool IsMember( int personId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return new GroupMemberService( rockContext ).AsNoFilter().Any( m => m.Group.Guid == _room && m.PersonId == personId );
+                }
+            }
 
             public BlockActionResult Save( int memberId, Action<GroupMemberBag> change ) => SaveThroughBlock( memberId, change );
 
