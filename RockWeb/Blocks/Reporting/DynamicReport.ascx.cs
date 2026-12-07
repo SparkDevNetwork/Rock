@@ -383,7 +383,8 @@ namespace RockWeb.Blocks.Reporting
                         if ( !filterIsConfigurable )
                         {
                             // not configurable so just label it with the selection summary
-                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection );
+                            // (plain text that can include saved filter values and entity names, so encode it for the Label HTML).
+                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection ).EncodeHtml();
 
                             // configuration not visible, so set the selection to what it was in the dataview when it was saved, even if setSelection=False
                             filterControl.SetSelection( filter.Selection );
@@ -852,9 +853,9 @@ namespace RockWeb.Blocks.Reporting
                 }
 
                 lFilterDetails.Text = new DescriptionList()
-                    .Add( "Filter", filterInfo.TitlePath )
-                    .Add( "Summary", filterInfo.Summary )
-                    .Add( "Parent Data View", filterInfo.FromDataViewName )
+                    .Add( "Filter", filterInfo.TitlePath.EncodeHtml() )
+                    .Add( "Summary", filterInfo.Summary.EncodeHtml() )
+                    .Add( "Parent Data View", filterInfo.FromDataViewName.EncodeHtml() )
                     .Html;
             }
         }
