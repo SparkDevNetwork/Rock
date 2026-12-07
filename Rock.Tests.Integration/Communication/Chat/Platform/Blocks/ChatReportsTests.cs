@@ -125,7 +125,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var otherAlias = scene.Fixture.AddExtraAlias( moderator );
                 scene.Platform.Cases = new[] { Case( 1, otherAlias, scene.Channel ) };
 
-                foreach ( var action in new[] { "dismiss", "remove", "restore", "reopen" } )
+                foreach ( var action in new[] { "dismiss", "remove", "restore" } )
                 {
                     var result = scene.CreateDetail( moderator ).Act( 1, action );
                     Assert.AreEqual( HttpStatusCode.NotFound, result.StatusCode, action + " was not refused" );
@@ -245,6 +245,98 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
         #endregion The alert
 
+        #region What the case page shows
+
+        /// <summary>
+        /// A case keeps one conversation, the first report's snapshot, so moderators judge the
+        /// message as the first person to report it saw it; the reports carry none of their own.
+        /// </summary>
+        [TestMethod]
+        public void TheCasePageShowsTheFirstReportsConversation()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                var theCase = Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel );
+                theCase["reports"] = new JArray
+                {
+                    Report( scene.Fixture.PrimaryAliasGuid( moderator ), "2026-12-04T15:00:00+00:00", "first sight" ),
+                    Report( scene.Fixture.PrimaryAliasGuid( moderator ), "2026-12-04T15:10:00+00:00", "second sight" )
+                };
+                scene.Platform.Cases = new[] { theCase };
+
+                var result = scene.CreateDetail( moderator ).GetCase( 1 );
+
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+                var bag = ( ChatReportCaseBag ) result.Content;
+                CollectionAssert.AreEqual( new[] { "first sight" }, bag.Snapshot.Select( m => m.Text ).ToArray() );
+            }
+        }
+
+        /// <summary>
+        /// The case page's times are the organization's, as the Chat Reports list shows them, never
+        /// the platform's UTC.
+        /// </summary>
+        [TestMethod]
+        public void TheCasePagesTimesAreTheOrganizations()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                object opened = bag.OpenedAt;
+                Assert.IsInstanceOfType( opened, typeof( DateTime ), "the page was sent the platform's time with its offset" );
+                Assert.AreEqual( DateTimeOffset.Parse( "2026-12-04T15:00:00+00:00" ).ToOrganizationDateTime(), opened );
+            }
+        }
+
+        /// <summary>
+        /// A case once dismissed stays dismissed: reopening is not something the page offers or
+        /// does, and the platform is never asked.
+        /// </summary>
+        [TestMethod]
+        public void ACaseIsNeverReopened()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                var result = scene.CreateDetail( moderator ).Act( 1, "reopen" );
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                Assert.AreEqual( 0, scene.Platform.Acts.Count, "the platform was asked to reopen a case" );
+            }
+        }
+
+        /// <summary>
+        /// A ban from chat since the case opened is a moderator's act on it, so the case's history
+        /// lists it, with who banned and when.
+        /// </summary>
+        [TestMethod]
+        public void ABanSinceTheCaseOpenedIsInItsHistory()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), someone );
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                CollectionAssert.AreEqual( new[] { "Banned" }, bag.Events.Select( e => e.Action ).ToArray() );
+            }
+        }
+
+        #endregion What the case page shows
+
         #region Support
 
         private static JObject Case( long id, Guid subjectAlias, Guid channel )
@@ -263,6 +355,30 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 ["source"] = "report",
                 ["snapshot"] = null,
                 ["reports"] = new JArray()
+            };
+        }
+
+        /// <summary>
+        /// One report on case 1's message, its snapshot that one message saying what it says.
+        /// </summary>
+        private static JObject Report( Guid reporter, string createdAt, string says )
+        {
+            return new JObject
+            {
+                ["reporter"] = reporter.ToString(),
+                ["reason"] = "spam",
+                ["note"] = null,
+                ["created_at"] = createdAt,
+                ["snapshot"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["id"] = 101,
+                        ["body"] = says,
+                        ["visibility"] = "visible",
+                        ["created_at"] = "2026-12-04T14:59:00+00:00"
+                    }
+                }
             };
         }
 

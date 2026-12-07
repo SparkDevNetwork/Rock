@@ -14,12 +14,15 @@
 // limitations under the License.
 // </copyright>
 //
-// A report's case page draws what members wrote: a reporter's note and the messages a snapshot
-// keeps. Both are anyone's input, so they are shown as text, exactly as written: markup is never
-// drawn and a Lava tag is never run.
+// A report's case page is a Rock detail block: its title names the person, its labels say what
+// the case is about and where it stands, the facts sit on the left and the one conversation the
+// case keeps on the right, the moderator's actions sit in the footer, and the reports and what
+// moderators did follow as grids. What members wrote is anyone's input, so it is shown as text,
+// exactly as written: markup is never drawn and a Lava tag is never run.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, PropType } from "vue";
+import { PanelAction } from "@Obsidian/Types/Controls/panelAction";
 
 const mockConfig: Record<string, unknown> = { caseId: 123, canAct: true, listUrl: null, errorMessage: null };
 const mockInvoke = jest.fn();
@@ -28,6 +31,30 @@ jest.mock("@Obsidian/Utility/block", () => ({
     useConfigurationValues: () => mockConfig,
     useInvokeBlockAction: () => mockInvoke
 }));
+
+// Rock's grid reads its page's block and preferences, which a test has none of; the stand-in
+// below draws what the page hands it.
+jest.mock("@Obsidian/Controls/grid", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { defineComponent: define, h: draw } = require("vue");
+    const column = define({ render: () => null });
+    const grid = define({
+        props: {
+            title: { type: String, default: "" },
+            data: { type: Object, default: () => ({ rows: [] }) }
+        },
+        setup(props: { title: string, data: { rows: Record<string, unknown>[] } }) {
+            return () => draw("div", { class: "grid-stub", "data-title": props.title },
+                props.data.rows.map(row => draw("div", { class: "grid-row" }, Object.keys(row)
+                    .filter(k => k !== "key")
+                    .map(k => draw("span", { class: `grid-cell-${k}` }, typeof row[k] === "object" && row[k] !== null
+                        ? `${(row[k] as Record<string, string>).nickName} ${(row[k] as Record<string, string>).lastName}`
+                        : String(row[k] ?? ""))))));
+        }
+    });
+
+    return { __esModule: true, default: grid, Column: column, DateTimeColumn: column, PersonColumn: column, TextColumn: column };
+});
 
 import ChatReportDetail from "../../../src/Communication/Chat/chatReportDetail.obs";
 
@@ -38,29 +65,96 @@ const slotOnly = defineComponent({
     }
 });
 
+/**
+ * Rock's detail block as far as this page uses it: the title, the labels in the header, the
+ * view, the footer's actions as buttons and its secondary zone.
+ */
+const detailBlock = defineComponent({
+    props: {
+        title: { type: String, default: "" },
+        labels: { type: Array as PropType<PanelAction[]>, default: () => [] },
+        footerActions: { type: Array as PropType<PanelAction[]>, default: () => [] }
+    },
+    setup(props, { slots }) {
+        return () => h("div", { class: "detail-block" }, [
+            h("h1", { class: "panel-title" }, props.title),
+            h("div", { class: "panel-labels" }, props.labels.map(l => h("span", { class: `label label-${l.type}` }, l.title))),
+            h("div", { class: "panel-body" }, slots.view?.()),
+            h("div", { class: "footer-actions" }, props.footerActions.map(a => h("button", {
+                class: `btn btn-${a.type}`,
+                onClick: (e: Event) => a.handler?.(e)
+            }, a.title))),
+            h("div", { class: "footer-secondary-actions" }, slots.footerSecondaryActions?.())
+        ]);
+    }
+});
+
 const untrusted = "<img src=x onerror=\"alert(1)\"><b>bold</b> {{ 'Lava' | Upcase }} {% execute %}x{% endexecute %}";
 
-function caseBag(): Record<string, unknown> {
+const cindy = { idKey: "c1", nickName: "Cindy", lastName: "Decker", photoUrl: "/c.png" };
+const ted = { idKey: "t1", nickName: "Ted", lastName: "Decker", photoUrl: "/t.png" };
+const elena = { idKey: "e1", nickName: "Elena", lastName: "Alvarez", photoUrl: "/e.png" };
+const monica = { idKey: "m1", nickName: "Monica", lastName: "Flores", photoUrl: "/m.png" };
+const jim = { idKey: "j1", nickName: "Jim", lastName: "Simmons", photoUrl: "/j.png" };
+const alisha = { idKey: "a1", nickName: "Alisha", lastName: "Marble", photoUrl: "/a.png" };
+
+function message(id: number, senderName: string, minute: string, text: string, isSubject = false): Record<string, unknown> {
+    return { id, senderName, senderPhotoUrl: "/p.png", createdAt: `2026-12-04T13:${minute}:00`, text, isSubject, piecesJson: null, blocksJson: null, attachmentsJson: null };
+}
+
+/** An open message case with one report, its times in the organization's zone as Rock sends them. */
+function openCase(): Record<string, unknown> {
     return {
         id: 123,
-        subject: { nickName: "Ted", lastName: "Decker" },
-        room: "Small Group Leaders",
-        status: "Open",
-        source: "Report",
-        openedAt: "2026-12-04T15:00:00Z",
         isMessage: true,
+        subject: cindy,
+        subjectUrl: "/Person/42",
+        room: "Decker Group",
         isChannel: true,
+        status: "Open",
         isOpen: true,
         isRemoved: false,
-        snapshot: [],
+        isFromModerator: false,
+        openedAt: "2026-12-04T14:07:00",
+        snapshot: [
+            message(1, "Marco Alvarez", "52", "Thanks everyone for the meals this week."),
+            message(2, "Ted Decker", "58", "Can we keep this thread to the meal schedule?"),
+            message(3, "Cindy Decker", "59", "Nobody asked you, Ted.", true)
+        ],
+        reports: [{ reporter: ted, reason: "Harassment or Bullying", note: "She keeps bringing this up.", createdAt: "2026-12-04T14:07:00" }],
         events: [],
-        reports: [{
-            reporter: { nickName: "Cindy", lastName: "Decker" },
-            reason: "Spam",
-            note: untrusted,
-            createdAt: "2026-12-04T15:00:00Z",
-            snapshot: [{ id: 9, senderName: "Ted Decker", createdAt: "2026-12-04T14:59:00Z", text: untrusted, isSubject: true, piecesJson: null, blocksJson: null, attachmentsJson: null }]
-        }]
+        banListUrl: "/page/113?GroupId=9"
+    };
+}
+
+function removedCase(): Record<string, unknown> {
+    return {
+        ...openCase(),
+        status: "Removed",
+        isOpen: false,
+        isRemoved: true,
+        events: [{ action: "Removed", by: alisha, at: "2026-12-04T14:12:00" }]
+    };
+}
+
+function personCase(): Record<string, unknown> {
+    return {
+        ...openCase(),
+        isMessage: false,
+        subject: jim,
+        snapshot: [],
+        reports: [{ reporter: ted, reason: "Spam", note: "He sends me the same link.", createdAt: "2026-12-04T13:16:00" }]
+    };
+}
+
+function threeReporters(): Record<string, unknown> {
+    return {
+        ...openCase(),
+        reports: [
+            { reporter: ted, reason: "Harassment or Bullying", note: "She keeps bringing this up.", createdAt: "2026-12-04T14:07:00" },
+            { reporter: elena, reason: "Harassment or Bullying", note: null, createdAt: "2026-12-04T14:20:00" },
+            { reporter: monica, reason: "Inappropriate", note: "Not the place for it.", createdAt: "2026-12-04T15:02:00" }
+        ]
     };
 }
 
@@ -70,33 +164,188 @@ afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
     mockInvoke.mockReset();
+    mockConfig.canAct = true;
 });
 
-async function draw(): Promise<VueWrapper> {
-    mockInvoke.mockResolvedValue({ isSuccess: true, data: caseBag() });
+async function draw(bag: Record<string, unknown>): Promise<VueWrapper> {
+    mockInvoke.mockResolvedValue({ isSuccess: true, data: bag });
     wrapper = mount(ChatReportDetail, {
-        global: { stubs: { Panel: slotOnly, NotificationBox: slotOnly, LoadingIndicator: slotOnly, RockButton: slotOnly } }
+        global: {
+            stubs: {
+                DetailBlock: detailBlock,
+                NotificationBox: slotOnly,
+                LoadingIndicator: slotOnly
+            }
+        }
     });
     await flushPromises();
     return wrapper;
 }
 
-describe("what members wrote, on the case page", () => {
-    test("a note with markup and Lava tags shows exactly as written", async () => {
-        const w = await draw();
+/** The value list's facts, title to text. */
+function facts(w: VueWrapper): Record<string, string> {
+    const titles = w.findAll("dt").map(d => d.text());
+    const values = w.findAll("dd").map(d => d.text());
+    return Object.fromEntries(titles.map((t, i) => [t, values[i]]));
+}
 
-        const note = w.get(".chat-report-note");
-        expect(note.text()).toBe(untrusted);
-        expect(note.find("img").exists()).toBe(false);
-        expect(note.find("b").exists()).toBe(false);
+function footer(w: VueWrapper): string[] {
+    return w.findAll(".footer-actions button").map(b => `${b.text()} (${b.classes().find(c => c.startsWith("btn-"))})`);
+}
+
+describe("an open message case", () => {
+    test("is titled for the person and labelled Message and Open", async () => {
+        const w = await draw(openCase());
+
+        expect(w.get(".panel-title").text()).toBe("Cindy Decker Chat Report");
+        expect(w.findAll(".panel-labels .label").map(l => `${l.text()} ${l.classes().join(" ")}`))
+            .toEqual(["Message label label-type", "Open label label-info"]);
     });
 
-    test("a snapshot's message with markup and Lava tags shows exactly as written", async () => {
-        const w = await draw();
+    test("lists its facts, the author linked to their profile and times in the organization's zone", async () => {
+        const w = await draw(openCase());
 
-        const message = w.get(".chat-report-message.is-subject");
-        expect(message.text()).toContain(untrusted);
-        expect(message.find("img").exists()).toBe(false);
-        expect(message.find(".chat-report-message b").exists()).toBe(false);
+        expect(facts(w)).toEqual({
+            "Message By": "Cindy Decker",
+            "Room": "Decker Group",
+            "Reason": "Harassment or Bullying",
+            "Reported": "12/4/2026 2:07 PM",
+            "Reports": "1",
+            "Handled By": "Not handled yet"
+        });
+        expect(w.get("dd a").attributes("href")).toBe("/Person/42");
+    });
+
+    test("draws the case's one conversation, the reported message marked", async () => {
+        const w = await draw(openCase());
+
+        const rows = w.findAll(".chat-report-message");
+        expect(rows.map(r => r.get(".chat-report-message-name").text())).toEqual(["Marco Alvarez", "Ted Decker", "Cindy Decker"]);
+        expect(rows[2].classes()).toContain("is-subject");
+        expect(rows[2].get(".label").text()).toBe("Reported");
+        expect(rows[0].get(".chat-report-message-time").text()).toBe("12/4/2026 1:52 PM");
+        expect(w.text()).toContain("The reported message and the 2 before it, as members saw them when it was reported.");
+    });
+
+    test("offers Remove Message first, then Dismiss, and Ban from Chat on the right, never Reopen", async () => {
+        const w = await draw(openCase());
+
+        expect(footer(w)).toEqual(["Remove Message (btn-primary)", "Dismiss (btn-default)"]);
+        const ban = w.get(".footer-secondary-actions a");
+        expect(ban.text()).toBe("Ban from Chat");
+        expect(ban.attributes("href")).toBe("/page/113?GroupId=9");
+        expect(w.text()).not.toContain("Reopen");
+        expect(w.text()).not.toContain("Ban in this room");
+    });
+
+    test("lists its reports in a grid and draws no History while no moderator has acted", async () => {
+        const w = await draw(openCase());
+
+        const reports = w.get(".grid-stub[data-title='Reports']");
+        expect(reports.findAll(".grid-row")).toHaveLength(1);
+        expect(reports.get(".grid-cell-reporter").text()).toBe("Ted Decker");
+        expect(w.find(".grid-stub[data-title='History']").exists()).toBe(false);
+    });
+
+    test("shows nothing to act with to someone who may only read", async () => {
+        mockConfig.canAct = false;
+        const w = await draw(openCase());
+
+        expect(footer(w)).toEqual([]);
+        expect(w.find(".footer-secondary-actions a").exists()).toBe(false);
+    });
+});
+
+describe("after Remove Message", () => {
+    test("Restore Message replaces Remove and Dismiss, and the case reads Removed", async () => {
+        const w = await draw(openCase());
+        mockInvoke.mockResolvedValue({ isSuccess: true, data: removedCase() });
+
+        await w.get(".footer-actions button.btn-primary").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenLastCalledWith("Act", { caseId: 123, action: "remove" });
+        expect(footer(w)).toEqual(["Restore Message (btn-default)"]);
+        expect(w.findAll(".panel-labels .label").map(l => l.text())).toEqual(["Message", "Removed"]);
+        expect(w.get(".panel-labels .label-danger").text()).toBe("Removed");
+    });
+
+    test("marks the message removed and says what members see in its place", async () => {
+        const w = await draw(removedCase());
+
+        const subject = w.get(".chat-report-message.is-subject");
+        expect(subject.get(".label").text()).toBe("Removed");
+        expect(subject.text()).toContain("Members see \"Removed by a moderator.\" in its place.");
+    });
+
+    test("names who handled it and when, and lists the act in History", async () => {
+        const w = await draw(removedCase());
+
+        expect(facts(w)["Handled By"]).toBe("Alisha Marble, 12/4/2026 2:12 PM");
+        const history = w.get(".grid-stub[data-title='History']");
+        expect(history.findAll(".grid-row")).toHaveLength(1);
+        expect(history.get(".grid-cell-action").text()).toBe("Removed");
+        expect(history.get(".grid-cell-by").text()).toBe("Alisha Marble");
+    });
+});
+
+describe("a person case", () => {
+    test("is labelled Person, names the reported person and explains why there are no messages", async () => {
+        const w = await draw(personCase());
+
+        expect(w.get(".panel-title").text()).toBe("Jim Simmons Chat Report");
+        expect(w.findAll(".panel-labels .label").map(l => l.text())).toEqual(["Person", "Open"]);
+        expect(Object.keys(facts(w))[0]).toBe("Reported Person");
+        expect(w.text()).toContain("Reports about a person carry no messages. Ted Decker reported Jim Simmons from Jim's person card in Decker Group.");
+        expect(w.findAll(".chat-report-message")).toHaveLength(0);
+    });
+
+    test("offers Ban from Chat first, then Dismiss", async () => {
+        const w = await draw(personCase());
+
+        expect(footer(w)).toEqual(["Ban from Chat (btn-primary)", "Dismiss (btn-default)"]);
+        expect(w.find(".footer-secondary-actions a").exists()).toBe(false);
+    });
+});
+
+describe("a case three people reported", () => {
+    test("sums the reasons, spans the times and counts the people", async () => {
+        const w = await draw(threeReporters());
+
+        const f = facts(w);
+        expect(f.Reason).toBe("Harassment or Bullying (2), Inappropriate (1)");
+        expect(f.Reported).toBe("12/4/2026 2:07 PM to 3:02 PM");
+        expect(f.Reports).toBe("3 people");
+    });
+
+    test("lists every report, a missing note as No note", async () => {
+        const w = await draw(threeReporters());
+
+        const rows = w.get(".grid-stub[data-title='Reports']").findAll(".grid-row");
+        expect(rows.map(r => r.get(".grid-cell-reporter").text())).toEqual(["Ted Decker", "Elena Alvarez", "Monica Flores"]);
+        expect(rows[1].get(".grid-cell-note").text()).toBe("No note");
+    });
+});
+
+describe("what members wrote, on the case page", () => {
+    test("a snapshot's message with markup and Lava tags shows exactly as written", async () => {
+        const bag = openCase();
+        bag.snapshot = [message(9, "Ted Decker", "59", untrusted, true)];
+        const w = await draw(bag);
+
+        const subject = w.get(".chat-report-message.is-subject");
+        expect(subject.text()).toContain(untrusted);
+        expect(subject.find("img").exists()).toBe(false);
+        expect(subject.find(".chat-report-message b").exists()).toBe(false);
+    });
+
+    test("a name with markup in the facts shows exactly as written", async () => {
+        const bag = openCase();
+        bag.subject = { ...cindy, nickName: "<b>Cindy</b>" };
+        const w = await draw(bag);
+
+        const author = w.get("dd a");
+        expect(author.text()).toBe("<b>Cindy</b> Decker");
+        expect(author.find("b").exists()).toBe(false);
     });
 });
