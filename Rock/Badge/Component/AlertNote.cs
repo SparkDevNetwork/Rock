@@ -64,13 +64,17 @@ namespace Rock.Badge.Component
             int? currentPersonId = currentUser != null ? currentUser.PersonId : null;
 
             // check for alert note
-            var alertNotesExist = new NoteService( new RockContext() ).Queryable().AsNoTracking()
+            var alertNotes = new NoteService( new RockContext() ).Queryable().AsNoTracking()
+                                .Include( n => n.CreatedByPersonAlias )
                                 .Where( n => noteTypes.Contains( n.NoteType.Guid )
                                         && n.EntityId.Value == entity.Id
                                         && n.IsAlert == true
                                         && ( !n.IsPrivateNote || n.CreatedByPersonAlias.PersonId == currentPersonId )
                                         )
-                                .Any();
+                                .ToList();
+
+            var currentPerson = currentUser?.Person;
+            var alertNotesExist = alertNotes.Any( n => n.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) );
 
             if ( alertNotesExist )
             {

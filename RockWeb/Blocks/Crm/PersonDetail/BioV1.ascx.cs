@@ -424,7 +424,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 var socialCategoryGuid = GetAttributeValue( AttributeKey.SocialMediaCategory ).AsGuidOrNull();
                 if ( socialCategoryGuid.HasValue )
                 {
-                    var attributes = Person.Attributes.Where( p => p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
+                    var attributes = Person.Attributes.Where( p => p.Value.IsAuthorized( Authorization.VIEW, CurrentPerson ) && p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
                     var result = attributes.Join( Person.AttributeValues, a => a.Key, v => v.Key, ( a, v ) => new { Attribute = a.Value, Value = v.Value, QualifierValues = a.Value.QualifierValues } );
 
                     /*
