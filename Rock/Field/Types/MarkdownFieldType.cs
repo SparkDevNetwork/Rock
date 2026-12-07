@@ -274,6 +274,13 @@ namespace Rock.Field.Types
             return result;
         }
 
+        /// <inheritdoc/>
+        public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
+        {
+            // Filter descriptions are plain text, so use the text value instead of the HTML from FormatValue.
+            return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
+        }
+
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>

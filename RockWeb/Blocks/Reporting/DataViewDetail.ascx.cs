@@ -980,7 +980,8 @@ $(document).ready(function() {
                     var entityTypeType = entityTypeCache.GetEntityType();
                     if ( entityTypeType != null )
                     {
-                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ) );
+                        // The filter description is plain text that can include saved filter values and entity names.
+                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ).EncodeHtml() );
                     }
                 }
             }
