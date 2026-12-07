@@ -5907,7 +5907,7 @@ describe("message search", () => {
         const panel = w.get("[data-testid='frame-panel']");
         expect(panel.find("[data-testid='activity-tab']").exists()).toBe(false);
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
-        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(panel.find("[data-testid='search-from']").exists()).toBe(true);
         expect(panel.get("[data-testid='search-row-room']").text()).toBe("Hikers");
         expect(panel.findAll("[data-testid='activity-search-field'] input")).toHaveLength(1);
@@ -5961,7 +5961,7 @@ describe("message search", () => {
 
         expect(searchOf().begin).toHaveBeenLastCalledWith({ scope: "all", channelId: null, query: "hike" });
         const panel = w.get("[data-testid='frame-panel']");
-        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
         expect(w.get("[data-testid='header-search']").attributes("aria-expanded")).toBe("false");
     });
@@ -6027,7 +6027,7 @@ describe("message search", () => {
         expect(searchOf().close).not.toHaveBeenCalled();
     });
 
-    test("a reply found by Activity's search opens in its thread with a way back to Activity, on its results", async () => {
+    test("a reply found by Activity's search opens in its thread with a way back to its results, titled Search", async () => {
         const w = await mountBlock(1200);
         await searchFromActivity(w, "hike");
         Object.assign(searchOf().state, { rows: [found(team.channel_id, 41, 40)] });
@@ -6037,12 +6037,12 @@ describe("message search", () => {
         await settle();
 
         const back = w.get("[data-testid='frame-panel'] [data-testid='panel-back']");
-        expect(back.attributes("aria-label")).toBe("Back to Activity");
+        expect(back.attributes("aria-label")).toBe("Back to Search");
 
         await back.trigger("click");
         await settle();
         const panel = w.get("[data-testid='frame-panel']");
-        expect(panel.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
     });
 });
