@@ -90,14 +90,14 @@ const lastYear = new Date(today.getFullYear() - 1, 9, 3, 9, 41);
 // #endregion Fixtures
 
 describe("the panel's frame", () => {
-    test("is titled Search under the conversation's name, and in Activity is Activity's with no line under it", () => {
+    test("is titled Search under the conversation's name, and in Activity titled Search too, for what it is, with no line under it", () => {
         const w = draw(state());
         expect(w.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(w.text()).toContain("young-adults");
         wrapper?.unmount();
 
         const all = draw(state({ scope: "all" }));
-        expect(all.get("[data-testid='panel-title']").text()).toBe("Activity");
+        expect(all.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(all.text()).not.toContain("All conversations");
         expect(all.text()).not.toContain("young-adults");
     });
