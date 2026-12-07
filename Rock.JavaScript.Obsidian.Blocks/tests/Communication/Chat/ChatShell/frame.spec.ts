@@ -4638,6 +4638,37 @@ describe("the toasts", () => {
         expect(matched()).toHaveLength(1);
         expect(Number(/translateY\(-(\d+)px\)/.exec(matched()[0].body)?.[1])).toBe(pillHeight + noticeGap);
     });
+
+    // A window far back pages newer messages from a row standing over the pill's room at the feed's
+    // foot, its button saying Try again when a page fails, which is when a failure's notice shows. So
+    // while that row shows, the notices stand above its button, never over the press they ask for.
+    test("stand above the button that pages newer messages while the feed shows it, never over it", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+        const rules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
+        const read = (path: string): string => readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell", path), "utf8");
+        const footRoom = Number(/\.chat-feed-frame\.has-jump \{[^}]*?--chat-feed-bottom-mask: (\d+)px;/.exec(read("components/messageFeed.partial.obs"))?.[1]);
+        const rowFoot = Number(/\.chat-more \{[^}]*?\bpadding: \d+px \d+px (\d+)px;/.exec(read("ui/loadMoreRow.partial.obs"))?.[1]);
+        const buttonHeight = Number(/\.chat-btn\.is-sm \{[^}]*?\bheight: (\d+)px;/.exec(read("ui/button.partial.obs"))?.[1]);
+        const noticeSource = read("ui/notice.partial.obs");
+        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
+        const noticeFoot = Number(/\.chat-notices \{[^}]*?\bbottom: calc\((\d+)px/.exec(noticeSource)?.[1]);
+        const feed = w.get(".chat-feed-frame").element;
+        const place = w.get(".chat-notice-place").element;
+
+        // the button's top over the composer's edge: the feed's foot room, the row's own foot, the button
+        const buttonTop = footRoom + rowFoot + buttonHeight;
+        expect(Number.isNaN(buttonTop + noticeGap + noticeFoot)).toBe(false);
+
+        // a window shows the pill and the row together; of the lifts matched, the last one written wins
+        const lifts = rules.filter(r => /translateY\(-\d+px\)/.test(r.body));
+        feed.classList.add("has-jump", "has-newer");
+        const matched = lifts.filter(r => r.selector.split(",").some(part => place.matches(part.trim())));
+        expect(matched.length).toBeGreaterThan(0);
+        expect(Number(/translateY\(-(\d+)px\)/.exec(matched[matched.length - 1].body)?.[1])).toBe(buttonTop + noticeGap - noticeFoot);
+    });
 });
 
 // An editor closed, saved or cancelled, gives focus back to the composer of the place it was
