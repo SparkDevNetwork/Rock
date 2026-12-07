@@ -1488,9 +1488,24 @@ namespace RockWeb.Blocks.Communication
                 details = "<div class='alert alert-warning'>No message details are available for this communication</div>";
             }
 
-            if ( communication.UrlReferrer.IsNotNullOrWhiteSpace() )
+            /*
+                12/04/2026 - MSE
+
+                The source page URL is saved from what a browser or a REST client sent, so it
+                can hold any text. It is written into an href, so it is limited to web or root
+                relative URLs (which blocks javascript: and protocol relative links) and HTML
+                encoded so it cannot break out of the attribute. Browsers remove tab, CR and LF
+                anywhere in a URL, so URLs containing them are rejected.
+
+                Reason: Prevent stored XSS through a communication's source page URL.
+            */
+            var urlReferrer = communication.UrlReferrer?.Trim();
+
+            if ( urlReferrer.IsNotNullOrWhiteSpace()
+                && urlReferrer.IndexOfAny( new[] { '\t', '\r', '\n' } ) < 0
+                && ( urlReferrer.IsValidUrl() || ( urlReferrer.StartsWith( "/" ) && !urlReferrer.StartsWith( "//" ) && !urlReferrer.StartsWith( "/\\" ) ) ) )
             {
-                details += string.Format( "<small>Originated from <a href='{0}'>this page</a></small>", communication.UrlReferrer );
+                details += string.Format( "<small>Originated from <a href='{0}'>this page</a></small>", urlReferrer.EncodeHtml() );
             }
 
             lDetails.Text = details;
