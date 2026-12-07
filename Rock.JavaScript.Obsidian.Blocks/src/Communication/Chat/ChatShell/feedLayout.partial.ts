@@ -20,7 +20,7 @@
 // reads them without mounting anything. The clock and the locale are arguments for the same
 // reason; the feed passes the browser's own, and lays out again when a moment the layout names passes.
 import { onScopeDispose, Ref, ref, watchPostEffect } from "vue";
-import { blockedSentence, rowKey, sendKey } from "./heldMessage.partial";
+import { blockedSentence, messageDisplay, rowKey, sendKey } from "./heldMessage.partial";
 import { PendingMessage, TimelineMessage } from "./types.partial";
 
 /** Messages from one sender this close together share a group. */
@@ -474,7 +474,9 @@ function hasBlocks(message: TimelineMessage): boolean {
 
 /**
  * Whether a message joins the group of the one before it: the same sender within five minutes.
- * Community also starts a group at a quote, so its reply line sits on a head row.
+ * Community also starts a group at a quote, so its reply line sits on a head row, and at a live
+ * message after a tombstone: a row there has no fill or ring of its own, so under the tombstone
+ * it would read as that line's caption.
  */
 function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean {
     if (previous.sender !== entry.sender || entry.at.getTime() - previous.at.getTime() > groupWindowMs) {
@@ -485,9 +487,19 @@ function joinsGroup(previous: Entry, entry: Entry, layout: FeedLayout): boolean 
         return true;
     }
 
+    if (isTombstone(previous) && !isTombstone(entry)) {
+        return false;
+    }
+
     // a send not stored yet starts its group as its stored copy will, so the answer moves no head
     const isQuote = typeof (entry.message?.quoted_message_id ?? entry.pending?.quotedMessageId) === "number";
     return !isQuote;
+}
+
+/** Whether a row is drawn as a tombstone: deleted, or hidden or removed by a moderator. */
+function isTombstone(entry: Entry): boolean {
+    const kind = entry.message ? messageDisplay(entry.message).kind : "message";
+    return kind === "deleted" || kind === "notice";
 }
 
 /** Marks each row with its place in the group, counting a typing row after the last as one more. */
