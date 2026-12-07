@@ -32,24 +32,35 @@ jest.mock("@Obsidian/Utility/block", () => ({
     useInvokeBlockAction: () => mockInvoke
 }));
 
-// Rock's grid reads its page's block and preferences, which a test has none of; the stand-in
-// below draws what the page hands it.
+// Rock's grid reads its page's block and preferences, which a test has none of. The stand-in
+// below reads its columns as Rock's does: a column's #format slot, taken from the column node's
+// children, draws each of its cells, so what the page puts in that slot is what a test sees;
+// any other column draws its field as text, as Rock's text and person cells do.
 jest.mock("@Obsidian/Controls/grid", () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { defineComponent: define, h: draw } = require("vue");
+    type ColumnNode = { props?: Record<string, string> | null, children?: Record<string, unknown> | null };
     const column = define({ render: () => null });
+    const asText = (value: unknown): string => typeof value === "object" && value !== null
+        ? `${(value as Record<string, string>).nickName} ${(value as Record<string, string>).lastName}`
+        : String(value ?? "");
     const grid = define({
         props: {
             title: { type: String, default: "" },
             data: { type: Object, default: () => ({ rows: [] }) }
         },
-        setup(props: { title: string, data: { rows: Record<string, unknown>[] } }) {
-            return () => draw("div", { class: "grid-stub", "data-title": props.title },
-                props.data.rows.map(row => draw("div", { class: "grid-row" }, Object.keys(row)
-                    .filter(k => k !== "key")
-                    .map(k => draw("span", { class: `grid-cell-${k}` }, typeof row[k] === "object" && row[k] !== null
-                        ? `${(row[k] as Record<string, string>).nickName} ${(row[k] as Record<string, string>).lastName}`
-                        : String(row[k] ?? ""))))));
+        setup(props: { title: string, data: { rows: Record<string, unknown>[] } }, { slots }: { slots: Record<string, () => ColumnNode[]> }) {
+            return () => {
+                const columns = (slots.default?.() ?? []).filter(node => node.props?.name);
+                return draw("div", { class: "grid-stub", "data-title": props.title },
+                    props.data.rows.map(row => draw("div", { class: "grid-row" }, columns.map(node => {
+                        const name = node.props?.name ?? "";
+                        const format = node.children?.["format"] as ((p: Record<string, unknown>) => unknown) | undefined;
+                        return draw("span", { class: `grid-cell-${name}` }, format
+                            ? [draw(format, { row, column: { name, field: node.props?.field } })]
+                            : asText(row[node.props?.field ?? name]));
+                    }))));
+            };
         }
     });
 
@@ -347,5 +358,16 @@ describe("what members wrote, on the case page", () => {
         const author = w.get("dd a");
         expect(author.text()).toBe("<b>Cindy</b> Decker");
         expect(author.find("b").exists()).toBe(false);
+    });
+
+    test("a reporter's note with markup and Lava tags shows exactly as written in the Reports grid", async () => {
+        const bag = openCase();
+        bag.reports = [{ reporter: ted, reason: "Spam", note: untrusted, createdAt: "2026-12-04T14:07:00" }];
+        const w = await draw(bag);
+
+        const note = w.get(".grid-stub[data-title='Reports'] .grid-cell-note");
+        expect(note.text()).toBe(untrusted);
+        expect(note.find("img").exists()).toBe(false);
+        expect(note.find("b").exists()).toBe(false);
     });
 });
