@@ -516,7 +516,9 @@ namespace RockWeb.Blocks.Crm
                 var personGivingEnvelopeAttribute = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
                 if ( personGivingEnvelopeAttribute != null )
                 {
-                    envelopeNumberField.Visible = GlobalAttributesCache.Get().EnableGivingEnvelopeNumber && this.GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean();
+                    envelopeNumberField.Visible = GlobalAttributesCache.Get().EnableGivingEnvelopeNumber
+                        && this.GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean()
+                        && personGivingEnvelopeAttribute.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson );
                 }
                 else
                 {

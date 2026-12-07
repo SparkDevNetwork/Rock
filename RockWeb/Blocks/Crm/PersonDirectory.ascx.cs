@@ -721,6 +721,12 @@ namespace RockWeb.Blocks.Crm
         private void LoadEnvelopeNumbers( RockContext rockContext, List<int> personIds )
         {
             var personGivingEnvelopeAttribute = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
+            if ( personGivingEnvelopeAttribute == null || !personGivingEnvelopeAttribute.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+            {
+                _envelopeNumbers = new Dictionary<int, string>();
+                return;
+            }
+
             _envelopeNumbers = new AttributeValueService( rockContext ).Queryable()
                                     .Where( a => a.AttributeId == personGivingEnvelopeAttribute.Id )
                                     .Where( a => personIds.Contains( a.EntityId.Value ) )
