@@ -4615,28 +4615,52 @@ describe("the toasts", () => {
         expect(w.find("[data-testid='frame-main'] [data-testid='error-toast']").exists()).toBe(true);
     });
 
+    // The feed says how far what stands at its foot reaches over the notices' 14px, on the element
+    // that holds it, and the notices rise by that. Read from the sources: the rules the feed declares
+    // its foot in, matched against the frame as drawn, and the notices' one rule that reads it.
+    const footRead = (w: VueWrapper): { feed: Element; footOf: () => number | null; read: (path: string) => string } => {
+        const read = (path: string): string => readFileSync(join(__dirname, "../../../../src/Communication/Chat", path), "utf8");
+        const styleOf = (path: string): string => {
+            const source = read(path);
+            return source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+        };
+        const rulesOf = (path: string): { selector: string; body: string }[] => Array.from(styleOf(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
+        const feed = w.get(".chat-feed-frame").element;
+        const place = w.get(".chat-notice-place").element;
+
+        // the notices stand beside the feed, so what the feed tells its holder reaches them
+        expect(place.parentElement).toBe(feed.parentElement);
+        const placeRules = rulesOf("chatShell.obs").filter(r => /\btransform:/.test(r.body) && r.selector.split(",").some(part => /\.chat-notice-place$/.test(part.trim())));
+        expect(placeRules.map(r => r.selector)).toEqual([".chat-notice-place"]);
+        expect(placeRules[0].body).toMatch(/transform: translateY\(calc\(-1 \* var\(--chat-feed-foot, 0px\)\)\);/);
+
+        // each foot is told to the frame's holder, and one state is never written over by another
+        const feet = rulesOf("ChatShell/components/messageFeed.partial.obs")
+            .filter(r => /--chat-feed-foot:/.test(r.body))
+            .map(r => ({ inner: /^:global\(:has\(> (.+)\)\)$/.exec(r.selector)?.[1] ?? "", foot: Number(/--chat-feed-foot: (\d+)px;/.exec(r.body)?.[1]) }));
+        expect(feet.length).toBeGreaterThan(0);
+        feet.forEach(f => expect(f.inner).not.toBe(""));
+        const footOf = (): number | null => {
+            const matched = feet.filter(f => feed.matches(f.inner));
+            expect(matched.length).toBeLessThanOrEqual(1);
+            return matched[0]?.foot ?? null;
+        };
+
+        return { feed, footOf, read };
+    };
+
     // The notices and the feed's Jump to latest both stand 14px above the composer, centred, so
     // while the pill shows the notices stand above it, its height and the notices' own gap higher.
     test("stand above Jump to latest while the feed shows it, never over it", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
-        const rules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
-        const feedSource = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs"), "utf8");
-        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(feedSource)?.[1]);
-        const noticeSource = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/ui/notice.partial.obs"), "utf8");
-        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
-        const feed = w.get(".chat-feed-frame").element;
-        const place = w.get(".chat-notice-place").element;
+        const { feed, footOf, read } = footRead(w);
+        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(read("ChatShell/components/messageFeed.partial.obs"))?.[1]);
+        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(read("ChatShell/ui/notice.partial.obs"))?.[1]);
 
-        // the lift's rule, matched against the frame as drawn with the pill shown and not
-        const lifts = rules.filter(r => /translateY\(-\d+px\)/.test(r.body));
-        const matched = (): typeof lifts => lifts.filter(r => r.selector.split(",").some(part => place.matches(part.trim())));
-        expect(matched()).toEqual([]);
+        expect(footOf()).toBeNull();
         feed.classList.add("has-jump");
-        expect(matched()).toHaveLength(1);
-        expect(Number(/translateY\(-(\d+)px\)/.exec(matched()[0].body)?.[1])).toBe(pillHeight + noticeGap);
+        expect(footOf()).toBe(pillHeight + noticeGap);
     });
 
     // A window far back pages newer messages from a row standing over the pill's room at the feed's
@@ -4645,29 +4669,21 @@ describe("the toasts", () => {
     test("stand above the button that pages newer messages while the feed shows it, never over it", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
-        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
-        const rules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
-        const read = (path: string): string => readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell", path), "utf8");
-        const footRoom = Number(/\.chat-feed-frame\.has-jump \{[^}]*?--chat-feed-bottom-mask: (\d+)px;/.exec(read("components/messageFeed.partial.obs"))?.[1]);
-        const rowFoot = Number(/\.chat-more \{[^}]*?\bpadding: \d+px \d+px (\d+)px;/.exec(read("ui/loadMoreRow.partial.obs"))?.[1]);
-        const buttonHeight = Number(/\.chat-btn\.is-sm \{[^}]*?\bheight: (\d+)px;/.exec(read("ui/button.partial.obs"))?.[1]);
-        const noticeSource = read("ui/notice.partial.obs");
+        const { feed, footOf, read } = footRead(w);
+        const footRoom = Number(/\.chat-feed-frame\.has-jump \{[^}]*?--chat-feed-bottom-mask: (\d+)px;/.exec(read("ChatShell/components/messageFeed.partial.obs"))?.[1]);
+        const rowFoot = Number(/\.chat-more \{[^}]*?\bpadding: \d+px \d+px (\d+)px;/.exec(read("ChatShell/ui/loadMoreRow.partial.obs"))?.[1]);
+        const buttonHeight = Number(/\.chat-btn\.is-sm \{[^}]*?\bheight: (\d+)px;/.exec(read("ChatShell/ui/button.partial.obs"))?.[1]);
+        const noticeSource = read("ChatShell/ui/notice.partial.obs");
         const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
         const noticeFoot = Number(/\.chat-notices \{[^}]*?\bbottom: calc\((\d+)px/.exec(noticeSource)?.[1]);
-        const feed = w.get(".chat-feed-frame").element;
-        const place = w.get(".chat-notice-place").element;
 
         // the button's top over the composer's edge: the feed's foot room, the row's own foot, the button
         const buttonTop = footRoom + rowFoot + buttonHeight;
         expect(Number.isNaN(buttonTop + noticeGap + noticeFoot)).toBe(false);
 
-        // a window shows the pill and the row together; of the lifts matched, the last one written wins
-        const lifts = rules.filter(r => /translateY\(-\d+px\)/.test(r.body));
+        // a window shows the pill and the row together
         feed.classList.add("has-jump", "has-newer");
-        const matched = lifts.filter(r => r.selector.split(",").some(part => place.matches(part.trim())));
-        expect(matched.length).toBeGreaterThan(0);
-        expect(Number(/translateY\(-(\d+)px\)/.exec(matched[matched.length - 1].body)?.[1])).toBe(buttonTop + noticeGap - noticeFoot);
+        expect(footOf()).toBe(buttonTop + noticeGap - noticeFoot);
     });
 });
 
