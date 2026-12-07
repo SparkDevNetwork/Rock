@@ -265,7 +265,7 @@ namespace Rock.Blocks.Communication.Chat
                 Events = events,
                 HandledBy = lastAct == null ? null : lastAct.ByAlias.HasValue ? PersonOf( lastAct.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
                 HandledAt = lastAct?.At.ToOrganizationDateTime(),
-                BanListUrl = BanListUrl()
+                BanListUrl = BanListUrl( moderationCase.SubjectAlias, moderationCase.Id )
             };
         }
 
@@ -426,9 +426,14 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// The Chat Ban List's screen, where a person is banned from chat altogether.
+        /// Rock's new member screen for the Chat Ban List with the case's person chosen, where a
+        /// moderator bans them from chat altogether by saving; Save and Cancel both come back to
+        /// the case. Keys rather than ids, so a site that refuses predictable ids opens it too.
         /// </summary>
-        private string BanListUrl()
+        /// <param name="subjectAlias">The alias the case is about.</param>
+        /// <param name="caseId">The case, to come back to.</param>
+        /// <returns>The address, or null where Rock has no such list.</returns>
+        private string BanListUrl( Guid subjectAlias, long caseId )
         {
             var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
             var groupId = new GroupService( RockContext ).Queryable()
@@ -436,9 +441,34 @@ namespace Rock.Blocks.Communication.Chat
                 .Select( g => ( int? ) g.Id )
                 .FirstOrDefault();
 
-            return groupId.HasValue
-                ? new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_VIEWER, new Dictionary<string, string> { ["GroupId"] = groupId.Value.ToString() } ).BuildUrl()
-                : null;
+            if ( !groupId.HasValue )
+            {
+                return null;
+            }
+
+            var parameters = new Dictionary<string, string>
+            {
+                ["GroupMemberId"] = "0",
+                ["GroupId"] = Rock.Utility.IdHasher.Instance.GetHash( groupId.Value )
+            };
+
+            // Someone Rock no longer has opens the screen with nobody chosen, as a plain add does.
+            var personId = new PersonAliasService( RockContext ).Queryable()
+                .Where( a => a.Guid == subjectAlias )
+                .Select( a => ( int? ) a.PersonId )
+                .FirstOrDefault();
+            if ( personId.HasValue )
+            {
+                parameters["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( personId.Value );
+            }
+
+            var caseUrl = ChatReports.CaseUrl( caseId.ToString() );
+            if ( caseUrl != null )
+            {
+                parameters["returnUrl"] = caseUrl;
+            }
+
+            return new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, parameters ).BuildUrl();
         }
 
         #endregion Methods

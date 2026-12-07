@@ -31,7 +31,10 @@ import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/
  * sends ids only.
  */
 export type ChatReportCaseBag = {
-    /** Gets or sets the Chat Ban List's screen, or null where Rock has no such list. */
+    /**
+     * Gets or sets Rock's new member screen for the Chat Ban List with the case's person
+     * chosen, or null where Rock has no such list.
+     */
     banListUrl?: string | null;
 
     /**

@@ -113,7 +113,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public DateTime? HandledAt { get; set; }
 
         /// <summary>
-        /// Gets or sets the Chat Ban List's screen, or null where Rock has no such list.
+        /// Gets or sets Rock's new member screen for the Chat Ban List with the case's person
+        /// chosen, or null where Rock has no such list.
         /// </summary>
         public string BanListUrl { get; set; }
     }
