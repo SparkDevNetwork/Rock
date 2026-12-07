@@ -264,16 +264,26 @@ describe("sending a report", () => {
         expect(reports.state.subject).toBeNull();
     });
 
-    // Reporting again is told the same, so a second report says nothing the first did not.
-    test("reporting the same message again thanks the same way", async () => {
-        const { reports, notices } = build([reported, reported]);
-        for (let i = 0; i < 2; i++) {
-            reports.ask(aboutMessage);
-            reports.state.reason = "spam";
-            await reports.confirm();
-        }
+    // The platform says when the reporter's own report was already there, and only then, so a
+    // report that joins someone else's is thanked like the first and tells nobody of the other.
+    test("reporting the same message or person again says it was already reported, in the platform's answer, not thanks", async () => {
+        const already: CallResult = { ok: true, data: { reported: true, already_reported: true } };
+        const { reports, notices, calls } = build([reported, already, already]);
+        reports.ask(aboutMessage);
+        reports.state.reason = "spam";
+        await reports.confirm();
 
-        expect(notices).toEqual([reportThanks, reportThanks]);
+        reports.ask(aboutMessage);
+        reports.state.reason = "spam";
+        expect(await reports.confirm()).toBe("reported");
+        expect(reports.state.subject).toBeNull();
+
+        reports.ask(aboutPerson);
+        reports.state.reason = "spam";
+        await reports.confirm();
+
+        expect(calls).toHaveLength(3);
+        expect(notices).toEqual([reportThanks, "You already reported this message.", "You already reported this person."]);
     });
 });
 
