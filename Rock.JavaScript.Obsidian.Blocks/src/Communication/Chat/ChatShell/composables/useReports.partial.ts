@@ -54,8 +54,20 @@ export const reportReasonWords: Readonly<Record<string, string>> = {
     other: "Something else"
 };
 
-/** What a report taken says, the same each time, since no outcome is ever reported back. */
+/** What a report taken says, whether it opened a case or joined one, since no outcome is ever reported back. */
 export const reportThanks = "Thanks. Your report was sent to your church's chat moderators.";
+
+/**
+ * What a report says when the platform answers that the reporter's own report was already there,
+ * so a second one, which adds nothing, is not thanked as if it were sent.
+ *
+ * @param subject What was reported.
+ *
+ * @returns The sentence.
+ */
+export function alreadyReportedWords(subject: ReportSubject): string {
+    return subject.kind === "message" ? "You already reported this message." : "You already reported this person.";
+}
 
 /**
  * What is being reported: a message, by its id, with its sender; or a person, with the room their
@@ -234,7 +246,11 @@ export function createReports(dependencies: ReportsDependencies): Reports {
             if (isStillOpen) {
                 state.subject = null;
             }
-            dependencies.notify({ code: "reported", text: reportThanks, icon: "check" });
+            // only the reporter's own earlier report is ever named, never anyone else's
+            const isAlready = (result.data as { already_reported?: unknown } | null)?.already_reported === true;
+            dependencies.notify(isAlready
+                ? { code: "alreadyReported", text: alreadyReportedWords(subject), icon: "info" }
+                : { code: "reported", text: reportThanks, icon: "check" });
             // the blocks say whether it was taken, in their own toast
             return isAlsoBlocking && await dependencies.block(subject.person) ? "blocked" : "reported";
         },
