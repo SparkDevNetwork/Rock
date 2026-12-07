@@ -32,7 +32,7 @@
 <script setup lang="ts">
     import { onMounted, PropType, ref } from "vue";
     import { alert } from "@Obsidian/Utility/dialogs";
-    import { get } from "@Obsidian/Utility/http";
+    import { post } from "@Obsidian/Utility/http";
     import { tooltip } from "@Obsidian/Utility/tooltip";
     import { BioPhoneNumberBag } from "@Obsidian/ViewModels/Blocks/Crm/PersonDetail/Bio/bioPhoneNumberBag";
 
@@ -93,7 +93,7 @@
      * clicked.
      */
     async function onOriginateCallClick(phoneNumber: BioPhoneNumberBag): Promise<void> {
-        const result = await get<OriginateResponse>("/api/Pbx/Originate", {
+        const result = await post<OriginateResponse>("/api/Pbx/Originate", {
             sourcePersonGuid: props.currentPersonGuid ?? "",
             destinationPhone: phoneNumber.rawNumber ?? "",
             callerId: props.currentPersonFullName ?? ""
