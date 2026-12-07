@@ -250,6 +250,28 @@ describe("an open message case", () => {
         expect(w.text()).toContain("The reported message and the 2 before it, as members saw them when it was reported.");
     });
 
+    // A moderator is given a file's summary, never its bytes, so a photo is its still preview with
+    // its name and size, and nothing in the conversation offers to open it.
+    test("draws a photo and a file in the conversation as their summaries, with nothing to open", async () => {
+        const preview = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4IAoAAAAwAQCdASoBAAEAAkA=";
+        const bag = openCase();
+        bag.snapshot = [{
+            ...message(3, "Cindy Decker", "59", "Look at this.", true),
+            attachmentsJson: JSON.stringify([
+                { id: "d0000000-0000-4000-8000-000000000001", key: "t/d0000000-0000-4000-8000-000000000001", kind: "image", name: "party.jpg", size: 2_400_000, type: "image/jpeg", width: 800, height: 600, preview },
+                { id: "d0000000-0000-4000-8000-000000000002", key: "t/d0000000-0000-4000-8000-000000000002", kind: "file", name: "list.pdf", size: 1_400_000, type: "application/pdf", width: null, height: null }
+            ])
+        }];
+        const w = await draw(bag);
+
+        const files = w.get(".chat-report-message.is-subject .chat-attach");
+        const summaries = files.findAll("[data-testid='attachment-summary']");
+        expect(summaries.map(s => s.text())).toEqual(["party.jpg2.3 MB", "list.pdf1.3 MB"]);
+        expect(summaries[0].get("[data-testid='attachment-summary-preview']").attributes("src")).toBe(preview);
+        expect(files.find(".chat-attach-blur").exists()).toBe(false);
+        expect(files.findAll("button, a")).toHaveLength(0);
+    });
+
     test("offers Remove Message first, then Dismiss, and Ban from Chat on the right, never Reopen", async () => {
         const w = await draw(openCase());
 

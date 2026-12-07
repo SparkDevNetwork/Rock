@@ -381,6 +381,48 @@ describe("file cards", () => {
     });
 });
 
+// Outside the chat there is no link to a file's bytes, as on a moderator's case page: each photo
+// and file is its summary alone, still, and nothing offers to open what cannot be opened.
+describe("files with nothing to open them", () => {
+    const preview = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4IAoAAAAwAQCdASoBAAEAAkA=";
+
+    function mountBare(items: AttachmentItem[]): VueWrapper {
+        wrapper = mount(Attachments, { props: { items } });
+        return wrapper;
+    }
+
+    test("a photo shows its preview plainly beside its name and size, never as a tile waiting for its photo", () => {
+        const w = mountBare([image(1, { preview, size: 2_400_000 })]);
+
+        expect(w.find("[data-testid='attachment-grid']").exists()).toBe(false);
+        expect(w.find("[data-testid='attachment-image']").exists()).toBe(false);
+        expect(w.find(".chat-attach-blur").exists()).toBe(false);
+        const summary = w.get("[data-testid='attachment-summary']");
+        const shown = summary.get("[data-testid='attachment-summary-preview']");
+        expect(shown.attributes("src")).toBe(preview);
+        expect(shown.classes()).not.toContain("chat-img-hold");
+        expect(summary.get("[data-testid='attachment-file-name']").text()).toBe("photo-1.jpg");
+        expect(summary.get("[data-testid='attachment-file-size']").text()).toBe("2.3 MB");
+    });
+
+    test("a photo without a preview and a file show their names and sizes, in the order sent", () => {
+        const w = mountBare([file(1, "Q3 report.pdf"), image(2)]);
+
+        const summaries = w.findAll("[data-testid='attachment-summary']");
+        expect(summaries.map(s => s.get("[data-testid='attachment-file-name']").text())).toEqual(["Q3 report.pdf", "photo-2.jpg"]);
+        expect(summaries[1].find("[data-testid='attachment-summary-preview']").exists()).toBe(false);
+    });
+
+    test("nothing offers to open, zoom or download", () => {
+        const w = mountBare([image(1, { preview }), file(2, "a.pdf")]);
+
+        expect(w.findAll("button, a")).toHaveLength(0);
+        expect(w.find("[data-testid='attachment-file']").exists()).toBe(false);
+        expect(w.find(".chat-attach-file-get").exists()).toBe(false);
+        expect(w.findAll("[data-testid='attachment-summary']").every(s => s.element.tagName === "SPAN")).toBe(true);
+    });
+});
+
 /**
  * Records each click reaching the document, with its link and whether the card held it back. jsdom
  * has no navigation, so each is held back once recorded; a card clicked over and over is taken off
