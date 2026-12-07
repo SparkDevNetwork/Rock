@@ -282,6 +282,15 @@
 }
 
 /*
+    The feed's foot, told to the element that holds the feed, so the column's floating notices,
+    beside the feed and 14px over its bottom, rise clear of what stands there: how far that reaches
+    above their 14px, with their 8px gap. Jump to latest alone is its 34px over the same 14px.
+*/
+:global(:has(> .chat-feed-frame.has-jump:not(.has-newer))) {
+    --chat-feed-foot: 42px;
+}
+
+/*
     Its content's offset parent, so where the newest end is reads from the feed's own top. Its
     gutter is kept, so the column's width never hangs on whether this room overflows, at a glide
     or when a short room first fills.
@@ -315,6 +324,15 @@
 */
 .chat-feed-frame.has-newer .chat-feed-clip {
     padding-bottom: var(--chat-feed-bottom-mask);
+}
+
+/*
+    The foot with that row in it: the 64px padding under the row, the row's own 4px foot and its
+    28px button, which says Try again when a page fails, as a failure's notice shows, so the notice
+    never covers the press it asks for. Less the notices' 14px, with their 8px gap.
+*/
+:global(:has(> .chat-feed-frame.has-newer)) {
+    --chat-feed-foot: 90px;
 }
 
 /*

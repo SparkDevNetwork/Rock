@@ -959,26 +959,9 @@
     flex: none;
     height: 0;
     z-index: var(--chat-z-notice);
+    /* Above whatever the feed says stands at its foot, Jump to latest or a row it pages from, never over it. */
+    transform: translateY(calc(-1 * var(--chat-feed-foot, 0px)));
     transition: transform var(--chat-d-move) var(--chat-ease-in);
-}
-
-/*
-    The feed's Jump to latest stands 14px above the composer too, centred, so while it shows the
-    notices stand above it: its 34px and the notices' own 8px gap higher, never over it.
-*/
-.chat-feed-frame.has-jump ~ .chat-notice-place {
-    transform: translateY(-42px);
-}
-
-/*
-    A window far back pages newer messages from a row over the pill's room, whose button says Try
-    again when a page fails, as a failure's notice shows. So while the row shows, the notices stand
-    above its button: the feed's 64px foot room, the row's 4px foot and the button's 28px, then the
-    notices' 8px gap, less the 14px they already stand. Written after the pill's lift, which a
-    window always shows with it, so this one wins.
-*/
-.chat-feed-frame.has-newer ~ .chat-notice-place {
-    transform: translateY(-90px);
 }
 
 /*
