@@ -11,7 +11,7 @@
                 var originateUrl = Rock.settings.get('baseUrl') + 'api/Pbx/Originate?sourcePersonGuid=' + sourcePersonGuid + '&destinationPhone=' + destinationNumber + '&callerId=' + callerId;
 
                 console.log('From Rock.controls.originateCall: ' + originateUrl);
-                $.get(originateUrl, function (r) {
+                $.post(originateUrl, function (r) {
                     if (!r.Success) {
                         Rock.dialogs.alert("An error occurred while attempting to place call.  " + r.Message);
                     }
