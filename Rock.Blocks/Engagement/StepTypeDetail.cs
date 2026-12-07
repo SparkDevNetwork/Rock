@@ -1508,6 +1508,21 @@ namespace Rock.Blocks.Engagement
             string modalTitle;
 
             var entity = GetInitialEntity();
+
+            if ( entity == null )
+            {
+                return ActionBadRequest( $"{StepType.FriendlyTypeName} not found." );
+            }
+
+            var canEdit = entity.Id == 0
+                ? StepProgramCache.Get( entity.StepProgramId )?.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) == true
+                : entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+
+            if ( !canEdit )
+            {
+                return ActionForbidden( $"Not authorized to edit {StepType.FriendlyTypeName}." );
+            }
+
             var eventIdQualifierValue = entity.Id.ToString();
             var attributes = GetStepTypeAttributes( eventIdQualifierValue );
             var isNew = entity.Id == 0;
