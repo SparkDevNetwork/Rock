@@ -57,7 +57,7 @@
 
 	<h1>{{ Group.Name }}</h1>
 
-	{{ Group.Description }}
+	{{ Group.Description | Escape | NewlineToBr }}
 
 	{% if Group.GroupCapacity != null and Group.GroupType.GroupCapacityRule != 'None' and  Group.GroupCapacity != '' %}
 		{% assign warningLevel = 'warning' %}
