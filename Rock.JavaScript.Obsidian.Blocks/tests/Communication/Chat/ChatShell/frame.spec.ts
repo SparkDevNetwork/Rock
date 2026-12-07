@@ -1333,6 +1333,30 @@ describe("the phone's Back, one screen at a time", () => {
         expect(w.findComponent(MessageFeedComponent).props("isReadHeld")).toBe(true);
     });
 
+    // A conversation covered while it stays open is not in front of the person: its feed tells
+    // nothing seen, and the sidebar draws its row by what it holds, until it is uncovered.
+    test("the conversation's feed and the sidebar are told while the open conversation is covered, under Browse channels or behind a phone's list", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const told = (): [unknown, unknown] => [w.findComponent(MessageFeedComponent).props("isHidden"), w.findComponent(ChannelSidebarComponent).props("isActiveHidden")];
+        expect(told()).toEqual([false, false]);
+
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        expect(told()).toEqual([true, true]);
+
+        await w.get("[data-testid='directory-back']").trigger("click");
+        await settle();
+        expect(told()).toEqual([false, false]);
+
+        FakeResizeObserver.resize(390);
+        await settle();
+        await w.get("[data-testid='header-back']").trigger("click");
+        await settle();
+        expect(paneOf(w)).toBe("list");
+        expect(told()).toEqual([true, true]);
+    });
+
     test("on a wide block, choosing the open room's row again is no come-back: it never left the screen", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);

@@ -207,6 +207,7 @@ type FeedProps = {
     loadOlder?: () => Promise<void>;
     landOnId?: number | null;
     isReadHeld?: boolean;
+    isHidden?: boolean;
     feedWindow?: FeedWindow | null;
     loadNewer?: () => Promise<void>;
 };
@@ -3458,6 +3459,32 @@ describe("Mark unread in the open conversation", () => {
             await wrapper.setProps({ isReadHeld: true });
 
             expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
+        });
+    });
+
+    // A conversation under Browse channels, New message or a phone's list or thread stays laid
+    // out, its rows still meeting its own scroller, but none is in front of the person: nothing is
+    // told seen until it is uncovered, and then the rows on screen are.
+    describe("covered by another pane", () => {
+        beforeEach(() => {
+            Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+        });
+
+        afterEach(() => {
+            delete (document as { visibilityState?: string }).visibilityState;
+        });
+
+        test("tells no row seen while covered, and the rows on screen once uncovered", async () => {
+            const { wrapper } = await opened(1, 2);
+            await wrapper.setProps({ isHidden: true });
+            const told = wrapper.emitted("seen")?.length ?? 0;
+            FakeIntersectionObserver.report(wrapper.get("[data-message-id='3']").element, true);
+
+            expect(wrapper.emitted("seen")?.length ?? 0).toBe(told);
+
+            await wrapper.setProps({ isHidden: false });
+
+            expect((wrapper.emitted("seen") ?? []).slice(told).map(e => e[0])).toEqual([3]);
         });
     });
 });

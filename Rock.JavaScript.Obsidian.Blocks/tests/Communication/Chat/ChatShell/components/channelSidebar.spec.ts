@@ -1697,4 +1697,19 @@ describe("the open room's unread row", () => {
         expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("true");
         expect(rowOf(w, youth.channel_id).get("[data-testid='row-mention-badge']").text()).toContain("2");
     });
+
+    // A room still open but covered, under Browse channels or New message or behind a phone's
+    // list or thread, is not being read: it draws by what it holds, and plain again once uncovered.
+    test("draws bold with its badge while the open conversation is covered, and plain once it is uncovered", async () => {
+        const w = mountSidebar({ rows: [open, team], activeChannelId: youth.channel_id, isActiveHidden: true });
+
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("true");
+        expect(rowOf(w, youth.channel_id).classes()).toContain("is-unread");
+        expect(rowOf(w, youth.channel_id).get("[data-testid='row-mention-badge']").text()).toContain("2");
+
+        await w.setProps({ isActiveHidden: false });
+
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("false");
+        expect(rowOf(w, youth.channel_id).find("[data-testid='row-mention-badge']").exists()).toBe(false);
+    });
 });

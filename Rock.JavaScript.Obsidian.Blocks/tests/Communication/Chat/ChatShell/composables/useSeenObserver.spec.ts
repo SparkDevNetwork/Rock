@@ -52,8 +52,11 @@ describe("marking messages seen", () => {
     let seen: SeenObserver;
     const original = window.IntersectionObserver;
     const onSeen = jest.fn();
+    // whether the list is covered by another pane, as a full view or a phone's list covers the conversation
+    const isHidden = ref(false);
 
     beforeEach(() => {
+        isHidden.value = false;
         observers.length = 0;
         onSeen.mockReset();
         window.IntersectionObserver = FakeObserver as unknown as typeof IntersectionObserver;
@@ -70,7 +73,7 @@ describe("marking messages seen", () => {
         const Feed = defineComponent({
             setup() {
                 const scroller = ref<HTMLElement>();
-                seen = useSeenObserver(() => scroller.value ?? null, onSeen);
+                seen = useSeenObserver(() => scroller.value ?? null, onSeen, () => isHidden.value);
                 return () => h("div", { ref: scroller, "data-testid": "scroller" }, [1, 2].map(id => h("div", { "data-message-id": id }, `message ${id}`)));
             }
         });
@@ -163,6 +166,27 @@ describe("marking messages seen", () => {
         onSeen.mockReset();
         document.dispatchEvent(new Event("visibilitychange"));
         expect(onSeen).not.toHaveBeenCalled();
+    });
+
+    // A list laid out under another pane, as a conversation under Browse channels, New message or a
+    // phone's list or thread, still meets its own scroller, but nothing in it is in front of the
+    // reader; uncovered, the rows on screen are told then.
+    it("tells nothing of a row on screen while the list is covered, and tells it once uncovered", async () => {
+        const scroller = feed();
+        await settle();
+        seen.observeAll(scroller, "[data-message-id]");
+        isHidden.value = true;
+        await settle();
+        const row = scroller.querySelector("[data-message-id='2']") as HTMLElement;
+        observers[0].see(row);
+        seen.reportInView();
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(onSeen).not.toHaveBeenCalled();
+
+        isHidden.value = false;
+        await settle();
+
+        expect(onSeen.mock.calls).toEqual([[row]]);
     });
 
     it("tells nothing again in a page the reader is not looking at", async () => {
