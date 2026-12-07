@@ -1681,6 +1681,19 @@ namespace Rock.Blocks.Security
                 return response;
             }
 
+            var mfaTicket = MultiFactorAuthenticationTicket.Decrypt( bag?.MfaTicket );
+
+            if ( mfaTicket == null && bag?.MfaTicket.IsNotNullOrWhiteSpace() == true )
+            {
+                // A ticket was sent but could not be read; refuse it instead of silently continuing as a fresh attempt.
+                var mfaErrorMessage = "The two-factor authentication session has expired. Please sign in again.";
+                return Response(
+                    ResponseHelper.CredentialLogin.Error( mfaErrorMessage ),
+                    LoginFailureReason.RequiresVerification,
+                    mfaErrorMessage
+                );
+            }
+
             if ( !IsRequestValid( bag ) )
             {
                 return Response(
@@ -1735,6 +1748,15 @@ namespace Rock.Blocks.Security
                     // If the credentials were invalid then show an error.
                     return Response( ResponseHelper.CredentialLogin.Error( GetNoAccountMarkup() ), LoginFailureReason.InvalidCredentials );
                 }
+                else if ( mfaTicket != null && mfaTicket.PersonAliasId != userLogin.Person?.PrimaryAliasId )
+                {
+                    var mfaErrorMessage = "The credentials entered are for a different account. Please try again with different credentials.";
+                    return Response(
+                        ResponseHelper.CredentialLogin.Error( mfaErrorMessage ),
+                        LoginFailureReason.RequiresVerification,
+                        $"Multi-factor authentication: {mfaErrorMessage}"
+                    );
+                }
                 else if ( IsUserLockedOut( userLogin, out errorMessage ) )
                 {
                     // If the credentials are valid and the user is locked out then show an error.
@@ -1779,7 +1801,6 @@ namespace Rock.Blocks.Security
                 // Otherwise, handle the two-factor authentication.
 
                 var personAliasId = userLogin.Person.PrimaryAliasId;
-                var mfaTicket = MultiFactorAuthenticationTicket.Decrypt( bag.MfaTicket );
 
                 if ( mfaTicket == null )
                 {
@@ -1792,16 +1813,6 @@ namespace Rock.Blocks.Security
                         IsPersisted = bag.RememberMe
                     };
                     mfaTicket = new MultiFactorAuthenticationTicket( personAliasId, TwoFactorAuthenticationFactorCount, authCookieSettings );
-                }
-                else if ( mfaTicket.PersonAliasId != personAliasId )
-                {
-                    // The person on the original MFA ticket does not match the person who just authenticated.
-                    var mfaErrorMessage = "The credentials entered are for a different account. Please try again with different credentials.";
-                    return Response(
-                        ResponseHelper.CredentialLogin.Error( mfaErrorMessage ),
-                        LoginFailureReason.RequiresVerification,
-                        $"Multi-factor authentication: {mfaErrorMessage}"
-                    );
                 }
                 else if ( mfaTicket.IsExpired )
                 {
@@ -2101,6 +2112,14 @@ namespace Rock.Blocks.Security
                     passwordlessAuthenticationResult.ErrorMessage
                 );
             }
+            else if ( isFromMfa && mfaTicket.PersonAliasId != passwordlessAuthenticationResult.AuthenticatedUser.Person?.PrimaryAliasId )
+            {
+                return Response(
+                    ResponseHelper.PasswordlessLogin.MfaMismatchedAccounts(),
+                    LoginFailureReason.RequiresVerification,
+                    "The person on the original multi-factor authentication ticket does not match the person who just authenticated."
+                );
+            }
             else if ( IsUserLockedOut( passwordlessAuthenticationResult.AuthenticatedUser, out var lockedOutMessage ) )
             {
                 return Response(
@@ -2143,15 +2162,6 @@ namespace Rock.Blocks.Security
                     IsPersisted = true,
                 };
                 mfaTicket = new MultiFactorAuthenticationTicket( personAliasId, TwoFactorAuthenticationFactorCount, authCookieSettings );
-            }
-            else if ( mfaTicket.PersonAliasId != personAliasId )
-            {
-                // The person on the original MFA ticket does not match the person who just authenticated.
-                return Response(
-                    ResponseHelper.PasswordlessLogin.MfaMismatchedAccounts(),
-                    LoginFailureReason.RequiresVerification,
-                    "The person on the original multi-factor authentication ticket does not match the person who just authenticated."
-                );
             }
             else if ( mfaTicket.IsExpired )
             {
