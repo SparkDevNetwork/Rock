@@ -305,7 +305,7 @@ namespace Rock.Blocks.Engagement
             var defaultDateRange = GetAttributeValue( AttributeKey.SlidingDateRange );
 
             bag.DefaultDateRange = GetSlidingDateRangeBag( defaultDateRange );
-            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.Id}/flow" );
+            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.IdKey}/flow" );
 
             var kpi = GetKpi( defaultDateRange, entity.Id, out string errorMessage );
             if ( kpi.IsNullOrWhiteSpace() )
