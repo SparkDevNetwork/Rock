@@ -80,7 +80,6 @@
               keyField="key"
               title="Reports"
               itemTerm="Report"
-              class="chat-report-grid"
               disablePreferences
               :showExport="false"
               isFooterHidden>
@@ -99,7 +98,6 @@
               keyField="key"
               title="History"
               itemTerm="Entry"
-              class="chat-report-grid"
               disablePreferences
               :showExport="false"
               isFooterHidden>
@@ -495,9 +493,5 @@
 
 .chat-report-message-gone {
     font-style: italic;
-}
-
-.chat-report-grid {
-    margin-top: var(--spacing-large);
 }
 </style>
