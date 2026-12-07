@@ -231,6 +231,21 @@ describe("grouping", () => {
         expect(shape(list)).toEqual(["1,2,3"]);
     });
 
+    test("in Community a live message after a deleted, hidden or removed one starts a new group, so it never reads as the tombstone's caption", () => {
+        const list = [
+            message(1, anna, at(9, 0), { visibility: "removed", visibility_notice: "Removed by a moderator.", body: null }),
+            message(2, anna, at(9, 1)),
+            message(3, anna, at(9, 2), { deleted_at: at(9, 4), body: null }),
+            message(4, anna, at(9, 3), { visibility: "hidden", visibility_notice: "Hidden by a moderator.", body: null }),
+            message(5, anna, at(9, 4))
+        ];
+        const mine = [message(6, me, at(14, 58), { deleted_at: at(14, 59), body: null })];
+
+        expect(shape(list, { layout: "community" })).toEqual(["1", "2,3,4", "5"]);
+        expect(shape(mine, { layout: "community", pending: [pendingRow("q")] })).toEqual(["6", "p:q"]);
+        expect(shape(list)).toEqual(["1,2,3,4,5"]);
+    });
+
     test("each row knows its place in its group, which decides its corners, name and avatar", () => {
         const list = [message(1, anna, at(9, 0)), message(2, anna, at(9, 1)), message(3, anna, at(9, 2)), message(4, ben, at(9, 3))];
         const groups = items(list).filter(item => item.kind === "group");
