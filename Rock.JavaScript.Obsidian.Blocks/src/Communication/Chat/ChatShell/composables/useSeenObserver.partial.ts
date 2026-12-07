@@ -16,10 +16,10 @@
 //
 
 // Marking messages seen, the one way the feed and a thread do it: a row counts as seen once any of
-// it is on screen in a page the reader is looking at. Beside it, where one mark stands against
+// it is on screen in a page the reader is looking at, and in a list no other pane covers. Beside it, where one mark stands against
 // the reader's view, as the feed's New divider tells its unread strip whether to point up or down.
 
-import { onMounted, onScopeDispose, readonly, Ref, ref } from "vue";
+import { onMounted, onScopeDispose, readonly, Ref, ref, watch } from "vue";
 
 /** What a list asks of its seen watch. */
 export type SeenObserver = {
@@ -43,11 +43,16 @@ export type SeenObserver = {
  *
  * @param root The list's scroller, which a row must be on screen within.
  * @param onSeen Told of a row on screen.
+ * @param isHidden Whether another pane covers the list, as a full view or a phone's list covers the conversation.
  *
  * @returns The watch.
  */
-export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element: HTMLElement) => void): SeenObserver {
+export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element: HTMLElement) => void, isHidden: () => boolean = () => false): SeenObserver {
     let observer: IntersectionObserver | null = null;
+
+    // A list covered by another pane stays laid out, so its rows still meet its own scroller; the
+    // browser cannot tell, so the list's holder says, and nothing in it is in front of the reader.
+    const isInFront = (): boolean => document.visibilityState === "visible" && !isHidden();
 
     // The rows on screen as the browser last reported, so they can be told again; a row the list
     // has since dropped is passed over, and the set is let go with the list.
@@ -66,7 +71,7 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
                         inView.delete(row);
                     }
 
-                    if (entry.isIntersecting && document.visibilityState === "visible") {
+                    if (entry.isIntersecting && isInFront()) {
                         onSeen(row);
                     }
                 }
@@ -78,7 +83,7 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
 
     /** Tells again the rows on screen once the page is shown, which were told nothing while it was hidden. */
     function reportInView(): void {
-        if (document.visibilityState !== "visible") {
+        if (!isInFront()) {
             return;
         }
 
@@ -97,6 +102,13 @@ export function useSeenObserver(root: () => HTMLElement | null, onSeen: (element
     // more of a row that has not moved, so the page shown again tells what is in front of the
     // reader: a tab come back to, a phone woken, is read from what it shows without a scroll.
     document.addEventListener("visibilitychange", reportInView);
+
+    // Likewise a list uncovered tells the rows on screen, which came into view under the cover.
+    watch(isHidden, (isNowHidden, wasHidden) => {
+        if (wasHidden && !isNowHidden) {
+            reportInView();
+        }
+    });
 
     onScopeDispose(() => {
         document.removeEventListener("visibilitychange", reportInView);

@@ -717,6 +717,15 @@
             default: false
         },
 
+        /**
+         * Whether the open conversation is out of the person's view while it stays open, under a
+         * full view or behind a phone's list or thread, so its row draws by what it holds.
+         */
+        isActiveHidden: {
+            type: Boolean,
+            default: false
+        },
+
         isNewMessageShown: {
             type: Boolean,
             default: false
@@ -969,13 +978,19 @@
         return row.channel_id === props.activeChannelId;
     }
 
+    /** The open room while it is in front of the person, which is being read as they look. */
+    function isBeingRead(row: SidebarRow): boolean {
+        return isActive(row) && !props.isActiveHidden;
+    }
+
     /**
-     * The room on screen is being read, so it shows as unread only while its visit holds a
-     * position marked unread, a fact of the visit, never of the stored flag; a room the person has
-     * not joined has no reading of theirs to be behind.
+     * The room being read shows as unread only while its visit holds a position marked unread, a
+     * fact of the visit, never of the stored flag; one open but covered draws by what it holds, as
+     * any room not on screen does; a room the person has not joined has no reading of theirs to be
+     * behind.
      */
     function isUnread(row: SidebarRow): boolean {
-        return row.is_member && (isActive(row) ? props.isActiveHeld : row.is_unread);
+        return row.is_member && (isBeingRead(row) ? props.isActiveHeld : row.is_unread);
     }
 
     function isMuted(row: SidebarRow): boolean {
@@ -988,7 +1003,7 @@
      * name does, so the badge counts both; the app's icon counts by name alone.
      */
     function mentionsOf(row: SidebarRow): number {
-        return row.room_kind !== "channel" || (isActive(row) && !props.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
+        return row.room_kind !== "channel" || (isBeingRead(row) && !props.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
     }
 
     /** The dot marks an unread direct message only; an unread channel is bold alone. */

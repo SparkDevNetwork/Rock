@@ -236,6 +236,7 @@ export type ShellState = {
     /**
      * Which of the panes that draw the open conversation and the open thread are out of view, as
      * when a phone shows its list in front; written by the frame, which alone knows its panes.
+     * The push worker, the feed's seen report and the sidebar's open row all read it.
      */
     hiddenPanes: { conversation: boolean; thread: boolean };
 

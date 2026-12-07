@@ -701,6 +701,15 @@
         },
 
         /**
+         * Whether the conversation is out of the person's view while it stays open: under a full
+         * view, or behind a phone's list or thread. Nothing in it is seen until it comes back.
+         */
+        isHidden: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
          * Whether the feed's top stands open under its holder's own content rather than under a
          * header, as the look at a found conversation stands under New message's To and its
          * notice; no line marks that top once scrolled, so the holder's content draws no band.
@@ -903,8 +912,9 @@
     /** Whether a window's rows stop short of the newest, so its foot loads more. */
     const isNewerShown = computed((): boolean => !!props.loadNewer && !!props.feedWindow?.hasNewer && isDrawn.value);
 
-    // A row counts as seen once any of it is on screen, which is what the read position is saved from.
-    const seen = useSeenObserver(() => feed.value, row => emit("seen", Number(row.dataset.messageId)));
+    // A row counts as seen once any of it is on screen and nothing covers the conversation, which
+    // is what the read position is saved from.
+    const seen = useSeenObserver(() => feed.value, row => emit("seen", Number(row.dataset.messageId)), () => props.isHidden);
 
     let dividerElement: Element | null = null;
 

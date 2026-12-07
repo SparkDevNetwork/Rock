@@ -1345,7 +1345,7 @@ describe("the phone's Back, one screen at a time", () => {
         await settle();
         expect(told()).toEqual([true, true]);
 
-        await w.get("[data-testid='directory-back']").trigger("click");
+        await w.get("[data-testid='directory-close']").trigger("click");
         await settle();
         expect(told()).toEqual([false, false]);
 

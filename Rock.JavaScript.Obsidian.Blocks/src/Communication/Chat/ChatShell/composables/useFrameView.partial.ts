@@ -1371,8 +1371,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // The push worker's asks are answered by the shell, which cannot see the panes: a thread is
-    // out of view unless the panel shows it, and a phone shows only one pane.
+    // The shell cannot see the panes, yet the push worker's asks, the feed's seen report and the
+    // sidebar's open row all turn on them: a thread is out of view unless the panel shows it, and
+    // a phone shows only one pane.
     watchEffect(() => {
         shell.value.state.hiddenPanes = {
             // a full view covers the conversation wherever it is drawn
