@@ -15,12 +15,13 @@
 // </copyright>
 //
 // What waits for the person, counted: the app icon's count, and the tab's title while the page is
-// hidden. It has its own state (Rock's title kept aside, the open room's count while nobody reads
-// it) and its own listener on the page, so it lives beside the shell rather than inside it.
-import { reactive, watch } from "vue";
+// hidden. It has its own state (Rock's title kept aside) and its own listener on the page, so it
+// lives beside the shell rather than inside it.
+import { watch } from "vue";
 import type { PageEventTargets } from "./composables/useMarkRead.partial";
 import type { ChannelStore } from "./stores/channelStore.partial";
 import type { ShellState } from "./shell.partial";
+import type { SidebarRow } from "./types.partial";
 
 /** What the count reads from the shell. */
 export type ShellTitleDependencies = {
@@ -40,9 +41,6 @@ export type ShellTitleDependencies = {
 export type ShellTitle = {
     /** The app icon's count: each unread conversation between people, and each channel's mentions by name. */
     waiting: () => number;
-
-    /** A signal on the person's own topic, heard for the room left open while the page is hidden. */
-    hearInOpen: (event: string, payload: unknown) => void;
 
     /** Draws the tab's title for the page as it now is. */
     drawTitle: () => void;
@@ -71,40 +69,37 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     }
 
     /**
-     * What waits for the person, as the phone app's icon counts it: a conversation between people
-     * is addressed to them, so it counts once however many messages it holds; a channel counts
-     * only its mentions by name, as a mention push does. The room being read is left out, and one
-     * not joined has no reading of theirs to be behind.
+     * What waits in a room, as the phone app's icon counts it: a conversation between people is
+     * addressed to them, so it counts once however many messages it holds; a channel counts only
+     * its mentions by name, as a mention push does. One not joined has no reading of theirs to be
+     * behind.
      */
+    function waitingIn(row: SidebarRow): number {
+        if (!row.is_member) {
+            return 0;
+        }
+        return row.room_kind === "channel" ? row.mention_count ?? 0 : row.is_unread ? 1 : 0;
+    }
+
+    /** What waits for the person, the room being read left out. */
     function waiting(): number {
-        return channels.rows.reduce((sum, row) => {
-            if (!row.is_member || isReadHere(row.channel_id)) {
-                return sum;
-            }
-            return sum + (row.room_kind === "channel" ? row.mention_count ?? 0 : row.is_unread ? 1 : 0);
-        }, 0);
+        return channels.rows.reduce((sum, row) => sum + (isReadHere(row.channel_id) ? 0 : waitingIn(row)), 0);
+    }
+
+    /**
+     * What waits in the room being read, which nobody reads while the page is hidden. Its row holds
+     * every arrival this tab heard there until it is seen, so it counts by the same rule as the rest.
+     */
+    function waitingInOpen(): number {
+        const openId = state.activeChannelId;
+        const row = openId !== null && isReadHere(openId) ? channels.rowOf(openId) : undefined;
+        return row ? waitingIn(row) : 0;
     }
 
     // The tab's title counts what waits while the page is hidden, "(3) Chat", so a person in
     // another tab sees it; Rock's icon is never touched. Rock's own title is kept from the first
     // count drawn and given back when the page is seen or the person signs out.
     let rockTitle: string | null = null;
-
-    // The room left open is read by nobody while the page is hidden, though the count of what waits
-    // leaves it out, as it does the room on screen: the messages that count in it meanwhile, the first new one of a conversation between
-    // people and each naming the person in a channel, by the same rule as the icon. Emptied when
-    // the page is seen, since the person is then reading it.
-    const awayInOpen = reactive({ channelId: null as string | null, ids: new Set<number>() });
-
-    /** The open room's count while the page is hidden; a covered one already counts in what waits. */
-    function waitingInOpen(): number {
-        const channelId = awayInOpen.channelId;
-        if (channelId === null || !isReadHere(channelId)) {
-            return 0;
-        }
-        const isChannel = channels.roomKindOf(channelId) === "channel";
-        return isChannel ? awayInOpen.ids.size : Math.min(awayInOpen.ids.size, 1);
-    }
 
     /** Draws the tab's title for the page as it now is. */
     function drawTitle(): void {
@@ -114,8 +109,6 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
                 page.title = rockTitle;
                 rockTitle = null;
             }
-            awayInOpen.channelId = null;
-            awayInOpen.ids.clear();
             return;
         }
 
@@ -125,42 +118,6 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
         }
         rockTitle ??= page.title ?? "";
         page.title = count > 0 ? `(${count}) ${rockTitle}` : rockTitle;
-    }
-
-    /**
-     * A signal on the person's own topic, heard for the room left open while the page is hidden:
-     * the count of what waits leaves the open room out, as the sidebar draws it plain, so the
-     * title counts here what arrives in it while nobody is reading it.
-     */
-    function hearInOpen(event: string, payload: unknown): void {
-        // the signal's own key names
-        /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        const signal = payload as { channel_id?: unknown, message_id?: unknown, read_cursor?: unknown, in_channel?: unknown, all?: unknown } | null;
-        const openId = state.activeChannelId;
-        if (dependencies.document.visibilityState !== "hidden" || openId === null || signal?.channel_id !== openId) {
-            return;
-        }
-
-        if (awayInOpen.channelId !== openId) {
-            awayInOpen.channelId = openId;
-            awayInOpen.ids.clear();
-        }
-
-        // read in another tab or on another device meanwhile
-        if (event === "channel.read" && typeof signal.read_cursor === "number") {
-            const cursor = signal.read_cursor;
-            [...awayInOpen.ids].filter(id => id <= cursor).forEach(id => awayInOpen.ids.delete(id));
-            return;
-        }
-
-        if (typeof signal.message_id !== "number") {
-            return;
-        }
-        const isChannel = channels.roomKindOf(openId) === "channel";
-        // a channel's unread says nothing until it names the person; a conversation's says it all
-        if (isChannel ? event === "channel.mention" && signal.in_channel === true && signal.all !== true : event === "channel.unread") {
-            awayInOpen.ids.add(signal.message_id);
-        }
     }
 
     /** Keeps the tab's title drawn from sign-in to sign-out. Returns what stops it. */
@@ -174,5 +131,5 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
         };
     }
 
-    return { waiting, hearInOpen, drawTitle, attachTitle };
+    return { waiting, drawTitle, attachTitle };
 }

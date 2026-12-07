@@ -2587,6 +2587,10 @@ describe("the tab's title", () => {
         await show(h);
         expect(h.pageDocument.title).toBe("Chat | Rock");
 
+        // The feed tells what the shown page brought on screen; a mention still unseen would
+        // still wait, so the title counts it again if the page is hidden before it is seen.
+        h.shell.seen(14);
+        await settle();
         await hide(h);
         expect(h.pageDocument.title).toBe("Chat | Rock");
     });

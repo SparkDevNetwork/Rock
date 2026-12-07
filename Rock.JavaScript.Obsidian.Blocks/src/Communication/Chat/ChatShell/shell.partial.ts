@@ -487,7 +487,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     /** A signal on the person's own topic, from the live connection or another of her tabs. */
     function onPersonalEvent(event: string, payload: unknown): void {
-        title.hearInOpen(event, payload);
         live.handlers.onPersonalEvent(event, payload);
     }
 
@@ -1264,6 +1263,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         favorites,
         isConnectionFailure,
         recheck,
+        personAliasGuid,
         closeActive: () => opener.closeActive(),
         // the conversation's read, as told to the person's tabs
         readHere: () => {

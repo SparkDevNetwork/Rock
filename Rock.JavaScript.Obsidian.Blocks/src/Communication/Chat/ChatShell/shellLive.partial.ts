@@ -23,11 +23,12 @@
 import { classifyPlatformError, inRoomKind } from "./errors.partial";
 import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
+import { isOwnMessage } from "./feedLayout.partial";
 import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.partial";
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
-import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, SidebarRow, UnreadMention } from "./types.partial";
+import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -77,6 +78,9 @@ export type ShellLiveDependencies = {
 
     /** Asks again, with a new token, whether the person may still read what they have open. */
     recheck: () => void;
+
+    /** The person's alias, which tells their own messages from the rest. */
+    personAliasGuid: string;
 
     /** Takes the open channel off the screen. */
     closeActive: () => void;
@@ -129,7 +133,7 @@ export type ShellLive = {
  * @returns The sidebar read, the live routes and the resync.
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
-    const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, closeActive, mark, isStopped } = dependencies;
+    const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, personAliasGuid, closeActive, mark, isStopped } = dependencies;
     const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
@@ -469,6 +473,22 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "message.created" && typeof created?.id === "number" && created.client_key
                 && (timelines.state(channelId).isLoaded || !isTimelineMessage(created))) {
                 sender.landed({ id: created.id, client_key: created.client_key });
+            }
+
+            // An arrival this tab hears is news for the room's row, as the platform's unread signal
+            // is, by the same rule: on the timeline, not the reader's own, not from someone they
+            // blocked. That signal goes only to a reader whose saved position reached the room's
+            // newest, and a line seen here is saved only on leaving, so the room's own topic is
+            // what tells the row of the next one; only seeing it clears it. A room the sidebar
+            // does not hold is left alone, so a stray event never reads the sidebar again. A room's
+            // copy always names its sender, null on a system line.
+            const arrival = payload as (Partial<TimelineMessage> & Pick<TimelineMessage, "person_alias_guid">) | null;
+            if (event === "message.created" && typeof arrival?.id === "number" && isTimelineMessage(arrival)
+                && !isOwnMessage(arrival, personAliasGuid) && arrival.blocked !== true && channels.rowOf(channelId)) {
+                const unread = { channel_id: channelId, message_id: arrival.id };
+                channels.applyPersonalEvent("channel.unread", unread);
+                // replayed over a sidebar read still out, which may predate it
+                sidebarJournal?.push({ event: "channel.unread", payload: unread });
             }
         },
         onPersonalEvent: (event, payload) => {
