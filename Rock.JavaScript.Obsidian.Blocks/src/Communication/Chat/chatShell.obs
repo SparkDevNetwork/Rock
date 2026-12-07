@@ -971,6 +971,17 @@
 }
 
 /*
+    A window far back pages newer messages from a row over the pill's room, whose button says Try
+    again when a page fails, as a failure's notice shows. So while the row shows, the notices stand
+    above its button: the feed's 64px foot room, the row's 4px foot and the button's 28px, then the
+    notices' 8px gap, less the 14px they already stand. Written after the pill's lift, which a
+    window always shows with it, so this one wins.
+*/
+.chat-feed-frame.has-newer ~ .chat-notice-place {
+    transform: translateY(-90px);
+}
+
+/*
     The first screen's reveal: the column's parts fade in as the veil fades out. The feed's rise
     is the feed's own, played when the column is revealed, so nothing here animates the feed
     itself: a second animation on it would restart its own when this one ended.
