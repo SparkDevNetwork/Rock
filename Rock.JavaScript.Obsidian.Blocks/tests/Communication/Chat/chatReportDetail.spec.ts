@@ -144,7 +144,19 @@ function removedCase(): Record<string, unknown> {
         status: "Removed",
         isOpen: false,
         isRemoved: true,
-        events: [{ action: "Removed", by: alisha, at: "2026-12-04T14:12:00" }]
+        events: [{ action: "Removed", by: alisha, at: "2026-12-04T14:12:00" }],
+        handledBy: alisha,
+        handledAt: "2026-12-04T14:12:00"
+    };
+}
+
+/** An open case whose person a moderator banned from chat; the case itself is still unanswered. */
+function bannedOpenCase(): Record<string, unknown> {
+    return {
+        ...openCase(),
+        events: [{ action: "Banned", by: alisha, at: "2026-12-04T14:15:00" }],
+        handledBy: null,
+        handledAt: null
     };
 }
 
@@ -296,6 +308,19 @@ describe("after Remove Message", () => {
         const history = w.get(".grid-stub[data-title='History']");
         expect(history.findAll(".grid-row")).toHaveLength(1);
         expect(history.get(".grid-cell-action").text()).toBe("Removed");
+        expect(history.get(".grid-cell-by").text()).toBe("Alisha Marble");
+    });
+});
+
+describe("after Ban from Chat", () => {
+    test("the case stays Open with Dismiss offered, nobody has handled it, and the ban is in History", async () => {
+        const w = await draw(bannedOpenCase());
+
+        expect(w.findAll(".panel-labels .label").map(l => l.text())).toEqual(["Message", "Open"]);
+        expect(footer(w)).toEqual(["Remove Message (btn-primary)", "Dismiss (btn-default)"]);
+        expect(facts(w)["Handled By"]).toBe("Not handled yet");
+        const history = w.get(".grid-stub[data-title='History']");
+        expect(history.get(".grid-cell-action").text()).toBe("Banned");
         expect(history.get(".grid-cell-by").text()).toBe("Alisha Marble");
     });
 });

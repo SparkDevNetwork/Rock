@@ -335,6 +335,86 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// A ban made before the case opened answered something else, so the case's history
+        /// leaves it out.
+        /// </summary>
+        [TestMethod]
+        public void ABanBeforeTheCaseOpenedIsNotInItsHistory()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                var theCase = Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel );
+                scene.Platform.Cases = new[] { theCase };
+                var opened = DateTimeOffset.Parse( ( string ) theCase["opened_at"] ).ToOrganizationDateTime();
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), someone, m => m.CreatedDateTime = opened.AddDays( -1 ) );
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                Assert.AreEqual( 0, bag.Events.Count, "a ban from before the case opened is in its history" );
+            }
+        }
+
+        /// <summary>
+        /// A ban is a moderator's act on the person, not the case's answer: the case stays open,
+        /// the ban is in its history, and nobody has handled the case yet.
+        /// </summary>
+        [TestMethod]
+        public void ABanLeavesTheCaseOpenAndUnhandled()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), someone );
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                Assert.IsTrue( bag.IsOpen );
+                Assert.AreEqual( "Open", bag.Status );
+                CollectionAssert.AreEqual( new[] { "Banned" }, bag.Events.Select( e => e.Action ).ToArray() );
+                Assert.IsNull( bag.HandledBy, "a ban was taken for the case's answer" );
+                Assert.IsNull( bag.HandledAt );
+            }
+        }
+
+        /// <summary>
+        /// The case's own last act says who handled it and when, a later ban from chat
+        /// notwithstanding.
+        /// </summary>
+        [TestMethod]
+        public void TheCasesOwnLastActSaysWhoHandledIt()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                var theCase = Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel );
+                theCase["status"] = "dismissed";
+                theCase["events"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["action"] = "dismissed",
+                        ["by_alias"] = scene.Fixture.PrimaryAliasGuid( moderator ).ToString(),
+                        ["at"] = "2026-12-04T15:05:00+00:00"
+                    }
+                };
+                scene.Platform.Cases = new[] { theCase };
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), someone );
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                CollectionAssert.AreEqual( new[] { "Dismissed", "Banned" }, bag.Events.Select( e => e.Action ).ToArray() );
+                Assert.IsNotNull( bag.HandledBy, "nobody handled a dismissed case" );
+                Assert.AreEqual( "Moderator", bag.HandledBy.LastName );
+                Assert.AreEqual( DateTimeOffset.Parse( "2026-12-04T15:05:00+00:00" ).ToOrganizationDateTime(), bag.HandledAt );
+            }
+        }
+
         #endregion What the case page shows
 
         #region Support
@@ -635,9 +715,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                         var theCase = ( JObject ) found.DeepClone();
                         var reports = theCase["reports"];
+                        var events = theCase["events"] ?? new JArray();
                         theCase.Remove( "reports" );
+                        theCase.Remove( "events" );
 
-                        return Respond( new JObject { ["case"] = theCase, ["reports"] = reports, ["events"] = new JArray() }.ToString( Formatting.None ) );
+                        return Respond( new JObject { ["case"] = theCase, ["reports"] = reports, ["events"] = events }.ToString( Formatting.None ) );
                     }
 
                     if ( path.EndsWith( "/rpc/chat_rock_events_claim" ) )

@@ -40,6 +40,18 @@ export type ChatReportCaseBag = {
      */
     events?: ChatReportEventBag[] | null;
 
+    /**
+     * Gets or sets when the case was last handled, in the organization's time, or null while
+     * nobody has handled it.
+     */
+    handledAt?: string | null;
+
+    /**
+     * Gets or sets who last removed, restored or dismissed the case, or null while nobody
+     * has. A ban from chat acts on the person, not the case, so it never handles one.
+     */
+    handledBy?: PersonFieldBag | null;
+
     /** Gets or sets the case's id. */
     id: number;
 
