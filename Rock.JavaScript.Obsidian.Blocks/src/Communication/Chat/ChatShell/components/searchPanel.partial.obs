@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <ListPanel :title="isAll ? 'Activity' : 'Search'"
+    <ListPanel title="Search"
                :subtitle="isAll ? '' : conversationTitle"
                name="search"
                itemName="search"
