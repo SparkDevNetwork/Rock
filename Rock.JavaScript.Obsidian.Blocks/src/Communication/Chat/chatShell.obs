@@ -474,7 +474,7 @@
                                       :isChannel="threadKind === 'channel'"
                                       :isDirectMessage="threadKind === 'person'"
                                       :isFromList="threadOrigin !== null"
-                                      :listTitle="threadOrigin === 'activity' ? 'Activity' : threadOrigin === 'search' ? 'Search' : 'Threads'"
+                                      :listTitle="threadOrigin === 'search' || (threadOrigin === 'activity' && isActivitySearch) ? 'Search' : threadOrigin === 'activity' ? 'Activity' : 'Threads'"
                                       :hasMore="drawnThread.hasMore"
                                       :isLoading="drawnThread.isLoading"
                                       :error="drawnThread.error"
