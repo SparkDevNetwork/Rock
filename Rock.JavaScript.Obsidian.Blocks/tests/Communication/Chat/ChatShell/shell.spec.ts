@@ -1025,6 +1025,18 @@ describe("createChatShell", () => {
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false }));
         });
 
+        // The platform never moves the room's pointer for a system line, so it is no arrival.
+        test("a system line, as someone joining, leaves the row read", async () => {
+            const h = await seenUnsaved();
+            cover(h, true);
+            await settle();
+
+            arrives(h, { id: 11, body: null, message_type: "system", system_kind: "joined", person_alias_guid: null });
+            await settle();
+
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ is_unread: false }));
+        });
+
         test("an arrival at or below the read position, a replay or the signal's duplicate, bolds nothing", async () => {
             const h = await seenUnsaved();
             cover(h, true);
