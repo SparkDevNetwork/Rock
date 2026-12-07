@@ -231,7 +231,7 @@ describe("grouping", () => {
         expect(shape(list)).toEqual(["1,2,3"]);
     });
 
-    test("in Community a live message after a deleted, hidden or removed one starts a new group, so it never reads as the tombstone's caption", () => {
+    test("in Community a message after a deleted, hidden or removed one starts a new group, so it never reads as the tombstone's caption", () => {
         const list = [
             message(1, anna, at(9, 0), { visibility: "removed", visibility_notice: "Removed by a moderator.", body: null }),
             message(2, anna, at(9, 1)),
@@ -241,9 +241,24 @@ describe("grouping", () => {
         ];
         const mine = [message(6, me, at(14, 58), { deleted_at: at(14, 59), body: null })];
 
-        expect(shape(list, { layout: "community" })).toEqual(["1", "2,3,4", "5"]);
+        expect(shape(list, { layout: "community" })).toEqual(["1", "2,3", "4", "5"]);
         expect(shape(mine, { layout: "community", pending: [pendingRow("q")] })).toEqual(["6", "p:q"]);
         expect(shape(list)).toEqual(["1,2,3,4,5"]);
+    });
+
+    test("in Community a message that turns into a tombstone stays in the group it heads or sits in, so its row is not drawn again and its crossfade plays in place", () => {
+        const live = [
+            message(1, anna, at(9, 0)),
+            message(2, anna, at(9, 1), { deleted_at: at(9, 4), body: null }),
+            message(3, anna, at(9, 2)),
+            message(4, anna, at(9, 3))
+        ];
+        const hidden = [...live.slice(0, 2), message(3, anna, at(9, 2), { visibility: "hidden", visibility_notice: "Hidden by a moderator.", body: null }), live[3]];
+        const deleted = [...hidden.slice(0, 3), message(4, anna, at(9, 3), { deleted_at: at(9, 5), body: null })];
+
+        expect(shape(live, { layout: "community" })).toEqual(["1,2", "3,4"]);
+        expect(shape(hidden, { layout: "community" })).toEqual(["1,2", "3", "4"]);
+        expect(shape(deleted, { layout: "community" })).toEqual(["1,2", "3", "4"]);
     });
 
     test("each row knows its place in its group, which decides its corners, name and avatar", () => {
