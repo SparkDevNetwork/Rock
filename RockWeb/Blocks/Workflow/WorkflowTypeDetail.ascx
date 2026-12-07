@@ -12,7 +12,7 @@
 
         <Rock:NotificationBox ID="nbNotAuthorizedToView" runat="server" NotificationBoxType="Info" Visible="false" EnableViewState="false" />
 
-        <asp:Panel ID="pnlDetails" CssClass="panel panel-block" runat="server" >
+        <asp:Panel ID="pnlDetails" CssClass="panel panel-block workflow-type-detail" runat="server" >
             <asp:HiddenField ID="hfWorkflowTypeId" runat="server" />
 
             <div class="panel-heading">

@@ -106,6 +106,7 @@
     font-weight: var(--font-weight-regular);
     text-align: center;
     border-left-width: 1px;
+    border-radius: var(--rounded-medium);
 }
 
 .form-template-item-grid :deep(.form-template-item-field) > .form-template-icon {
@@ -167,6 +168,7 @@
        rule that sets `border-left-color: var(--color-info-strong)`. */
     border: 1px solid var(--color-interface-soft);
     border-left-color: var(--color-interface-soft);
+    border-radius: var(--rounded-medium);
 }
 
 .form-template-section-preview {

@@ -23,10 +23,17 @@
 .grid-obsidian {
     --table-cell-padding-x: var(--spacing-medium);
     --table-cell-padding-y: var(--spacing-medium);
+    // Outer corner radius of the grid. A grid follows the panel radius; a grid pulled flush inside a panel body overrides this in _panels.scss.
+    --grid-radius: var(--panel-radius);
     color: var(--color-interface-strongest);
     margin-bottom: var(--spacing-large);
     /* Allow some of the popups to be positioned relative to the grid */
     position: relative;
+}
+
+// Light grids are meant to be nested, so they keep the smaller radius.
+.grid-obsidian.grid-light {
+    --grid-radius: var(--rounded-medium);
 }
 
 .grid-obsidian.grid-bordered {
@@ -35,12 +42,19 @@
 
 .grid-obsidian.grid-bordered {
     border: 1px solid var(--color-interface-soft);
-    border-radius: var(--rounded-medium);
+    border-radius: var(--grid-radius);
+
+    @media (min-width: ($screen-medium + 1px)) {
+        > .grid-header {
+            border-top-left-radius: calc(var(--grid-radius) - 1px);
+            border-top-right-radius: calc(var(--grid-radius) - 1px);
+        }
+    }
 }
 
 .grid-header {
     background: var(--color-interface-softest);
-    border-radius: var(--rounded-medium) var(--rounded-medium) 0 0;
+    border-radius: var(--grid-radius) var(--grid-radius) 0 0;
     z-index: 3;
 }
 
@@ -99,7 +113,7 @@
     border-radius: 0;
 
     &:last-child {
-        border-top-right-radius: var(--rounded-small);
+        border-top-right-radius: var(--grid-radius);
     }
 }
 
@@ -110,10 +124,10 @@
         text-align: initial;
 
         &:last-child {
-            border-top-right-radius: var(--rounded-small);
+            border-top-right-radius: var(--grid-radius);
 
             .btn-grid-action:last-child {
-                border-top-right-radius: var(--rounded-small);
+                border-top-right-radius: var(--grid-radius);
             }
 
         }
@@ -145,6 +159,18 @@
 
     }
 
+}
+
+.grid-obsidian.grid-bordered > .grid-header > .grid-title-header {
+    @media (min-width: ($screen-medium + 1px)) {
+        > .grid-actions:last-child {
+            border-top-right-radius: calc(var(--grid-radius) - 1px);
+
+            .btn-grid-action:last-child {
+                border-top-right-radius: calc(var(--grid-radius) - 1px);
+            }
+        }
+    }
 }
 
 .grid-obsidian > .grid-header > .grid-title-header > .grid-actions .btn-grid-action.active {
@@ -429,7 +455,7 @@
 .grid-footing {
     color: var(--color-interface-strongest);
     background-color: var(--color-interface-softest);
-    border-radius: 0 0 var(--spacing-xsmall) var(--spacing-xsmall);
+    border-radius: 0 0 var(--grid-radius) var(--grid-radius);
     overflow: hidden;
 }
 
@@ -566,19 +592,19 @@
 .grid-obsidian:not(:has(.grid-footing > *)) {
     // The body paints its own background, so it needs the same rounding or its square corners show past the grid border.
     .grid-body {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
     }
 
     .grid-row:not(:has(~ .grid-row)) {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
 
         .grid-cell:first-child {
-            border-bottom-left-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
         }
         .grid-cell:last-child {
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-right-radius: var(--grid-radius);
         }
     }
 
@@ -600,7 +626,7 @@
 
     .grid-body,
     .grid-row {
-        border-radius: var(--rounded-medium);
+        border-radius: var(--grid-radius);
     }
 }
 
@@ -610,68 +636,68 @@
 .grid-obsidian:not(:has(.grid-column-header-row)):not(:has(.grid-footing > *)) {
 
     .grid-body {
-        border-radius: var(--rounded-medium);
+        border-radius: var(--grid-radius);
     }
 
     .grid-row:only-child {
-        border-top-left-radius: var(--rounded-medium);
-        border-top-right-radius: var(--rounded-medium);
+        border-top-left-radius: var(--grid-radius);
+        border-top-right-radius: var(--grid-radius);
 
         .grid-cell {
             border-bottom: none;
         }
 
         .grid-cell:first-child {
-            border-top-left-radius: var(--rounded-medium);
-            border-bottom-left-radius: var(--rounded-medium);
+            border-top-left-radius: var(--grid-radius);
+            border-bottom-left-radius: var(--grid-radius);
         }
 
         .grid-cell:last-child {
-            border-top-right-radius: var(--rounded-medium);
-            border-bottom-right-radius: var(--rounded-medium);
+            border-top-right-radius: var(--grid-radius);
+            border-bottom-right-radius: var(--grid-radius);
         }
     }
 
     .grid-row:not(:has(~ .grid-row)) {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
 
         .grid-cell:first-child {
-            border-bottom-left-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
         }
 
         .grid-cell:last-child {
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-right-radius: var(--grid-radius);
         }
     }
 
     .grid-row:not(:only-child):first-child {
-        border-top-left-radius: var(--rounded-medium);
-        border-top-right-radius: var(--rounded-medium);
+        border-top-left-radius: var(--grid-radius);
+        border-top-right-radius: var(--grid-radius);
 
         .grid-cell:first-child {
-            border-top-left-radius: var(--rounded-medium);
+            border-top-left-radius: var(--grid-radius);
         }
 
         .grid-cell:last-child {
-            border-top-right-radius: var(--rounded-medium);
+            border-top-right-radius: var(--grid-radius);
         }
     }
 
     .grid-row:not(:only-child):last-child {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
 
         .grid-cell {
             border-bottom: none;
         }
 
         .grid-cell:first-child {
-            border-bottom-left-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
         }
 
         .grid-cell:last-child {
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-right-radius: var(--grid-radius);
         }
     }
 }
@@ -701,8 +727,8 @@
 
         // If there is no footer content, round the bottom corners of the last row
         &:has(.grid-footing:empty) .grid-row {
-            border-bottom-left-radius: var(--rounded-medium);
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
+            border-bottom-right-radius: var(--grid-radius);
 
             .grid-cell {
                 border-bottom: none;
@@ -711,8 +737,8 @@
 
             .grid-cell:first-child,
             .grid-cell:last-child {
-                border-bottom-left-radius: var(--rounded-medium);
-                border-bottom-right-radius: var(--rounded-medium);
+                border-bottom-left-radius: var(--grid-radius);
+                border-bottom-right-radius: var(--grid-radius);
             }
         }
     }
@@ -736,8 +762,8 @@
 
     // If there is a footer, but the last row is empty, don't round the bottom corners of the last row, even if there is no content in the footer
     &:not(:has(.grid-footing > *)) .grid-row:has(.table-empty) {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
     }
 
     @media (max-width: 767px) {
@@ -758,8 +784,8 @@
 .grid-light {
 
     .grid-column-header-container {
-        border-top-left-radius: var(--rounded-medium);
-        border-top-right-radius: var(--rounded-medium);
+        border-top-left-radius: var(--grid-radius);
+        border-top-right-radius: var(--grid-radius);
     }
 
     .grid-actions:empty {
@@ -770,24 +796,24 @@
     &:not(:has(.grid-footing .grid-paging-footer)):not(:has(.grid-footing .grid-actions:not(:empty))) {
         .grid-content-container,
         .grid-body {
-            border-bottom-left-radius: var(--rounded-medium);
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
+            border-bottom-right-radius: var(--grid-radius);
         }
 
         .grid-row:not(:has(~ .grid-row)) {
-            border-bottom-left-radius: var(--rounded-medium);
-            border-bottom-right-radius: var(--rounded-medium);
+            border-bottom-left-radius: var(--grid-radius);
+            border-bottom-right-radius: var(--grid-radius);
 
             .grid-cell {
                 border-bottom: none;
             }
 
             .grid-cell:first-child {
-                border-bottom-left-radius: var(--rounded-medium);
+                border-bottom-left-radius: var(--grid-radius);
             }
 
             .grid-cell:last-child {
-                border-bottom-right-radius: var(--rounded-medium);
+                border-bottom-right-radius: var(--grid-radius);
             }
         }
     }
@@ -926,8 +952,8 @@
   &:not(:has(.grid-footing .grid-paging-footer)) {
 
     .grid-content-container {
-        border-bottom-left-radius: var(--rounded-medium);
-        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius: var(--grid-radius);
+        border-bottom-right-radius: var(--grid-radius);
     }
 
   }

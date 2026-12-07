@@ -24,7 +24,7 @@
     gap: 0;
     padding: 0;
     background-color: var(--color-interface-softest);
-    border-radius: var(--rounded-medium);
+    border-radius: var(--nested-radius);
     border: 1px solid var(--color-interface-soft);
     transition: background-color .15s ease-in-out;
 
@@ -242,8 +242,8 @@
    Spacing is left to the slot content so the expanded region is not opinionated. */
 .displaycard-expanded {
     background-color: var(--color-interface-softer);
-    border-bottom-left-radius: var(--rounded-medium);
-    border-bottom-right-radius: var(--rounded-medium);
+    border-bottom-left-radius: calc(var(--nested-radius) - 1px);
+    border-bottom-right-radius: calc(var(--nested-radius) - 1px);
 }
 
 /* Bootstrap's xs tier (below the small breakpoint) stacks the row and tightens

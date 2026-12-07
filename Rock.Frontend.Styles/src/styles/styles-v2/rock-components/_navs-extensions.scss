@@ -17,6 +17,11 @@
   background-color: var(--color-interface-softest);
   padding: var(--spacing-small);
 
+  // In a modal the tabs sit on the modal surface, so they take the nested radius (smaller inside a content section).
+  .modal-content & {
+    border-radius:  var(--nested-radius);
+  }
+
   > li {
   // Actual tabs (as links)
     > a {

@@ -374,18 +374,18 @@ body.is-dragging .gu-mirror {
                     const targetKey = body.dataset.groupKey ?? "";
 
                     if (targetKey !== sourceKey && !props.canDropOnGroup!(sourceKey, targetKey)) {
-                        body.closest(".board-column")?.classList.add("drag-disabled");
+                        body.closest(".grouped-board-column")?.classList.add("drag-disabled");
                     }
                 });
             }
         },
 
         dragOver(operation) {
-            operation.targetContainer?.closest(".board-column")?.classList.add("drag-over");
+            operation.targetContainer?.closest(".grouped-board-column")?.classList.add("drag-over");
         },
 
         dragOut(operation) {
-            operation.targetContainer?.closest(".board-column")?.classList.remove("drag-over");
+            operation.targetContainer?.closest(".grouped-board-column")?.classList.remove("drag-over");
         },
 
         dragEnd() {
@@ -394,9 +394,9 @@ body.is-dragging .gu-mirror {
             isDragging.value = false;
 
             // Safety cleanup of all highlights.
-            document.querySelectorAll(".board-column.drag-over")
+            document.querySelectorAll(".grouped-board-column.drag-over")
                 .forEach(el => el.classList.remove("drag-over"));
-            document.querySelectorAll(".board-column.drag-disabled")
+            document.querySelectorAll(".grouped-board-column.drag-disabled")
                 .forEach(el => el.classList.remove("drag-disabled"));
         },
 

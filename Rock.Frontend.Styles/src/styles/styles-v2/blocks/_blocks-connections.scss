@@ -7,6 +7,7 @@
 // Table of Content
 //  + Connection Request Entry
 //  + Connection Hub
+//  + Connection Opportunity Navigation
 //  + Connection Operational Snapshot
 // =============================================================
 
@@ -613,8 +614,93 @@
     }
 
     // Board View
+    // Grouped Board Column (from GroupedPanel/groupedBoardColumn.partial.obs)
+    .grouped-board-column {
+        padding: var(--spacing-medium) 0;
+        background-color: var(--color-interface-softer);
+        border-radius: var(--nested-radius);
+        flex: 0 0 348px;
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-medium);
+        width: 380px;
+        max-width: none;
+
+        .board-column-header {
+            padding: var(--spacing-xsmall) 0;
+            margin: 0 var(--spacing-medium);
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-xsmall);
+            border-bottom: 1px solid var(--color-interface-soft);
+        }
+
+        .board-column-body {
+            display: flex;
+            flex-direction: column;
+            gap: var(--spacing-small);
+            // Fill remaining column height and scroll cards independently.
+            flex: 1;
+            min-height: 0;
+
+            // overflow must be set in the base state for scrollbar-gutter to reserve space.
+            overflow-y: auto;
+            scrollbar-gutter: stable;
+            padding: 0 var(--spacing-xsmall) 0 var(--spacing-medium);
+
+            // Set the scrollbar to transparent when there is no hover event.
+            &::-webkit-scrollbar {
+                background-color: transparent;
+            }
+
+            &::-webkit-scrollbar-thumb {
+                background-color: transparent;
+            }
+
+            &:hover::-webkit-scrollbar {
+                background-color: var(--color-interface-softer);
+            }
+
+            &:hover::-webkit-scrollbar-thumb {
+                background-color: var(--color-interface-soft);
+            }
+
+            &:hover::-webkit-scrollbar-thumb:hover {
+                background-color: var(--color-interface-medium);
+            }
+        }
+
+        /* A touch that begins on a card is a drag, never a scroll. Without this the
+           browser treats the touch as a potential pan, which (1) forces Dragula's
+           document-level touchmove listener passive so its preventDefault is rejected
+           ("Unable to preventDefault inside passive event listener") and (2) scrolls the
+           column or board strip underneath the drag. touch-action is locked at touchstart
+           (the same instant the drag starts), so this must stay static rather than being
+           gated on body.is-dragging, which would apply one gesture too late. Edge
+           auto-scroll in groupedBoardView handles scrolling during the drag instead. */
+        .board-card-wrapper {
+            touch-action: none;
+        }
+
+        &.drag-over {
+            outline: solid 2px var(--color-primary);
+            outline-offset: -2px;
+            background-color: color-mix(in srgb, var(--color-primary) 5%, transparent);
+
+            .board-column-empty {
+                display: none;
+            }
+        }
+
+        &.drag-disabled {
+            opacity: 0.5;
+            transition: opacity 0.15s ease;
+        }
+    }
+
     .connection-request-card {
         cursor: pointer;
+        border-radius: var(--rounded-medium);
 
         /*
             4/21/26 - KBH
@@ -1453,6 +1539,22 @@
 }
 
 // ================ END CONNECTION HUB =========================
+
+// ================ CONNECTION OPPORTUNITY NAVIGATION =========================
+
+// From connectionOpportunityNavigation.obs
+// The new-vs-completed override of this card's height and padding stays in the block's own style.
+.connection-opportunity-navigation-metric-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background-color: var(--color-interface-softest);
+    padding: var(--spacing-medium) var(--spacing-large);
+    border-radius: var(--nested-radius);
+}
+
+// ================ END CONNECTION OPPORTUNITY NAVIGATION =========================
 
 
 // ================ CONNECTION OPERATIONAL SNAPSHOT =========================

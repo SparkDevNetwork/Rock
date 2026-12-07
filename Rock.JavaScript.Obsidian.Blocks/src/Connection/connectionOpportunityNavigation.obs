@@ -193,16 +193,6 @@
     flex: 2 1 0;
 }
 
-.connection-opportunity-navigation-metric-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background-color: var(--color-interface-softest);
-    padding: var(--spacing-medium) var(--spacing-large);
-    border-radius: var(--rounded-medium)
-}
-
 .connection-opportunity-navigation-metric-new-vs-completed .connection-opportunity-navigation-metric-card {
     height: 144px;
     padding: var(--spacing-xsmall);

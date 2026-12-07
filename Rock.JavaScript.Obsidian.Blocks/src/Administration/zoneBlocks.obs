@@ -50,31 +50,6 @@
     </template>
 </template>
 
-<style scoped>
-/* Flat border (no drop shadow) so the grid reads as a bordered panel. overflow:hidden
-   clips the cells' backgrounds to the rounded corners so the border shows cleanly on
-   every corner; the drag-reorder mirror is position:fixed, so it is unaffected. */
-.zone-blocks-grid {
-    border: 1px solid var(--color-interface-soft);
-    border-radius: var(--rounded-medium);
-    overflow: hidden;
-    margin-bottom: 0;
-}
-
-/* Light grids still tag even rows with grid-row-even, so re-apply zebra striping by
-   painting the even rows the same shade the core grid-striped rule uses. */
-.zone-blocks-grid :deep(.grid-row.grid-row-even .grid-cell) {
-    background-color: var(--color-interface-softer);
-}
-
-/* Re-apply the row hover highlight using the same token the core grid-hover rule uses.
-   Placed after the zebra rule so a hovered row overrides its stripe, matching the core
-   grid behavior. */
-.zone-blocks-grid :deep(.grid-row:hover .grid-cell) {
-    background-color: var(--color-info-soft);
-}
-</style>
-
 <script setup lang="ts">
     import { computed, onMounted, reactive, ref } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";

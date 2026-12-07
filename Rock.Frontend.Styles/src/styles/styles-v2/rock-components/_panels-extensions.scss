@@ -173,7 +173,7 @@
       .panel-secondary-actions:last-child .btn-panel-action,
       .quick-filter:last-child,
       .quick-filter:last-child .btn-panel-action {
-        border-top-right-radius: var(--rounded-small);
+        border-top-right-radius: calc(var(--panel-radius) - 1px);
       }
 
       .quick-filter:last-child.quick-filter-active {
@@ -185,7 +185,7 @@
 
         .quick-filter-open,
         .quick-filter-open * {
-          border-top-right-radius: var(--rounded-small);
+          border-top-right-radius: calc(var(--panel-radius) - 1px);
         }
       }
       // If the panel's quick filter has an immediate sibling to the right that's NOT a .btn-panel-action, add a right margin.
@@ -303,14 +303,25 @@
   &.panel-collapsed {
     .panel-heading,
     .panel-header,
-    .panel-sub-header,
+    .panel-sub-header {
+      border-radius: calc(var(--panel-radius) - 1px);
+      border-bottom: none;
+    }
+    // The help button sits inside the header actions, so it is not a flush panel band and keeps its own radius.
     .panel-action-help {
       border-radius: var(--rounded-medium);
       border-bottom: none;
     }
     .panel-drawer,
     .tabbed-bar {
-      border-radius: var(--rounded-medium);
+      border-radius: calc(var(--panel-radius) - 1px);
+    }
+    // Only the first band touches the panel's top edge, so a band that follows another one keeps square top corners.
+    .panel-sub-header:not(:first-child),
+    .panel-drawer:not(:first-child),
+    .tabbed-bar:not(:first-child) {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
     }
     .panel-drawer > .drawer-pull {
       border-bottom: none;
@@ -329,7 +340,7 @@
     .panel-heading,
     .panel-header {
       border-bottom: none;
-      border-radius: var(--rounded-medium);
+      border-radius: calc(var(--panel-radius) - 1px);
     }
   }
 
@@ -394,7 +405,7 @@
   box-shadow:             0 0 1px 0 rgba(0,0,0,0.03), 0 1px 3px 0 rgba(0,0,0,0.08);
   background:             var(--color-interface-softest);
   border:                 1px solid var(--color-interface-soft);
-  border-radius:          var(--rounded-small);
+  border-radius:          var(--panel-radius);
   margin-bottom:          var(--spacing-large);
   /* The sidebar panel content spans 1 of the 4 columns of the 1st row. */
   > .panel-sidebar-content {
@@ -502,7 +513,9 @@
     padding:        var(--spacing-medium) 0;
     margin:         0;
     background:     var(--color-interface-softest);
+    border:         0;
     border-bottom:  1px solid var(--color-interface-soft);
+    border-radius:  0;
   }
 
 
@@ -589,7 +602,9 @@
     padding:        var(--spacing-medium) 0;
     margin:         0;
     background:     var(--color-interface-softest);
+    border:         0;
     border-bottom:  1px solid var(--color-interface-soft);
+    border-radius:  0;
   }
 
 
@@ -631,6 +646,21 @@
 
 }
 
+// A grid pulled flush against a panel-block body edge sits inside the panel's 1px border, so its corners follow the panel's inner radius.
+// The Obsidian grid sets its own radius, so target both the wrapper and descendant directly.
+.panel-block .panel-body {
+  .grid.grid-panel,
+  .grid.grid-panel .grid-obsidian {
+    --grid-radius: calc(var(--panel-radius) - 1px);
+  }
+
+  // The pulled-flush wrapper already closes the panel, so the Obsidian grid inside must not add its own bottom margin as a gap.
+  .panel-fullwidth:last-child > .grid-obsidian,
+  .grid.grid-panel:last-child > .grid-obsidian {
+    margin-bottom: 0;
+  }
+}
+
 .panel-block,
 .panel-section,
 .panel-note {
@@ -641,8 +671,8 @@
     align-content:            center;
     align-items:              center;
     // Have to add these before the border was overlapping each other.
-    border-top-left-radius:   var(--rounded-medium);
-    border-top-right-radius:  var(--rounded-medium);
+    border-top-left-radius:   calc(var(--panel-radius) - 1px);
+    border-top-right-radius:  calc(var(--panel-radius) - 1px);
 
     .row {
       width:          100%;
@@ -761,8 +791,8 @@
   padding: var(--spacing-medium);
   background: var(--color-interface-softer);
   border-top: 1px solid var(--color-interface-soft);
-  border-bottom-left-radius: var(--rounded-medium);
-  border-bottom-right-radius: var(--rounded-medium);
+  border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+  border-bottom-right-radius: calc(var(--panel-radius) - 1px);
 }
 
 .panel-sidebar-footer-content {
@@ -891,7 +921,12 @@
 
 .docked-panel-container[data-position="right"] .docked-panel {
   right: 0;
-  border-radius: var(--rounded-large) 0 0 var(--rounded-large);
+  border-radius: var(--panel-radius) 0 0 var(--panel-radius);
+}
+
+.docked-panel-container[data-position="left"] .docked-panel {
+  left: 0;
+  border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
 }
 
 .docked-panel-header,

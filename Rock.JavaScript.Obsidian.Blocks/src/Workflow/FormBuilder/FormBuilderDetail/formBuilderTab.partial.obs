@@ -112,6 +112,7 @@
     font-size: var(--font-size-xsmall);
     font-weight: var(--font-weight-regular);
     padding: var(--spacing-tiny);
+    border-radius: var(--rounded-medium);
 }
 
 .gu-mirror.form-template-item-field > .form-template-icon {
@@ -161,6 +162,7 @@
     font-size: var(--font-size-xsmall);
     font-weight: var(--font-weight-regular);
     color: var(--color-interface-strong);
+    border-radius: var(--rounded-medium);
 }
 </style>
 

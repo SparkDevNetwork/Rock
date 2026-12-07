@@ -77,7 +77,7 @@
 .gu-mirror {
     cursor: grabbing;
     box-shadow: 0 0 0 1px var(--color-primary);
-    border-radius: var(--rounded-small);
+    border-radius: var(--rounded-medium);
     transform: rotate(-2deg);
 }
 

@@ -15,7 +15,8 @@
 // ======================== BASE STYLE ========================
 
 .contentsection {
-    border-radius: var(--rounded-large);
+    border-radius: var(--content-section-radius);
+    --nested-radius: var(--rounded-medium); // One level deeper than the panel, for containers inside the section.
     height: auto;
     width: 100%;
     background-color: var(--color-interface-softer);
@@ -179,8 +180,8 @@
     border-top: 1px var(--color-interface-soft) solid;
     padding: var(--spacing-large);
     background-color: var(--color-interface-softer);
-    border-bottom-left-radius: var(--rounded-large);
-    border-bottom-right-radius: var(--rounded-large);
+    border-bottom-left-radius: calc(var(--content-section-radius) - 1px);
+    border-bottom-right-radius: calc(var(--content-section-radius) - 1px);
 }
 
 /* SECTION FOOTER */
@@ -300,7 +301,7 @@
 
 .contentsection-nav {
     border: 1px var(--color-interface-soft) solid;
-    border-radius: var(--rounded-large);
+    border-radius: var(--content-section-radius);
     padding: var(--spacing-xsmall);
     background-color: var(--color-interface-softer);
     position: sticky;

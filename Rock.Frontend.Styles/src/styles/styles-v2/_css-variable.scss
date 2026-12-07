@@ -319,6 +319,37 @@
   --rounded-huge:      24px;
   --rounded-full:    9999px;
 
+  /*
+      11/25/26 - CLAUDE
+
+      Container corner radii step down one size for each level of nesting: panel, content section, display card.
+      Anything that sits flush inside a container's 1px border takes its corners from that container with
+      calc( var(--panel-radius) - 1px ) so the curves stay concentric. That calc is written at each use and is not
+      a token on purpose: a custom property is resolved where it is declared, so a shared token would ignore a
+      --panel-radius override made on a closer element. Override with a length such as 0px, not a bare 0, so the
+      calc stays valid.
+
+      12/1/26 - CLAUDE: The panel radius is the xlarge step minus 2px (14px), a decision made with Jon, so it is a
+      calc on the xlarge token rather than a new fixed value.
+
+      Reason: One token per container so a radius change is made once and flush parts follow.
+  */
+  --panel-radius:           calc(var(--rounded-xlarge) - 2px);
+  --content-section-radius: var(--rounded-large);
+
+  /*
+      11/30/26 - CLAUDE
+
+      --nested-radius is the corner radius for a container that sits directly on a panel or modal surface (12px).
+      It is inherited, and .contentsection and .contentstack lower it to 8px for everything inside them, which is
+      one level deeper. A container reads it with var(--nested-radius) in the property that uses it (never copy it
+      into another custom property on :root, which would freeze the 12px). A content section or stack must not read
+      --nested-radius for its own corners, because it sets its own override.
+
+      Reason: One inherited token gives each nesting level its radius without per-block overrides.
+  */
+  --nested-radius:          var(--rounded-large);
+
   // ========================== END VISUAL APPEARANCES ===========================
 
   --focus-state-border: 1px solid var(--color-primary); // it is used by the "Write a note" in someone profile.

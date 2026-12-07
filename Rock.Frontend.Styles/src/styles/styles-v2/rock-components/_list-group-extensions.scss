@@ -40,7 +40,7 @@ li.list-group-item:hover {
 .list-group-item {
     &.nav-link {
         border: none;
-        border-radius: var(--rounded-small);
+        border-radius: var(--rounded-medium);
         background-color: transparent;
         color: var(--color-interface-strong);
         font-weight: var(--font-weight-semibold);

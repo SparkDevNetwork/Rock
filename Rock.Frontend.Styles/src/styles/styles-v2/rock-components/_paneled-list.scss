@@ -29,8 +29,8 @@ ul.list-group-panel,
     }
 
     &:last-child {
-      border-bottom-left-radius: var(--rounded-medium);
-      border-bottom-right-radius: var(--rounded-medium);
+      border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+      border-bottom-right-radius: calc(var(--panel-radius) - 1px);
     }
   }
 }

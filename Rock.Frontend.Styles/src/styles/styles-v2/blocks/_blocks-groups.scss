@@ -118,6 +118,7 @@
     display: block;
     color: inherit;
     border: 1px solid var(--color-interface-soft);
+    border-radius: var(--nested-radius);
     overflow: hidden;
 
     & + & {
@@ -331,6 +332,7 @@
   .card-sched {
     margin-bottom:       var(--spacing-small);
     overflow:            visible;
+    border-radius:       var(--nested-radius);
 
     .location {
       margin-bottom:     var(--spacing-medium);
@@ -345,8 +347,11 @@
     }
   }
 
+  // The assigned-member stack (including its progress/add footer row) sits one level inside the card, so it uses --rounded-medium.
+  // The rows are rounded individually (not clipped) so each row's status stripe follows the corner and the overflow dropdown menu is not cut off.
   .list-group-sched {
     margin:              0;
+    border-radius:       var(--rounded-medium);
 
     .list-group-item {
       display:           flex;
@@ -354,6 +359,16 @@
       gap:               var(--spacing-xsmall);
       padding:           8px 0 8px 10px;
       background-color:  var(--color-interface-softer);
+
+      &:first-child {
+        border-top-left-radius:     var(--rounded-medium);
+        border-top-right-radius:    var(--rounded-medium);
+      }
+
+      &:last-child {
+        border-bottom-right-radius: var(--rounded-medium);
+        border-bottom-left-radius:  var(--rounded-medium);
+      }
 
       &.status-pending,
       &.status-declined,
@@ -469,7 +484,7 @@
     padding:             14px;
     margin-bottom:       var(--spacing-large);
     border:              1px solid var(--color-interface-soft);
-    border-radius:       var(--rounded-xsmall);
+    border-radius:       var(--nested-radius);
 
     &::before {
       position:          absolute;

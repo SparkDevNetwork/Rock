@@ -580,16 +580,6 @@ tr.row-highlight {
   .grid-table {
     border: 0 !important;
   }
-
-  tfoot > tr:last-child {
-    td:first-child {
-      border-bottom-left-radius:    var(--rounded-medium);
-    }
-
-    td:last-child {
-      border-bottom-right-radius:   var(--rounded-medium);
-    }
-  }
 }
 
 .grid-columncommand .btn-danger {
