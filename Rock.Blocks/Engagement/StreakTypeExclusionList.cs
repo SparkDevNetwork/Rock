@@ -159,7 +159,7 @@ namespace Rock.Blocks.Engagement
         {
             var streakType = GetStreakType();
 
-            if ( streakType == null )
+            if ( streakType == null || !GetCanView() )
             {
                 return new List<StreakTypeExclusion>().AsQueryable();
             }
