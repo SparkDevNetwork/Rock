@@ -69,6 +69,12 @@ export type UtilityPaymentEntryProcessRequestBag = {
     /** Gets or sets the comment the giver entered, appended to the resolved Payment Comment Template. */
     comment?: string | null;
 
+    /**
+     * Gets or sets the single-use proof returned by the confirmation step, required when the
+     * confirmation step and CAPTCHA are both on.
+     */
+    confirmationToken?: string | null;
+
     /** Gets or sets the giver's email address. */
     email?: string | null;
 
