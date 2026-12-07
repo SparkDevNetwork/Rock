@@ -109,6 +109,27 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Someone who cannot edit the group opens the same link to the screen it showed before a
+        /// person could be named: nobody is chosen, so the link shows them no one's name or photo.
+        /// </summary>
+        [TestMethod]
+        public void ANewMemberOpenedWithAPersonNamedByOneWhoCannotEditTheGroupChoosesNobody()
+        {
+            using ( var scene = new BanScene( isPlatformConfigured: true, isPreviousProviderConfigured: false ) )
+            {
+                var personId = scene.AddPerson();
+                var viewerId = scene.AddPerson();
+
+                var box = scene.LoadNew( personId, viewerId );
+
+                Assert.IsFalse( box.IsEditable, "the viewer cannot edit the group" );
+                Assert.IsNull( box.Entity.Person, "the person named was chosen for someone who cannot add them" );
+                Assert.IsNull( box.Options.PersonIdKey, "the person named is shown to someone who cannot add them" );
+                Assert.IsNull( box.Options.PersonPhotoUrl, "the person named's photo is shown to someone who cannot add them" );
+            }
+        }
+
         #endregion Load
 
         #region Save
@@ -227,12 +248,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         /// Loads the block with these page parameters, as opening the page with them does.
         /// </summary>
         /// <param name="pageParameters">The page's parameters.</param>
+        /// <param name="viewerId">Who opens it; a Rock administrator when not given.</param>
         /// <returns>The box the screen is given.</returns>
-        private static DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadThroughBlock( Dictionary<string, string> pageParameters )
+        private static DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadThroughBlock( Dictionary<string, string> pageParameters, int? viewerId = null )
         {
             using ( var rockContext = new RockContext() )
             {
-                var box = ( DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> ) CreateBlock( rockContext, pageParameters ).GetObsidianBlockInitialization();
+                var box = ( DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> ) CreateBlock( rockContext, pageParameters, viewerId ).GetObsidianBlockInitialization();
                 Assert.IsNull( box.ErrorMessage, box.ErrorMessage );
 
                 return box;
@@ -272,13 +294,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
-        /// Builds the block as a page request does, for a Rock administrator viewing the member.
+        /// Builds the block as a page request does, for the viewer given or else a Rock
+        /// administrator viewing the member.
         /// </summary>
         /// <remarks>
         /// The page and block instance only answer the block's own settings and the page's site,
         /// so any placed block will do; the Group Member Detail one is preferred when it exists.
         /// </remarks>
-        private static GroupMemberDetail CreateBlock( RockContext rockContext, Dictionary<string, string> pageParameters )
+        private static GroupMemberDetail CreateBlock( RockContext rockContext, Dictionary<string, string> pageParameters, int? viewerId = null )
         {
             var blockTypeGuid = typeof( GroupMemberDetail ).GetCustomAttribute<Rock.SystemGuid.BlockTypeGuidAttribute>().Guid;
 
@@ -292,15 +315,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             var blockCache = BlockCache.Get( blockId );
 
             var administratorsGuid = Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid();
-            var administrator = new GroupMemberService( rockContext ).Queryable()
-                .Where( m => m.Group.Guid == administratorsGuid )
-                .OrderBy( m => m.Id )
-                .Select( m => m.Person )
-                .First();
+            var viewer = viewerId.HasValue
+                ? new PersonService( rockContext ).Get( viewerId.Value )
+                : new GroupMemberService( rockContext ).Queryable()
+                    .Where( m => m.Group.Guid == administratorsGuid )
+                    .OrderBy( m => m.Id )
+                    .Select( m => m.Person )
+                    .First();
 
             var requestContext = new RockRequestContext
             {
-                CurrentUser = new UserLogin { Person = administrator, PersonId = administrator.Id }
+                CurrentUser = new UserLogin { Person = viewer, PersonId = viewer.Id }
             };
             requestContext.SetPageParameters( pageParameters );
 
@@ -379,9 +404,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             /// <summary>
             /// Opens a new member of the room with this person named, by their keys, as Ban from
-            /// Chat links to it.
+            /// Chat links to it, by the viewer given or else a Rock administrator.
             /// </summary>
-            public DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadNew( int personId )
+            public DetailBlockBox<GroupMemberBag, GroupMemberDetailOptionsBag> LoadNew( int personId, int? viewerId = null )
             {
                 using ( var rockContext = new RockContext() )
                 {
@@ -392,7 +417,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         ["GroupMemberId"] = "0",
                         ["GroupId"] = Rock.Utility.IdHasher.Instance.GetHash( groupId ),
                         ["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( personId )
-                    } );
+                    }, viewerId );
                 }
             }
 
