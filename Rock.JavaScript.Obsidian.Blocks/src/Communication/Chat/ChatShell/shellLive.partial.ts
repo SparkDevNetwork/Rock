@@ -476,15 +476,15 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
 
             // An arrival this tab hears is news for the room's row, as the platform's unread signal
-            // is, by the same rule: on the timeline, not the reader's own, not from someone they
-            // blocked. That signal goes only to a reader whose saved position reached the room's
+            // is, by the same rule: on the timeline, not a system line (the platform never moves
+            // the pointer for one), not the reader's own, not from someone they blocked. That signal goes only to a reader whose saved position reached the room's
             // newest, and a line seen here is saved only on leaving, so the room's own topic is
             // what tells the row of the next one; only seeing it clears it. A room the sidebar
             // does not hold is left alone, so a stray event never reads the sidebar again. A room's
             // copy always names its sender, null on a system line.
             const arrival = payload as (Partial<TimelineMessage> & Pick<TimelineMessage, "person_alias_guid">) | null;
             if (event === "message.created" && typeof arrival?.id === "number" && isTimelineMessage(arrival)
-                && !isOwnMessage(arrival, personAliasGuid) && arrival.blocked !== true && channels.rowOf(channelId)) {
+                && arrival.message_type !== "system" && !isOwnMessage(arrival, personAliasGuid) && arrival.blocked !== true && channels.rowOf(channelId)) {
                 const unread = { channel_id: channelId, message_id: arrival.id };
                 channels.applyPersonalEvent("channel.unread", unread);
                 // replayed over a sidebar read still out, which may predate it
