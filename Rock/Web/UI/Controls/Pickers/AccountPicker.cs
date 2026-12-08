@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -196,10 +197,10 @@ $@"Rock.controls.accountPicker.initialize({{
     allowMultiSelect: {this.AllowMultiSelect.ToString().ToLower()},
     allowCategorySelection: {this.UseCategorySelection.ToString().ToLower()},
     categoryPrefix: '{CategoryPrefix}',
-    defaultText: '{this.DefaultText}',
+    defaultText: {HttpUtility.JavaScriptStringEncode( this.DefaultText ?? string.Empty, true )},
     restParams: $('#{ItemRestUrlExtraParamsControl.ClientID}').val(),
-    expandedIds: [{this.InitialItemParentIds}],
-    expandedCategoryIds: [{this.ExpandedCategoryIds}],
+    expandedIds: {ToJavaScriptIdArray( this.InitialItemParentIds )},
+    expandedCategoryIds: {ToJavaScriptIdArray( this.ExpandedCategoryIds )},
     showSelectChildren: {this.ShowSelectChildren.ToString().ToLower()},
     enhanceForLongLists: {this.EnhanceForLongLists.ToString().ToLower()},
     customDataItems: {customDataItems}

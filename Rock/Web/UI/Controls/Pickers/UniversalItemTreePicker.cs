@@ -41,7 +41,7 @@ $@"Rock.controls.itemPicker.initialize({{
     allowCategorySelection: false,
     categoryPrefix: '',
     defaultText: '',
-    expandedIds: [{InitialItemParentIds}],
+    expandedIds: {ToJavaScriptIdArray( InitialItemParentIds )},
     showSelectChildren: false
 }});
 ";

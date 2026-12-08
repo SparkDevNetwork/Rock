@@ -507,7 +507,7 @@ namespace Rock.Web.UI.Controls
                 writer.Write(
                     $@"
                 <i class='{IconCssClass} fa-fw'></i>
-                <span class='js-universalitemsearchpicker-selecteditem-label picker-selecteditem'>{selectedText}</span>
+                <span class='js-universalitemsearchpicker-selecteditem-label picker-selecteditem'>{selectedText.EncodeHtml()}</span>
 " );
 
                 _btnSelectNone.RenderControl( writer );
@@ -591,7 +591,7 @@ namespace Rock.Web.UI.Controls
 
                 LinkButton linkButton = new LinkButton();
                 linkButton.CssClass = "picker-label";
-                linkButton.Text = $"<i class='fa fa-user'></i><span>{selectedText}</span>";
+                linkButton.Text = $"<i class='fa fa-user'></i><span>{selectedText.EncodeHtml()}</span>";
                 linkButton.Enabled = false;
                 linkButton.RenderControl( writer );
 

@@ -17,7 +17,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
+using System.Web;
 using System.Web.UI;
 using System.Web.UI.HtmlControls;
 using System.Web.UI.WebControls;
@@ -755,6 +757,78 @@ namespace Rock.Web.UI.Controls
         }
 
         /// <summary>
+        /// Builds a JavaScript array literal from a comma delimited list of tree item ids.
+        /// </summary>
+        /// <param name="ids">The comma delimited ids, which may come from a posted hidden field.</param>
+        /// <returns>The array literal, with integers and already quoted ids kept as they are and any other value written as a string literal.</returns>
+        protected static string ToJavaScriptIdArray( string ids )
+        {
+            if ( ids == null )
+            {
+                return "[]";
+            }
+
+            var items = ids.Split( ',' )
+                .Select( token => token.Trim() )
+                .Where( token => token.Length > 0 )
+                .Select( token =>
+                {
+                    if ( int.TryParse( token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id ) )
+                    {
+                        return id.ToString( CultureInfo.InvariantCulture );
+                    }
+
+                    // Pickers such as ConnectionRequestPicker quote their own ids in the
+                    // InitialItemParentIds getter, so those are passed through unchanged.
+                    if ( IsSafeQuotedToken( token ) )
+                    {
+                        return token;
+                    }
+
+                    return HttpUtility.JavaScriptStringEncode( token, true );
+                } );
+
+            return "[" + string.Join( ",", items ) + "]";
+        }
+
+        /// <summary>
+        /// Determines whether a token is a single quoted JavaScript string that can be written into a script as is.
+        /// </summary>
+        /// <param name="token">The trimmed token.</param>
+        /// <returns><c>true</c> if the token is quoted and contains no characters that could end the string or the script.</returns>
+        private static bool IsSafeQuotedToken( string token )
+        {
+            if ( token.Length < 2 || token[0] != '\'' || token[token.Length - 1] != '\'' )
+            {
+                return false;
+            }
+
+            for ( var i = 1; i < token.Length - 1; i++ )
+            {
+                var c = token[i];
+
+                if ( char.IsControl( c ) || c == '<' || c == '>' || c == '\'' )
+                {
+                    return false;
+                }
+
+                if ( c == '\\' )
+                {
+                    var isEscapeSequence = i + 1 < token.Length - 1 && ( token[i + 1] == '\'' || token[i + 1] == '"' || token[i + 1] == '\\' );
+
+                    if ( !isEscapeSequence )
+                    {
+                        return false;
+                    }
+
+                    i++;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Registers the java script.
         /// </summary>
         protected virtual void RegisterJavaScript()
@@ -766,10 +840,10 @@ $@"Rock.controls.itemPicker.initialize({{
     allowMultiSelect: {this.AllowMultiSelect.ToString().ToLower()},
     allowCategorySelection: {this.UseCategorySelection.ToString().ToLower()},
     categoryPrefix: '{CategoryPrefix}',
-    defaultText: '{this.DefaultText}',
+    defaultText: {HttpUtility.JavaScriptStringEncode( this.DefaultText ?? string.Empty, true )},
     restParams: $('#{_hfItemRestUrlExtraParams.ClientID}').val(),
-    expandedIds: [{this.InitialItemParentIds}],
-    expandedCategoryIds: [{this.ExpandedCategoryIds}],
+    expandedIds: {ToJavaScriptIdArray( this.InitialItemParentIds )},
+    expandedCategoryIds: {ToJavaScriptIdArray( this.ExpandedCategoryIds )},
     showSelectChildren: {this.ShowSelectChildren.ToString().ToLower()}
 }});
 ";
