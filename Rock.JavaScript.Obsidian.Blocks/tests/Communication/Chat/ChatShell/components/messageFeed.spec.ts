@@ -206,6 +206,7 @@ type FeedProps = {
     readCursor?: number | null;
     loadOlder?: () => Promise<void>;
     landOnId?: number | null;
+    isLandingUnread?: boolean;
     isReadHeld?: boolean;
     isHidden?: boolean;
     feedWindow?: FeedWindow | null;
@@ -2208,6 +2209,35 @@ describe("a feed holding its reader at the newest message", () => {
             }
         });
 
+        // The unread strip's press opens the conversation at the first unread far back: the feed
+        // paints with the New divider just under the band the day label keeps, where the strip's
+        // own jump puts it, and flashes nothing, since it is where reading stopped, not a find.
+        test("opened at the first unread by the unread strip, paints the New divider under the top band with no glide and no flash", async () => {
+            const real = HTMLElement.prototype.getBoundingClientRect;
+            const spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+                return this.dataset.testid === "unread-divider"
+                    ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
+                    : real.call(this);
+            });
+            try {
+                const state = timeline([40, 41, 42].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 9, unreadCount: 30, firstUnreadId: 10 });
+                const window = reactive({ messages: [8, 9, 10, 11, 12].map(id => message(id, anna, at(13, id))), hasMore: true, hasNewer: true, isLoaded: true }) as FeedWindow;
+                const wrapper = draw({ timeline: state, feedWindow: window, readCursor: 9, landOnId: 10, isLandingUnread: true });
+                const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+                layOut(wrapper, sizes);
+                const requested = holdSmoothScrolls(wrapper);
+                await ticks();
+
+                expect(isBefore(wrapper.get("[data-testid='unread-divider']").element, wrapper.get("[data-message-id='10']").element)).toBe(true);
+                expect(sizes.scrollTop).toBe(1500 - 600 - 52);
+                expect(requested).toEqual([]);
+                expect(isFlashing(wrapper, 10)).toBe(false);
+            }
+            finally {
+                spy.mockRestore();
+            }
+        });
+
         test("that stops, paints the newest page at the newest message with no flash", async () => {
             const wrapper = draw({ timeline: timeline([2, 3].map(id => message(id, anna, at(14, id))), { hasMore: true }), landOnId: 1 });
             const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
@@ -2245,6 +2275,54 @@ describe("a feed holding its reader at the newest message", () => {
 
         expect(sizes.scrollTop).toBe(1496);
         expect(requested).toEqual([1500 - 600 - 52]);
+        expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
+    });
+
+    // While the first unread is older than every row held, the divider stands at the page's top.
+    // Scrolling there only paged older messages in above, a page or two a press, the divider
+    // moving up with them; the press asks for the conversation opened at the first unread instead,
+    // one step however far back.
+    test("the unread strip's press with the first unread older than every row held asks for the conversation opened at it, and scrolls and pages nothing", async () => {
+        const loadOlder = jest.fn(async () => undefined);
+        const wrapper = draw({
+            timeline: timeline([20, 21, 22].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 4, unreadCount: 18, firstUnreadId: 5 }),
+            loadOlder
+        });
+        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+        layOut(wrapper, sizes);
+        const requested = holdSmoothScrolls(wrapper);
+        const divider = wrapper.get("[data-testid='unread-divider']").element;
+        divider.getBoundingClientRect = () => ({ top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) });
+        FakeIntersectionObserver.report(divider, false);
+        await nextTick();
+
+        await wrapper.get(".chat-strip-jump").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.emitted("jumpToUnread")).toEqual([[5]]);
+        expect(requested).toEqual([]);
+        expect(loadOlder).not.toHaveBeenCalled();
+    });
+
+    // A first unread inside the rows held but no longer among them, as one deleted since the page
+    // was read, has nothing further back to open: the divider stands above the next row, and the
+    // press scrolls to it.
+    test("the unread strip's press with the first unread inside the rows held but gone from them scrolls to the divider", async () => {
+        const wrapper = draw({
+            timeline: timeline([1, 3, 4, 5].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 1, unreadCount: 3, firstUnreadId: 2 })
+        });
+        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+        layOut(wrapper, sizes);
+        const requested = holdSmoothScrolls(wrapper);
+        const divider = wrapper.get("[data-testid='unread-divider']").element;
+        divider.getBoundingClientRect = () => ({ top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) });
+        FakeIntersectionObserver.report(divider, false);
+        await nextTick();
+
+        await wrapper.get(".chat-strip-jump").trigger("click");
+
+        expect(requested).toEqual([1500 - 600 - 52]);
+        expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
     });
 
     test("Jump to latest takes the reader to the newest message, so rows settling on the way keep them going there", async () => {

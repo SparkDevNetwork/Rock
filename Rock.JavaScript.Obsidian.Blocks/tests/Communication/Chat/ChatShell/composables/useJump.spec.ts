@@ -457,6 +457,55 @@ describe("a landing in a conversation from elsewhere", () => {
     });
 });
 
+// The unread strip's press, with the first unread older than every row the conversation holds,
+// opens the conversation at it as a search hit opens: a window around it, one round trip however
+// far back. The landing is the strip's, so the feed puts the New divider at its top and flashes
+// nothing.
+describe("the unread strip's landing on the first unread", () => {
+    test("far back, names the message before the window is drawn, then lands in a window around it as the strip's, saying nothing", async () => {
+        const h = await setup();
+        h.holdOlderPages();
+
+        const landing = h.jump.landOnUnread(channel, 50);
+        await settle();
+        expect(h.jump.landingMessageId.value).toBe(50);
+        expect(h.jump.isLandingUnread.value).toBe(true);
+        expect(h.landed).toEqual([]);
+
+        h.olderPages.forEach(gate => gate.resolve());
+
+        expect(await landing).toBe("held");
+        expect(h.landed).toEqual([50]);
+        expect(h.timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(50);
+        expect(h.timelines.state(channel).messages.length).toBe(10);
+        expect(h.jump.isLandingUnread.value).toBe(true);
+        expect(h.notices).toEqual([]);
+    });
+
+    test("a later landing is a find again, not the strip's", async () => {
+        const h = await setup();
+        await h.jump.landOnUnread(channel, 50);
+
+        await h.jump.onJump(95, false);
+
+        expect(h.jump.landingMessageId.value).toBe(95);
+        expect(h.jump.isLandingUnread.value).toBe(false);
+    });
+
+    // A first unread gone since the page was read leaves the conversation as it is: the person
+    // pressed for where reading stopped, not for a message, so nothing is said.
+    test("on a first unread no longer there, lets it go and says nothing", async () => {
+        const h = await setup();
+
+        const check = await h.jump.landOnUnread(channel, 150);
+
+        expect(check).toBe("missing");
+        expect(h.jump.landingMessageId.value).toBeNull();
+        expect(h.timelines.windowOf(channel)).toBeNull();
+        expect(h.notices).toEqual([]);
+    });
+});
+
 // A link to this page names a message: a missed-message email's button names one in its
 // conversation, and a push's link a reply in its thread. Each lands as the mentions inbox's jump
 // lands, once the conversation the link names is the first to open, and past the pages a landing
