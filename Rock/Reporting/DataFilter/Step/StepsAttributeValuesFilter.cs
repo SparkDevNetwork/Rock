@@ -440,6 +440,9 @@ namespace Rock.Reporting.DataFilter.Step
 
             // Get the EntityFields for the attributes associated with the selected StepType.
             var entityFields = GetStepAttributes( stepTypePicker.SelectedValueAsId() );
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
 
             // Create the attribute selection dropdown.
             string propertyControlId = string.Format( "{0}_ddlProperty", containerControl.ID );
@@ -461,7 +464,7 @@ namespace Rock.Reporting.DataFilter.Step
             ddlProperty.Items.Add( new ListItem() );
 
             // Add a ListItem for each of the attributes.
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in viewableEntityFields )
             {
                 ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
             }
