@@ -363,6 +363,13 @@ namespace Rock.Blocks.Workflow
                 0;
 
             var workflowGuid = PageParameter( PageParameterKey.WorkflowGuid ).AsGuidOrNull();
+            var requestedWorkflowType = LoadWorkflowTypeCache();
+
+            if ( requestedWorkflowType != null && CheckAndProcessLoginRequired( requestedWorkflowType ) )
+            {
+                return null;
+            }
+
             var workflow = LoadWorkflow( workflowId, workflowGuid, out var errorMessage );
 
             if ( workflow == null )
@@ -371,11 +378,6 @@ namespace Rock.Blocks.Workflow
                 {
                     InitialAction = CreateErrorMessage( null, null, errorMessage )
                 };
-            }
-
-            if ( CheckAndProcessLoginRequired( workflow ) )
-            {
-                return null;
             }
 
             if ( workflow.Id == 0 )
@@ -458,6 +460,17 @@ namespace Rock.Blocks.Workflow
             if ( workflowType == null )
             {
                 return ValidateWorkflow( null, null, out errorMessage );
+            }
+            else if ( IsLoginRequiredAndMissing( workflowType ) )
+            {
+                errorMessage = new InteractiveMessageBag
+                {
+                    Type = InteractiveMessageType.Warning,
+                    Title = "Login Required",
+                    Content = "You must be logged in to complete this form."
+                };
+
+                return null;
             }
             else if ( workflowGuid.HasValue )
             {
@@ -1489,15 +1502,11 @@ namespace Rock.Blocks.Workflow
         /// so and the person is not logged in then they are redirected to the
         /// login page.
         /// </summary>
-        /// <param name="workflow">The workflow being processed.</param>
+        /// <param name="workflowType">The workflow type being processed.</param>
         /// <returns><c>true</c> if a redirect was issued; otherwise <c>false</c>.</returns>
-        private bool CheckAndProcessLoginRequired( Model.Workflow workflow )
+        private bool CheckAndProcessLoginRequired( WorkflowTypeCache workflowType )
         {
-            var workflowType = workflow.WorkflowTypeCache;
-            var isLoginRequired = workflowType.FormBuilderTemplate?.IsLoginRequired
-                ?? workflowType.IsLoginRequired;
-
-            if ( isLoginRequired && RequestContext.CurrentPerson == null )
+            if ( IsLoginRequiredAndMissing( workflowType ) )
             {
 #if REVIEW_WEBFORMS
                 PageCache.Layout.Site.RedirectToLoginPage( true );
@@ -1508,6 +1517,20 @@ namespace Rock.Blocks.Workflow
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Determines whether the workflow type requires the person to be
+        /// logged in while nobody is logged in.
+        /// </summary>
+        /// <param name="workflowType">The workflow type being processed.</param>
+        /// <returns><c>true</c> if a login is required but missing; otherwise <c>false</c>.</returns>
+        private bool IsLoginRequiredAndMissing( WorkflowTypeCache workflowType )
+        {
+            var isLoginRequired = workflowType.FormBuilderTemplate?.IsLoginRequired
+                ?? workflowType.IsLoginRequired;
+
+            return isLoginRequired && RequestContext.CurrentPerson == null;
         }
 
         #endregion
@@ -1875,7 +1898,7 @@ namespace Rock.Blocks.Workflow
 
             if ( workflow == null )
             {
-                return ActionOk( errorMessage );
+                return ActionOk( CreateErrorMessage( null, null, errorMessage ) );
             }
 
             // Set initial workflow attribute values if this is a new workflow.
@@ -2060,11 +2083,13 @@ namespace Rock.Blocks.Workflow
             {
                 return new WorkflowForm
                 {
-                    Message = new WorkflowFormMessage
-                    {
-                        Type = WorkflowFormMessageType.Error,
-                        Content = "No Workflow Type has been set."
-                    }
+                    Message = errorMessage != null
+                        ? ConvertToLegacyMobileWorkflowFormMessage( errorMessage )
+                        : new WorkflowFormMessage
+                        {
+                            Type = WorkflowFormMessageType.Error,
+                            Content = "No Workflow Type has been set."
+                        }
                 };
             }
 
