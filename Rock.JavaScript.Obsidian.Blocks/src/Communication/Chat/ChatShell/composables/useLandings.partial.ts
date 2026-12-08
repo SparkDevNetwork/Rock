@@ -15,8 +15,8 @@
 // </copyright>
 //
 // The frame's landings on one message that may not be drawn yet: a reply a push's tap or a link
-// names, opened in its thread, the original a quote jumps to, and a message a search, the inbox, a
-// pin or a link opens in its conversation. A message the conversation does not hold, however far
+// names, opened in its thread, the original a quote jumps to, a message a search, the inbox, a
+// pin or a link opens in its conversation, and the first unread the unread strip opens it at. A message the conversation does not hold, however far
 // back, is opened in a window around it; one the conversation does not have says so, itself, so
 // every list that lands there says it the same way and once. A reply fetches at most a few older
 // pages of its thread. Each look checks that the view it started in is still there and that no
