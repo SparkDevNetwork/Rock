@@ -28,6 +28,7 @@ using Rock;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Update;
 using Rock.Update.Enum;
 using Rock.Update.Exceptions;
@@ -215,6 +216,35 @@ namespace RockWeb.Blocks.Core
                 .ToList();
         }
 
+        /// <summary>
+        /// Determines whether the release can be installed on this server. These are the
+        /// same rules rptPackageVersions_ItemDataBound uses to enable the Install button.
+        /// </summary>
+        /// <param name="release">The release.</param>
+        /// <returns><c>true</c> if the release can be installed; otherwise, <c>false</c>.</returns>
+        private bool CanInstallRelease( RockRelease release )
+        {
+            var isNewerRelease = ( release.RequiresVersion.IsNotNullOrWhiteSpace() && new Version( release.RequiresVersion ) <= _installedVersion )
+                || ( release.RequiresVersion.IsNullOrWhiteSpace() && new Version( release.SemanticVersion ) > _installedVersion );
+
+            if ( !isNewerRelease )
+            {
+                return false;
+            }
+
+            if ( !_isEarlyAccessOrganization && release.RequiresEarlyAccess )
+            {
+                return false;
+            }
+
+            if ( !VersionValidationHelper.CanInstallVersion( new Version( release.SemanticVersion ) ) )
+            {
+                return false;
+            }
+
+            return release.PackageUri.IsNotNullOrWhiteSpace();
+        }
+
         #endregion
 
         #region Events
@@ -319,6 +349,12 @@ namespace RockWeb.Blocks.Core
                         lbInstall.AddCssClass( "btn-xs" );
                         lbInstall.Text = "Package doesn't exists.";
                     }
+
+                    if ( !IsUserAuthorized( Authorization.EDIT ) && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+                    {
+                        lbInstall.Enabled = false;
+                    }
+
                     // If any packages can be installed we need to show the backup message.
                     nbBackupMessage.Visible = nbBackupMessage.Visible || lbInstall.Enabled;
                 }
@@ -332,6 +368,11 @@ namespace RockWeb.Blocks.Core
         /// <param name="e">The <see cref="RepeaterCommandEventArgs"/> instance containing the event data.</param>
         protected void rptPackageVersions_ItemCommand( object source, RepeaterCommandEventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+            {
+                return;
+            }
+
             string version = e.CommandArgument.ToString();
 
             hdnInstallVersion.Value = version;
@@ -527,6 +568,25 @@ namespace RockWeb.Blocks.Core
 
         protected void mdConfirmInstall_SaveClick( object sender, EventArgs e )
         {
+            /*
+                12/08/2026 - MSE
+
+                Installing an update replaces Rock's files and runs its migrations, so it needs
+                Edit or Administrate on the block, not just View. The version comes from a hidden
+                field the browser posts, so it must also be one the release list would let this
+                server install (early access, required version and server requirements).
+
+                Reason: Stop View-only people from installing updates and stop installs of
+                versions the page would not offer.
+            */
+            if ( !IsUserAuthorized( Authorization.EDIT ) && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+            {
+                mdConfirmInstall.Hide();
+                nbErrors.Text = "You are not authorized to install Rock updates.";
+                pnlError.Visible = true;
+                return;
+            }
+
             nbCompileThreadsIssue.Visible = false;
             nbPendingMigrationJobs.Visible = false;
 
@@ -545,6 +605,17 @@ namespace RockWeb.Blocks.Core
             }
 
             mdConfirmInstall.Hide();
+
+            var release = GetOrderedReleaseList( new RockUpdateService(), _installedVersion )
+                .FirstOrDefault( r => r.SemanticVersion == hdnInstallVersion.Value );
+
+            if ( release == null || !CanInstallRelease( release ) )
+            {
+                nbErrors.Text = "This version cannot be installed from this page.";
+                pnlError.Visible = true;
+                return;
+            }
+
             Update( hdnInstallVersion.Value );
         }
 
