@@ -10,8 +10,10 @@
 // The framework's types are built first only when the framework changed or none are built here,
 // and the gates' own tests run only when a gate or the workflow changed. When C# changed it also
 // builds the projects the full run builds and runs the chat unit tests, which takes minutes more,
-// because nothing else compiles a change before it reaches the shared branch. The rest is left to
-// the workflow, which runs every gate on the push. Each gate is printed with why it was chosen.
+// because nothing else compiles a change before it reaches the shared branch. A deleted file, and
+// the name a moved one left, count as changed, so a branch that only deletes C# still builds it;
+// jest is handed only the files that are still there. The rest is left to the workflow, which runs
+// every gate on the push. Each gate is printed with why it was chosen.
 //
 // MSBuild is used when it is on the path, because that is what builds this solution in the
 // pipeline; otherwise the .NET SDK builds the same project, which is the same compiler with a
@@ -275,12 +277,13 @@ function forJest(path) {
  * for every chat spec when the framework or what every spec runs with changed, since jest maps only
  * the blocks project and traces no spec back to those.
  *
- * @param {{ changed: string[], hasFrameworkTypes: boolean, isMsbuildOnPath: () => boolean }} input
- *   the paths changed since the base, from the repository root; whether the framework's
- *   declarations are built here; and whether MSBuild is on the path, asked only when C# changed
+ * @param {{ changed: string[], deleted?: string[], hasFrameworkTypes: boolean, isMsbuildOnPath: () => boolean }} input
+ *   the paths changed since the base, from the repository root, deleted ones included; those of them
+ *   that are gone; whether the framework's declarations are built here; and whether MSBuild is on
+ *   the path, asked only when C# changed
  * @returns {{ name: string, cmd: string, args: string[], cwd: string, shell?: boolean, why: string }[]}
  */
-export function fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath }) {
+export function fastGates({ changed, deleted = [], hasFrameworkTypes, isMsbuildOnPath }) {
   const gates = [referenceGate, styleGate, partsGate, contractGate].map((gate) => ({ ...gate, why: 'always: it reads the chat files and builds nothing' }));
 
   // The blocks read the view models and the shared types from source, and the rest of the framework
@@ -317,7 +320,10 @@ export function fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath }) {
     return gates;
   }
 
-  const clientFiles = changed.filter((path) => /^Rock\.JavaScript\.Obsidian\.Blocks\/(?:src|tests)\//.test(path));
+  // A file that is gone is left out, since jest traces nothing from it: a chat source still importing
+  // it fails the type check above, and a spec still importing it fails the workflow's client run.
+  const gone = new Set(deleted);
+  const clientFiles = changed.filter((path) => /^Rock\.JavaScript\.Obsidian\.Blocks\/(?:src|tests)\//.test(path) && !gone.has(path));
   if (clientFiles.length > 0) {
     const why = `the chat specs related to the client files changed: ${some(clientFiles)}`;
     // A change whose files no spec imports passes with nothing to run.
@@ -344,17 +350,20 @@ export function fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath }) {
 }
 
 /**
- * The paths a change touched since the base, from the repository root.
+ * The paths a change touched since the base, from the repository root: every one, a deleted file and
+ * the name a moved file left included, since whatever still calls a deleted C# file no longer
+ * compiles and a file moved out of the framework changes the framework; and those of them that are
+ * gone, which no runner can be handed. Git would report a move under its new name alone.
  *
  * @param {string} base the commit the change is measured from
  * @param {string} [cwd] the repository to read: this one, unless a test hands it one of its own
- * @returns {{ changed: string[] }}
+ * @returns {{ changed: string[], deleted: string[] }}
  */
 export function changedSince(base, cwd = repoRoot) {
-  const changed = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=d', base], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const names = (...filter) => execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', ...filter, base], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     .split('\0')
     .filter(Boolean);
-  return { changed };
+  return { changed: names(), deleted: names('--diff-filter=D') };
 }
 
 /**
@@ -454,8 +463,8 @@ function main(argv) {
     return 2;
   }
 
-  const { changed } = changedSince(base);
-  const gates = fastGates({ changed, hasFrameworkTypes: existsSync(resolve(frameworkProject, 'dist/Framework')), isMsbuildOnPath: () => has('msbuild') });
+  const { changed, deleted } = changedSince(base);
+  const gates = fastGates({ changed, deleted, hasFrameworkTypes: existsSync(resolve(frameworkProject, 'dist/Framework')), isMsbuildOnPath: () => has('msbuild') });
 
   console.log(`fast run: ${changed.length} files changed since ${base.slice(0, 10)}, the merge-base with ${options.base}; the workflow runs every gate on the push`);
   for (const gate of gates) {

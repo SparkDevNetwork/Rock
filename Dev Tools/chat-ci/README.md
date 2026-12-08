@@ -50,8 +50,10 @@ framework's types only when the framework changed or none are built, runs the ga
 when a gate or the workflow changed, and runs every chat spec when the framework or what every spec
 runs with changed, since jest traces no spec back to those. When a C# file or project changed it
 also runs the full run's three builds, the chat unit tests and the check that they ran, which takes
-minutes more, because nothing else compiles a change before it reaches `chat-platform`. Each gate is
-printed with why it was chosen. The connected services tripwire and the full client suites are left
+minutes more, because nothing else compiles a change before it reaches `chat-platform`. A deleted
+file, and the name a moved one left, count as changed, so a branch that only deletes a C# file still
+builds; jest is handed only the files that are still there. Each gate is printed with why it was
+chosen. The connected services tripwire and the full client suites are left
 to the workflow, which runs every gate on the push. On
 `chat-platform` the ratchets compare the debt file with the remote's tip and require every count to
 be exact; a push to it from another branch is held the same way with `CHAT_DEBT_LANDING=1` and
