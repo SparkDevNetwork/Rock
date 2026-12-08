@@ -83,6 +83,35 @@ namespace Rock.Tests.Security
             Assert.DoesNotContain( lastEightCharacters, decryptedStringWithMethod.ToStringSafe() );
         }
 
+        [TestMethod]
+        public void DecryptStringWithOversizedLengthReturnsNullWithoutLargeAllocation()
+        {
+            // A legacy value whose leading length claims far more bytes than follow it.
+            var bytes = new byte[36];
+            System.BitConverter.GetBytes( 1500000000 ).CopyTo( bytes, 0 );
+            var cipherText = System.Convert.ToBase64String( bytes );
+
+            System.AppDomain.MonitoringIsEnabled = true;
+            var allocatedBefore = System.AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;
+
+            var decrypted = Encryption.DecryptString( cipherText );
+
+            var allocatedMegabytes = ( System.AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize - allocatedBefore ) / 1048576;
+
+            Assert.IsNull( decrypted );
+            // The declared length is about 1,430 MB, so anything near it means the allocation happened.
+            Assert.IsTrue( allocatedMegabytes < 100, $"Decrypt allocated {allocatedMegabytes} MB." );
+        }
+
+        [TestMethod]
+        public void DecryptStringWithNegativeLengthReturnsNull()
+        {
+            var bytes = new byte[36];
+            System.BitConverter.GetBytes( -1 ).CopyTo( bytes, 0 );
+
+            Assert.IsNull( Encryption.DecryptString( System.Convert.ToBase64String( bytes ) ) );
+        }
+
         #region Purpose Encryption
 
         private const string _purpose1 = "Rock.Tests.Purpose1";
