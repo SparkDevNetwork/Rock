@@ -108,7 +108,8 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
 
             List<EntityField> entityAttributeFields = new List<EntityField>();
             var allEntityFields = EntityHelper.GetEntityFields( typeof( Rock.Model.ContentChannelItem ) )
-                .Where( a => a.FieldKind == FieldKind.Attribute );
+                .Where( a => a.FieldKind == FieldKind.Attribute )
+                .Where( a => IsAttributeViewable( a.AttributeGuid, requestContext?.CurrentPerson ) );
             // Go through all the entity fields and add them to the dictionary based on content channel type indicated by their entity type qualifier
             foreach ( var entityField in allEntityFields )
             {
@@ -226,6 +227,30 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             return selectionValues.ToJson();
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            var values = selection.FromJsonOrNull<List<string>>();
+            if ( values == null || values.Count < 2 )
+            {
+                return true;
+            }
+
+            int contentChannelTypeId;
+            using ( var rockContext = new RockContext() )
+            {
+                var contentChannelType = new ContentChannelTypeService( rockContext ).Get( values[0].AsGuid() );
+                if ( contentChannelType == null )
+                {
+                    return true;
+                }
+
+                contentChannelTypeId = contentChannelType.Id;
+            }
+
+            return IsFieldSelectionViewable( GetContentChannelItemAttributes( contentChannelTypeId ), values[1], person );
+        }
+
         #endregion
 
         #region Public Methods
@@ -265,7 +290,7 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             string result = "Content Channel Item Property";
 
             // First value is content channel type, second value is attribute, remaining values are the field type's filter values
-            var values = selection.FromJsonOrNull<List<string>>();
+            var values = selection.FromJsonOrNull<List<string>>() ?? new List<string>();
             if ( values.Count >= 2 )
             {
                 var contentChannelType = new ContentChannelTypeService( new RockContext() ).Get( values[0].AsGuid() );

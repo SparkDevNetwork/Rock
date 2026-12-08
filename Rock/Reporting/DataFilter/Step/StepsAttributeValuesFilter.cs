@@ -108,6 +108,7 @@ namespace Rock.Reporting.DataFilter.Step
             var attributes = AttributeCache.AllForEntityType<Rock.Model.Step>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -248,6 +249,24 @@ namespace Rock.Reporting.DataFilter.Step
             return selectionValues.ToJson();
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            var values = selection.FromJsonOrNull<List<string>>();
+            if ( values == null || values.Count < 3 )
+            {
+                return true;
+            }
+
+            var stepType = GetStepType( values[1].AsGuid() );
+            if ( stepType == null )
+            {
+                return true;
+            }
+
+            return IsFieldSelectionViewable( GetStepAttributes( stepType.Id ), values[2], person );
+        }
+
         #endregion
 
         #region Public Methods
@@ -298,8 +317,8 @@ namespace Rock.Reporting.DataFilter.Step
 
             // First value is StepProgram Guid, second value is StepType Guid, third value is Attribute,
             // remaining values are the field type's filter values
-            var values = JsonConvert.DeserializeObject<List<string>>( selection );
-            if ( values.Count >= 2 )
+            var values = selection.FromJsonOrNull<List<string>>() ?? new List<string>();
+            if ( values.Count >= 3 )
             {
                 var stepProgram = GetStepProgram( values[0].AsGuid() );
                 var stepType = GetStepType( values[1].AsGuid() );

@@ -106,6 +106,7 @@ namespace Rock.Reporting.DataFilter.Group
             var attributes = AttributeCache.AllForEntityType<Rock.Model.Group>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -234,6 +235,24 @@ namespace Rock.Reporting.DataFilter.Group
             return selectionValues.ToJson();
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            var values = selection.FromJsonOrNull<List<string>>();
+            if ( values == null || values.Count < 2 )
+            {
+                return true;
+            }
+
+            var groupType = GroupTypeCache.Get( values[0].AsGuid() );
+            if ( groupType == null )
+            {
+                return true;
+            }
+
+            return IsFieldSelectionViewable( GetGroupAttributes( groupType.Id ), values[1], person );
+        }
+
         #endregion
 
         #region Public Methods
@@ -283,7 +302,7 @@ namespace Rock.Reporting.DataFilter.Group
             string result = "Group Property";
 
             // First value is group type, second value is attribute, remaining values are the field type's filter values
-            var values = JsonConvert.DeserializeObject<List<string>>( selection );
+            var values = selection.FromJsonOrNull<List<string>>() ?? new List<string>();
             if ( values.Count >= 2 )
             {
                 var groupType = GroupTypeCache.Get( values[0].AsGuid() );
