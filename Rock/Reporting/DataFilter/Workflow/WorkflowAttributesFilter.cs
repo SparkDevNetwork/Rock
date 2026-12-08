@@ -442,6 +442,26 @@ namespace Rock.Reporting.DataFilter.Workflow
             }
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var settings = SelectionConfig.Parse( selection );
+
+            if ( settings?.WorkflowTypeId == null )
+            {
+                return true;
+            }
+
+            var workflowType = WorkflowTypeCache.Get( settings.WorkflowTypeId.Value );
+
+            return workflowType == null || workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+        }
+
         /// <summary>
         /// Gets the expression.
         /// </summary>
