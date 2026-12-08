@@ -1,6 +1,8 @@
 // Runs every chat gate locally, in the order .github/workflows/chat-ci.yml runs them, and stops at
 // the first failure. Prints one line per gate with its wall time and a total, so the numbers can be
-// recorded. The integration suite is not here: it needs a database and runs on a label.
+// recorded. The integration tests are not run here: they need a database and run nightly or on a
+// label. Their project is compiled, as the workflow compiles it, so a change that breaks it fails
+// here before the push.
 //
 // MSBuild is used when it is on the path, because that is what builds this solution in the
 // pipeline; otherwise the .NET SDK builds the same project, which is the same compiler with a
@@ -16,6 +18,8 @@ const testProject = 'Rock.Tests/Rock.Tests.csproj';
 // The unit test project does not reference the blocks project, so a chat block would
 // otherwise never be compiled by this run.
 const blocksProject = 'Rock.Blocks/Rock.Blocks.csproj';
+// Compiled only; its tests need a database.
+const integrationProject = 'Rock.Tests.Integration/Rock.Tests.Integration.csproj';
 const chatTests = 'FullyQualifiedName~Communication.Chat.Platform';
 // The chat card enables itself through the connected services provider Rock IQ and Knowledge Base
 // also use, and their tests are what catches a change to it. None of them are in the chat
@@ -108,6 +112,20 @@ const gates = [
         name: 'build the blocks project, which holds the chat blocks (no msbuild on the path)',
         cmd: 'dotnet',
         args: ['build', blocksProject, '--configuration', 'Debug', '--verbosity', 'minimal'],
+        cwd: repoRoot,
+      },
+  msbuild
+    ? {
+        name: 'build the integration test project, compile only',
+        cmd: 'msbuild',
+        args: [integrationProject, '-restore', '/t:Build', '/p:Configuration=Debug', '/m', '/v:minimal', '/nologo'],
+        cwd: repoRoot,
+        shell: true,
+      }
+    : {
+        name: 'build the integration test project, compile only (no msbuild on the path)',
+        cmd: 'dotnet',
+        args: ['build', integrationProject, '--configuration', 'Debug', '--verbosity', 'minimal'],
         cwd: repoRoot,
       },
   {

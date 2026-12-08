@@ -124,6 +124,13 @@ jobs:
       - name: Build the blocks project, which holds the chat blocks
         run: msbuild Rock.Blocks\Rock.Blocks.csproj -restore /t:Build /p:Configuration=Debug /m /v:minimal /nologo
 
+      # The integration tests need a database, so they run nightly and on the label below, never
+      # here. Their project is still compiled on every push: a change that stops it compiling
+      # otherwise shows only when the next night's run fails to build, and every night after it
+      # runs none of those tests until somebody notices.
+      - name: Build the integration test project, compile only
+        run: msbuild Rock.Tests.Integration\Rock.Tests.Integration.csproj -restore /t:Build /p:Configuration=Debug /m /v:minimal /nologo
+
       - name: Unit tests
         run: dotnet test Rock.Tests\Rock.Tests.csproj --no-build --filter "FullyQualifiedName~Communication.Chat.Platform" --logger "trx;LogFileName=unit.trx" --results-directory TestResults
 
