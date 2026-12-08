@@ -24,7 +24,9 @@ using System.Net;
 using System.Net.Http;
 using System.Web;
 
+#if REVIEW_NETFRAMEWORK
 using Rock.Common.Tv;
+#endif
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -46,6 +48,9 @@ namespace Rock.Tv
         /// <returns></returns>
         public static SiteCache GetCurrentApplicationSite( bool validateApiKey = true, RockContext rockContext = null )
         {
+#if REVIEW_NET
+            throw new System.NotImplementedException();
+#else
             var appId = HttpContext.Current?.Request?.Headers?["X-Rock-App-Id"];
 
             if ( !appId.AsIntegerOrNull().HasValue )
@@ -96,9 +101,11 @@ namespace Rock.Tv
             {
                 return site;
             }
+#endif
         }
 
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the TV person.
         /// </summary>
@@ -157,6 +164,7 @@ namespace Rock.Tv
                 Country = location.Country
             };
         }
+#endif
 
         /// <summary>
         /// Gets the authentication token.
@@ -171,6 +179,9 @@ namespace Rock.Tv
             // in case.
             if ( username.IsNullOrWhiteSpace() )
             {
+#if REVIEW_NET
+                throw new System.NotImplementedException();
+#else
                 var password = System.Web.Security.Membership.GeneratePassword( 12, 1 );
                 username = Rock.Security.Authentication.Database.GenerateUsername( person.NickName, person.LastName );
 
@@ -182,6 +193,7 @@ namespace Rock.Tv
                                 username,
                                 password,
                                 true );
+#endif
             }
 
             return GetAuthenticationTokenFromUsername( username );
@@ -194,6 +206,9 @@ namespace Rock.Tv
         /// <returns></returns>
         public static string GetAuthenticationTokenFromUsername( string username )
         {
+#if REVIEW_NET
+            throw new System.NotImplementedException();
+#else
             // Get the auth ticket from the username
             var ticket = new System.Web.Security.FormsAuthenticationTicket( 1,
                 username,
@@ -203,6 +218,7 @@ namespace Rock.Tv
                 username.StartsWith( "rckipid=" ).ToString() );
 
             return System.Web.Security.FormsAuthentication.Encrypt( ticket );
+#endif
         }
 
         #region Roku

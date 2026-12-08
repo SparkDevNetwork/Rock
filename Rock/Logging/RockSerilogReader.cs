@@ -93,7 +93,17 @@ namespace Rock.Logging
                 return new List<string>();
             }
 
-            return Directory.GetFiles( _rockLogDirectory, _searchPattern ).OrderByDescending( s => s ).ToList();
+            /*
+                11/18/26 - CLAUDE
+
+                The file names are compared ordinally. A culture comparison
+                uses ICU on .NET Core, which sorts "x.log" after "x_001.log"
+                (NLS sorts it before), so the oldest file was read first and
+                the log entries came back in the wrong order.
+
+                Reason: Keep the log files newest first on every runtime.
+            */
+            return Directory.GetFiles( _rockLogDirectory, _searchPattern ).OrderByDescending( s => s, StringComparer.Ordinal ).ToList();
         }
 
         /// <summary>

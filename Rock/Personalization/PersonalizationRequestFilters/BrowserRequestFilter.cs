@@ -60,11 +60,13 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
             return IsMatch( RockApp.Current.GetRequiredService<IUserAgentParser>().Parse( httpRequest.UserAgent ) );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

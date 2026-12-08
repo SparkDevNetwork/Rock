@@ -39,11 +39,13 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
             return IsMatch( httpRequest.Cookies.Get( RequestCookieKey.ROCK_FIRSTTIME_VISITOR )?.Value );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

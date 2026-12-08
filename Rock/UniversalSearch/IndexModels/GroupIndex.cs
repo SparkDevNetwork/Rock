@@ -151,7 +151,9 @@ namespace Rock.UniversalSearch.IndexModels
             }
 
             var rockContext = RockApp.Current.CreateRockContext();
+#if REVIEW_NETFRAMEWORK
             rockContext.Configuration.AutoDetectChangesEnabled = false;
+#endif
             
             var groupMemberService = new GroupMemberService( rockContext );
             var groupMembers = groupMemberService

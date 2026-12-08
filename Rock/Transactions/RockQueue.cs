@@ -102,9 +102,11 @@ namespace Rock.Transactions
                 // to shut it down later.
                 _fastQueueTokenSource = new CancellationTokenSource();
 
+                // Background thread so it never keeps the process alive at shutdown.
                 var thread = new Thread( ProcessFastQueue )
                 {
-                    Name = "Rock Fast Queue"
+                    Name = "Rock Fast Queue",
+                    IsBackground = true
                 };
 
                 thread.Start( _fastQueueTokenSource.Token );

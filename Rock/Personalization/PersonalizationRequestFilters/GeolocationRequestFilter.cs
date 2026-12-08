@@ -26,7 +26,9 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Net.Geolocation;
 using Rock.Utility;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.HttpModules;
+#endif
 
 namespace Rock.Personalization
 {
@@ -65,6 +67,7 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
@@ -81,6 +84,7 @@ namespace Rock.Personalization
 
             return IsMatch( geolocation );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

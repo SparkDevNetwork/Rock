@@ -58,6 +58,7 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
@@ -77,6 +78,7 @@ namespace Rock.Personalization
 
             return cookieValue.CompareTo( comparisonValue, ComparisonType );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

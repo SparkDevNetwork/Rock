@@ -20,6 +20,10 @@ using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
 using System.Linq;
 
+#if REVIEW_NET
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+#endif
+
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -48,7 +52,11 @@ namespace Rock.Transactions
         /// Initializes a new instance of the <see cref="BenevolenceRequestChangeTransaction"/> class.
         /// </summary>
         /// <param name="entry">The db entity entry.</param>
+#if REVIEW_NET
+        public BenevolenceRequestChangeTransaction( EntityEntry<BenevolenceRequest> entry )
+#else
         public BenevolenceRequestChangeTransaction( DbEntityEntry<BenevolenceRequest> entry )
+#endif
         {
             // If entity was a benevolence request, save the values
             var benevolenceRequest = entry.Entity;

@@ -23,12 +23,14 @@ namespace Rock.Personalization
     /// </summary>
     public abstract class PersonalizationRequestFilter
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Determines whether the specified HTTP request meets the criteria of this filter.
         /// </summary>
         /// <param name="httpRequest">The HTTP request.</param>
         /// <returns><c>true</c> if the specified HTTP request is a match; otherwise, <c>false</c>.</returns>
         public abstract bool IsMatch( HttpRequest httpRequest );
+#endif
 
         /// <summary>
         /// Determines whether the specified HTTP request meets the criteria of this filter.

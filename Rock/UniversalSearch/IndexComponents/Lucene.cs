@@ -922,8 +922,12 @@ namespace Rock.UniversalSearch.IndexComponents
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#endif
             }
         }
 
@@ -990,8 +994,12 @@ namespace Rock.UniversalSearch.IndexComponents
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#endif
             }
         }
 

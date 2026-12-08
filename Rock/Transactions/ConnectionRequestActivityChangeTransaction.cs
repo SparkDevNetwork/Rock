@@ -25,6 +25,10 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Web.Cache;
 
+#if REVIEW_NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Transactions
 {
     /// <summary>

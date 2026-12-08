@@ -22,7 +22,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Configuration;
 using Rock.Net.Geolocation;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.HttpModules;
+#endif
 
 using UAParser;
 
@@ -79,6 +81,7 @@ namespace Rock.Net
 
         #region Constructors
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="ClientInformation"/> class.
         /// </summary>
@@ -108,6 +111,7 @@ namespace Rock.Net
                 BrowserInfo = RockApp.Current.GetRequiredService<IUserAgentParser>().Parse( UserAgent );
             }
         }
+#endif
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ClientInformation"/> class.

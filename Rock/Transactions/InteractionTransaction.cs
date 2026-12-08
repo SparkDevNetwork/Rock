@@ -566,6 +566,7 @@ namespace Rock.Transactions
         /// <param name="queue">The <see cref="ConcurrentQueue{InterationInfo}"/> into which this info object should be enqueued.</param>
         public void Initialize( ConcurrentQueue<InteractionTransactionInfo> queue )
         {
+#if REVIEW_NETFRAMEWORK
             RockPage rockPage = null;
             HttpRequest request = null;
 
@@ -596,10 +597,12 @@ namespace Rock.Transactions
                     // Intentionally ignore exception (.Request will throw an exception instead of simply returning null if it isn't available).
                 }
             }
+#endif
 
             // Fall back to values from the HTTP request if specified by the caller AND the values weren't explicitly set on the info object:
             // (The rockPage and request variables will only be defined if this.GetValuesFromHttpRequest was true.)
 
+#if REVIEW_NETFRAMEWORK
             this.InteractionData = this.InteractionData ?? request?.UrlProxySafe().ToString();
             this.UserAgent = this.UserAgent ?? request?.UserAgent;
             this.UserAgentPlatformVersion = this.UserAgentPlatformVersion ?? request.UserAgentPlatformVersion();
@@ -618,6 +621,11 @@ namespace Rock.Transactions
                 ?? RockRequestContextAccessor.Current?.SessionGuid;
 
             this.PersonAliasId = this.PersonAliasId ?? rockPage?.CurrentPersonAliasId ?? rockPage?.CurrentVisitor?.Id;
+#else
+            // The request context accessor does not depend on System.Web, so
+            // the session fallback still works without a RockPage.
+            this.BrowserSessionId = this.BrowserSessionId ?? RockRequestContextAccessor.Current?.SessionGuid;
+#endif
 
             // Make sure we don't exceed this field's character limit.
             this.InteractionOperation = EnforceLengthLimitation( this.InteractionOperation, 25 );
@@ -626,6 +634,7 @@ namespace Rock.Transactions
             {
                 // If InteractionSummary was not specified, use the Page title.
                 var title = string.Empty;
+#if REVIEW_NETFRAMEWORK
                 if ( rockPage != null )
                 {
                     if ( rockPage.BrowserTitle.IsNotNullOrWhiteSpace() )
@@ -637,6 +646,7 @@ namespace Rock.Transactions
                         title = rockPage.PageTitle;
                     }
                 }
+#endif
 
                 this.InteractionSummary = GetInteractionSummaryFromPageTitle( title );
             }

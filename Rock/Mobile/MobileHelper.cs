@@ -61,6 +61,10 @@ namespace Rock.Mobile
         /// <returns>A SiteCache object or null if the request was not valid.</returns>
         public static SiteCache GetCurrentApplicationSite( bool validateApiKey = true, Data.RockContext rockContext = null )
         {
+#if REVIEW_NET
+            // Not currently supported.
+            return null;
+#else
             var appId = HttpContext.Current?.Request?.Headers?["X-Rock-App-Id"];
 
             if ( !appId.AsIntegerOrNull().HasValue )
@@ -93,6 +97,7 @@ namespace Rock.Mobile
             {
                 return site;
             }
+#endif
         }
 
         /// <summary>
@@ -211,6 +216,9 @@ namespace Rock.Mobile
         /// <returns>A string that represents the user's authentication token.</returns>
         public static string GetAuthenticationToken( string username )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var ticket = new System.Web.Security.FormsAuthenticationTicket( 1,
                 username,
                 RockDateTime.Now,
@@ -219,6 +227,7 @@ namespace Rock.Mobile
                 username.StartsWith( "rckipid=" ).ToString() );
 
             return System.Web.Security.FormsAuthentication.Encrypt( ticket );
+#endif
         }
 
         /// <summary>

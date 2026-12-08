@@ -309,6 +309,7 @@ namespace Rock.Net
             Response = response;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="RockRequestContext" /> class.
         /// </summary>
@@ -366,6 +367,7 @@ namespace Rock.Net
 
             SessionGuid = request.RequestContext.HttpContext.Session?["RockSessionId"].ToStringSafe().AsGuidOrNull() ?? Guid.NewGuid();
         }
+#endif
 
         /// <summary>
         /// Initializes a new instance of the <see cref="RockRequestContext" /> class.
@@ -1119,16 +1121,27 @@ namespace Rock.Net
                 mergeFields.Add( "Campuses", CampusCache.All() );
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( Headers.ContainsKey( "X-Rock-DeviceData" ) )
             {
                 mergeFields.Add( "Device", Headers["X-Rock-DeviceData"].FirstOrDefault().FromJsonOrNull<Common.Mobile.DeviceData>() );
             }
+#endif
 
             mergeFields.Add( "Geolocation", ClientInformation?.Geolocation );
             mergeFields.Add( "ExperienceMode", Rock.Web.SystemSettings.GetValue( SystemKey.SystemSetting.TRAILBLAZER_MODE ).AsBoolean() ? "Trailblazer" : "Essentials" );
             mergeFields.AddRockRequestContext( this );
 
             return mergeFields;
+        }
+
+        /// <summary>
+        /// Gets all header names from the request.
+        /// </summary>
+        /// <returns>A collection of strings.</returns>
+        internal virtual IEnumerable<string> GetHeaderNames()
+        {
+            return Headers.Keys;
         }
 
         /// <summary>
@@ -1144,6 +1157,15 @@ namespace Rock.Net
             }
 
             return Headers[header];
+        }
+
+        /// <summary>
+        /// Gets all cookie names from the request.
+        /// </summary>
+        /// <returns>A collection of strings.</returns>
+        internal virtual IEnumerable<string> GetCookieNames()
+        {
+            return Cookies.Keys;
         }
 
         /// <summary>
