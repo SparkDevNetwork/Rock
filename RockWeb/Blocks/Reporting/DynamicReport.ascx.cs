@@ -432,7 +432,12 @@ namespace RockWeb.Blocks.Reporting
                                 filterControl.SetSelection( filter.Selection );
                                 filterControl.OriginalSelection = filterControl.GetSelection();
 
-                                if ( selection != filter.Selection )
+                                // The person writes their own preferences, and SetSelection makes the value a trusted
+                                // server selection, so a preference they may not use falls back to the saved filter.
+                                var isSelectionChangeAllowed = selection != filter.Selection
+                                    && component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson );
+
+                                if ( isSelectionChangeAllowed )
                                 {
                                     filterControl.SetSelection( selection );
                                 }
