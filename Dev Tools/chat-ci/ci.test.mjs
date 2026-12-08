@@ -1,18 +1,19 @@
 // Before a push to chat-platform the fast run (node ci.mjs --fast) runs what a change to the chat
 // needs in a minute or two, and the workflow runs every gate on the push. Which gates a change
-// selects is decided from the changed paths alone, so these cases need no build and no git: the
-// checks and the type check always, the framework's types and the gates' own tests only when what
-// they read changed, the C# builds and the chat unit tests only when C# changed, and jest only for
-// the client specs related to the client files changed.
+// selects is decided from the changed paths alone, so these cases need no build, and only the few
+// that read a change from git make a throwaway repository of their own: the checks and the type
+// check always, the framework's types and the gates' own tests only when what they read changed,
+// the C# builds and the chat unit tests only when C# changed, and jest only for the client specs
+// related to the client files changed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { allGates, fastGates, parseOptions } from './ci.mjs';
+import { allGates, changedSince, fastGates, parseOptions } from './ci.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -31,6 +32,40 @@ const isCSharp = (gate) => ['msbuild', 'dotnet'].includes(gate.cmd) || gate.args
 
 /** Paths as the fast run hands them to jest: absolute, with forward slashes. */
 const absolute = (path) => resolve(repoRoot, path).replace(/\\/g, '/');
+
+/**
+ * What the fast run reads as changed in a throwaway repository: the files committed as the base,
+ * then the change a branch makes to its working tree.
+ *
+ * @param {Record<string, string>} files the base's paths and contents
+ * @param {(git: (...args: string[]) => string, repo: string) => void} change
+ */
+function changedInRepository(files, change) {
+  const repo = mkdtempSync(join(tmpdir(), 'chat-ci-changed-'));
+  // A throwaway repository's own author, so the fixture never depends on the machine's git setup.
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
+  const git = (...args) => {
+    const run = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env });
+    assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`);
+    return run.stdout.trim();
+  };
+
+  try {
+    git('init', '-q');
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(repo, dirname(path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    git('add', '.');
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    change(git, repo);
+    return changedSince(base, repo);
+  }
+  finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
 
 test('a fast run always takes the four checks and the type check, and builds or tests no C# when no C# changed', () => {
   const gates = fast([chatNotes]);
@@ -67,6 +102,44 @@ test('a change to C# builds the three projects and runs the chat unit tests and 
       assert.ok(gates.findLastIndex(isCSharp) < at((gate) => gate.args.includes('--findRelatedTests')), 'C# is built after jest');
     }
   }
+});
+
+test('a branch that only deletes a C# file still builds the three projects and runs the chat unit tests', () => {
+  // Whatever still calls a deleted file no longer compiles, so deleting C# changes C# as much as an
+  // edit does.
+  const touched = changedInRepository({ [chatServer]: 'namespace Rock.Communication.Chat.Platform.Sync;\n' }, (git) => git('rm', '-q', chatServer));
+  assert.deepEqual(touched.changed, [chatServer], 'the deleted file is not among the changed paths');
+
+  const gates = fastGates({ ...touched, hasFrameworkTypes: true, isMsbuildOnPath: () => false });
+  assert.deepEqual(gates.filter(isCSharp).map(command), allGates(false).filter(isCSharp).slice(0, 5));
+});
+
+test('a file moved out of the framework still counts as a change to the framework, by the name it left', () => {
+  // Git reports a move under its new name alone unless told otherwise, and the old one is where the
+  // framework lost it.
+  const framework = 'Rock.JavaScript.Obsidian/Framework/Utility/chatTime.ts';
+  const moved = 'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/chatTime.ts';
+  const touched = changedInRepository({ [framework]: 'export const zone = "UTC";\n' }, (git, repo) => {
+    mkdirSync(join(repo, dirname(moved)), { recursive: true });
+    git('mv', framework, moved);
+  });
+  assert.ok(touched.changed.includes(framework), `the name the file left is not among the changed paths: ${touched.changed.join(', ')}`);
+
+  const gates = fastGates({ ...touched, hasFrameworkTypes: true, isMsbuildOnPath: () => false });
+  assert.ok(argsOf(gates).includes('build:types'), 'the framework types are not rebuilt');
+  assert.ok(argsOf(gates).includes('tests/Communication/Chat'), 'the chat specs do not run whole');
+});
+
+test('jest is never handed a file the change deleted, since nothing can be traced from a file that is gone', () => {
+  const related = (gates) => gates.filter((gate) => gate.args.includes('--findRelatedTests'));
+  const gates = related(fastGates({ changed: [chatSource, chatSpec], deleted: [chatSpec], hasFrameworkTypes: true, isMsbuildOnPath: () => false }));
+
+  assert.equal(gates.length, 2);
+  for (const gate of gates) {
+    assert.ok(gate.args.includes(absolute(chatSource)), `${gate.name} is not handed the changed source`);
+    assert.ok(!gate.args.includes(absolute(chatSpec)), `${gate.name} is handed the deleted spec`);
+  }
+  assert.equal(related(fastGates({ changed: [chatSpec], deleted: [chatSpec], hasFrameworkTypes: true, isMsbuildOnPath: () => false })).length, 0);
 });
 
 test('a change without C# never asks whether MSBuild is on the path, which starts a process', () => {
