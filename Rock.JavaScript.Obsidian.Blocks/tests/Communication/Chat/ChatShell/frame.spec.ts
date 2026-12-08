@@ -4615,75 +4615,52 @@ describe("the toasts", () => {
         expect(w.find("[data-testid='frame-main'] [data-testid='error-toast']").exists()).toBe(true);
     });
 
-    // The feed says how far what stands at its foot reaches over the notices' 14px, on the element
-    // that holds it, and the notices rise by that. Read from the sources: the rules the feed declares
-    // its foot in, matched against the frame as drawn, and the notices' one rule that reads it.
-    const footRead = (w: VueWrapper): { feed: Element; footOf: () => number | null; read: (path: string) => string } => {
-        const read = (path: string): string => readFileSync(join(__dirname, "../../../../src/Communication/Chat", path), "utf8");
-        const styleOf = (path: string): string => {
-            const source = read(path);
-            return source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
-        };
-        const rulesOf = (path: string): { selector: string; body: string }[] => Array.from(styleOf(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(m => ({ selector: m[1].trim(), body: m[2] }));
-        const feed = w.get(".chat-feed-frame").element;
-        const place = w.get(".chat-notice-place").element;
-
-        // the notices stand beside the feed, so what the feed tells its holder reaches them
-        expect(place.parentElement).toBe(feed.parentElement);
-        const placeRules = rulesOf("chatShell.obs").filter(r => /\btransform:/.test(r.body) && r.selector.split(",").some(part => /\.chat-notice-place$/.test(part.trim())));
+    // The notices float beside the feed, 14px over its foot, where Jump to latest and the row that
+    // pages newer messages stand. The feed tells the element holding it how far its foot reaches over
+    // them, which its own tests hold for each thing that stands there, and the notices' place, the
+    // shell's own, rises by that through its one rule. No style reaches across: the shell reads what
+    // the feed publishes, so with no conversation open, or none standing there, nothing is lifted.
+    test("rise by how far the feed's foot reaches, and stand on their own place while nothing stands there", async () => {
+        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
+        const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+        const placeRules = Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+            .map(m => ({ selector: m[1].trim(), body: m[2] }))
+            .filter(r => /\btransform:/.test(r.body) && r.selector.split(",").some(part => /\.chat-notice-place$/.test(part.trim())));
         expect(placeRules.map(r => r.selector)).toEqual([".chat-notice-place"]);
         expect(placeRules[0].body).toMatch(/transform: translateY\(calc\(-1 \* var\(--chat-feed-foot, 0px\)\)\);/);
 
-        // each foot is told to the frame's holder, and one state is never written over by another
-        const feet = rulesOf("ChatShell/components/messageFeed.partial.obs")
-            .filter(r => /--chat-feed-foot:/.test(r.body))
-            .map(r => ({ inner: /^:global\(:has\(> (.+)\)\)$/.exec(r.selector)?.[1] ?? "", foot: Number(/--chat-feed-foot: (\d+)px;/.exec(r.body)?.[1]) }));
-        expect(feet.length).toBeGreaterThan(0);
-        feet.forEach(f => expect(f.inner).not.toBe(""));
-        const footOf = (): number | null => {
-            const matched = feet.filter(f => feed.matches(f.inner));
-            expect(matched.length).toBeLessThanOrEqual(1);
-            return matched[0]?.foot ?? null;
+        const w = await mountBlock(1200);
+        const lift = (): string => (w.get(".chat-notice-place").element as HTMLElement).style.getPropertyValue("--chat-feed-foot");
+        expect(w.find(".chat-feed-frame").exists()).toBe(false);
+        expect(lift()).toBe("0px");
+
+        await openRow(w, team.channel_id);
+        const reach = (): number => (w.findComponent(MessageFeedComponent).vm as unknown as { footReach: number }).footReach;
+        expect(lift()).toBe("0px");
+
+        // the reader scrolls the conversation off its newest message, so Jump to latest shows at its foot
+        const scroller = w.get("[data-testid='frame-main'] [data-testid='message-feed']").element as HTMLElement;
+        const content = w.get("[data-testid='frame-main'] [data-testid='feed-content']").element as HTMLElement;
+        let top = 1500;
+        Object.defineProperty(content, "offsetTop", { configurable: true, get: () => 0 });
+        Object.defineProperty(content, "offsetHeight", { configurable: true, get: () => 2000 });
+        Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 2000 });
+        Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 500 });
+        Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => top, set: (value: number) => top = value });
+        const scrollTo = async (at: number): Promise<void> => {
+            top = at;
+            scroller.dispatchEvent(new Event("scroll"));
+            await nextTick();
         };
+        await scrollTo(1500);
+        await scrollTo(0);
 
-        return { feed, footOf, read };
-    };
+        expect(w.get("[data-testid='jump-latest']").classes()).toContain("is-on");
+        expect(reach()).toBeGreaterThan(0);
+        expect(lift()).toBe(`${reach()}px`);
 
-    // The notices and the feed's Jump to latest both stand 14px above the composer, centred, so
-    // while the pill shows the notices stand above it, its height and the notices' own gap higher.
-    test("stand above Jump to latest while the feed shows it, never over it", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const { feed, footOf, read } = footRead(w);
-        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(read("ChatShell/components/messageFeed.partial.obs"))?.[1]);
-        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(read("ChatShell/ui/notice.partial.obs"))?.[1]);
-
-        expect(footOf()).toBeNull();
-        feed.classList.add("has-jump");
-        expect(footOf()).toBe(pillHeight + noticeGap);
-    });
-
-    // A window far back pages newer messages from a row standing over the pill's room at the feed's
-    // foot, its button saying Try again when a page fails, which is when a failure's notice shows. So
-    // while that row shows, the notices stand above its button, never over the press they ask for.
-    test("stand above the button that pages newer messages while the feed shows it, never over it", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const { feed, footOf, read } = footRead(w);
-        const footRoom = Number(/\.chat-feed-frame\.has-jump \{[^}]*?--chat-feed-bottom-mask: (\d+)px;/.exec(read("ChatShell/components/messageFeed.partial.obs"))?.[1]);
-        const rowFoot = Number(/\.chat-more \{[^}]*?\bpadding: \d+px \d+px (\d+)px;/.exec(read("ChatShell/ui/loadMoreRow.partial.obs"))?.[1]);
-        const buttonHeight = Number(/\.chat-btn\.is-sm \{[^}]*?\bheight: (\d+)px;/.exec(read("ChatShell/ui/button.partial.obs"))?.[1]);
-        const noticeSource = read("ChatShell/ui/notice.partial.obs");
-        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
-        const noticeFoot = Number(/\.chat-notices \{[^}]*?\bbottom: calc\((\d+)px/.exec(noticeSource)?.[1]);
-
-        // the button's top over the composer's edge: the feed's foot room, the row's own foot, the button
-        const buttonTop = footRoom + rowFoot + buttonHeight;
-        expect(Number.isNaN(buttonTop + noticeGap + noticeFoot)).toBe(false);
-
-        // a window shows the pill and the row together
-        feed.classList.add("has-jump", "has-newer");
-        expect(footOf()).toBe(buttonTop + noticeGap - noticeFoot);
+        await scrollTo(1500);
+        expect(lift()).toBe("0px");
     });
 });
 

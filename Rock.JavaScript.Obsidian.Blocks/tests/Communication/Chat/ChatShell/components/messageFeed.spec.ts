@@ -1477,6 +1477,28 @@ describe("Jump to latest", () => {
         expect(jump.attributes("inert")).toBeDefined();
     });
 
+    // The column's notices float beside the feed on the same 14px over its foot as the pill, so the
+    // feed tells the element holding it how far the pill reaches over them: its height, with the
+    // notices' own gap. Read from the sources, so a pill or a gap that changes size moves this too.
+    test("tells the element holding the feed how far it reaches over the notices while it shows, and nothing at the newest", async () => {
+        const read = (path: string): string => readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", path), "utf8");
+        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(read("components/messageFeed.partial.obs"))?.[1]);
+        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(read("ui/notice.partial.obs"))?.[1]);
+        expect(Number.isNaN(pillHeight + noticeGap)).toBe(false);
+        const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 0))]) });
+        const footReach = (): unknown => (wrapper.vm as unknown as { footReach: unknown }).footReach;
+
+        expect(footReach()).toBe(0);
+
+        placeScroll(wrapper, 0);
+        await nextTick();
+        expect(footReach()).toBe(pillHeight + noticeGap);
+
+        placeScroll(wrapper, 1500);
+        await nextTick();
+        expect(footReach()).toBe(0);
+    });
+
     test("counts the messages that arrive while the reader is scrolled up", async () => {
         const state = timeline([message(1, anna, at(14, 0))]);
         const wrapper = draw({ timeline: state });
@@ -3577,6 +3599,35 @@ describe("a window at a message far back", () => {
         window.hasNewer = false;
         await nextTick();
         expect(wrapper.get(".chat-feed-frame").classes()).not.toContain("has-newer");
+    });
+
+    // The row that pages newer messages stands over the pill's room, its button saying Try again
+    // when a page fails, which is when a failure's notice shows. So the feed tells the element
+    // holding it the button's top over the notices' own 14px, with their gap: the pill's room under
+    // the row, the row's own foot and the button. Once every newer message is in, the pill alone.
+    test("tells the element holding the feed how far the row that pages newer messages reaches over the notices, then the pill's reach once it goes", async () => {
+        const read = (path: string): string => readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", path), "utf8");
+        const feedSource = read("components/messageFeed.partial.obs");
+        const noticeSource = read("ui/notice.partial.obs");
+        const footRoom = Number(/\.chat-feed-frame\.has-jump \{[^}]*?--chat-feed-bottom-mask: (\d+)px;/.exec(feedSource)?.[1]);
+        const rowFoot = Number(/\.chat-more \{[^}]*?\bpadding: \d+px \d+px (\d+)px;/.exec(read("ui/loadMoreRow.partial.obs"))?.[1]);
+        const buttonHeight = Number(/\.chat-btn\.is-sm \{[^}]*?\bheight: (\d+)px;/.exec(read("ui/button.partial.obs"))?.[1]);
+        const pillHeight = Number(/\.chat-jump \{[^}]*?\bheight: (\d+)px;/.exec(feedSource)?.[1]);
+        const noticeGap = Number(/\.chat-notices \{[^}]*?\bgap: (\d+)px;/.exec(noticeSource)?.[1]);
+        const noticeFoot = Number(/\.chat-notices \{[^}]*?\bbottom: calc\((\d+)px/.exec(noticeSource)?.[1]);
+        expect(Number.isNaN(footRoom + rowFoot + buttonHeight + pillHeight + noticeGap + noticeFoot)).toBe(false);
+
+        const window = feedWindow();
+        const wrapper = draw({ timeline: live(), feedWindow: window, landOnId: 10, loadNewer: async () => undefined });
+        await nextTick();
+        const footReach = (): unknown => (wrapper.vm as unknown as { footReach: unknown }).footReach;
+
+        expect(wrapper.find("[data-testid='feed-newer']").exists()).toBe(true);
+        expect(footReach()).toBe(footRoom + rowFoot + buttonHeight + noticeGap - noticeFoot);
+
+        window.hasNewer = false;
+        await nextTick();
+        expect(footReach()).toBe(pillHeight + noticeGap);
     });
 
     test("counts live arrivals on the pill and draws none of them", async () => {
