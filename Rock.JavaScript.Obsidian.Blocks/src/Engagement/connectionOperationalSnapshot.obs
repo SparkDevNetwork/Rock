@@ -91,7 +91,10 @@
                             </div>
                         </div>
 
-                        <KpiContainer :columns="2" isDense isFlush>
+                        <KpiContainer :columns="2"
+                                      isDense
+                                      isFlush
+                                      emptyDescription="No completed requests in this period.">
                             <KpiCard title="Timeliness"
                                      iconCssClass="ti ti-clock-check"
                                      :help="timelinessHelp"

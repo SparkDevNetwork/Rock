@@ -1,11 +1,19 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div class="kpi-v2-container" :class="{ 'kpi-v2-container-dense': isDense, 'kpi-v2-container-flush': isFlush }">
-        <div class="kpi-v2-container-grid" :class="columnsCssClass">
+        <div v-show="!isContainerEmpty" class="kpi-v2-container-grid" :class="columnsCssClass">
             <slot />
         </div>
 
-        <div v-if="note || updatedText" class="kpi-v2-container-footer">
+        <slot v-if="isContainerEmpty" name="empty">
+            <EmptyState type="noData"
+                        :title="emptyTitle"
+                        :description="emptyDescription"
+                        :iconCssClass="emptyIconCssClass"
+                        :isBordered="isFlush" />
+        </slot>
+
+        <div v-if="!isContainerEmpty && (note || updatedText)" class="kpi-v2-container-footer">
             <div v-if="note" class="kpi-v2-container-note">
                 <i class="ti ti-info-circle"></i>
                 <span>{{ note }}</span>
@@ -17,8 +25,9 @@
 </template>
 
 <script setup lang="ts">
-    import { computed, PropType, provide, Ref, shallowReactive } from "vue";
-    import { KpiContainerValueSizeKey } from "./Internal/KpiCard/utils.partial";
+    import { computed, PropType, provide, shallowReactive } from "vue";
+    import EmptyState from "./emptyState.obs";
+    import { KpiContainerCardState, KpiContainerValueSizeKey } from "./Internal/KpiCard/utils.partial";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
 
     const props = defineProps({
@@ -49,6 +58,27 @@
             default: false
         },
 
+        /** Forces the container empty state, even when no cards are rendered. */
+        isEmpty: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Overrides the shared empty state's default title. */
+        emptyTitle: {
+            type: String
+        },
+
+        /** Overrides the shared empty state's default description. Use an empty string to hide it. */
+        emptyDescription: {
+            type: String
+        },
+
+        /** Overrides the shared empty state's default icon CSS class. */
+        emptyIconCssClass: {
+            type: String
+        },
+
         /** An optional caveat that applies to every card, shown in the bottom left. */
         note: {
             type: String as PropType<string | null | undefined>
@@ -62,8 +92,7 @@
 
     // #region Values
 
-    // Each card's need for the small value size, by card key.
-    const smallValueRequests = shallowReactive(new Map<string, Ref<boolean>>());
+    const cardStates = shallowReactive(new Map<string, KpiContainerCardState>());
 
     // #endregion Values
 
@@ -71,7 +100,11 @@
 
     // The Figma rule: if one card uses the small value size, every card in the container does.
     const isValueSmall = computed((): boolean => {
-        return [...smallValueRequests.values()].some(needsSmall => needsSmall.value);
+        return [...cardStates.values()].some(card => card.needsSmallValue.value);
+    });
+
+    const isContainerEmpty = computed((): boolean => {
+        return props.isEmpty || (cardStates.size > 0 && [...cardStates.values()].every(card => card.isEmpty.value));
     });
 
     const columnsCssClass = computed((): string => {
@@ -94,11 +127,11 @@
 
     provide(KpiContainerValueSizeKey, {
         isSmall: isValueSmall,
-        register: (key, needsSmall) => {
-            smallValueRequests.set(key, needsSmall);
+        register: (key, state) => {
+            cardStates.set(key, state);
         },
         unregister: key => {
-            smallValueRequests.delete(key);
+            cardStates.delete(key);
         }
     });
 </script>

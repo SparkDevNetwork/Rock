@@ -24,6 +24,11 @@
     import { destroyTooltip, resetTooltip, tooltip } from "@Obsidian/Utility/tooltip";
     import { computed, nextTick, PropType, ref, watch } from "vue";
 
+    /**
+     * Displays a Key Performance Indicator or metric.
+     *
+     * @deprecated RockVersion( "21.0" ) Use KpiCard instead. This component will be removed in a future version.
+     */
     const props = defineProps({
         /**
          * The value to display. If this is a number type then it will be

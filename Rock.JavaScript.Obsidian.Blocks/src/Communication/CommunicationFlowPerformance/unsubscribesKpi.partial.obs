@@ -1,18 +1,18 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Kpi color="red"
-         :colorShade="700"
-         iconCssClass="ti ti-circle-minus"
-         isCard
-         :label="label"
-         :tooltip="tooltip"
-         :value="value" />
+    <KpiCard :title="title"
+             iconCssClass="ti ti-circle-minus"
+             :accent="KpiAccent.Danger"
+             :help="help"
+             :value="value"
+             emptyHelpText="No messages have been sent for the selected flow yet." />
 </template>
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import { UnsubscribeInfo } from "./types.partial";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { Enumerable } from "@Obsidian/Utility/linq";
     import { isNullish } from "@Obsidian/Utility/util";
     import { MessageBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationFlowPerformance/messageBag";
@@ -34,11 +34,11 @@
 
     // #region Computed Values
 
-    const value = computed<string>(() => {
+    const value = computed<string | null>(() => {
         if (isNullish(unsubscribeInfo.value?.unsubscribesFromFlow) &&
             isNullish(unsubscribeInfo.value?.unsubscribesFromAll) &&
             isNullish(unsubscribeInfo.value?.unsubscribesFromOther)) {
-            return "N/A";
+            return null;
         }
 
         return asLocaleString(totalUnsubscribes.value);
@@ -50,10 +50,12 @@
             + (unsubscribeInfo.value?.unsubscribesFromOther ?? 0);
     });
 
-    const tooltip = computed<string | undefined>(() => {
-        return `Unsubscribes from Flows: ${asLocaleString(unsubscribeInfo.value?.unsubscribesFromFlow ?? 0)}\n` +
-            `Unsubscribes from All: ${asLocaleString(unsubscribeInfo.value?.unsubscribesFromAll ?? 0)}\n` +
-            `Unsubscribes from Other: ${asLocaleString(unsubscribeInfo.value?.unsubscribesFromOther ?? 0)}`;
+    const help = computed<KpiHelpSection[]>(() => {
+        return [
+            { label: "Unsubscribes from Flows", text: asLocaleString(unsubscribeInfo.value?.unsubscribesFromFlow ?? 0) },
+            { label: "Unsubscribes from All", text: asLocaleString(unsubscribeInfo.value?.unsubscribesFromAll ?? 0) },
+            { label: "Unsubscribes from Other", text: asLocaleString(unsubscribeInfo.value?.unsubscribesFromOther ?? 0) }
+        ];
     });
 
     const unsubscribeInfo = computed<UnsubscribeInfo | null | undefined>(() => {
@@ -76,7 +78,7 @@
         };
     });
 
-    const label = computed<string>(() => {
+    const title = computed<string>(() => {
         return totalUnsubscribes.value === 1 ? "Unsubscribe From Flow" : "Unsubscribes From Flow";
     });
 

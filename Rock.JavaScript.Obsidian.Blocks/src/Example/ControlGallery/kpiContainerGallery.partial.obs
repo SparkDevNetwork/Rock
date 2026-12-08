@@ -13,13 +13,13 @@
                          :help="card.help"
                          :iconCssClass="card.iconCssClass"
                          :layout="layout"
-                         :value="card.value"
+                         :value="isNoDataShown ? null : card.value"
                          :valueFormat="card.valueFormat"
                          :valueTrend="card.valueTrend"
                          :valueDescription="card.valueDescription"
                          :isLowerBetter="card.isLowerBetter"
-                         :chart="card.chart"
-                         :content="card.content"
+                         :chart="isNoDataShown ? undefined : card.chart"
+                         :content="isNoDataShown ? undefined : card.content"
                          :action="card.action"
                          :footerText="card.footerText" />
             </KpiContainer>
@@ -57,12 +57,16 @@
                 <div class="col-md-3">
                     <CheckBox v-model="isFlush" label="Flush" help="Removes the container's padding and background so the cards line up with the surrounding content." />
                 </div>
+                <div class="col-md-3">
+                    <CheckBox v-model="isNoDataShown" label="Simulate No Data" />
+                </div>
             </div>
         </template>
 
         <template #usageNotes>
             <p>Resize the window to see the columns drop from 4 to 2 to 1. The card sections line up across each row even though the Avg. Time on Page card has a longer footer.</p>
             <p>Turn on Dense and set the Preview Width to 460px to fit two compact cards side by side in a narrow parent. Turn on Flush to line the cards up with the edges of the content around them.</p>
+            <p>Simulate No Data to see the shared empty state. Set <code>isEmpty</code> to show it with no cards, customize it with <code>emptyTitle</code>, <code>emptyDescription</code>, and <code>emptyIconCssClass</code>, or replace it with the <code>empty</code> slot.</p>
         </template>
     </GalleryAndResult>
 </template>
@@ -183,6 +187,7 @@
     const updatedDateTime = RockDateTime.now().addDays(-3).toISOString();
     const isDense = ref(false);
     const isFlush = ref(false);
+    const isNoDataShown = ref(false);
     const layout = ref<KpiLayout>(KpiLayout.Default);
     const previewWidth = ref("");
 
@@ -208,10 +213,11 @@
         ].filter(attribute => attribute !== "");
 
         const cardAttributes = layout.value === KpiLayout.Compact ? ` layout="${KpiLayout.Compact}"` : "";
+        const exampleCard = isNoDataShown.value ? `<KpiCard${cardAttributes} :value="null" />` : `<KpiCard${cardAttributes} ... />`;
 
         return `<KpiContainer ${attributes.join("\n              ")}>
-    <KpiCard${cardAttributes} ... />
-    <KpiCard${cardAttributes} ... />
+    ${exampleCard}
+    ${exampleCard}
 </KpiContainer>`;
     });
 

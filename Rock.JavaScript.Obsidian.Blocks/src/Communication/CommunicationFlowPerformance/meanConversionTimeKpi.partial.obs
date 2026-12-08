@@ -1,17 +1,18 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Kpi color="gray"
-         :colorShade="700"
-         iconCssClass="ti ti-hourglass"
-         isCard
-         label="Avg. Time Before Conversion"
-         :value="averageTimeBeforeConversion" />
+    <KpiCard title="Avg. Time Before Conversion"
+             iconCssClass="ti ti-hourglass"
+             :accent="KpiAccent.Category8"
+             :help="help"
+             :value="averageTimeBeforeConversion"
+             emptyHelpText="No conversions yet for the selected flow." />
 </template>
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import { useRockDateTimeParser } from "./utils.partial";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { Enumerable } from "@Obsidian/Utility/linq";
     import { RockTimeSpan } from "@Obsidian/Utility/rockTimeSpan";
     import { MessageBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationFlowPerformance/messageBag";
@@ -25,15 +26,23 @@
 
     const { parseRockDateTime } = useRockDateTimeParser();
 
+    // #region Values
+
+    const help: KpiHelpSection[] = [
+        { text: "The average time between a message being sent and the person converting. Only people who converted are included." }
+    ];
+
+    // #endregion Values
+
     // #region Computed Values
 
-    const averageTimeBeforeConversion = computed<string>(() => {
+    const averageTimeBeforeConversion = computed<string | null>(() => {
         const messageEnumerable = Enumerable.from(props.messages);
 
         if (!messageEnumerable.any()) {
             // There are no recipients for the selected flow instances,
             // so there is no average conversion time to calculate.
-            return "N/A";
+            return null;
         }
 
         const conversionTimesInMilliseconds = messageEnumerable
@@ -54,8 +63,8 @@
 
         if (conversionTimesInMilliseconds.length === 0) {
             // There are no conversion times to average
-            // so return "N/A".
-            return "N/A";
+            // so return null.
+            return null;
         }
 
         const meanConversionTime = Enumerable.from(conversionTimesInMilliseconds).average(c => c);

@@ -57,7 +57,7 @@ export const KpiAccent = {
 
 export type KpiAccent = typeof KpiAccent[keyof typeof KpiAccent];
 
-/** One section of the "About this KPI" help popover. Sections render in the order given. */
+/** One section of the KPI card help popover. Sections render in the order given. */
 export type KpiHelpSection = {
     /** An optional heading, such as "What it measures". Omit it for a plain paragraph. */
     label?: string | null;

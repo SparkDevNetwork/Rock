@@ -4,6 +4,7 @@
         <div class="kpi-card-gallery-preview" :class="{ 'kpi-card-gallery-preview-compact': layout === 'compact' }">
             <KpiCard :title="title"
                      :help="hasHelp ? helpSections : undefined"
+                     :helpTitle="helpTitle || undefined"
                      :iconCssClass="iconCssClass || undefined"
                      :layout="layout"
                      :accent="accent || undefined"
@@ -38,6 +39,7 @@
                             <DropDownList v-model="layout" :items="layoutItems" label="Layout" :showBlankItem="false" />
                             <DropDownList v-model="accent" :items="accentItems" label="Accent" />
                             <CheckBox v-model="hasHelp" label="Has Help" />
+                            <TextBox v-if="hasHelp" v-model="helpTitle" label="Help Title" help="Leave blank to show the help sections without a heading." />
                             <CheckBox v-model="hasError" label="Has Error" />
                             <CheckBox v-model="isLoading" label="Is Loading" />
                         </div>
@@ -158,6 +160,7 @@
         KpiValueSize
     } from "@Obsidian/Core/Controls/kpi";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
     import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
     const importCode = getSfcControlImportPath("kpiCard");
@@ -214,6 +217,7 @@
     const layout = ref<KpiLayout>(KpiLayout.Default);
     const accent = ref<KpiAccent | "">("");
     const hasHelp = ref(true);
+    const helpTitle = ref("");
     const hasError = ref(false);
     const isLoading = ref(false);
     const valueText = ref("1000");
@@ -368,6 +372,7 @@
         const attributes = [
             `title="${title.value}"`,
             hasHelp.value ? `:help="helpSections"` : "",
+            hasHelp.value && helpTitle.value.trim() ? `helpTitle="${escapeHtml(helpTitle.value)}"` : "",
             iconCssClass.value ? `iconCssClass="${iconCssClass.value}"` : "",
             layout.value !== KpiLayout.Default ? `layout="${layout.value}"` : "",
             accent.value ? `accent="${accent.value}"` : "",

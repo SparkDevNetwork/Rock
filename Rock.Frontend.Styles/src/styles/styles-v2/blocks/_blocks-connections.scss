@@ -1543,15 +1543,53 @@
 // ================ CONNECTION OPPORTUNITY NAVIGATION =========================
 
 // From connectionOpportunityNavigation.obs
-// The new-vs-completed override of this card's height and padding stays in the block's own style.
+// The new-vs-completed override of this card's height stays in the block's own style.
 .connection-opportunity-navigation-metric-card {
     height: 100%;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     background-color: var(--color-interface-softest);
-    padding: var(--spacing-medium) var(--spacing-large);
+    border: 1px solid var(--color-interface-soft);
     border-radius: var(--nested-radius);
+}
+
+.connection-opportunity-navigation-metric-card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xsmall);
+    padding: var(--spacing-small);
+}
+
+.connection-opportunity-navigation-metric-card-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    padding: var(--spacing-xsmall);
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+    background-color: var(--color-interface-softest);
+    font-size: var(--font-size-xsmall);
+    color: var(--color-interface-strong);
+}
+
+.connection-opportunity-navigation-metric-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-normal);
+    color: var(--color-interface-strong);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.connection-opportunity-navigation-metric-card-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--spacing-small) var(--spacing-xsmall);
 }
 
 // ================ END CONNECTION OPPORTUNITY NAVIGATION =========================

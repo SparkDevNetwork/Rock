@@ -30,19 +30,9 @@
                 {{ formattedEndDate }}
             </div>
 
-            <div v-if="showDaysToComplete" class="col-sm-4">
-                <div class="kpi kpi-light text-blue-700 border-0 p-0">
-                    <div class="kpi-icon">
-                        <img class="svg-placeholder" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'></svg>">
-                        <div class="kpi-content">{{ formattedDaysToComplete }}</div>
-                    </div>
-                    <div class="kpi-stat">
-                        <span class="kpi-label text-color">
-                            {{ daysToComplete === 1 ? "Day" : "Days" }} to<br />
-                            Complete
-                        </span>
-                    </div>
-                </div>
+            <div v-if="showDaysToComplete" class="col-sm-3 col-lg-2">
+                <strong>Duration</strong><br />
+                <HighlightLabel labelType="info">{{ formattedDuration }}</HighlightLabel>
             </div>
         </div>
 
@@ -76,6 +66,7 @@
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";
     import AttributeValuesContainer from "@Obsidian/Controls/attributeValuesContainer.obs";
+    import HighlightLabel from "@Obsidian/Controls/highlightLabel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import { StepEntryBag } from "@Obsidian/ViewModels/Blocks/Engagement/StepEntry/stepEntryBag";
     import { StepEntryOptionsBag } from "@Obsidian/ViewModels/Blocks/Engagement/StepEntry/stepEntryOptionsBag";
@@ -185,9 +176,10 @@
         return daysToComplete.value >= 1;
     });
 
-    /** Gets the days-to-complete value formatted with locale-specific separators. */
-    const formattedDaysToComplete = computed((): string => {
-        return daysToComplete.value.toLocaleString();
+    /** Gets the duration text with singular and plural day labels. */
+    const formattedDuration = computed((): string => {
+        const formattedDays = daysToComplete.value.toLocaleString();
+        return daysToComplete.value === 1 ? `${formattedDays} day` : `${formattedDays} days`;
     });
 
     /** True if there are manual workflow triggers available for this step. */

@@ -2,15 +2,12 @@
 <template>
     <div class="live-event">
         <div class="row">
-            <div class="col-xs-12 col-md-4 col-lg-3 col-md-4">
-                <Kpi class="ml-0"
-                     color="blue"
-                     :colorShade="600"
-                     :value="participantCount"
-                     label="Current Participants"
-                     iconCssClass="ti ti-user"
-                     isCard
-                     tooltip="The number of individuals that are currently participating in the experience." />
+            <div class="col-xs-12 col-md-4 col-lg-3 col-md-4 mb-3">
+                <KpiCard title="Current Participants"
+                         iconCssClass="ti ti-user"
+                         :accent="KpiAccent.Info"
+                         :value="participantCount"
+                         :help="participantCountHelp" />
             </div>
         </div>
 
@@ -91,11 +88,12 @@
 <script setup lang="ts">
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
-    import Kpi from "@Obsidian/Controls/kpi.obs";
+    import KpiCard from "@Obsidian/Controls/kpiCard.obs";
     import ExperienceActionButtons from "./experienceActionButtons.partial.obs";
     import InlineCheckBox from "@Obsidian/Controls/inlineCheckBox.obs";
     import RockLabel from "@Obsidian/Controls/rockLabel.obs";
     import { computed, PropType, ref, watch } from "vue";
+    import { KpiAccent, KpiHelpSection } from "@Obsidian/Core/Controls/kpi";
     import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
     import { ITopic } from "@Obsidian/Utility/realTime";
     import { IParticipantTopic } from "../types.partial";
@@ -149,6 +147,10 @@
 
     const activeVisualizer = ref(props.initialVisualizerActionIdKey ?? "");
     const isVisualizerAutomatic = ref(true);
+
+    const participantCountHelp: KpiHelpSection[] = [
+        { text: "The number of individuals that are currently participating in the experience." }
+    ];
 
     // #endregion
 

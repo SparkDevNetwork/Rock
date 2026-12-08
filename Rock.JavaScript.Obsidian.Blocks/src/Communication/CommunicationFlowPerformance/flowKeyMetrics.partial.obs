@@ -1,29 +1,13 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Panel title="Flow Key Metrics">
-        <div v-if="!vertical"
-             class="row">
-            <div class="col-md-4">
-                <ConversionsKpi :messages="messages" />
-            </div>
-
-            <div class="col-md-4">
-                <MeanConversionTimeKpi :messages="messages" />
-            </div>
-
-            <div class="col-md-4">
-                <UnsubscribesKpi :messages="messages" />
-            </div>
-        </div>
-
-        <div v-else
-             class="row">
-            <div class="col-md-12">
-                <ConversionsKpi :messages="messages" />
-                <MeanConversionTimeKpi :messages="messages" />
-                <UnsubscribesKpi :messages="messages" />
-            </div>
-        </div>
+        <KpiContainer :columns="vertical ? 1 : 3"
+                      isFlush
+                      emptyDescription="No messages have been sent for the selected flow yet.">
+            <ConversionsKpi :messages="messages" />
+            <MeanConversionTimeKpi :messages="messages" />
+            <UnsubscribesKpi :messages="messages" />
+        </KpiContainer>
     </Panel>
 </template>
 
@@ -32,6 +16,7 @@
     import ConversionsKpi from "./conversionsKpi.partial.obs";
     import MeanConversionTimeKpi from "./meanConversionTimeKpi.partial.obs";
     import UnsubscribesKpi from "./unsubscribesKpi.partial.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import { MessageBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationFlowPerformance/messageBag";
 
