@@ -129,19 +129,15 @@ const zoneTestsGate = {
   shell: true,
 };
 
-/** Every gate, in the workflow's order. Only this run builds, so only it asks whether MSBuild is on the path. */
-function allGates() {
-  const msbuild = has('msbuild');
-
+/**
+ * The C# builds, every project the chat's C# lives in, so the full run and a fast run after a change
+ * to C# compile the same set.
+ *
+ * @param {boolean} isMsbuildOnPath whether MSBuild builds them, as in the pipeline, or the .NET SDK
+ */
+function buildGates(isMsbuildOnPath) {
   return [
-    referenceGate,
-    styleGate,
-    partsGate,
-    contractGate,
-    frameworkTypesGate,
-    gateTestsGate,
-    typeGate,
-    msbuild
+    isMsbuildOnPath
       ? {
           name: 'build the unit test project and what it depends on',
           cmd: 'msbuild',
@@ -155,7 +151,7 @@ function allGates() {
           args: ['build', testProject, '--configuration', 'Debug', '--verbosity', 'minimal'],
           cwd: repoRoot,
         },
-    msbuild
+    isMsbuildOnPath
       ? {
           name: 'build the blocks project, which holds the chat blocks',
           cmd: 'msbuild',
@@ -169,7 +165,7 @@ function allGates() {
           args: ['build', blocksProject, '--configuration', 'Debug', '--verbosity', 'minimal'],
           cwd: repoRoot,
         },
-    msbuild
+    isMsbuildOnPath
       ? {
           name: 'build the integration test project, compile only',
           cmd: 'msbuild',
@@ -183,52 +179,78 @@ function allGates() {
           args: ['build', integrationProject, '--configuration', 'Debug', '--verbosity', 'minimal'],
           cwd: repoRoot,
         },
-    {
-      name: 'unit tests',
-      cmd: 'dotnet',
-      args: [
-        'test',
-        testProject,
-        '--no-build',
-        '--filter',
-        chatTests,
-        '--logger',
-        'trx;LogFileName=unit.trx',
-        '--results-directory',
-        'TestResults',
-      ],
-      cwd: repoRoot,
-    },
-    {
-      // A filter that matches nothing exits zero, so the run is accounted for from its own results.
-      name: 'the unit run ran something',
-      cmd: process.execPath,
-      args: [resolve(here, 'assert-tests-ran.mjs'), 'TestResults/unit.trx', '--minimum', '1'],
-      cwd: repoRoot,
-    },
-    {
-      name: 'connected services tests, the shared-provider tripwire',
-      cmd: 'dotnet',
-      args: [
-        'test',
-        testProject,
-        '--no-build',
-        '--filter',
-        connectedServicesTests,
-        '--logger',
-        'trx;LogFileName=connected-services.trx',
-        '--results-directory',
-        'TestResults',
-      ],
-      cwd: repoRoot,
-    },
-    {
-      // 78 is what that namespace holds today, measured: 59 provider tests and 19 encoder tests.
-      name: 'the tripwire still has its tests',
-      cmd: process.execPath,
-      args: [resolve(here, 'assert-tests-ran.mjs'), 'TestResults/connected-services.trx', '--minimum', '78'],
-      cwd: repoRoot,
-    },
+  ];
+}
+
+const unitTestsGate = {
+  name: 'unit tests',
+  cmd: 'dotnet',
+  args: [
+    'test',
+    testProject,
+    '--no-build',
+    '--filter',
+    chatTests,
+    '--logger',
+    'trx;LogFileName=unit.trx',
+    '--results-directory',
+    'TestResults',
+  ],
+  cwd: repoRoot,
+};
+
+const unitTestsRanGate = {
+  // A filter that matches nothing exits zero, so the run is accounted for from its own results.
+  name: 'the unit run ran something',
+  cmd: process.execPath,
+  args: [resolve(here, 'assert-tests-ran.mjs'), 'TestResults/unit.trx', '--minimum', '1'],
+  cwd: repoRoot,
+};
+
+const connectedServicesTestsGate = {
+  name: 'connected services tests, the shared-provider tripwire',
+  cmd: 'dotnet',
+  args: [
+    'test',
+    testProject,
+    '--no-build',
+    '--filter',
+    connectedServicesTests,
+    '--logger',
+    'trx;LogFileName=connected-services.trx',
+    '--results-directory',
+    'TestResults',
+  ],
+  cwd: repoRoot,
+};
+
+const connectedServicesRanGate = {
+  // 78 is what that namespace holds today, measured: 59 provider tests and 19 encoder tests.
+  name: 'the tripwire still has its tests',
+  cmd: process.execPath,
+  args: [resolve(here, 'assert-tests-ran.mjs'), 'TestResults/connected-services.trx', '--minimum', '78'],
+  cwd: repoRoot,
+};
+
+/**
+ * Every gate, in the workflow's order.
+ *
+ * @param {boolean} [isMsbuildOnPath] asked of the path when not given, which starts a process
+ */
+export function allGates(isMsbuildOnPath = has('msbuild')) {
+  return [
+    referenceGate,
+    styleGate,
+    partsGate,
+    contractGate,
+    frameworkTypesGate,
+    gateTestsGate,
+    typeGate,
+    ...buildGates(isMsbuildOnPath),
+    unitTestsGate,
+    unitTestsRanGate,
+    connectedServicesTestsGate,
+    connectedServicesRanGate,
     clientTestsGate,
     zoneTestsGate,
   ];
