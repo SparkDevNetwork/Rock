@@ -25,6 +25,12 @@ namespace Rock.ViewModels.Blocks.Store.PurchasedPackages
     public class PurchasedPackagesInitializationBox : BlockBox
     {
         /// <summary>
+        /// Gets or sets a value indicating whether the current person may
+        /// revoke the store key.
+        /// </summary>
+        public bool IsRevokeEnabled { get; set; }
+
+        /// <summary>
         /// Gets or sets a value indicating whether the store has been linked to an
         /// organization. When <c>false</c>, the component redirects to the Link
         /// Organization page using <see cref="LinkOrganizationPageUrl"/>.
