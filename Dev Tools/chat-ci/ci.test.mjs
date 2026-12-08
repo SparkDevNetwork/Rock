@@ -2,29 +2,34 @@
 // needs in a minute or two, and the workflow runs every gate on the push. Which gates a change
 // selects is decided from the changed paths alone, so these cases need no build and no git: the
 // checks and the type check always, the framework's types and the gates' own tests only when what
-// they read changed, and jest only for the client specs related to the client files changed.
+// they read changed, the C# builds and the chat unit tests only when C# changed, and jest only for
+// the client specs related to the client files changed.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { fastGates, parseOptions } from './ci.mjs';
+import { allGates, fastGates, parseOptions } from './ci.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const chatSource = 'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/components/messageFeed.partial.obs';
 const chatSpec = 'Rock.JavaScript.Obsidian.Blocks/tests/Communication/Chat/ChatShell/components/messageFeed.spec.ts';
 const chatServer = 'Rock/Communication/Chat/Platform/Sync/ChatSyncHelper.cs';
+const chatNotes = 'Rock/Communication/Chat/Platform/CLAUDE.md';
 
-const fast = (changed, hasFrameworkTypes = true) => fastGates({ changed, hasFrameworkTypes });
+const fast = (changed, hasFrameworkTypes = true) => fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath: () => false });
 const names = (gates) => gates.map((gate) => gate.name);
 const argsOf = (gates) => gates.flatMap((gate) => gate.args);
+/** A gate as the run starts it, without the reason a fast run gives it. */
+const command = ({ why, ...gate }) => gate;
+const isCSharp = (gate) => ['msbuild', 'dotnet'].includes(gate.cmd) || gate.args.some((arg) => arg.endsWith('assert-tests-ran.mjs'));
 
 /** Paths as the fast run hands them to jest: absolute, with forward slashes. */
 const absolute = (path) => resolve(repoRoot, path).replace(/\\/g, '/');
 
-test('a fast run always takes the four checks and the type check, and builds or tests no C#', () => {
-  const gates = fast([chatServer]);
+test('a fast run always takes the four checks and the type check, and builds or tests no C# when no C# changed', () => {
+  const gates = fast([chatNotes]);
   const text = gates.map((gate) => `${gate.cmd} ${gate.args.join(' ')}`).join('\n');
 
   for (const script of ['check-references.mjs', 'check-styles.mjs', 'check-parts.mjs', 'check-contract.mjs', 'check-types.mjs']) {
@@ -32,6 +37,44 @@ test('a fast run always takes the four checks and the type check, and builds or 
   }
   assert.doesNotMatch(text, /msbuild|dotnet/, 'the fast run builds or tests C#');
   assert.doesNotMatch(text, /jest/, 'a change with no client file runs client specs');
+});
+
+test('a change to C# builds the three projects and runs the chat unit tests and their count, the same gates the full run takes', () => {
+  // Nothing else compiles the change before it reaches chat-platform, where every lane rebases on it.
+  for (const changed of [chatServer, 'Rock/Rock.csproj', 'Rock.Tests/Communication/Chat/Platform/Sync/ChatSyncHelperTests.cs']) {
+    for (const isMsbuildOnPath of [true, false]) {
+      const gates = fastGates({ changed: [chatSource, changed], hasFrameworkTypes: true, isMsbuildOnPath: () => isMsbuildOnPath });
+      const full = allGates(isMsbuildOnPath).filter(isCSharp);
+      // The three builds (the unit test, blocks and integration test projects), the chat unit tests
+      // and the check that they ran; the connected services tripwire after them is left to the
+      // workflow.
+      const expected = full.slice(0, 5);
+
+      assert.deepEqual(gates.filter(isCSharp).map(command), expected, `${changed}, msbuild ${isMsbuildOnPath}`);
+      assert.ok(argsOf(expected).includes('FullyQualifiedName~Communication.Chat.Platform'), 'the chat unit tests are not among them');
+      assert.ok(!argsOf(gates).includes('FullyQualifiedName~Rock.Tests.Configuration.ConnectedServices'), 'the tripwire runs in a fast run');
+      for (const gate of gates.filter(isCSharp)) {
+        assert.match(gate.why, /C# changed/, `${gate.name} does not say why`);
+      }
+
+      // In the workflow's order: after the type check, before jest.
+      const at = (predicate) => gates.findIndex(predicate);
+      assert.ok(at((gate) => gate.args.includes('check-types.mjs')) < at(isCSharp), 'C# is built before the type check');
+      assert.ok(gates.findLastIndex(isCSharp) < at((gate) => gate.args.includes('--findRelatedTests')), 'C# is built after jest');
+    }
+  }
+});
+
+test('a change without C# never asks whether MSBuild is on the path, which starts a process', () => {
+  const gates = fastGates({
+    changed: [chatSource, chatNotes],
+    hasFrameworkTypes: true,
+    isMsbuildOnPath: () => {
+      throw new Error('asked whether MSBuild is on the path');
+    },
+  });
+
+  assert.equal(gates.filter(isCSharp).length, 0);
 });
 
 test('every gate a fast run takes says why', () => {
