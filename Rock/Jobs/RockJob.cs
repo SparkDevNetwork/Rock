@@ -258,12 +258,20 @@ namespace Rock.Jobs
         /// Executes the specified context.
         /// </summary>
         /// <param name="context">The context.</param>
+#if REVIEW_NET
+        System.Threading.Tasks.Task Quartz.IJob.Execute( Quartz.IJobExecutionContext context )
+        {
+            ExecuteInternal( context );
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+#else
 #pragma warning disable CS0612, CS0618 // Type or member is obsolete
         void Quartz.IJob.Execute( Quartz.IJobExecutionContext context )
 #pragma warning restore CS0612, CS0618 // Type or member is obsolete
         {
             ExecuteInternal( context );
         }
+#endif
 
         /// <summary>
         /// Writes a message to the log at the specified level.

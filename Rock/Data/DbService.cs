@@ -69,7 +69,11 @@ namespace Rock.Data
         /// <returns>DataSet.</returns>
         public DataSet GetDataSetFromSqlCommand( string commandText, CommandType commandType, Dictionary<string, object> parameters )
         {
+#if REVIEW_NET
+            string connectionString = this.Context.Database.GetConnectionString();
+#else
             string connectionString = this.Context.Database.Connection.ConnectionString;
+#endif
             if ( !string.IsNullOrWhiteSpace( connectionString ) )
             {
                 MigrationExecutionScope.ThrowIfMigrationRunning( "used DbService" );

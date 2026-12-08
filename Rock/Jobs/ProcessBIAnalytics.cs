@@ -239,8 +239,12 @@ namespace Rock.Jobs
                 }
                 catch ( System.Exception ex )
                 {
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( ex, context2 );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     throw;
                 }
             }
@@ -257,8 +261,12 @@ namespace Rock.Jobs
                 }
                 catch ( System.Exception ex )
                 {
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( ex, context2 );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     throw;
                 }
             }
@@ -512,7 +520,11 @@ namespace Rock.Jobs
                         }
                         else
                         {
+#if REVIEW_NETFRAMEWORK
                             attributeValue = attribute.FieldType.Field.ValueAsFieldType( null, modelAttributeValue, attribute.QualifierValues );
+#else
+                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( modelAttributeValue, attribute.QualifierValues );
+#endif
                         }
 
                         // mass update the value for the Attribute in the Analytics table records 
@@ -1202,7 +1214,11 @@ WHERE asph.CurrentRowIndicator = 1 AND (
                         }
                         else
                         {
+#if REVIEW_NETFRAMEWORK
                             attributeValue = attribute.FieldType.Field.ValueAsFieldType( null, familyAttributeValue, attribute.QualifierValues );
+#else
+                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( familyAttributeValue, attribute.QualifierValues );
+#endif
                         }
 
                         // mass update any AnalyticsSourceFamilyHistorical records that need to be marked as History for this Attribute's Value

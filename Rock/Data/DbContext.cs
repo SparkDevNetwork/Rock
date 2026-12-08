@@ -17,10 +17,14 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+#if REVIEW_NET
+using System.ComponentModel.DataAnnotations;
+#else
 using System.Data.Entity;
 using System.Data.Entity.Core;
 using System.Data.Entity.Core.Objects;
 using System.Data.Entity.Infrastructure;
+#endif
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -46,12 +50,20 @@ using Z.EntityFramework.Plus;
 
 using Audit = Rock.Model.Audit;
 
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+using EFEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+using EFEntityEntry = System.Data.Entity.Infrastructure.DbEntityEntry;
+#endif
+
 namespace Rock.Data
 {
     /// <summary>
     /// Entity Framework Context
     /// </summary>
-    public abstract class DbContext : System.Data.Entity.DbContext
+    public abstract class DbContext : EFDbContext
     {
         #region Properties
 
@@ -171,6 +183,7 @@ namespace Rock.Data
             MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Initializes a new instance of the <see cref="DbContext"/> class.
         /// </summary>
@@ -179,13 +192,46 @@ namespace Rock.Data
         {
             MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
         }
+#else
+        private readonly string _nameOrConnectionString;
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DbContext"/> class.
+        /// </summary>
+        /// <param name="nameOrConnectionString">The connection string.</param>
+        public DbContext( string nameOrConnectionString ) : base()
+        {
+            MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
+            _nameOrConnectionString = nameOrConnectionString;
+        }
+
+        /// <summary>
+        /// Configures the context parameters and initializes any extensions.
+        /// </summary>
+        /// <param name="optionsBuilder">A builder used to create or modify options for this context. Databases (and other extensions)
+        /// typically define extension methods on this object that allow you to configure the context.</param>
+        protected override void OnConfiguring( DbContextOptionsBuilder optionsBuilder )
+        {
+            base.OnConfiguring( optionsBuilder );
+
+            var connectionString = System.Configuration.ConfigurationManager.ConnectionStrings[_nameOrConnectionString]?.ConnectionString ?? _nameOrConnectionString;
+
+#pragma warning disable EF1001 // Internal EF Core API usage.
+            optionsBuilder.UseSqlServer( connectionString, a => a.UseNetTopologySuite() )
+                .UseLazyLoadingProxies()
+                .ReplaceService<Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory, Rock.CoreShims.RockProxyFactory>();
+#pragma warning restore EF1001 // Internal EF Core API usage.
+        }
+#endif
+
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc />
         internal protected DbContext( ObjectContext objectContext, bool dbContextOwnsObjectContext ) :
             base( objectContext, dbContextOwnsObjectContext )
         {
             MigrationExecutionScope.ThrowIfMigrationRunning( "created a RockContext" );
         }
+#endif
 
 
         /// <summary>
@@ -326,7 +372,11 @@ namespace Rock.Data
         /// the Pre and Post processing from being run. This should only be disabled
         /// when updating a large number of records at a time (e.g. importing records).</param>
         /// <returns></returns>
+#if REVIEW_NET
+        public new virtual int SaveChanges( bool disablePrePostProcessing )
+#else
         public virtual int SaveChanges( bool disablePrePostProcessing )
+#endif
         {
             var result = SaveChanges( new SaveChangesArgs
             {
@@ -410,6 +460,24 @@ namespace Rock.Data
         /// <returns></returns>
         private int SaveChangesInternal()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 validates every added and modified entity inside
+                base.SaveChanges() (see the WebForms branch below), on both the
+                normal save and the save with pre and post processing disabled.
+                EF Core has no built-in validation, so it is done here, in the
+                same place, with the same error message format. The old Core
+                check passed the EntityEntry instead of the entity, so nothing
+                was ever validated, and it only ran on the normal save.
+
+                Reason: Validate entities on save the same way EF6 does.
+            */
+            ValidateTrackedEntities();
+
+            return base.SaveChanges();
+#else
             try
             {
                 // Save the context changes
@@ -445,7 +513,70 @@ namespace Rock.Data
 
                 throw new SystemException( $"Entity Validation Error: {validationErrors.AsDelimited( "; " )}" );
             }
+#endif
         }
+
+#if NET
+        /// <summary>
+        /// Gets or sets a value indicating whether added and modified entities
+        /// are validated when changes are saved. This is the EF Core version of
+        /// EF6's <c>Configuration.ValidateOnSaveEnabled</c>, which
+        /// <see cref="RockContext.BulkInsert{T}(IEnumerable{T}, bool)"/> turns off.
+        /// </summary>
+        internal bool IsValidateOnSaveEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Validates every added and modified entity with its data annotations
+        /// and <see cref="IValidatableObject"/>, like EF6 does on save, and
+        /// throws with the same message EF6 produces when any entity is invalid.
+        /// </summary>
+        /// <exception cref="SystemException">Thrown when one or more entities are invalid.</exception>
+        private void ValidateTrackedEntities()
+        {
+            if ( !IsValidateOnSaveEnabled )
+            {
+                return;
+            }
+
+            var validationErrors = new List<string>();
+            var entries = ChangeTracker.Entries()
+                .Where( e => e.State == EntityState.Added || e.State == EntityState.Modified )
+                .ToList();
+
+            foreach ( var entry in entries )
+            {
+                var validationResults = new List<ValidationResult>();
+
+                if ( Validator.TryValidateObject( entry.Entity, new ValidationContext( entry.Entity ), validationResults, true ) )
+                {
+                    continue;
+                }
+
+                // The CLR type from the model, not the lazy loading proxy type.
+                var entityDescription = $"{entry.Metadata.ClrType.Name}/{entry.State}";
+
+                if ( entry.Entity is IEntity entity )
+                {
+                    entityDescription += $"/Id={entity.Id}";
+                }
+
+                foreach ( var result in validationResults )
+                {
+                    var memberNames = result.MemberNames.Any() ? result.MemberNames : new[] { string.Empty };
+
+                    foreach ( var memberName in memberNames )
+                    {
+                        validationErrors.Add( $"[{entityDescription}/Property={memberName}] {result.ErrorMessage}" );
+                    }
+                }
+            }
+
+            if ( validationErrors.Any() )
+            {
+                throw new SystemException( $"Entity Validation Error: {validationErrors.AsDelimited( "; " )}" );
+            }
+        }
+#endif
 
         /// <summary>
         /// Gets the current person alias Id.
@@ -479,11 +610,15 @@ namespace Rock.Data
 
             try
             {
+#if REVIEW_NETFRAMEWORK
                 if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
                 {
                     currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
                 }
                 else if ( RockRequestContextAccessor.Current != null )
+#else
+                if ( RockRequestContextAccessor.Current != null )
+#endif
                 {
                     currentPerson = RockRequestContextAccessor.Current.CurrentPerson;
                 }
@@ -552,7 +687,9 @@ namespace Rock.Data
 
             // Check for any many-to-many relationships that were added or
             // deleted and flag the related entities as modified.
+#if REVIEW_NETFRAMEWORK
             DetectImpliedRelationshipChanges( dbContext );
+#endif
 
             // First loop through all models calling the PreSaveChanges
             var preSavedEntities = new HashSet<Guid>();
@@ -745,7 +882,11 @@ namespace Rock.Data
                             var stack = new System.Diagnostics.StackTrace( true ).ToString();
 
                             ex.SetStackTrace( stack );
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                            ExceptionLogService.LogException( ex );
+#endif
                         }
                     }
                 }
@@ -1265,7 +1406,15 @@ namespace Rock.Data
 
             // if the CommandTimeout is less than 5 minutes (or null with a default of 30 seconds), set timeout to 5 minutes
             int minTimeout = 300;
+#if REVIEW_NET
             if ( this.Database.GetCommandTimeout().HasValue && this.Database.GetCommandTimeout().Value > minTimeout )
+            {
+                minTimeout = this.Database.GetCommandTimeout().Value;
+            }
+
+            Rock.Data.Internal.SqlBulkInsertHelper.BulkInsert( this, records, minTimeout );
+#else
+            if ( this.Database.CommandTimeout.HasValue && this.Database.CommandTimeout.Value > minTimeout )
             {
                 EntityFramework.Utilities.Configuration.BulkCopyTimeout = this.Database.GetCommandTimeout().Value;
             }
@@ -1276,6 +1425,7 @@ namespace Rock.Data
 
             EntityFramework.Utilities.Configuration.SqlBulkCopyOptions = System.Data.SqlClient.SqlBulkCopyOptions.CheckConstraints;
             EntityFramework.Utilities.EFBatchOperation.For( this, this.Set<T>() ).InsertAll( records );
+#endif
 
             // Send the achievements messages
             foreach ( var entityForAchievement in entitiesForAchievements )
@@ -1850,7 +2000,7 @@ namespace Rock.Data
             /// <value>
             /// The database entity entry.
             /// </value>
-            public DbEntityEntry DbEntityEntry { get; set; }
+            public EFEntityEntry DbEntityEntry { get; set; }
 
             /// <summary>
             /// Gets or sets the audit.
@@ -1884,7 +2034,7 @@ namespace Rock.Data
             /// <param name="dbContext">The database context that is tracking this entity.</param>
             /// <param name="dbEntityEntry">The database entity entry.</param>
             /// <param name="enableAuditing">if set to <c>true</c> then auditing is enabled for this entity item.</param>
-            public ContextItem( IEntity entity, DbContext dbContext, DbEntityEntry dbEntityEntry, bool enableAuditing )
+            public ContextItem( IEntity entity, DbContext dbContext, EFEntityEntry dbEntityEntry, bool enableAuditing )
             {
                 Entity = entity;
                 DbEntityEntry = dbEntityEntry;
@@ -1922,6 +2072,19 @@ namespace Rock.Data
                 {
                     var originalValues = new Dictionary<string, object>();
 
+#if REVIEW_NET
+                    // Accessing the OriginalValues property creates a new
+                    // instance of the object that tracks the values, which
+                    // is expensive. On a Person object, this can take 0.03ms
+                    // by itself, which adds up quickly if we access the
+                    // property during the following loop.
+                    var entityOriginalValues = DbEntityEntry.OriginalValues;
+
+                    foreach ( var p in entityOriginalValues.Properties )
+                    {
+                        originalValues.Add( p.Name, entityOriginalValues[p] );
+                    }
+#else
                     // Accessing the OriginalValues property creates a new
                     // instance of the object that tracks the values, which
                     // is expensive. On a Person object, this can take 0.03ms
@@ -1933,6 +2096,8 @@ namespace Rock.Data
                     {
                         originalValues.Add( p, entityOriginalValues[p] );
                     }
+#endif
+
 
                     OriginalValues = originalValues;
 

@@ -206,6 +206,7 @@ namespace Rock.Extension
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Method that is called before attribute values are updated. Components can
         /// override this to perform any needed initialization of attribute
@@ -216,6 +217,7 @@ namespace Rock.Extension
         public virtual void InitializeAttributeValues( System.Web.HttpRequest request, string rootUrl )
         {
         }
+#endif
 
         /// <summary>
         /// Method that is called when attribute values are updated. Components can

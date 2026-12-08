@@ -35,7 +35,11 @@ namespace Rock.Data
         /// A reference to the SQL Server Checksum() function call that will
         /// be inserted into comparisons.
         /// </summary>
+#if REVIEW_NETFRAMEWORK
         private static readonly MethodInfo _checksumMethod = typeof( SqlFunctions ).GetMethod( nameof( SqlFunctions.Checksum ), new Type[] { typeof( string ) } );
+#else
+        private static readonly MethodInfo _checksumMethod = typeof( EFSqlFunctions ).GetMethod( nameof( EFSqlFunctions.Checksum ), BindingFlags.Static | BindingFlags.NonPublic );
+#endif
 
         #endregion
 

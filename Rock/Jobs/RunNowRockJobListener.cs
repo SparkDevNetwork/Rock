@@ -62,7 +62,11 @@ namespace Rock.Jobs
         }
 
         /// <inheritdoc/>
+#if REVIEW_NET
+        public override Task JobExecutionVetoed( IJobExecutionContext context, System.Threading.CancellationToken cancellationToken )
+#else
         public override void JobExecutionVetoed( IJobExecutionContext context )
+#endif
         {
 #pragma warning disable CS0612 // Type or member is obsolete
             var jobId = context.GetJobId();
@@ -75,11 +79,19 @@ namespace Rock.Jobs
                 _taskCompletionSource.TrySetResult( null );
             }
 
+#if REVIEW_NET
+            return base.JobExecutionVetoed( context, cancellationToken );
+#else
             base.JobExecutionVetoed( context );
+#endif
         }
 
         /// <inheritdoc/>
+#if REVIEW_NET
+        public override Task JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException, System.Threading.CancellationToken cancellationToken )
+#else
         public override void JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException )
+#endif
         {
 #pragma warning disable CS0612 // Type or member is obsolete
             var jobId = context.GetJobId();
@@ -92,7 +104,11 @@ namespace Rock.Jobs
                 _taskCompletionSource.TrySetResult( null );
             }
 
+#if REVIEW_NET
+            return base.JobWasExecuted( context, jobException, cancellationToken );
+#else
             base.JobWasExecuted( context, jobException );
+#endif
         }
     }
 }

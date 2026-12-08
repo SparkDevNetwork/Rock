@@ -889,7 +889,11 @@ namespace Rock.Data
         /// <returns></returns>
         public IEnumerable<T> ExecuteQuery( string query, params object[] parameters )
         {
+#if REVIEW_NET
+            return _objectSet.FromSqlRaw( query, parameters );
+#else
             return _objectSet.SqlQuery( query, parameters );
+#endif
         }
 
         /// <summary>
@@ -918,6 +922,7 @@ namespace Rock.Data
             return this.Queryable().Any( lambda );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Transforms the specified source.
         /// </summary>
@@ -931,6 +936,7 @@ namespace Rock.Data
             var whereExpression = transformation.GetExpression( this, source, paramExpression );
             return Get( paramExpression, whereExpression, sortProperty );
         }
+#endif
 
         /// <summary>
         /// Copies the Values from a Source Entity into a Target Entity

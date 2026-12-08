@@ -384,7 +384,9 @@ namespace Rock.Jobs
              just few seconds or less.
 
              */
+#if REVIEW_NETFRAMEWORK
             using ( new QueryHintScope( rockContext, QueryHintType.RECOMPILE ) )
+#endif
             {
                 interactionSessionsWithOutOfDate = new InteractionSessionService( rockContext )
                     .Queryable()
@@ -410,7 +412,9 @@ namespace Rock.Jobs
 
             List<InteractionSession> interactionSessionsWithNullDurationLastCalculatedDateTime;
 
+#if REVIEW_NETFRAMEWORK
             using ( new QueryHintScope( rockContext, QueryHintType.RECOMPILE ) )
+#endif
             {
                 interactionSessionsWithNullDurationLastCalculatedDateTime = interactionSessionsWithNullDurationLastCalculatedDateTimeQuery
                 .OrderByDescending( a => a.Id )

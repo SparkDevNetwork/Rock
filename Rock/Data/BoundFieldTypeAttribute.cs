@@ -41,10 +41,12 @@ namespace Rock.Data
         /// <exception cref="Rock.Data.BoundFieldTypeException"></exception>
         public BoundFieldTypeAttribute( Type boundFieldType )
         {
+#if REVIEW_NETFRAMEWORK
             if ( !( typeof( BoundField ).IsAssignableFrom( boundFieldType ) ) )
             {
                 throw new BoundFieldTypeException();
             }
+#endif
 
             this.BoundFieldType = boundFieldType;
         }

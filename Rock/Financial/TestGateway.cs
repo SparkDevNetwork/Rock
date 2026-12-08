@@ -113,7 +113,11 @@ namespace Rock.Financial
         Order = 9 )]
 
     [Rock.SystemGuid.EntityTypeGuid( Rock.SystemGuid.EntityType.FINANCIAL_GATEWAY_TEST_GATEWAY )]
+#if REVIEW_NET
+    public class TestGateway : GatewayComponent, IAutomatedGatewayComponent, IObsidianHostedGatewayComponent, IFeeCoverageGatewayComponent, IScheduledNumberOfPaymentsGateway
+#else
     public class TestGateway : GatewayComponent, IAutomatedGatewayComponent, IObsidianHostedGatewayComponent, IHostedGatewayComponent, IFeeCoverageGatewayComponent, ISettlementGateway, IScheduledNumberOfPaymentsGateway
+#endif
     {
         #region Attribute Keys
 
@@ -793,6 +797,7 @@ namespace Rock.Financial
 
         #endregion
 
+#if REVIEW_NETFRAMEWORK
         #region IHostedGatewayComponent
 
         /// <summary>
@@ -876,6 +881,7 @@ namespace Rock.Financial
         }
 
         #endregion IHostedGatewayComponent
+#endif
 
         #region IFeeCoverageGatewayComponent
 
@@ -947,6 +953,7 @@ namespace Rock.Financial
         #endregion
     }
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// Class TestGatewayPaymentControl.
     /// Implements the <see cref="System.Web.UI.WebControls.CompositeControl" />
@@ -1259,4 +1266,5 @@ namespace Rock.Financial
             TokenReceived?.Invoke( this, hostedGatewayPaymentControlTokenEventArgs );
         }
     }
+#endif
 }

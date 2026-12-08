@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Web.UI;
 
@@ -100,3 +101,4 @@ namespace Rock.Financial
         HostedGatewayMode[] GetSupportedHostedGatewayModes( FinancialGateway financialGateway );
     }
 }
+#endif

@@ -103,7 +103,13 @@ namespace Rock.Data
 
             foreach ( var name in names )
             {
-                if ( !entry.CurrentValues.PropertyNames.Contains( name ) )
+#if REVIEW_NET
+                var hasProperty = entry.CurrentValues.Properties.Any( p => p.Name == name );
+#else
+                var hasProperty = entry.CurrentValues.PropertyNames.Contains( name );
+#endif
+
+                if ( !hasProperty )
                 {
                     continue;
                 }

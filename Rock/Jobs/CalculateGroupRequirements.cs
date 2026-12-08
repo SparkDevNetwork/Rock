@@ -236,7 +236,11 @@ namespace Rock.Jobs
                             catch ( Exception ex )
                             {
                                 // Exception occurred (probably due to bad SQL)
+#if NETFRAMEWORK
                                 ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#else
+                                ExceptionLogService.LogException( ex );
+#endif
                             }
                         }
 

@@ -1232,7 +1232,11 @@ namespace Rock.Jobs
             var workflowService = new WorkflowService( workflowContext );
 
             var toBeMarkedCompletedWorkflows = workflowService.Queryable()
+#if REVIEW_NETFRAMEWORK
                 .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > DbFunctions.AddDays( w.ActivatedDateTime, w.WorkflowType.MaxWorkflowAgeDays ) )
+#else
+                .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > w.ActivatedDateTime.Value.AddDays( w.WorkflowType.MaxWorkflowAgeDays.Value ) )
+#endif
                 .Take( batchAmount )
                 .ToList();
 
@@ -1259,7 +1263,11 @@ namespace Rock.Jobs
 
             var completedWorkflows = workflowService.Queryable().AsNoTracking()
                 .Where( w => w.WorkflowType.CompletedWorkflowRetentionPeriod.HasValue && w.CompletedDateTime.HasValue
+#if REVIEW_NETFRAMEWORK
                 && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.CompletedWorkflowRetentionPeriod ) )
+#else
+                && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.CompletedWorkflowRetentionPeriod.Value ) )
+#endif
                 .ToList();
 
             /*
@@ -1320,7 +1328,11 @@ namespace Rock.Jobs
             var workflowIdsOlderThanLogRetentionPeriodQuery = workflowService.Queryable()
                 .Where( w =>
                     w.WorkflowType.LogRetentionPeriod.HasValue
+#if REVIEW_NETFRAMEWORK
                     && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.LogRetentionPeriod )
+#else
+                    && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.LogRetentionPeriod.Value )
+#endif
                     && workflowLogs.Any( wl => wl.WorkflowId == w.Id ) )
                 .Select( w => w.Id );
 
@@ -1405,6 +1417,7 @@ namespace Rock.Jobs
             var avatarCachePath = args.AvatarCachePath;
             var validationMessages = new List<string>();
 
+#if REVIEW_NETFRAMEWORK
             if ( ( System.Web.Hosting.HostingEnvironment.IsHosted || args.HostName == "RockSchedulerIIS" ) && !args.IsUnitTest )
             {
                 if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
@@ -1417,6 +1430,29 @@ namespace Rock.Jobs
                     avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
                 }
             }
+#else
+            /*
+                12/8/26 - CLAUDE
+
+                Only the IIS hosting check needs System.Web. Without mapping,
+                the "~/App_Data/..." cache paths are used as literal relative
+                paths, which do not exist, so the cache was never cleaned.
+
+                Reason: Clean the image and avatar caches on .NET.
+            */
+            if ( !args.IsUnitTest )
+            {
+                if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
+                {
+                    cacheDirectoryPath = RockApp.Current.MapPath( cacheDirectoryPath );
+                }
+
+                if ( !string.IsNullOrEmpty( avatarCachePath ) )
+                {
+                    avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
+                }
+            }
+#endif
 
             // Clean up cached image files.
             pathIsValid = ValidateCacheDirectory( cacheDirectoryPath, validationMessages );
@@ -1800,6 +1836,7 @@ namespace Rock.Jobs
                     try
                     {
                         bool ignore = false;
+#if REVIEW_NETFRAMEWORK
                         if ( entityType.Assembly != rockContextType.Assembly )
                         {
                             // If the model is from a custom project, verify that it is using RockContext, if not, ignore it since an
@@ -1807,6 +1844,7 @@ namespace Rock.Jobs
                             var entityContextType = Reflection.SearchAssembly( entityType.Assembly, typeof( System.Data.Entity.DbContext ) );
                             ignore = entityContextType.Any() && !entityContextType.First().Value.Equals( rockContextType );
                         }
+#endif
 
                         if ( !ignore )
                         {

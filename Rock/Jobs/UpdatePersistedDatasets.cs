@@ -79,7 +79,11 @@ namespace Rock.Jobs
                         // Either the refresh interval is valid and elapsed
                         ( a.PersistedScheduleIntervalMinutes.HasValue &&
                             ( a.LastRefreshDateTime == null ||
+#if REVIEW_NETFRAMEWORK
                             DbFunctions.AddMinutes( a.LastRefreshDateTime.Value, a.PersistedScheduleIntervalMinutes.Value ) < currentDateTime ) )
+#else
+                            a.LastRefreshDateTime.Value.AddMinutes( a.PersistedScheduleIntervalMinutes.Value ) < currentDateTime ) )
+#endif
                         ||
                         // Or it has a schedule
                         a.PersistedScheduleId != null

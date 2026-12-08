@@ -47,7 +47,9 @@ namespace Rock.Jobs
     public class DataAutomation : RockJob
     {
         private const string SOURCE_OF_CHANGE = "Data Automation";
+#if REVIEW_NETFRAMEWORK
         private HttpContext _httpContext = null;
+#endif
         private int commandTimeout;
 
         #region AttributeKeys
@@ -80,7 +82,9 @@ namespace Rock.Jobs
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
+#if REVIEW_NETFRAMEWORK
             _httpContext = HttpContext.Current;
+#endif
             commandTimeout = GetAttributeValue( AttributeKey.CommandTimeout ).AsIntegerOrNull() ?? 180;
             string reactivateResult = ReactivatePeople();
             string inactivateResult = InactivatePeople();
@@ -181,7 +185,11 @@ Update Family Status: {updateFamilyStatus}
                 catch ( Exception ex )
                 {
                     // log but don't throw
+#if REVIEW_NETFRAMEWORK
                     ExceptionLogService.LogException( new Exception( $"Exception occurred trying to autofill gender for PersonId:{person.Id}.", ex ), _httpContext );
+#else
+                    ExceptionLogService.LogException( new Exception( $"Exception occurred trying to autofill gender for PersonId:{person.Id}.", ex ) );
+#endif
                     recordsWithError += 1;
                 }
             }
@@ -357,7 +365,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to activate PersonId:{personId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to activate PersonId:{personId}.", ex ) );
+#endif
                     }
                 }
 
@@ -367,7 +379,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
 
                 return ex.Messages().AsDelimited( "; " );
             }
@@ -547,7 +563,11 @@ Update Family Status: {updateFamilyStatus}
                         catch ( Exception ex )
                         {
                             // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( new Exception( $"Exception occurred trying to inactivate PersonId:{personId}.", ex ), _httpContext );
+#else
+                            ExceptionLogService.LogException( new Exception( $"Exception occurred trying to inactivate PersonId:{personId}.", ex ) );
+#endif
                         }
                     }
                 }
@@ -558,7 +578,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -867,7 +891,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update campus for GroupId:{familyId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update campus for GroupId:{familyId}.", ex ) );
+#endif
                     }
                 }
 
@@ -877,7 +905,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -1191,7 +1223,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to check for adult child mode on PersonId:{personId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to check for adult child mode on PersonId:{personId}.", ex ) );
+#endif
                     }
                 }
 
@@ -1201,7 +1237,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -1297,7 +1337,11 @@ Update Family Status: {updateFamilyStatus}
                         catch ( Exception ex )
                         {
                             // log but don't throw
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update connection status for PersonId:{person.Id}.", ex ), _httpContext );
+#else
+                            ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update connection status for PersonId:{person.Id}.", ex ) );
+#endif
                             recordsWithError += 1;
                         }
                     }
