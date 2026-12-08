@@ -183,6 +183,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
             var attributes = AttributeCache.AllForEntityType<Rock.Model.GroupMember>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -316,6 +317,19 @@ namespace Rock.Reporting.DataFilter.GroupMember
             config.AttributeFilterSettings = filterValue;
 
             return config.ToSelectionString();
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var settings = new FilterSettings( selection );
+
+            return IsFieldSelectionViewable( GetGroupMemberAttributes( settings.GroupTypeId ), settings.AttributeKey, person );
         }
 
         #endregion
