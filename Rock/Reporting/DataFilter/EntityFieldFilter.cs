@@ -379,6 +379,40 @@ namespace Rock.Reporting.DataFilter
         }
 
         /// <summary>
+        /// Determines whether the person may view the field that a stored filter selection refers to.
+        /// </summary>
+        /// <param name="entityFields">The entity fields available to the filter.</param>
+        /// <param name="fieldSelection">The field part of the stored selection, in any of the forms <see cref="EntityFieldExtensions.FindFromFilterSelection(List{EntityField}, string)"/> accepts.</param>
+        /// <param name="person">The person who is editing the filter.</param>
+        /// <returns><c>true</c> if no field is selected, the field is not found or is not an attribute, or the person is authorized to view the attribute; otherwise <c>false</c>.</returns>
+        protected static bool IsFieldSelectionViewable( List<EntityField> entityFields, string fieldSelection, Rock.Model.Person person )
+        {
+            return IsFieldSelectionViewable( entityFields, fieldSelection, attributeGuid => IsAttributeViewable( attributeGuid, person ) );
+        }
+
+        /// <summary>
+        /// Determines whether the field that a stored filter selection refers to passes the specified attribute check.
+        /// </summary>
+        /// <param name="entityFields">The entity fields available to the filter.</param>
+        /// <param name="fieldSelection">The field part of the stored selection.</param>
+        /// <param name="isAttributeViewable">Returns <c>true</c> if the attribute with the given unique identifier may be viewed.</param>
+        /// <returns><c>true</c> if no field is selected, the field is not found or is not an attribute, or the attribute passes the check; otherwise <c>false</c>.</returns>
+        internal static bool IsFieldSelectionViewable( List<EntityField> entityFields, string fieldSelection, Func<Guid?, bool> isAttributeViewable )
+        {
+            if ( fieldSelection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            // Resolve the same way GetExpression does, so older stored forms of the key are judged too.
+            var entityField = entityFields.FindFromFilterSelection( fieldSelection );
+
+            return entityField == null
+                || entityField.FieldKind != FieldKind.Attribute
+                || isAttributeViewable( entityField.AttributeGuid );
+        }
+
+        /// <summary>
         /// Fixes the delimination of a multi-select value stored prior to v3.0
         /// </summary>
         /// <param name="values">The values.</param>

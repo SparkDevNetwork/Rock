@@ -375,6 +375,12 @@ namespace RockWeb.Blocks.Reporting
                                 {
                                     selection = selectionUserPreference;
                                 }
+
+                                // The viewer can write their own preference, so it must not name data they cannot view.
+                                if ( !component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson ) )
+                                {
+                                    selection = filter.Selection;
+                                }
                             }
 
                             if ( component is Rock.Reporting.DataFilter.IUpdateSelectionFromRockRequestContext )

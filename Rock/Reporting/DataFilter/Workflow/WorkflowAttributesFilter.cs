@@ -157,7 +157,9 @@ namespace Rock.Reporting.DataFilter.Workflow
                 ? new WorkflowTypeService( rockContext ).Get( config.WorkflowTypeId ?? 0 )
                 : null;
 
-            var attributes = GetFilterableAttributes( workflowType?.Id );
+            var attributes = GetFilterableAttributes( workflowType?.Id )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                .ToList();
             var sources = attributes
                 .Select( a => new
                 {
@@ -275,14 +277,20 @@ namespace Rock.Reporting.DataFilter.Workflow
 
                 if ( workflowTypeGuid == Guid.Empty )
                 {
-                    sources = GetFilterableAttributes( null ).Select( GetFieldFilterSource ).ToList();
+                    sources = GetFilterableAttributes( null )
+                        .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                        .Select( GetFieldFilterSource )
+                        .ToList();
                 }
                 else
                 {
                     var workflowTypeId = WorkflowTypeCache.GetId( workflowTypeGuid );
 
                     sources = workflowTypeId.HasValue
-                        ? GetFilterableAttributes( workflowTypeId ).Select( GetFieldFilterSource ).ToList()
+                        ? GetFilterableAttributes( workflowTypeId )
+                            .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                            .Select( GetFieldFilterSource )
+                            .ToList()
                         : new List<FieldFilterSourceBag>();
                 }
 
@@ -293,6 +301,19 @@ namespace Rock.Reporting.DataFilter.Workflow
             }
 
             return null;
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            return IsFieldSelectionViewable( GetWorkflowAttributes( config.WorkflowTypeId ), config.AttributeKey, person );
         }
 
         #endregion
