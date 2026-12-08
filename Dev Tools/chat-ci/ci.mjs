@@ -21,7 +21,7 @@
 //   node ci.mjs --fast                the checks, the type check and the related chat specs
 //   node ci.mjs --fast --base <ref>   measured from the merge-base with another commit
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -452,8 +452,21 @@ function main(argv) {
   return runGates(gates);
 }
 
-const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+/**
+ * Whether node was started on this file rather than a test importing it. Node runs a module from its
+ * real path, so both sides are compared as real paths: started through a junction or a symbolic
+ * link, the runner still runs its gates instead of exiting 0 with nothing run.
+ */
+function isStartedHere() {
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  }
+  catch {
+    // No such file: node was started on something else, such as a test runner.
+    return false;
+  }
+}
 
-if (invokedDirectly) {
+if (isStartedHere()) {
   process.exit(main(process.argv.slice(2)));
 }
