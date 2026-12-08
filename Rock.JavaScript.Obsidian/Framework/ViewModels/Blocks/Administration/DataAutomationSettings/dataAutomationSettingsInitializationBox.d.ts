@@ -41,6 +41,12 @@ export type DataAutomationSettingsInitializationBox = {
     campusChangeBasedOnOptions?: ListItemBag[] | null;
 
     /**
+     * Gets or sets a value indicating whether the current person may
+     * save the settings.
+     */
+    isEditable: boolean;
+
+    /**
      * Gets or sets a value indicating whether the Update Family Campus
      * section is visible. It is hidden when only a single campus exists.
      */
