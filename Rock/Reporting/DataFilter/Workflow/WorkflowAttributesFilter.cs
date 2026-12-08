@@ -304,6 +304,16 @@ namespace Rock.Reporting.DataFilter.Workflow
 
             var config = SelectionConfig.Parse( selection );
 
+            if ( config?.WorkflowTypeId != null )
+            {
+                var workflowType = WorkflowTypeCache.Get( config.WorkflowTypeId.Value );
+
+                if ( workflowType != null && !workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
             return IsFieldSelectionViewable( GetWorkflowAttributes( config.WorkflowTypeId ), config.AttributeKey, person );
         }
 
