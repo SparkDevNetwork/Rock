@@ -185,7 +185,7 @@
                         The notices' place: a line of no height on the composer's top edge, which
                         they stand 14px above, so nothing covers the conversation's first lines.
                     -->
-                    <div v-if="!isPhone && !mainView" class="chat-notice-place" :style="noticeLift">
+                    <div v-if="!isPhone && !mainView" class="chat-notice-place">
                         <ErrorToast :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
                     </div>
 
@@ -956,6 +956,7 @@
 /* On the composer's top edge, which already stands above the admin footer's room. */
 .chat-notice-place {
     --chat-page-foot: 0px;
+    --chat-feed-foot: v-bind(noticeLift);
     position: relative;
     flex: none;
     height: 0;
@@ -1176,8 +1177,12 @@
      * latest or the row that pages newer messages, so the notices beside the feed stand clear of what
      * stands there. The feed publishes that value and the place, the shell's own, reads it, so neither
      * styles the other; with no conversation open nothing stands there.
+     *
+     * Only the place's style reads it, through v-bind, never the template: the pill shows and goes as
+     * the reader scrolls, a landing included, and a value the template read would draw the whole shell
+     * again each time, handing the feed fresh lists in the middle of its scroll.
      */
-    const noticeLift = computed((): Record<string, string> => ({ "--chat-feed-foot": `${mainFeed.value?.footReach ?? 0}px` }));
+    const noticeLift = computed((): string => `${mainFeed.value?.footReach ?? 0}px`);
 
     const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
 
