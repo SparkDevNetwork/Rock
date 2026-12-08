@@ -327,7 +327,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var from = DateTimeOffset.Parse( ( string ) request["p_from"] );
                 var to = DateTimeOffset.Parse( ( string ) request["p_to"] );
                 Assert.IsTrue( to > RockDateTime.Now.ToRockDateTimeOffset(), "the range runs to now" );
-                Assert.AreEqual( 12, ( ( to.Year - from.Year ) * 12 ) + to.Month - from.Month, "and back twelve months" );
+
+                // Rock's Last 12 Months is this month and the eleven before it, and never runs past
+                // today, so it ends at the start of tomorrow. Counting whole months between those
+                // bounds gives twelve only on a month's last day, so the bounds are read exactly.
+                var today = RockDateTime.Today;
+                Assert.AreEqual( new DateTime( today.Year, today.Month, 1 ).AddMonths( -11 ).ToRockDateTimeOffset(), from, "and back to the first of the month eleven before this one" );
+                Assert.AreEqual( today.AddDays( 1 ).ToRockDateTimeOffset(), to, "through the end of today" );
             }
         }
 
