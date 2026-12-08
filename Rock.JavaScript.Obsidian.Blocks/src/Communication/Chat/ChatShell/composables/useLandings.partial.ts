@@ -91,6 +91,21 @@ export type Landings = {
     landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>;
 
     /**
+     * The unread strip's press, its first unread older than every message the conversation on
+     * screen holds: lands on that message, in a window around it, as a hit far back is. The
+     * message is named first, so the feed drawn for the window paints there rather than at its
+     * newest. A first unread no longer there leaves the conversation as it is and says nothing,
+     * since the press asked for where reading stopped, not for a message.
+     */
+    landOnUnread: (channelId: string, messageId: number) => Promise<LandingCheck>;
+
+    /**
+     * Whether the landing named is the unread strip's: the feed puts the New divider at its top
+     * and flashes nothing, where any other landing is a find brought to the middle and flashed.
+     */
+    isLandingUnread: Readonly<Ref<boolean>>;
+
+    /**
      * Leaves the conversation's window for its newest messages: Jump to latest, a send, and Up's
      * edit. The landing goes with it, so the feed drawn for the live timeline never waits for a
      * message it will not hold. Left from the keyboard, the focus goes to the newest row.
@@ -131,6 +146,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
 
     const landingReplyId = ref<number | null>(null);
     const landingMessageId = ref<number | null>(null);
+    const isLandingUnread = ref(false);
     const isNewestFocused = ref(false);
 
     /** The conversation the newest landing was asked in, which it belongs to. */
@@ -160,6 +176,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     function beginLanding(channelId: string | null): number {
         landingChannelId = channelId;
         landingMessageId.value = null;
+        isLandingUnread.value = false;
         isNewestFocused.value = false;
         return ++landingCount;
     }
@@ -311,6 +328,29 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         return check;
     }
 
+    /**
+     * Lands on the first unread for the unread strip. Numbered and named before the window opens,
+     * as a landing from elsewhere is, after the feed has seen the last landing let go, so the feed
+     * drawn for the window waits for the message rather than painting the window's newest first.
+     */
+    async function landOnUnread(channelId: string, messageId: number): Promise<LandingCheck> {
+        const thisLanding = beginLanding(channelId);
+        await nextTick();
+        if (thisLanding !== landingCount) {
+            return "stop";
+        }
+
+        landingMessageId.value = messageId;
+        isLandingUnread.value = true;
+        const check = await findInFeed(channelId, messageId, thisLanding);
+        if (check !== "held" && thisLanding === landingCount) {
+            landingMessageId.value = null;
+            isLandingUnread.value = false;
+        }
+
+        return check;
+    }
+
     function leaveWindow(channelId: string, isFocusKept: boolean = false): void {
         // ends a landing still looking too, so it never names its message after the window went
         landingCount++;
@@ -320,7 +360,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         shell.value.timelines.closeWindow(channelId);
     }
 
-    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, leaveWindow, isNewestFocused };
+    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused };
 }
 
 /**

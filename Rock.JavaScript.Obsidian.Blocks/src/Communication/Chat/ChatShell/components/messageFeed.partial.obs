@@ -778,6 +778,16 @@
         },
 
         /**
+         * Whether the landing is the unread strip's, on the first unread: the New divider is
+         * brought to the top, where reading carries on from, and nothing flashes, since it is not
+         * a find.
+         */
+        isLandingUnread: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
          * Whether the feed gives its newest row focus as it paints: it was drawn afresh at the
          * newest by Jump to latest pressed from the keyboard in a window far back, whose pill went
          * with the feed it was drawn in.
@@ -843,7 +853,9 @@
         /** Drop one failed send, by its key, from its own Not sent marker. */
         (e: "discard", localId: string): void,
         /** Leave the window far back for the newest messages: Jump to latest pressed in one, saying whether it had focus. */
-        (e: "leaveWindow", isFocusKept: boolean): void
+        (e: "leaveWindow", isFocusKept: boolean): void,
+        /** Open the conversation at its first unread, older than every message held: the unread strip pressed. */
+        (e: "jumpToUnread", firstUnreadId: number): void
     }>();
 
     // #region Values
@@ -1213,13 +1225,20 @@
     }
 
     function onStripJump(): void {
-        if (!feed.value || !dividerElement) {
+        // A first unread older than every row held leaves the divider at the rows' top, above a
+        // message that is not where reading stopped, and scrolling there would only page older
+        // rows in above it a page or two at a time. The conversation is opened at the first
+        // unread instead, in one step however far back.
+        const firstUnreadId = props.timeline.firstUnreadId;
+        const oldest = drawnMessages.value[0];
+        if (firstUnreadId !== null && oldest && firstUnreadId < oldest.id && (props.feedWindow?.hasMore ?? props.timeline.hasMore)) {
+            emit("jumpToUnread", firstUnreadId);
             return;
         }
 
-        // Just below the band the day label keeps once the strip has gone, which the divider coming
-        // into view puts away, so the divider is the first thing read.
-        reader.moveTo(feed.value.scrollTop + dividerElement.getBoundingClientRect().top - feed.value.getBoundingClientRect().top - 52);
+        if (feed.value && dividerElement) {
+            reader.moveTo(readingTop(feed.value, dividerElement));
+        }
     }
 
     /**
@@ -1320,8 +1339,11 @@
     /**
      * Brings a jumped-to message to the middle of the feed, flashes it and gives it focus, so a
      * keyboard carries on from the original. The flash is let go first, so a second jump to the
-     * message still flashing plays it again. On the feed's first paint the message is simply
-     * there; in an open feed the reader glides to it.
+     * message still flashing plays it again. The unread strip's landing on the first unread is
+     * where reading stopped rather than a find: the New divider above it is brought to the top,
+     * as the strip's own jump brings it, the message itself when no divider stands there, and
+     * nothing flashes. On the feed's first paint the message is simply there; in an open feed the
+     * reader glides to it.
      */
     async function land(id: number, isFirstPaint: boolean): Promise<void> {
         if (id === landedId) {
@@ -1329,10 +1351,13 @@
         }
 
         landedId = id;
+        const isUnread = props.isLandingUnread;
         flashingId.value = null;
         await nextTick();
-        flashingId.value = id;
-        await nextTick();
+        if (!isUnread) {
+            flashingId.value = id;
+            await nextTick();
+        }
 
         const scroller = feed.value;
         const row = scroller?.querySelector<HTMLElement>(`[data-message-id='${id}']`);
@@ -1342,7 +1367,9 @@
         }
 
         const box = row.getBoundingClientRect();
-        const top = scroller.scrollTop + box.top - scroller.getBoundingClientRect().top - (scroller.clientHeight - box.height) / 2;
+        const top = isUnread
+            ? readingTop(scroller, dividerElement ?? row)
+            : scroller.scrollTop + box.top - scroller.getBoundingClientRect().top - (scroller.clientHeight - box.height) / 2;
         if (isFirstPaint) {
             reader.placeAt(top);
         }
@@ -1350,6 +1377,14 @@
             reader.moveTo(top);
         }
         row.focus({ preventScroll: true });
+    }
+
+    /**
+     * Where the reader stands with an element just below the band the day label keeps once the
+     * strip has gone, which the element coming into view puts away, so it is the first thing read.
+     */
+    function readingTop(scroller: HTMLElement, element: Element): number {
+        return scroller.scrollTop + element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 52;
     }
 
     /**
