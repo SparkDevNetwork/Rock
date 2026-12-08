@@ -303,6 +303,7 @@
         <Rock:ModalDialog ID="dlgGroupConfigDetails" runat="server" ValidationGroup="GroupConfig" SaveButtonText="Add" OnSaveClick="dlgGroupConfigDetails_SaveClick" Title="Placement Group Configuration">
             <Content>
                 <asp:ValidationSummary ID="valGroupConfig" runat="server" HeaderText="Please correct the following:" CssClass="alert alert-validation" ValidationGroup="GroupConfig" />
+                <Rock:NotificationBox ID="nbGroupConfigNotAvailable" runat="server" NotificationBoxType="Danger" Visible="false" />
                 <asp:HiddenField ID="hfGroupConfigGuid" runat="server" />
                 <div class="row">
                     <div class="col-md-4">

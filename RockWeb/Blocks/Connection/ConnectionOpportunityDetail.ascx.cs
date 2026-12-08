@@ -252,6 +252,7 @@ namespace RockWeb.Blocks.Connection
                 nbInvalidGroupTypes.Visible = false;
                 nbWorkflowError.Visible = false;
                 nbGroupNotAvailable.Visible = false;
+                nbGroupConfigNotAvailable.Visible = false;
                 nbConnectorGroupNotAvailable.Visible = false;
 
                 DefaultConnectors = new Dictionary<int, int>();
@@ -388,13 +389,40 @@ namespace RockWeb.Blocks.Connection
                 ConnectionOpportunityGroupConfigService connectionOpportunityGroupConfigService = new ConnectionOpportunityGroupConfigService( rockContext );
                 ConnectionOpportunityGroupService connectionOpportunityGroupService = new ConnectionOpportunityGroupService( rockContext );
 
-                int connectionOpportunityId = hfConnectionOpportunityId.ValueAsInt();
+                /*
+                    12/08/2026 - MSE
+
+                    GroupsState and GroupConfigsState hold the placement rows ShowDetail loaded for one opportunity,
+                    and ShowDetail binds that opportunity's id in ViewState next to them, in the same protected
+                    ViewState blob, so the id and the rows cannot be split or mixed. hfConnectionOpportunityId and
+                    the page parameter in the form action are client-controlled, so neither may pick the save target:
+                    saving the rows onto another opportunity (or onto a new one) would copy its saved placement groups
+                    and configs past the add checks in the dialogs. Save only onto the bound id, and refuse when it is
+                    missing, differs from the hidden field, or names an opportunity that no longer exists.
+
+                    Reason: Saved placement rows may only be saved back onto the opportunity they were loaded from.
+                */
+                int? boundConnectionOpportunityId = ViewState["ConnectionOpportunityId"] as int?;
+                if ( !boundConnectionOpportunityId.HasValue || boundConnectionOpportunityId.Value != hfConnectionOpportunityId.ValueAsInt() )
+                {
+                    nbEditModeMessage.Text = EditModeMessage.ReadOnlyEditActionNotAllowed( ConnectionOpportunity.FriendlyTypeName );
+                    return;
+                }
+
+                int connectionOpportunityId = boundConnectionOpportunityId.Value;
+
                 if ( connectionOpportunityId != 0 )
                 {
                     connectionOpportunity = connectionOpportunityService
                         .Queryable( "ConnectionOpportunityGroups, ConnectionWorkflows" )
                         .Where( ei => ei.Id == connectionOpportunityId )
                         .FirstOrDefault();
+                }
+
+                if ( connectionOpportunity == null && connectionOpportunityId != 0 )
+                {
+                    nbEditModeMessage.Text = EditModeMessage.ReadOnlyEditActionNotAllowed( ConnectionOpportunity.FriendlyTypeName );
+                    return;
                 }
 
                 if ( connectionOpportunity == null )
@@ -949,9 +977,22 @@ namespace RockWeb.Blocks.Connection
 
                         Reason: Posted placement groups must be ones the person is allowed to view.
                     */
-                    if ( !GroupsState.Any( g => g.GroupId == group.Id ) && !group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+
+                    /*
+                        12/08/2026 - MSE
+
+                        Connecting a request adds people to the placement groups, so viewing a group is not enough
+                        to offer it. A newly added group needs EDIT or MANAGE_MEMBERS on that group, the same test
+                        the group list uses. Either right implies VIEW, so this replaces the VIEW check above.
+                        A group already on the opportunity still passes so saved values keep saving.
+
+                        Reason: Only people who may manage a group's members can make it a placement group.
+                    */
+                    var isSavedGroup = GroupsState.Any( g => g.GroupId == group.Id );
+                    var canManageGroup = group.IsAuthorized( Authorization.EDIT, CurrentPerson ) || group.IsAuthorized( Authorization.MANAGE_MEMBERS, CurrentPerson );
+                    if ( !isSavedGroup && !canManageGroup )
                     {
-                        nbGroupNotAvailable.Text = "One or more of the selected groups are not available.";
+                        nbGroupNotAvailable.Text = "One or more of the selected groups are not available. You must be able to edit the group or manage its members to add it.";
                         nbGroupNotAvailable.Visible = true;
                         return;
                     }
@@ -1077,6 +1118,50 @@ namespace RockWeb.Blocks.Connection
         {
             Guid guid = hfGroupConfigGuid.Value.AsGuid();
             var groupConfig = GroupConfigsState.Where( g => g.Guid.Equals( guid ) ).FirstOrDefault();
+            var groupType = GroupTypeCache.Get( ddlGroupType.SelectedValueAsInt() ?? 0 );
+            var useAllGroupsOfType = tglUseAllGroupsOfGroupType.Checked;
+
+            /*
+                12/08/2026 - MSE
+
+                "Use All Groups of This Type" makes every group of the type a placement group, so a new config
+                with it on, or a config switched on or moved to another type while on, needs EDIT or
+                MANAGE_MEMBERS on the group type (each group's parent authority). A config whose saved row is
+                already on with the same type passes, so saved values keep saving even after toggling off and
+                back on in one session.
+
+                hfGroupConfigGuid is a plain hidden field the client can change. It is only used to find a row in
+                GroupConfigsState (ViewState, loaded from this opportunity's saved configs or created with a new
+                Guid). A Guid that matches no state row is treated as a new config. Never look up the saved row
+                from the hidden field alone. Nothing in state changes when this refuses.
+
+                Reason: Only people who may manage a group type's members can offer all of its groups for placement.
+            */
+            if ( useAllGroupsOfType )
+            {
+                var isSavedValue = false;
+                if ( groupConfig != null && groupType != null )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var savedGroupConfig = new ConnectionOpportunityGroupConfigService( rockContext ).Get( groupConfig.Guid );
+                        isSavedValue = savedGroupConfig != null
+                            && savedGroupConfig.UseAllGroupsOfType
+                            && savedGroupConfig.GroupTypeId == groupType.Id;
+                    }
+                }
+
+                var canManageGroupType = groupType != null
+                    && ( groupType.IsAuthorized( Authorization.EDIT, CurrentPerson ) || groupType.IsAuthorized( Authorization.MANAGE_MEMBERS, CurrentPerson ) );
+
+                if ( !isSavedValue && !canManageGroupType )
+                {
+                    nbGroupConfigNotAvailable.Text = "You must be able to edit this group type or manage its members to use all groups of this type.";
+                    nbGroupConfigNotAvailable.Visible = true;
+                    return;
+                }
+            }
+
             if ( groupConfig == null )
             {
                 groupConfig = new GroupConfigStateObj();
@@ -1084,7 +1169,6 @@ namespace RockWeb.Blocks.Connection
                 GroupConfigsState.Add( groupConfig );
             }
 
-            var groupType = GroupTypeCache.Get( ddlGroupType.SelectedValueAsInt() ?? 0 );
             if ( groupType != null )
             {
                 groupConfig.GroupTypeId = groupType.Id;
@@ -1098,7 +1182,7 @@ namespace RockWeb.Blocks.Connection
             }
 
             groupConfig.GroupMemberStatus = ddlGroupMemberStatus.SelectedValueAsEnum<GroupMemberStatus>();
-            groupConfig.UseAllGroupsOfType = tglUseAllGroupsOfGroupType.Checked;
+            groupConfig.UseAllGroupsOfType = useAllGroupsOfType;
 
             BindGroupConfigsGrid();
 
@@ -1996,6 +2080,7 @@ namespace RockWeb.Blocks.Connection
             if ( !readOnly )
             {
                 hfConnectionOpportunityId.Value = connectionOpportunity.Id.ToString();
+                ViewState["ConnectionOpportunityId"] = connectionOpportunity.Id;
                 ShowEditDetails( connectionOpportunity );
             }
         }
