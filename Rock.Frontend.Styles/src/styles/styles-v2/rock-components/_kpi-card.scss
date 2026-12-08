@@ -331,6 +331,13 @@
         gap: var(--spacing-small);
     }
 
+    /* The empty reason sits in the normal metric track, left-aligned at the same inset as a populated value, with no icon or heading. */
+    &-empty {
+        align-items: flex-start;
+        justify-content: center;
+        text-align: left;
+    }
+
     &-details {
         display: flex;
         flex: 1;
@@ -450,14 +457,9 @@
     padding: var(--spacing-xsmall) var(--spacing-small) var(--spacing-large);
     text-align: center;
 
-    &-icon,
     &-icon-error {
         margin-bottom: var(--spacing-xsmall);
         font-size: var(--font-size-h4);
-        color: var(--color-interface-medium);
-    }
-
-    &-icon-error {
         color: var(--color-danger-strong);
     }
 
