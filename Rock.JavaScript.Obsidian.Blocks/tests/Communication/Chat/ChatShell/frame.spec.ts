@@ -4620,6 +4620,8 @@ describe("the toasts", () => {
     // them, which its own tests hold for each thing that stands there, and the notices' place, the
     // shell's own, rises by that through its one rule. No style reaches across: the shell reads what
     // the feed publishes, so with no conversation open, or none standing there, nothing is lifted.
+    // Only the place's style reads it, so the pill coming and going, as it does while a landing
+    // scrolls, draws nothing of the shell again and hands the feed no fresh lists mid-scroll.
     test("rise by how far the feed's foot reaches, and stand on their own place while nothing stands there", async () => {
         const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/chatShell.obs"), "utf8");
         const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -4627,15 +4629,20 @@ describe("the toasts", () => {
             .map(m => ({ selector: m[1].trim(), body: m[2] }))
             .filter(r => /\btransform:/.test(r.body) && r.selector.split(",").some(part => /\.chat-notice-place$/.test(part.trim())));
         expect(placeRules.map(r => r.selector)).toEqual([".chat-notice-place"]);
+        expect(placeRules[0].body).toMatch(/--chat-feed-foot: v-bind\(noticeLift\);/);
         expect(placeRules[0].body).toMatch(/transform: translateY\(calc\(-1 \* var\(--chat-feed-foot, 0px\)\)\);/);
 
         const w = await mountBlock(1200);
-        const lift = (): string => (w.get(".chat-notice-place").element as HTMLElement).style.getPropertyValue("--chat-feed-foot");
+        // the value the place's style binds; the Node build of Vue sets no bound style variables, so
+        // the value is read where the style reads it from
+        const lift = (): string => (w.vm as unknown as { noticeLift: string }).noticeLift;
         expect(w.find(".chat-feed-frame").exists()).toBe(false);
         expect(lift()).toBe("0px");
 
         await openRow(w, team.channel_id);
-        const reach = (): number => (w.findComponent(MessageFeedComponent).vm as unknown as { footReach: number }).footReach;
+        const feed = w.findComponent(MessageFeedComponent);
+        const reach = (): number => (feed.vm as unknown as { footReach: number }).footReach;
+        const pendingBefore = feed.props("pending");
         expect(lift()).toBe("0px");
 
         // the reader scrolls the conversation off its newest message, so Jump to latest shows at its foot
@@ -4658,9 +4665,12 @@ describe("the toasts", () => {
         expect(w.get("[data-testid='jump-latest']").classes()).toContain("is-on");
         expect(reach()).toBeGreaterThan(0);
         expect(lift()).toBe(`${reach()}px`);
+        // the shell was not drawn again for it: the feed holds the very list it was handed
+        expect(feed.props("pending")).toBe(pendingBefore);
 
         await scrollTo(1500);
         expect(lift()).toBe("0px");
+        expect(feed.props("pending")).toBe(pendingBefore);
     });
 });
 
