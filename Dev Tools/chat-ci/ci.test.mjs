@@ -5,13 +5,17 @@
 // they read changed, the C# builds and the chat unit tests only when C# changed, and jest only for
 // the client specs related to the client files changed.
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { allGates, fastGates, parseOptions } from './ci.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
 
 const chatSource = 'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/components/messageFeed.partial.obs';
 const chatSpec = 'Rock.JavaScript.Obsidian.Blocks/tests/Communication/Chat/ChatShell/components/messageFeed.spec.ts';
@@ -143,4 +147,28 @@ test('an option the run does not know is refused, rather than running every gate
   assert.throws(() => parseOptions(['--fsat']), /--fsat/);
   assert.throws(() => parseOptions(['--base', 'abc123']), /--fast/);
   assert.throws(() => parseOptions(['--fast', '--base']), /--base/);
+});
+
+test('started through a junction or a symbolic link, the runner still runs, rather than exiting 0 with nothing run', () => {
+  // Node runs a module from its real path, so a check comparing the path the runner was started on
+  // with the module's own sees two paths for one file. The unknown option shows that it ran.
+  const dir = mkdtempSync(join(tmpdir(), 'chat-ci-link-'));
+  const link = join(dir, 'chat-ci');
+  symlinkSync(here, link, 'junction');
+  try {
+    const run = spawnSync(process.execPath, [join(link, 'ci.mjs'), '--fsat'], { encoding: 'utf8' });
+
+    assert.equal(run.status, 2, `exit ${run.status}, printed: ${run.stdout}${run.stderr}`);
+    assert.match(run.stderr, /--fsat/);
+  }
+  finally {
+    // The link alone is removed, never recursively, which could follow it into this folder.
+    try {
+      unlinkSync(link);
+    }
+    catch {
+      rmdirSync(link);
+    }
+    rmdirSync(dir);
+  }
 });
