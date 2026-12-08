@@ -23,22 +23,26 @@
                         <KpiContainer :columns="2" isDense isFlush>
                             <KpiCard title="Active"
                                      iconCssClass="ti ti-inbox"
+                                     :help="activeHelp"
                                      layout="compact"
                                      :value="currentMetricsKpis.active" />
 
                             <KpiCard title="Unassigned"
                                      iconCssClass="ti ti-user-question"
+                                     :help="unassignedHelp"
                                      layout="compact"
                                      :value="currentMetricsKpis.unassigned" />
 
                             <KpiCard title="Due Soon"
                                      iconCssClass="ti ti-clock-exclamation"
+                                     :help="dueSoonHelp"
                                      layout="compact"
                                      accent="warning"
                                      :value="currentMetricsKpis.dueSoon" />
 
                             <KpiCard title="Overdue"
                                      iconCssClass="ti ti-alert-triangle"
+                                     :help="overdueHelp"
                                      layout="compact"
                                      accent="danger"
                                      :value="currentMetricsKpis.overdue" />
@@ -336,6 +340,22 @@
     // #endregion Types
 
     // #region Values
+
+    const activeHelp: KpiHelpSection[] = [
+        { text: "The total number of requests currently in an active state." }
+    ];
+
+    const unassignedHelp: KpiHelpSection[] = [
+        { text: "The number of active requests that do not currently have an assigned connector." }
+    ];
+
+    const dueSoonHelp: KpiHelpSection[] = [
+        { text: "The number of active requests that have reached their due soon date and are not yet overdue." }
+    ];
+
+    const overdueHelp: KpiHelpSection[] = [
+        { text: "The number of active requests that are past their due date." }
+    ];
 
     const timelinessHelp: KpiHelpSection[] = [
         { text: "The percentage of completed requests that were finished on or before their due date during this period." }

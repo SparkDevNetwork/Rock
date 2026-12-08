@@ -107,11 +107,9 @@
             </KpiCardContent>
         </template>
 
-        <!-- Empty: nothing to show in any region. -->
-        <div v-else class="kpi-v2-card-state">
-            <i class="ti ti-chart-bar-off kpi-v2-card-state-icon"></i>
-            <div class="kpi-v2-card-state-title">Nothing to Show</div>
-            <small v-if="emptyHelpText" class="kpi-v2-card-state-text">{{ emptyHelpText }}</small>
+        <!-- Empty: nothing to show in any region. Only the reason is shown, in the metric track so it never makes a mixed row taller. -->
+        <div v-else class="kpi-v2-card-metric kpi-v2-card-metric-empty">
+            <small class="kpi-v2-card-state-text">{{ emptyHelpText?.trim() || "No data available for selected period." }}</small>
         </div>
 
         <!-- Footer: the action on the left, the note on the right. Either may stand alone. -->
