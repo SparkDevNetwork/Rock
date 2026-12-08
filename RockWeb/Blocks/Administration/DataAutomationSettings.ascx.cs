@@ -25,6 +25,7 @@ using Rock;
 using Rock.Web.Cache;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemKey;
 using Rock.Utility.Settings.DataAutomation;
 using Rock.Web.UI;
@@ -90,6 +91,8 @@ namespace RockWeb.Blocks.Administration
         /// <param name="e">The <see cref="T:System.EventArgs" /> object that contains the event data.</param>
         protected override void OnLoad( EventArgs e )
         {
+            bbtnSaveConfig.Visible = IsUserAuthorized( Authorization.EDIT ) || IsUserAuthorized( Authorization.ADMINISTRATE );
+
             if ( !Page.IsPostBack )
             {
                 BindControls();
@@ -124,6 +127,24 @@ namespace RockWeb.Blocks.Administration
         /// <param name="e"></param>
         protected void bbtnSaveConfig_Click( object sender, EventArgs e )
         {
+            /*
+                12/08/2026 - MSE
+
+                View on this block only lets a person see the settings. Saving changes the
+                rules that update people and families in bulk, so it needs Edit or Administrate
+                on the block. The RSR - Data Integrity Worker role is granted Edit on the stock
+                block by a hotfix migration.
+
+                Reason: Stop people with only View from changing data automation settings.
+            */
+            if ( !IsUserAuthorized( Authorization.EDIT ) && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+            {
+                nbMessage.NotificationBoxType = NotificationBoxType.Warning;
+                nbMessage.Text = "You are not authorized to change the data automation settings.";
+                nbMessage.Visible = true;
+                return;
+            }
+
             if ( !Page.IsValid )
             {
                 return;
@@ -649,21 +670,45 @@ namespace RockWeb.Blocks.Administration
             // Update Connection Status
             _updatePersonConnectionStatus.IsEnabled = cbUpdatePersonConnectionStatus.Checked;
             _updatePersonConnectionStatus.ConnectionStatusValueIdDataviewIdMapping.Clear();
+
+            /*
+                12/08/2026 - MSE
+
+                The status value ids come from hidden fields that the browser posts back.
+                Only store keys that are values of the matching defined type, the same
+                lists GetSettings uses to build the rows.
+
+                Reason: Stop a posted id from storing a mapping for an unrelated defined value.
+            */
+            var connectionStatusValueIds = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.PERSON_CONNECTION_STATUS.AsGuid() ).DefinedValues.Select( v => v.Id ).ToList();
             foreach ( var item in rptPersonConnectionStatusDataView.Items.OfType<RepeaterItem>() )
             {
                 HiddenField hfPersonConnectionStatusValueId = item.FindControl( "hfPersonConnectionStatusValueId" ) as HiddenField;
                 DataViewItemPicker dvpPersonConnectionStatusDataView = item.FindControl( "dvpPersonConnectionStatusDataView" ) as DataViewItemPicker;
-                _updatePersonConnectionStatus.ConnectionStatusValueIdDataviewIdMapping.AddOrReplace( hfPersonConnectionStatusValueId.Value.AsInteger(), dvpPersonConnectionStatusDataView.SelectedValueAsId() );
+                var connectionStatusValueId = hfPersonConnectionStatusValueId.Value.AsInteger();
+                if ( !connectionStatusValueIds.Contains( connectionStatusValueId ) )
+                {
+                    continue;
+                }
+
+                _updatePersonConnectionStatus.ConnectionStatusValueIdDataviewIdMapping.AddOrReplace( connectionStatusValueId, dvpPersonConnectionStatusDataView.SelectedValueAsId() );
             }
 
             // Update Family Status
             _updateFamilyStatus.IsEnabled = cbUpdateFamilyStatus.Checked;
             _updateFamilyStatus.GroupStatusValueIdDataviewIdMapping.Clear();
+            var familyStatusValueIds = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.FAMILY_GROUP_STATUS.AsGuid() ).DefinedValues.Select( v => v.Id ).ToList();
             foreach ( var item in rptFamilyStatusDataView.Items.OfType<RepeaterItem>() )
             {
                 HiddenField hfGroupStatusValueId = item.FindControl( "hfGroupStatusValueId" ) as HiddenField;
                 DataViewItemPicker dvpGroupStatusDataView = item.FindControl( "dvpGroupStatusDataView" ) as DataViewItemPicker;
-                _updateFamilyStatus.GroupStatusValueIdDataviewIdMapping.AddOrReplace( hfGroupStatusValueId.Value.AsInteger(), dvpGroupStatusDataView.SelectedValueAsId() );
+                var groupStatusValueId = hfGroupStatusValueId.Value.AsInteger();
+                if ( !familyStatusValueIds.Contains( groupStatusValueId ) )
+                {
+                    continue;
+                }
+
+                _updateFamilyStatus.GroupStatusValueIdDataviewIdMapping.AddOrReplace( groupStatusValueId, dvpGroupStatusDataView.SelectedValueAsId() );
             }
 
             Rock.Web.SystemSettings.SetValue( SystemSetting.DATA_AUTOMATION_REACTIVATE_PEOPLE, _reactivateSettings.ToJson() );

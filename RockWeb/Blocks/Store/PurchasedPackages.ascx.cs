@@ -25,6 +25,7 @@ using System.Web.UI.WebControls;
 using Rock;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 using Rock.Attribute;
@@ -81,6 +82,8 @@ namespace RockWeb.Blocks.Store
         /// <param name="e">The <see cref="T:System.EventArgs" /> object that contains the event data.</param>
         protected override void OnLoad( EventArgs e )
         {
+            btnRevokeKey.Visible = IsUserAuthorized( Authorization.EDIT ) || IsUserAuthorized( Authorization.ADMINISTRATE );
+
             if ( !Page.IsPostBack )
             {
                 DisplayPackages();
@@ -186,6 +189,19 @@ namespace RockWeb.Blocks.Store
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnRevokeKey_Click( object sender, EventArgs e )
         {
+            /*
+                12/08/2026 - MSE
+
+                Revoking the store key unlinks this Rock server from the organization's
+                store account, so it needs Edit or Administrate on the block, not just View.
+
+                Reason: Stop View-only people from revoking the store key.
+            */
+            if ( !IsUserAuthorized( Authorization.EDIT ) && !IsUserAuthorized( Authorization.ADMINISTRATE ) )
+            {
+                return;
+            }
+
             StoreService.RevokeOrganizationKey();
             DisplayPackages();
         }
