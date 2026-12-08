@@ -313,6 +313,13 @@ function() {
             var ddlGroupLocation = filterField.ControlsOfTypeRecursive<RockDropDownList>().FirstOrDefault( a => a.HasCssClass( "js-group-location" ) );
             int? groupId = groupPicker.SelectedValueAsId();
 
+            // This runs on the group picker postback, before the selection is checked, so a posted group
+            // the person cannot view must not list its locations.
+            if ( groupId.HasValue && !IsGroupViewable( groupId.Value, ( filterField.Page as Rock.Web.UI.RockPage )?.CurrentPerson ) )
+            {
+                groupId = null;
+            }
+
             if ( groupId.HasValue )
             {
                 ddlGroupLocation.Items.Clear();
@@ -350,6 +357,12 @@ function() {
             var ddlGroupLocation = filterField.ControlsOfTypeRecursive<RockDropDownList>().FirstOrDefault( a => a.HasCssClass( "js-group-location" ) );
             var cblGroupScheduleLocations = filterField.ControlsOfTypeRecursive<RockCheckBoxList>().FirstOrDefault( a => a.HasCssClass( "js-group-location-schedules" ) );
             int? groupId = groupPicker.SelectedValueAsId();
+
+            if ( groupId.HasValue && !IsGroupViewable( groupId.Value, ( filterField.Page as Rock.Web.UI.RockPage )?.CurrentPerson ) )
+            {
+                groupId = null;
+            }
+
             int? groupLocationId = ddlGroupLocation.SelectedValueAsId();
 
             if ( groupId.HasValue && groupLocationId.HasValue )
@@ -444,6 +457,37 @@ function() {
             }
             slidingDateRangePicker.DelimitedValues = selectionConfig.DelimitedDateRangeValues;
 
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            if ( config == null || config.GroupId <= 0 )
+            {
+                return true;
+            }
+
+            return IsGroupViewable( config.GroupId, person );
+        }
+
+        /// <summary>
+        /// Determines whether the person may view the group.
+        /// </summary>
+        /// <param name="groupId">The identifier of the group.</param>
+        /// <param name="person">The person who is editing the filter.</param>
+        /// <returns><c>true</c> if the group no longer exists or the person is authorized to view it; otherwise <c>false</c>.</returns>
+        private static bool IsGroupViewable( int groupId, Rock.Model.Person person )
+        {
+            var group = GroupCache.Get( groupId );
+
+            return group == null || group.IsAuthorized( Rock.Security.Authorization.VIEW, person );
         }
 
         /// <inheritdoc/>

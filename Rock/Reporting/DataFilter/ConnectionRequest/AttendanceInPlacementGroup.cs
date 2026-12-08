@@ -438,6 +438,30 @@ namespace Rock.Reporting.DataFilter.ConnectionRequest
 
 #endif
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = selection.FromJsonOrNull<GroupAttendanceFilterSelection>();
+
+            if ( config?.GroupGuids == null )
+            {
+                return true;
+            }
+
+            // Child groups are not checked one by one, matching the group picker.
+            return config.GroupGuids.All( groupGuid =>
+            {
+                var group = Rock.Web.Cache.GroupCache.Get( groupGuid );
+
+                return group == null || group.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+            } );
+        }
+
         /// <summary>
         /// Gets the expression.
         /// </summary>

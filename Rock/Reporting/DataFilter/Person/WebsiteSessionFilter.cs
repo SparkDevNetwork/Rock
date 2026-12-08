@@ -486,6 +486,85 @@ function() {
 
 #endif
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var selectionConfig = SelectionConfig.Parse( selection );
+
+            if ( !AreWebsitesViewable( selectionConfig.WebsiteIds, person ) )
+            {
+                return false;
+            }
+
+            foreach ( var pageId in selectionConfig.PageIds ?? new List<int>() )
+            {
+                var page = PageCache.Get( pageId );
+
+                if ( page != null && !page.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Determines whether the person may view every website the selection names.
+        /// </summary>
+        /// <param name="websiteIds">The website identifiers from the selection.</param>
+        /// <param name="person">The person who is editing the filter.</param>
+        /// <returns><c>true</c> if every website that still exists is one the person is authorized to view; otherwise <c>false</c>.</returns>
+        private static bool AreWebsitesViewable( List<int> websiteIds, Rock.Model.Person person )
+        {
+            var websiteMediumValueId = DefinedValueCache.Get( SystemGuid.DefinedValue.INTERACTIONCHANNELTYPE_WEBSITE.AsGuid() )?.Id;
+
+            /*
+                12/08/26 - JMH
+
+                The picker stores interaction channel ids, but GetExpression matches them against
+                site ids. Each id is checked both ways, as the site with that id and as a website
+                channel and its site, so whichever reading the expression uses is covered.
+
+                Reason: The stored ids are read as two different record types.
+            */
+            foreach ( var websiteId in websiteIds ?? new List<int>() )
+            {
+                var siteWithSameId = SiteCache.Get( websiteId );
+
+                if ( siteWithSameId != null && !siteWithSameId.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+
+                var channel = InteractionChannelCache.Get( websiteId );
+
+                if ( channel == null )
+                {
+                    continue;
+                }
+
+                if ( channel.ChannelTypeMediumValueId != websiteMediumValueId )
+                {
+                    return false;
+                }
+
+                var site = channel.ChannelEntityId.HasValue ? SiteCache.Get( channel.ChannelEntityId.Value ) : null;
+
+                if ( site != null && !site.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.
         /// </summary>

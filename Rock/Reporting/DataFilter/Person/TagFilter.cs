@@ -410,6 +410,30 @@ function() {
 
 #endif
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var selectionValues = selection.Split( '|' );
+            var tagGuid = selectionValues.Length >= 2 ? selectionValues[1].AsGuidOrNull() : null;
+
+            if ( !tagGuid.HasValue )
+            {
+                return true;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var tag = new TagService( rockContext ).Get( tagGuid.Value );
+
+                return tag == null || tag.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+            }
+        }
+
         /// <summary>
         /// Gets the expression.
         /// </summary>

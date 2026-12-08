@@ -734,6 +734,59 @@ function() {
             return stepProgram;
         }
 
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var settings = new FilterSettings( selection );
+
+            if ( !settings.IsValid )
+            {
+                return true;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var stepProgram = new StepProgramService( rockContext ).Get( settings.StepProgramGuid.Value );
+
+                if ( stepProgram != null && !stepProgram.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+
+                // Step types and statuses use their program as the parent authority.
+                if ( settings.StepTypeGuids.Any() )
+                {
+                    var stepTypes = new StepTypeService( rockContext ).Queryable()
+                        .Where( a => settings.StepTypeGuids.Contains( a.Guid ) )
+                        .ToList();
+
+                    if ( stepTypes.Any( a => !a.IsAuthorized( Rock.Security.Authorization.VIEW, person ) ) )
+                    {
+                        return false;
+                    }
+                }
+
+                if ( settings.StepStatusGuids.Any() )
+                {
+                    var stepStatuses = new StepStatusService( rockContext ).Queryable()
+                        .Where( a => settings.StepStatusGuids.Contains( a.Guid ) )
+                        .ToList();
+
+                    if ( stepStatuses.Any( a => !a.IsAuthorized( Rock.Security.Authorization.VIEW, person ) ) )
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Gets the expression.
         /// </summary>

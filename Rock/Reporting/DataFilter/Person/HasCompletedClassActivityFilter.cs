@@ -466,6 +466,43 @@ function() {
 #endif
 
         /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            if ( config == null )
+            {
+                return true;
+            }
+
+            // Mirrors the condition GetExpression uses to add the points comparison.
+            // Filtering on completion alone does not reveal scores.
+            var isComparingPoints = config.LearningClassActivityGuid.HasValue
+                && config.Points.HasValue
+                && config.PointsComparisonType.ConvertToEnumOrNull<ComparisonType>() != null;
+
+            if ( !isComparingPoints )
+            {
+                return true;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var learningClass = new LearningClassActivityService( rockContext ).Queryable()
+                    .Where( a => a.Guid == config.LearningClassActivityGuid.Value )
+                    .Select( a => a.LearningClass )
+                    .FirstOrDefault();
+
+                return learningClass == null || learningClass.IsAuthorized( Rock.Security.Authorization.VIEW_GRADES, person );
+            }
+        }
+
+        /// <inheritdoc/>
         public override Expression GetExpression( Type entityType, IService serviceInstance, ParameterExpression parameterExpression, string selection )
         {
             var selectionConfig = SelectionConfig.Parse( selection ) ?? new SelectionConfig();
