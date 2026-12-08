@@ -670,18 +670,22 @@ namespace Rock.Blocks.Core
             {
                 var entityType = EntityTypeCache.Get( entityTypeGuid.Value );
                 var watchedEntity = new EntityTypeService( RockContext ).GetEntity( entityType.Id, entityId.Value );
-                if ( watchedEntity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                var securedEntity = watchedEntity as ISecured;
+
+                // A record that isn't securable can't be checked, so its name is withheld too.
+                var isViewAuthorized = securedEntity != null && securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+                if ( watchedEntity == null )
                 {
-                    // Do not disclose the name of an entity the person is not allowed to view.
-                    entityName = string.Format( "<span class='label label-danger'>Not authorized to view {0} with Id {1}</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
+                    entityName = string.Format( "<span class='label label-danger'>{0} with Id {1} not found</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
                 }
-                else if ( watchedEntity != null )
+                else if ( !isViewAuthorized )
                 {
-                    entityName = watchedEntity.ToString().EncodeHtml();
+                    entityName = string.Format( "<span class='label label-danger'>Not authorized to view {0} with Id {1}</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
                 }
                 else
                 {
-                    entityName = string.Format( "<span class='label label-danger'>{0} with Id {1} not found</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
+                    entityName = watchedEntity.ToString().EncodeHtml();
                 }
             }
 

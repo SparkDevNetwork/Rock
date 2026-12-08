@@ -374,13 +374,14 @@ namespace Rock.Blocks.Core
                 if ( !string.IsNullOrWhiteSpace( key ) )
                 {
                     var pageParameters = new Dictionary<string, string>();
-                    var name = new TagService( rockContext ).GetSelect( key, t => t.Name );
+                    var tag = new TagService( rockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+                    var isViewable = tag != null && IsAuthorized( tag, Rock.Security.Authorization.VIEW );
 
-                    if ( name != null )
+                    if ( isViewable )
                     {
                         pageParameters.Add( PageParameterKey.TagId, key );
                         var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-                        var breadCrumb = new BreadCrumbLink( name, breadCrumbPageRef );
+                        var breadCrumb = new BreadCrumbLink( tag.Name, breadCrumbPageRef );
                         breadCrumbs.Add( breadCrumb );
                     }
                 }
