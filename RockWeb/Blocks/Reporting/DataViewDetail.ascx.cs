@@ -284,6 +284,14 @@ $(document).ready(function() {
                 return;
             }
 
+            // The copy opens unsaved in the editor, where the other filters can be changed around a
+            // selection the person may not edit, so it needs the same check as editing the original.
+            if ( !newItem.IsAuthorizedForAllDataViewComponents( Authorization.EDIT, CurrentPerson, ( RockContext ) dataViewService.Context, out var authorizationMessage ) )
+            {
+                nbEditModeMessage.Text = authorizationMessage;
+                return;
+            }
+
             newItem.Name += " (Copy)";
 
             // Reset the stored identifier for the active Data View.
