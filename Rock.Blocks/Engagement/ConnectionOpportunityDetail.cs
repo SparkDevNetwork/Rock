@@ -312,13 +312,15 @@ namespace Rock.Blocks.Engagement
         /// <summary>
         /// Determines whether a posted reference to another entity is allowed.
         /// An empty value and the value the row already stores are always allowed;
-        /// anything else requires the current person to be able to view the entity.
+        /// anything else requires the current person to be authorized for one of the
+        /// actions, or to be able to view the entity when no actions are given.
         /// </summary>
         /// <typeparam name="T">The type of entity the reference points to.</typeparam>
         /// <param name="posted">The reference posted by the client.</param>
         /// <param name="currentId">The identifier the existing row already stores, if any.</param>
+        /// <param name="actions">The actions that allow the reference, any one is enough. Defaults to <see cref="Authorization.VIEW"/>.</param>
         /// <returns><c>true</c> if the reference is allowed; otherwise <c>false</c>.</returns>
-        private bool IsPostedReferenceAllowed<T>( ListItemBag posted, int? currentId ) where T : Model<T>, new()
+        private bool IsPostedReferenceAllowed<T>( ListItemBag posted, int? currentId, params string[] actions ) where T : Model<T>, new()
         {
             var guid = posted?.Value.AsGuidOrNull();
 
@@ -334,7 +336,17 @@ namespace Rock.Blocks.Engagement
                 return false;
             }
 
-            return item.Id == currentId || item.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+            if ( item.Id == currentId )
+            {
+                return true;
+            }
+
+            if ( actions == null || actions.Length == 0 )
+            {
+                actions = new[] { Authorization.VIEW };
+            }
+
+            return actions.Any( action => item.IsAuthorized( action, RequestContext.CurrentPerson ) );
         }
 
         /// <summary>
@@ -418,6 +430,38 @@ namespace Rock.Blocks.Engagement
             var connectionType = ConnectionTypeCache.Get( entity.ConnectionTypeId );
             var isGroupPlacementEnabled = connectionType?.EnabledFeatures.HasFlag( EnabledFeatureFlags.GroupPlacement ) ?? false;
 
+            // The configs are checked before the placement groups so they are still checked when posted alone.
+            if ( isGroupPlacementEnabled && box.IsValidProperty( nameof( box.Bag.PlacementGroupConfigs ) ) )
+            {
+                var currentConfigs = new ConnectionOpportunityGroupConfigService( RockContext ).Queryable()
+                    .Where( c => c.ConnectionOpportunityId == entity.Id )
+                    .ToList()
+                    .ToDictionary( c => c.Guid );
+
+                foreach ( var bag in ( box.Bag.PlacementGroupConfigs ?? new List<PlacementGroupConfigBag>() ).Where( b => b != null && b.UseAllGroupsOfType ) )
+                {
+                    currentConfigs.TryGetValue( bag.Guid, out var current );
+
+                    // Same type resolution as the save: the posted type, else the stored one.
+                    var groupTypeId = bag.GroupType?.GetEntityId<GroupType>( RockContext ) ?? current?.GroupTypeId;
+
+                    if ( current != null && current.UseAllGroupsOfType && current.GroupTypeId == groupTypeId )
+                    {
+                        continue;
+                    }
+
+                    var groupType = groupTypeId.HasValue ? GroupTypeCache.Get( groupTypeId.Value ) : null;
+                    var person = RequestContext.CurrentPerson;
+
+                    if ( groupType == null
+                        || !( groupType.IsAuthorized( Authorization.EDIT, person ) || groupType.IsAuthorized( Authorization.MANAGE_MEMBERS, person ) ) )
+                    {
+                        errorMessage = "One or more selected group types are not available to use all groups of the type.";
+                        return false;
+                    }
+                }
+            }
+
             if ( !isGroupPlacementEnabled || !box.IsValidProperty( nameof( box.Bag.PlacementGroups ) ) )
             {
                 return true;
@@ -461,7 +505,7 @@ namespace Rock.Blocks.Engagement
 
                 currentPlacementGroups.TryGetValue( bag.Guid, out var current );
 
-                if ( !IsPostedReferenceAllowed<Rock.Model.Group>( bag.Group, current?.GroupId ) )
+                if ( !IsPostedReferenceAllowed<Rock.Model.Group>( bag.Group, current?.GroupId, Authorization.EDIT, Authorization.MANAGE_MEMBERS ) )
                 {
                     errorMessage = "One or more selected groups are not available.";
                     return false;
@@ -1437,6 +1481,21 @@ namespace Rock.Blocks.Engagement
                 before anything is written.
 
                 Reason: Prevent saving groups the person was not offered as placement or connector groups.
+            */
+
+            /*
+                12/08/2026 - MSE
+
+                People are placed into the placement groups as members, so a new or
+                changed placement group needs Edit or Manage Members on that group, not
+                just View. A new or changed placement group config that uses all groups
+                of its type does the same for every group of the type, so it needs Edit
+                or Manage Members on the group type (each group's parent authority).
+                Connector groups stay at View. Rows the opportunity already stores, with
+                the same group, or the same group type and still using all groups, pass
+                so an opportunity keeps saving.
+
+                Reason: Prevent placing people into groups the person may not manage.
             */
             if ( !TryValidatePostedGroups( box, entity, out var groupReferenceError ) )
             {
