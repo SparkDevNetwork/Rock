@@ -157,6 +157,7 @@ namespace Rock.Reporting.DataFilter.Workflow
             var attributes = AttributeCache.AllForEntityType<Rock.Model.Workflow>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -291,6 +292,19 @@ namespace Rock.Reporting.DataFilter.Workflow
             config.AttributeFilterSettings = filterValue;
 
             return config.ToJson();
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            return IsFieldSelectionViewable( GetWorkflowAttributes( config.WorkflowTypeId ), config.AttributeKey, person );
         }
 
         #endregion
