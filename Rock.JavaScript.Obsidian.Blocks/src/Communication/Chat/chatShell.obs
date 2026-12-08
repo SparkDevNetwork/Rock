@@ -139,6 +139,7 @@
 
                     <!-- Drawn afresh when a window far back opens or closes, never when scrolling down joins it to the newest. -->
                     <MessageFeed v-if="activeChannelId"
+                                 ref="mainFeed"
                                  :key="`${activeChannelId}:${shell.timelines.windowCount(activeChannelId)}`"
                                  :timeline="shell.timelines.state(activeChannelId)"
                                  :feedWindow="shell.timelines.windowOf(activeChannelId)"
@@ -184,7 +185,7 @@
                         The notices' place: a line of no height on the composer's top edge, which
                         they stand 14px above, so nothing covers the conversation's first lines.
                     -->
-                    <div v-if="!isPhone && !mainView" class="chat-notice-place">
+                    <div v-if="!isPhone && !mainView" class="chat-notice-place" :style="noticeLift">
                         <ErrorToast :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
                     </div>
 
@@ -1154,6 +1155,9 @@
     /** The join bar in the composer's place, whose focus goes to the composer once a join settles. */
     const joinBar = ref<InstanceType<typeof JoinBar>>();
 
+    /** The open conversation's feed, which says how far what stands at its foot reaches. */
+    const mainFeed = ref<InstanceType<typeof MessageFeed>>();
+
     /**
      * The message boxes of the conversation and the thread drawer, one grown past its bar at a time,
      * and what every message row and emoji picker reads of the reactions. The thread's column is the
@@ -1166,6 +1170,14 @@
     // #region Computed Values
 
     const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
+
+    /**
+     * The notices' place rises by how far the open conversation's feed says its foot reaches, Jump to
+     * latest or the row that pages newer messages, so the notices beside the feed stand clear of what
+     * stands there. The feed publishes that value and the place, the shell's own, reads it, so neither
+     * styles the other; with no conversation open nothing stands there.
+     */
+    const noticeLift = computed((): Record<string, string> => ({ "--chat-feed-foot": `${mainFeed.value?.footReach ?? 0}px` }));
 
     const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
 

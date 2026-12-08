@@ -282,15 +282,6 @@
 }
 
 /*
-    The feed's foot, told to the element that holds the feed, so the column's floating notices,
-    beside the feed and 14px over its bottom, rise clear of what stands there: how far that reaches
-    above their 14px, with their 8px gap. Jump to latest alone is its 34px over the same 14px.
-*/
-:global(:has(> .chat-feed-frame.has-jump:not(.has-newer))) {
-    --chat-feed-foot: 42px;
-}
-
-/*
     Its content's offset parent, so where the newest end is reads from the feed's own top. Its
     gutter is kept, so the column's width never hangs on whether this room overflows, at a glide
     or when a short room first fills.
@@ -324,15 +315,6 @@
 */
 .chat-feed-frame.has-newer .chat-feed-clip {
     padding-bottom: var(--chat-feed-bottom-mask);
-}
-
-/*
-    The foot with that row in it: the 64px padding under the row, the row's own 4px foot and its
-    28px button, which says Try again when a page fails, as a failure's notice shows, so the notice
-    never covers the press it asks for. Less the notices' 14px, with their 8px gap.
-*/
-:global(:has(> .chat-feed-frame.has-newer)) {
-    --chat-feed-foot: 90px;
 }
 
 /*
@@ -1171,6 +1153,25 @@
      */
     const isJumpShown = computed((): boolean => !!props.feedWindow || (isScrolledUp.value && !(isStripShown.value && !isDividerAbove.value)));
 
+    /**
+     * How far what stands at the feed's foot reaches over the column's floating notices, published
+     * for the element holding the feed, which lifts the notices beside it by this much so they stand
+     * clear of it, never over it. The feed reaches into nothing of its holder's: the holder reads
+     * this. The notices stand 14px over the feed's bottom with an 8px gap above what they clear.
+     * Jump to latest alone is 34px tall on the same 14px. A window far back shows it with the row
+     * that pages newer messages, whose 28px button says Try again when a page fails, as a failure's
+     * notice shows: the button stands on the row's own 4px foot over the pill's 64px room.
+     */
+    const footReach = computed((): number => {
+        if (isNewerShown.value) {
+            // The pill's room, the row's foot and its button, with the gap, less the notices' own 14px.
+            return 64 + 4 + 28 + 8 - 14;
+        }
+
+        // The pill's height, with the gap.
+        return isJumpShown.value ? 34 + 8 : 0;
+    });
+
     const unreadCountText = computed((): string => newMessagesText(props.timeline.unreadCount));
 
     const unreadSince = computed((): string => {
@@ -1650,4 +1651,6 @@
     });
 
     // #endregion Lifecycle Hooks
+
+    defineExpose({ footReach });
 </script>
