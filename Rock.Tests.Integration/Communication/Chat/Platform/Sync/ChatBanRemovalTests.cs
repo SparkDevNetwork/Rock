@@ -24,6 +24,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Contract;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
@@ -212,9 +213,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var pushes = scene.WaitForPushes();
                 var alias = scene.Alias( bea );
+
+                var isBanned = MemberColumn( "is_banned" );
                 Assert.IsFalse( pushes.SelectMany( p => p.AbsentMembers ).Contains( (room, alias) ), "the platform is not told the membership is gone" );
                 Assert.IsTrue( pushes.Last( p => p.Members.Any( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias ) )
-                    .Members.Single( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias )[5].Value<bool>(), "it is told the ban stands" );
+                    .Members.Single( r => ( Guid ) r[0] == room && ( Guid ) r[1] == alias )[isBanned].Value<bool>(), "it is told the ban stands" );
 
                 Assert.AreEqual( "door.not_allowed", scene.Join( bea, room ).Code, "joining again does not step around the ban" );
                 Assert.IsTrue( scene.Memberships( room, bea ).Single().IsArchived, "and brings nothing back" );
@@ -279,6 +282,18 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 .Where( r => string.Equals( ( string ) payload.Value( "members", r, "channel_id" ), channelText, StringComparison.Ordinal )
                     && Guid.Parse( ( string ) payload.Value( "members", r, "person_alias_guid" ) ) == aliasGuid )
                 .SingleOrDefault();
+        }
+
+        /// <summary>
+        /// Where the wire contract puts a column in a pushed membership row, so a column added to or
+        /// taken from that row never moves a read onto another column.
+        /// </summary>
+        private static int MemberColumn( string column )
+        {
+            var contract = JObject.Parse( ChatWireContract.Json );
+            var position = contract["payload"]["sections"].Select( v => ( string ) v ).ToList().IndexOf( "members" );
+
+            return contract["tables"][position]["columns"].Select( c => ( string ) c ).ToList().IndexOf( column );
         }
 
         #endregion Support
