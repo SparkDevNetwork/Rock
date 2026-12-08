@@ -360,7 +360,10 @@ export function fastGates({ changed, deleted = [], hasFrameworkTypes, isMsbuildO
  * @returns {{ changed: string[], deleted: string[] }}
  */
 export function changedSince(base, cwd = repoRoot) {
-  const names = (...filter) => execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', ...filter, base], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  // Git reads the repository it is started in: a hook run from a worktree exports GIT_DIR, which
+  // would win over cwd.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+  const names = (...filter) => execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', ...filter, base], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     .split('\0')
     .filter(Boolean);
   return { changed: names(), deleted: names('--diff-filter=D') };
