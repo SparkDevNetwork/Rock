@@ -344,6 +344,20 @@ export function fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath }) {
 }
 
 /**
+ * The paths a change touched since the base, from the repository root.
+ *
+ * @param {string} base the commit the change is measured from
+ * @param {string} [cwd] the repository to read: this one, unless a test hands it one of its own
+ * @returns {{ changed: string[] }}
+ */
+export function changedSince(base, cwd = repoRoot) {
+  const changed = execFileSync('git', ['diff', '--name-only', '-z', '--diff-filter=d', base], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    .split('\0')
+    .filter(Boolean);
+  return { changed };
+}
+
+/**
  * The run's options: --fast, and --base with the commit a fast run is measured from. Anything else
  * is refused, so a mistyped option never starts every gate.
  *
@@ -440,7 +454,7 @@ function main(argv) {
     return 2;
   }
 
-  const changed = git('diff', '--name-only', '-z', '--diff-filter=d', base).split('\0').filter(Boolean);
+  const { changed } = changedSince(base);
   const gates = fastGates({ changed, hasFrameworkTypes: existsSync(resolve(frameworkProject, 'dist/Framework')), isMsbuildOnPath: () => has('msbuild') });
 
   console.log(`fast run: ${changed.length} files changed since ${base.slice(0, 10)}, the merge-base with ${options.base}; the workflow runs every gate on the push`);
