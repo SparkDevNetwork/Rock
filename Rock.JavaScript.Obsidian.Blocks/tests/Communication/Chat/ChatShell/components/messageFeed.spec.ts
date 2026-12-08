@@ -2238,6 +2238,28 @@ describe("a feed holding its reader at the newest message", () => {
             }
         });
 
+        // The open showed the newest messages, so the row's read position already names the
+        // newest as the strip is pressed; the feed drawn afresh at the first unread still draws the
+        // visit's line the strip pointed at, above it.
+        test("opened at the first unread by the unread strip after the open's read reached the newest, still draws the New divider above it", () => {
+            const state = timeline([40, 41, 42].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 9, unreadCount: 30, firstUnreadId: 10 });
+            const window = reactive({ messages: [8, 9, 10, 11, 12].map(id => message(id, anna, at(13, id))), hasMore: true, hasNewer: true, isLoaded: true }) as FeedWindow;
+            const wrapper = draw({ timeline: state, feedWindow: window, readCursor: 42, landOnId: 10, isLandingUnread: true });
+
+            const divider = wrapper.get("[data-testid='unread-divider']");
+            expect(isBefore(wrapper.get("[data-message-id='9']").element, divider.element)).toBe(true);
+            expect(isBefore(divider.element, wrapper.get("[data-message-id='10']").element)).toBe(true);
+        });
+
+        // Any other landing keeps the line as the row's read position names it.
+        test("opened at a found message after the open's read reached the newest, draws no New divider", () => {
+            const state = timeline([40, 41, 42].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 9, unreadCount: 30, firstUnreadId: 10 });
+            const window = reactive({ messages: [8, 9, 10, 11, 12].map(id => message(id, anna, at(13, id))), hasMore: true, hasNewer: true, isLoaded: true }) as FeedWindow;
+            const wrapper = draw({ timeline: state, feedWindow: window, readCursor: 42, landOnId: 10 });
+
+            expect(wrapper.find("[data-testid='unread-divider']").exists()).toBe(false);
+        });
+
         test("that stops, paints the newest page at the newest message with no flash", async () => {
             const wrapper = draw({ timeline: timeline([2, 3].map(id => message(id, anna, at(14, id))), { hasMore: true }), landOnId: 1 });
             const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
