@@ -847,7 +847,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return new List<BioSocialLinkBag>();
             }
 
-            var attributes = person.Attributes.Where( p => p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
+            var attributes = person.Attributes.Where( p => p.Value.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) && p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
             var result = attributes.Join( person.AttributeValues, a => a.Key, v => v.Key, ( a, v ) => new { Attribute = a.Value, Value = v.Value, QualifierValues = a.Value.QualifierValues } );
 
             /*

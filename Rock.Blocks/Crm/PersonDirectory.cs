@@ -216,7 +216,7 @@ namespace Rock.Blocks.Crm
                 IsBirthdayShown = GetAttributeValue( AttributeKey.ShowBirthday ).AsBoolean(),
                 IsGenderShown = GetAttributeValue( AttributeKey.ShowGender ).AsBoolean(),
                 IsGradeShown = GetAttributeValue( AttributeKey.ShowGrade ).AsBoolean(),
-                IsEnvelopeNumberShown = GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean(),
+                IsEnvelopeNumberShown = GetVisibleEnvelopeNumberAttribute() != null,
                 IsShowAllPeopleEnabled = isShowAllPeopleEnabled,
                 IsOptOutEnabled = isOptOutEnabled,
                 IsDataViewConfigured = dataView != null,
@@ -660,28 +660,49 @@ namespace Rock.Blocks.Crm
         }
 
         /// <summary>
-        /// Gets the giving envelope numbers for the given people, keyed by person id. Returns an empty
-        /// dictionary when envelope numbers are disabled by block setting or global attribute.
+        /// Gets the giving envelope number attribute when envelope numbers should be shown; otherwise <c>null</c>.
         /// </summary>
+        /// <remarks>
+        /// Envelope numbers require the giving envelope feature to be globally enabled, the block setting to be on,
+        /// and the envelope attribute to exist and be viewable by the current person.
+        /// </remarks>
+        /// <returns>The envelope number <see cref="AttributeCache"/> when envelope numbers are shown; otherwise <c>null</c>.</returns>
+        private AttributeCache GetVisibleEnvelopeNumberAttribute()
+        {
+            if ( !GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean() )
+            {
+                return null;
+            }
+
+            if ( !GlobalAttributesCache.Get().EnableGivingEnvelopeNumber )
+            {
+                return null;
+            }
+
+            var attribute = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
+
+            return attribute != null && attribute.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) ? attribute : null;
+        }
+
+        /// <summary>
+        /// Gets the giving envelope numbers for the given people, keyed by person id.
+        /// </summary>
+        /// <remarks>
+        /// Returns an empty dictionary when envelope numbers are not shown; see <see cref="GetVisibleEnvelopeNumberAttribute"/>.
+        /// </remarks>
         /// <param name="personIds">The person ids to load envelope numbers for.</param>
         /// <returns>A dictionary of person id to envelope number.</returns>
         private Dictionary<int, string> GetEnvelopeNumbers( List<int> personIds )
         {
-            var isEnvelopeNumberShown = GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean();
-            if ( !isEnvelopeNumberShown || !GlobalAttributesCache.Get().EnableGivingEnvelopeNumber )
-            {
-                return new Dictionary<int, string>();
-            }
-
-            var envelopeAttributeId = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() )?.Id;
-            if ( !envelopeAttributeId.HasValue )
+            var envelopeAttribute = GetVisibleEnvelopeNumberAttribute();
+            if ( envelopeAttribute == null )
             {
                 return new Dictionary<int, string>();
             }
 
             return new AttributeValueService( RockContext )
                 .Queryable()
-                .Where( a => a.AttributeId == envelopeAttributeId.Value && a.EntityId.HasValue && personIds.Contains( a.EntityId.Value ) )
+                .Where( a => a.AttributeId == envelopeAttribute.Id && a.EntityId.HasValue && personIds.Contains( a.EntityId.Value ) )
                 .Select( a => new { PersonId = a.EntityId.Value, a.Value } )
                 .ToList()
                 .ToDictionary( k => k.PersonId, v => v.Value );
