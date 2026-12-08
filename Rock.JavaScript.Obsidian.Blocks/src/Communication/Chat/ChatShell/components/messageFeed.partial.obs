@@ -946,9 +946,13 @@
      * save made while reading leaves the visit's divider standing, and a send raises it to the
      * newest message, since sending means they have caught up to that point; the read position is
      * still saved only from what is seen. Mark unread is the one thing that drops it, to the
-     * position the person moved back to.
+     * position the person moved back to. A feed drawn afresh at the first unread by the unread
+     * strip starts just above that message: the line the strip pointed at in the feed it
+     * replaced, which the row's position, told the newest the open showed, no longer names.
      */
-    const pastId = ref<number | null>(props.readCursor);
+    const pastId = ref<number | null>(props.isLandingUnread && props.landOnId !== null && props.readCursor !== null
+        ? Math.min(props.readCursor, props.landOnId - 1)
+        : props.readCursor);
 
     /** How the visit's line stood before its last Mark unread, which an undo of that mark puts back. */
     let beforeMark: { at: number, pastId: number | null, isMarkedRead: boolean } | null = null;
