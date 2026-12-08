@@ -691,7 +691,7 @@ namespace Rock.Web.UI.Controls
                 writer.Write( string.Format( @"
                     <a class='picker-label' href='#'>
                         <i class='ti ti-map-pin'></i>
-                        <span id='selectedGeographyLabel_{0}'>{1}</span>", this.ClientID, this.GeoDisplayName ) );
+                        <span id='selectedGeographyLabel_{0}'>{1}</span>", this.ClientID, this.GeoDisplayName.EncodeHtml() ) );
                 writer.WriteLine();
 
                 _btnSelectNone.RenderControl( writer );
@@ -760,7 +760,7 @@ namespace Rock.Web.UI.Controls
                 writer.RenderBeginTag( HtmlTextWriterTag.Div );
                 LinkButton linkButton = new LinkButton();
                 linkButton.CssClass = "picker-label";
-                linkButton.Text = string.Format( "<i class='{1}'></i><span>{0}</span>", this.GeoDisplayName, "ti ti-map-pin" );
+                linkButton.Text = string.Format( "<i class='{1}'></i><span>{0}</span>", this.GeoDisplayName.EncodeHtml(), "ti ti-map-pin" );
                 linkButton.Enabled = false;
                 linkButton.RenderControl( writer );
                 writer.WriteLine();

@@ -246,7 +246,7 @@ namespace RockWeb.Blocks.Utility
                 pnlFileBrowser.CssClass = "is-postback";
                 pnlModalHeader.Visible = PageParameter( PageParameterKey.ModalMode ).AsBoolean();
                 pnlModalFooterActions.Visible = PageParameter( PageParameterKey.ModalMode ).AsBoolean();
-                lTitle.Text = PageParameter( PageParameterKey.Title );
+                lTitle.Text = PageParameter( PageParameterKey.Title ).EncodeHtml();
 
                 if ( PageParameter( PageParameterKey.RelativeFilePath ).IsNotNullOrWhiteSpace() )
                 {
