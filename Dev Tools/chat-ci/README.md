@@ -7,7 +7,7 @@ failure.
 ```
 npm ci
 node ci.mjs                  every gate, with a wall time per gate
-node ci.mjs --fast           before a push: the checks, the type check and the related chat specs
+node ci.mjs --fast           before a push: the checks, the type check, the related chat specs, and the C# builds and unit tests when C# changed
 npm run check:references     just the reference gate
 npm run check:styles         just the style gate
 npm run check:parts          just the parts gate
@@ -43,13 +43,16 @@ counts), and the file may only fall against the commit a run builds on. Each run
 and the workflow writes it to the step summary.
 
 Commits reach `chat-platform` by a direct push and a newer push cancels a running workflow, so a
-push is checked locally first. `node ci.mjs --fast` runs in a minute or two: the four checks and
-the type check, then jest for only the chat specs related to the client files changed since the
-merge-base with `origin/chat-platform` (`--base <commit>` names another). It builds the framework's
-types only when the framework changed or none are built, runs the gates' own tests only when a
-gate or the workflow changed, and runs every chat spec when the framework or what every spec runs
-with changed, since jest traces no spec back to those. Each gate is printed with why it was chosen.
-The C# builds and their tests are left to the workflow, which runs every gate on the push. On
+push is checked locally first. `node ci.mjs --fast` runs the four checks and the type check, then
+jest for only the chat specs related to the client files changed since the merge-base with
+`origin/chat-platform` (`--base <commit>` names another), in a minute or two. It builds the
+framework's types only when the framework changed or none are built, runs the gates' own tests only
+when a gate or the workflow changed, and runs every chat spec when the framework or what every spec
+runs with changed, since jest traces no spec back to those. When a C# file or project changed it
+also runs the full run's three builds, the chat unit tests and the check that they ran, which takes
+minutes more, because nothing else compiles a change before it reaches `chat-platform`. Each gate is
+printed with why it was chosen. The connected services tripwire and the full client suites are left
+to the workflow, which runs every gate on the push. On
 `chat-platform` the ratchets compare the debt file with the remote's tip and require every count to
 be exact; a push to it from another branch is held the same way with `CHAT_DEBT_LANDING=1` and
 `CHAT_DEBT_BASE` set to the tip it replaces.

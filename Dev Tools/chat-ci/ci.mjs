@@ -4,13 +4,14 @@
 // label. Their project is compiled, as the workflow compiles it, so a change that breaks it fails
 // here before the push.
 //
-// With --fast it runs what a change to the chat needs before a push to chat-platform, in a minute
-// or two: the four checks and the type check, then jest for only the chat specs related to the
-// client files changed since the merge-base with origin/chat-platform (or the commit --base names).
+// With --fast it runs what a change to the chat needs before a push to chat-platform: the four
+// checks and the type check, then jest for only the chat specs related to the client files changed
+// since the merge-base with origin/chat-platform (or the commit --base names), in a minute or two.
 // The framework's types are built first only when the framework changed or none are built here,
-// and the gates' own tests run only when a gate or the workflow changed. The C# builds and their
-// tests are left to the workflow, which runs every gate on the push. Each gate is printed with why
-// it was chosen.
+// and the gates' own tests run only when a gate or the workflow changed. When C# changed it also
+// builds the projects the full run builds and runs the chat unit tests, which takes minutes more,
+// because nothing else compiles a change before it reaches the shared branch. The rest is left to
+// the workflow, which runs every gate on the push. Each gate is printed with why it was chosen.
 //
 // MSBuild is used when it is on the path, because that is what builds this solution in the
 // pipeline; otherwise the .NET SDK builds the same project, which is the same compiler with a
@@ -269,15 +270,17 @@ function forJest(path) {
 /**
  * The gates a fast run takes for a change, in order, each with why it was chosen: the four checks
  * and the type check always; the framework's types first when the framework changed or none are
- * built; the gates' own tests when a gate or the workflow changed; jest for the chat specs related
- * to the client files changed, or for every chat spec when the framework or what every spec runs
- * with changed, since jest maps only the blocks project and traces no spec back to those.
+ * built; the gates' own tests when a gate or the workflow changed; the C# builds, the chat unit tests
+ * and their count when C# changed; jest for the chat specs related to the client files changed, or
+ * for every chat spec when the framework or what every spec runs with changed, since jest maps only
+ * the blocks project and traces no spec back to those.
  *
- * @param {{ changed: string[], hasFrameworkTypes: boolean }} input the paths changed since the
- *   base, from the repository root, and whether the framework's declarations are built here
+ * @param {{ changed: string[], hasFrameworkTypes: boolean, isMsbuildOnPath: () => boolean }} input
+ *   the paths changed since the base, from the repository root; whether the framework's
+ *   declarations are built here; and whether MSBuild is on the path, asked only when C# changed
  * @returns {{ name: string, cmd: string, args: string[], cwd: string, shell?: boolean, why: string }[]}
  */
-export function fastGates({ changed, hasFrameworkTypes }) {
+export function fastGates({ changed, hasFrameworkTypes, isMsbuildOnPath }) {
   const gates = [referenceGate, styleGate, partsGate, contractGate].map((gate) => ({ ...gate, why: 'always: it reads the chat files and builds nothing' }));
 
   // The blocks read the view models and the shared types from source, and the rest of the framework
@@ -296,6 +299,16 @@ export function fastGates({ changed, hasFrameworkTypes }) {
   }
 
   gates.push({ ...typeGate, why: 'always: the chat client type-checks, templates included' });
+
+  // Any C# file or project, not only the chat's folders: the chat's C# reaches into upstream files
+  // (save hooks, settings, the connected services provider), and a merge from upstream can break
+  // the chat's compile. The connected services tripwire and the full client suites stay with the
+  // workflow, which runs every gate on the push.
+  const cSharp = changed.filter((path) => /\.(?:cs|csproj)$/i.test(path));
+  if (cSharp.length > 0) {
+    const why = `C# changed, and nothing else compiles it before it reaches chat-platform: ${some(cSharp)}`;
+    gates.push(...[...buildGates(isMsbuildOnPath()), unitTestsGate, unitTestsRanGate].map((gate) => ({ ...gate, why })));
+  }
 
   const untraced = changed.filter((path) => path.startsWith('Rock.JavaScript.Obsidian/') || JEST_SETUP.test(path));
   if (untraced.length > 0) {
@@ -428,7 +441,7 @@ function main(argv) {
   }
 
   const changed = git('diff', '--name-only', '-z', '--diff-filter=d', base).split('\0').filter(Boolean);
-  const gates = fastGates({ changed, hasFrameworkTypes: existsSync(resolve(frameworkProject, 'dist/Framework')) });
+  const gates = fastGates({ changed, hasFrameworkTypes: existsSync(resolve(frameworkProject, 'dist/Framework')), isMsbuildOnPath: () => has('msbuild') });
 
   console.log(`fast run: ${changed.length} files changed since ${base.slice(0, 10)}, the merge-base with ${options.base}; the workflow runs every gate on the push`);
   for (const gate of gates) {
