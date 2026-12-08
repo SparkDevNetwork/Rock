@@ -364,6 +364,9 @@ namespace Rock.Reporting.DataFilter.Group
             FilterField filterControl = containerControl.FirstParentControlOfType<FilterField>();
 
             var entityFields = GetGroupAttributes( groupTypePicker.SelectedGroupTypeId );
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
 
             // Create the field selection dropdown
             string propertyControlId = string.Format( "{0}_ddlProperty", containerControl.ID );
@@ -383,7 +386,7 @@ namespace Rock.Reporting.DataFilter.Group
 
             // add Empty option first
             ddlProperty.Items.Add( new ListItem() );
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in viewableEntityFields )
             {
                 // Add the field to the dropdown of available fields
                 ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
