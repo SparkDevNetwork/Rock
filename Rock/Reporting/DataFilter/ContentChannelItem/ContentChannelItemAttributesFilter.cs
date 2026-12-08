@@ -186,6 +186,10 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             ddlProperty.Items.Add( new ListItem() );
 
             var entityFields = GetContentChannelItemAttributes( contentChannelTypePicker.SelectedValue.AsIntegerOrNull() );
+
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
             foreach ( var entityField in entityFields )
             {
                 string controlId = string.Format( "{0}_{1}", containerControl.ID, entityField.UniqueName );
@@ -193,13 +197,16 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
                 if ( control != null )
                 {
                     // Add the field to the dropdown of available fields
-                    if ( AttributeCache.Get( entityField.AttributeGuid.Value )?.EntityTypeQualifierColumn == "ContentChannelTypeId" )
+                    if ( viewableEntityFields.Contains( entityField ) )
                     {
-                        ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
-                    }
-                    else
-                    {
-                        ddlProperty.Items.Add( new ListItem( entityField.Title, entityField.UniqueName ) );
+                        if ( AttributeCache.Get( entityField.AttributeGuid.Value )?.EntityTypeQualifierColumn == "ContentChannelTypeId" )
+                        {
+                            ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );
+                        }
+                        else
+                        {
+                            ddlProperty.Items.Add( new ListItem( entityField.Title, entityField.UniqueName ) );
+                        }
                     }
 
                     containerControl.Controls.Add( control );
@@ -212,7 +219,7 @@ namespace Rock.Reporting.DataFilter.ContentChannelItem
             var selectedValue = ddlProperty.Page.Request.Params[ddlProperty.UniqueID];
             if ( selectedValue != null )
             {
-                ddlProperty.SelectedValue = selectedValue;
+                ddlProperty.SetValue( selectedValue );
                 ddlProperty_SelectedIndexChanged( ddlProperty, new EventArgs() );
             }
 
