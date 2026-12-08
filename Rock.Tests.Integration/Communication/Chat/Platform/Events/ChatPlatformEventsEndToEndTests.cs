@@ -67,10 +67,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Events
 
         private const string OrganizationEmail = "info@church.example.org";
 
-        /// <summary>
-        /// The test's output, where each rendered email is written.
-        /// </summary>
-        public TestContext TestContext { get; set; }
+        /*
+            12/8/26 - CLAUDE
+
+            The test's output, where each rendered email is written, is the base class's TestContext.
+            A property of the same name here hid it, so the test framework set this one and left the
+            base's null, and the base's per-test start, which reads the running test's name from it,
+            failed before every test in this class whenever the database harness was on.
+
+            Reason: One TestContext, the one the base class reads.
+        */
 
         [ClassInitialize]
         public static void ClassInitialize( TestContext context )
