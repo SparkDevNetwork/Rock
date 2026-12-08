@@ -1074,8 +1074,17 @@ namespace Rock.Security
                 throw new SystemException( "Stream did not contain properly formatted byte array" );
             }
 
-            byte[] buffer = new byte[BitConverter.ToInt32( rawLength, 0 )];
-            if ( s.Read( buffer, 0, buffer.Length ) != buffer.Length )
+            var length = BitConverter.ToInt32( rawLength, 0 );
+
+            // The length comes from the data itself, so check it against the bytes left before allocating.
+            var isLengthAvailable = length >= 0 && length <= s.Length - s.Position;
+            if ( !isLengthAvailable )
+            {
+                throw new SystemException( "Stream did not contain properly formatted byte array" );
+            }
+
+            byte[] buffer = new byte[length];
+            if ( s.Read( buffer, 0, length ) != length )
             {
                 throw new SystemException( "Did not read byte array properly" );
             }

@@ -394,7 +394,7 @@ namespace RockWeb
                 }
                 else
                 {
-                    settings.CornerRadius = radius.AsInteger();
+                    settings.CornerRadius = Math.Max( 0, Math.Min( radius.AsInteger(), ( MAX_AVATAR_SIZE / 2 ) + 2 ) );
                 }
             }
 
@@ -496,6 +496,9 @@ namespace RockWeb
                 settings.Text = person.Initials;
                 settings.AgeClassification = person.AgeClassification;
             }
+
+            // Every other record type draws the same picture, so it must not create its own cache file.
+            settings.RecordTypeId = AvatarHelper.NormalizeRecordTypeId( settings.RecordTypeId );
 
             return settings;
         }
