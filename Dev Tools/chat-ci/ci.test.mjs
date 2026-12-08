@@ -42,8 +42,11 @@ const absolute = (path) => resolve(repoRoot, path).replace(/\\/g, '/');
  */
 function changedInRepository(files, change) {
   const repo = mkdtempSync(join(tmpdir(), 'chat-ci-changed-'));
-  // A throwaway repository's own author, so the fixture never depends on the machine's git setup.
-  const env = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
+  // A throwaway repository's own author, so the fixture never depends on the machine's git setup,
+  // and none of the GIT_ variables a hook exports: inside the push hook, GIT_DIR names the pushing
+  // worktree's repository, and the fixture's commits would land there.
+  const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+  const env = { ...outside, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
   const git = (...args) => {
     const run = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env });
     assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`);
@@ -128,6 +131,25 @@ test('a file moved out of the framework still counts as a change to the framewor
   const gates = fastGates({ ...touched, hasFrameworkTypes: true, isMsbuildOnPath: () => false });
   assert.ok(argsOf(gates).includes('build:types'), 'the framework types are not rebuilt');
   assert.ok(argsOf(gates).includes('tests/Communication/Chat'), 'the chat specs do not run whole');
+});
+
+test('the changed paths come from the repository handed, even inside a hook that names its own in GIT_DIR', () => {
+  // A push from a worktree runs the hook with GIT_DIR set, and git reads that repository over the
+  // one it is started in, so the fast run's own tests would fail inside the hook.
+  const saved = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(tmpdir(), 'chat-ci-no-such-repository');
+  try {
+    const touched = changedInRepository({ [chatServer]: 'namespace Rock.Communication.Chat.Platform.Sync;\n' }, (git) => git('rm', '-q', chatServer));
+    assert.deepEqual(touched.changed, [chatServer]);
+  }
+  finally {
+    if (saved === undefined) {
+      delete process.env.GIT_DIR;
+    }
+    else {
+      process.env.GIT_DIR = saved;
+    }
+  }
 });
 
 test('jest is never handed a file the change deleted, since nothing can be traced from a file that is gone', () => {
