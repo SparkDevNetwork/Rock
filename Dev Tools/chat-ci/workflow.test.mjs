@@ -71,7 +71,25 @@ test('the ordinary job builds and runs the unit suite and the client suite', () 
     'no step runs the client tests',
   );
   assert.match(text, /check:references/, 'the reference gate never runs');
-  assert.ok(!integrationProject.test(text), 'the ordinary job reaches for the integration project');
+
+  // Every push compiles the integration project, so a change that stops it compiling fails here
+  // and not the next night, but nothing here runs it: its tests need a database.
+  assert.ok(
+    steps.some((step) => integrationProject.test(step) && /msbuild|dotnet build/i.test(step)),
+    'no step compiles the integration test project',
+  );
+  assert.ok(
+    !steps.some((step) => integrationProject.test(step) && /dotnet test/.test(step)),
+    'the ordinary job runs the integration tests',
+  );
+});
+
+test('the local run compiles the integration project as the workflow does, and runs none of its tests', () => {
+  const local = readFileSync(resolve(repoRoot, 'Dev Tools/chat-ci/ci.mjs'), 'utf8');
+
+  assert.match(local, /Rock\.Tests\.Integration\/Rock\.Tests\.Integration\.csproj/, 'the local run does not compile the integration project');
+  assert.ok(local.indexOf('[integrationProject, ') > local.indexOf('[blocksProject, '), 'the local run compiles the integration project before the blocks build, unlike the workflow');
+  assert.doesNotMatch(local, /'test',\s*integrationProject/, 'the local run runs the integration tests');
 });
 
 test('neither suite can report success without running anything', () => {
