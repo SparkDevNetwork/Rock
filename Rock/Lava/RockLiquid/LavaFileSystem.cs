@@ -54,44 +54,11 @@ namespace Rock.Lava
         {
             string templatePath = ( string ) context[templateName];
 
-            // Try to find exact file specified
-            var file = new FileInfo( FullPath( templatePath ) );
-            if ( file.Exists )
+            // The same include file rules as the other Lava engines.
+            var filePath = WebsiteLavaFileSystem.FindAllowedIncludeFile( FullPath( templatePath ) );
+            if ( filePath != null )
             {
-                return GetLavaTemplateFromFile( file.FullName );
-            }
-
-            // If requested template file does not include an extension
-            if ( string.IsNullOrWhiteSpace( file.Extension ) )
-            {
-                // Try to find file with .lava extension
-                string filePath = file.FullName + ".lava";
-                if ( File.Exists( filePath ) )
-                {
-                    return GetLavaTemplateFromFile( filePath );
-                }
-
-                // Try to find file with .liquid extension
-                filePath = file.FullName + ".liquid";
-                if ( File.Exists( filePath ) )
-                {
-                    return GetLavaTemplateFromFile( filePath );
-                }
-
-                // If file still not found, try prefixing filename with an underscore
-                if ( !file.Name.StartsWith( "_" ) )
-                {
-                    filePath = Path.Combine( file.DirectoryName, string.Format( "_{0}.lava", file.Name ) );
-                    if ( File.Exists( filePath ) )
-                    {
-                        return GetLavaTemplateFromFile( filePath );
-                    }
-                    filePath = Path.Combine( file.DirectoryName, string.Format( "_{0}.liquid", file.Name ) );
-                    if ( File.Exists( filePath ) )
-                    {
-                        return GetLavaTemplateFromFile( filePath );
-                    }
-                }
+                return GetLavaTemplateFromFile( filePath );
             }
 
             throw new FileSystemException( "LavaFileSystem Template Not Found", templatePath );
