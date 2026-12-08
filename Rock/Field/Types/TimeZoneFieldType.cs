@@ -97,14 +97,6 @@ namespace Rock.Field.Types
             return base.GetTextValue( privateValue, privateConfigurationValues );
         }
 
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
         /// <summary>
         /// Renders the controls necessary for prompting user for a new value and adds them to the parentControl
         /// </summary>

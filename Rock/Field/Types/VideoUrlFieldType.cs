@@ -119,6 +119,40 @@ namespace Rock.Field.Types
             return $"<a href=\"{safeUrl.EncodeHtml()}\">{encodedUrl}</a>";
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Original implementation simply returns the text value for condensed.
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            var formattedValue = FormatValue( privateValue, privateConfigurationValues, condensed );
+
+            /*
+                10/16/2026 - MSE
+
+                FormatValue returns the raw URL when condensed because Lava,
+                workflows and other plain text consumers use it. Grids place
+                this value directly in HTML, so it is encoded here instead.
+
+                Reason: The condensed value was rendered as raw HTML.
+            */
+            return condensed
+                ? formattedValue?.EncodeHtml()
+                : formattedValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
+        }
+
         #endregion
 
         #region Filter Control
@@ -150,47 +184,6 @@ namespace Rock.Field.Types
 
         #region WebForms
 #if NETFRAMEWORK
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Original implementation simply returns the text value for condensed.
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            var formattedValue = FormatValue( parentControl, value, configurationValues, condensed );
-
-            /*
-                10/16/2026 - MSE
-
-                FormatValue returns the raw URL when condensed because Lava,
-                workflows and other plain text consumers use it. Grids place
-                this value directly in HTML, so it is encoded here instead.
-
-                Reason: The condensed value was rendered as raw HTML.
-            */
-            return condensed
-                ? formattedValue?.EncodeHtml()
-                : formattedValue;
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return FormatValueAsHtml( parentControl, value, configurationValues, condensed );
-        }
 
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type.

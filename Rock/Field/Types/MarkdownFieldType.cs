@@ -156,6 +156,16 @@ namespace Rock.Field.Types
             return result.Truncate( CondensedTruncateLength ).SanitizeHtml( MarkdownSanitizeOptions );
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            var result = !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetCondensedHtmlValue( privateValue, privateConfigurationValues );
+
+            return result;
+        }
+
         #endregion
 
         #region Edit Control
@@ -270,23 +280,6 @@ namespace Rock.Field.Types
                     ( ( NumberBox ) controls[0] ).Text = configurationValues[NUMBER_OF_ROWS].Value;
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            var result = !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-
-            return result;
         }
 
         /// <inheritdoc/>

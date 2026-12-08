@@ -2277,7 +2277,7 @@ namespace RockWeb.Blocks.Crm
                     {
                         var value = groupMember.GetAttributeValue( attribute.Key );
                         var condensed = attribute.Value.FieldType.Guid == Rock.SystemGuid.FieldType.IMAGE.AsGuid();
-                        var formattedValue = attribute.Value.FieldType.Field.FormatValue( null, attribute.Value.EntityTypeId, groupMember.Id, value, attribute.Value.QualifierValues, condensed );
+                        var formattedValue = attribute.Value.FieldType.Field.FormatValue( attribute.Value.EntityTypeId, groupMember.Id, value, attribute.Value.ConfigurationValues, condensed );
 
                         var hasViewPermission = attribute.Value.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson )
                                                 || grantPermissionForAllAttributes;
@@ -2709,7 +2709,7 @@ namespace RockWeb.Blocks.Crm
 
             if ( overridesFormatValueAsHtml || overridesGetHtmlValue )
             {
-                return field.FormatValueAsHtml( null, attribute.EntityTypeId, entityId, value, attribute.QualifierValues, condensed );
+                return field.FormatValueAsHtml( attribute.EntityTypeId, entityId, value, attribute.ConfigurationValues, condensed );
             }
 
             return condensed

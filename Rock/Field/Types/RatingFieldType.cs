@@ -114,6 +114,46 @@ namespace Rock.Field.Types
             return sb.ToString();
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetCondensedHtmlValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            int rating = privateValue.AsInteger();
+            var sb = new StringBuilder();
+            for ( int i = 1; i <= GetMaxRating( privateConfigurationValues ); i++ )
+            {
+                sb.AppendFormat( "<i class='ti {0}'></i>", i > rating ? "ti-star" : "ti-star-filled" );
+            }
+
+            return sb.ToString();
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
+        }
+
+        /// <inheritdoc/>
+        public override object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            return value.AsInteger();
+        }
+
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            // return ValueAsFieldType which returns the value as an integer
+            return ValueAsFieldType( privateValue, privateConfigurationValues?.ToDictionary( k => k.Key, k => new ConfigurationValue( k.Value ) ) );
+        }
+
         #endregion
 
         #region Edit Control
@@ -371,86 +411,11 @@ namespace Rock.Field.Types
                 ( ( NumberBox ) controls[0] ).Text = configurationValues["max"].Value;
         }
 
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
         /// <inheritdoc/>
         public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
         {
             // Filter descriptions are plain text, so use the text value instead of the HTML from FormatValue.
             return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
-        }
-
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condsed].</param>
-        /// <returns></returns>
-        public override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            int rating = value.AsInteger();
-            var sb = new StringBuilder();
-            for ( int i = 1; i <= GetMaxRating( configurationValues ); i++ )
-            {
-                sb.AppendFormat( "<i class='ti {0}'></i>", i > rating ? "ti-star" : "ti-star-filled" );
-            }
-
-            return sb.ToString();
-        }
-
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
-        /// <param name="entityId">The entity identifier.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return FormatValueAsHtml( parentControl, value, configurationValues, condensed );
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object ValueAsFieldType( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value.AsInteger();
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            // return ValueAsFieldType which returns the value as an integer
-            return this.ValueAsFieldType( parentControl, value, configurationValues );
         }
 
         /// <summary>

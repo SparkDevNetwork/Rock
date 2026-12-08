@@ -532,7 +532,7 @@ namespace Rock.Blocks.Group
             {
                 var attributeCache = item.AttributeCache;
                 var formattedValue = attributeCache != null
-                    ? attributeCache.FieldType.Field.FormatValueAsHtml( null, attributeCache.EntityTypeId, group.Id, item.AttributeValue.Value, attributeCache.QualifierValues, false )
+                    ? attributeCache.FieldType.Field.FormatValueAsHtml( attributeCache.EntityTypeId, group.Id, item.AttributeValue.Value, attributeCache.ConfigurationValues, false )
                     : item.AttributeValue.Value;
 
                 attributes.Add( new Dictionary<string, object>

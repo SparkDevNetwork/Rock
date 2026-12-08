@@ -1500,7 +1500,7 @@ namespace Rock.Workflow.Action
                             continue;
                         }
 
-                        var formattedValue = formAttribute.FieldType?.Field?.FormatValue( null, rawValue, formAttribute.QualifierValues, false ) ?? rawValue;
+                        var formattedValue = formAttribute.FieldType?.Field?.FormatValue( rawValue, formAttribute.ConfigurationValues, false ) ?? rawValue;
 
                         if ( !mapping.TargetAttributeGuid.HasValue )
                         {

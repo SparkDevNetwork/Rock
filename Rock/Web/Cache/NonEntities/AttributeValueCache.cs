@@ -126,7 +126,7 @@ namespace Rock.Web.Cache
             get
             {
                 var attribute = AttributeCache.Get( AttributeId );
-                return attribute != null ? attribute.FieldType.Field.ValueAsFieldType( null, Value, attribute.QualifierValues ) : Value;
+                return attribute != null ? attribute.FieldType.Field.ValueAsFieldType( Value, attribute.QualifierValues ) : Value;
             }
         }
 
@@ -141,7 +141,7 @@ namespace Rock.Web.Cache
             get
             {
                 var attribute = AttributeCache.Get( AttributeId );
-                return attribute != null ? attribute.FieldType.Field.SortValue( null, Value, attribute.QualifierValues ) : Value;
+                return attribute != null ? attribute.FieldType.Field.SortValue( Value, attribute.ConfigurationValues ) : Value;
             }
         }
 
@@ -158,7 +158,7 @@ namespace Rock.Web.Cache
             get
             {
                 var attribute = AttributeCache.Get( AttributeId );
-                return attribute != null ? attribute.FieldType.Field.FormatValue( null, attribute.EntityTypeId, EntityId, Value, attribute.QualifierValues, false ) : Value;
+                return attribute != null ? attribute.FieldType.Field.FormatValue( attribute.EntityTypeId, EntityId, Value, attribute.ConfigurationValues, false ) : Value;
             }
         }
 

@@ -1703,11 +1703,11 @@ namespace Rock.Blocks.Workflow
                         // get formatted value 
                         if ( attribute.FieldType.Guid == SystemGuid.FieldType.IMAGE.AsGuid() )
                         {
-                            formattedValue = field.FormatValueAsHtml( null, attribute.EntityTypeId, activity.Id, value, attribute.QualifierValues, true );
+                            formattedValue = field.GetCondensedHtmlValue( value, attribute.ConfigurationValues );
                         }
                         else
                         {
-                            formattedValue = field.FormatValueAsHtml( null, attribute.EntityTypeId, activity.Id, value, attribute.QualifierValues );
+                            formattedValue = field.FormatValueAsHtml( attribute.EntityTypeId, activity.Id, value, attribute.ConfigurationValues );
                         }
 
                         mobileField.Value = formattedValue;

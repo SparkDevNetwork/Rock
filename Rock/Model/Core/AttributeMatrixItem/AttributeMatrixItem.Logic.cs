@@ -163,7 +163,7 @@ namespace Rock.Model
         private static string GetHistoryFormattedValue( string value, AttributeCache attributeCache )
         {
             return value.IsNotNullOrWhiteSpace() ?
-                attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, true ) :
+                attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, true ) :
                 string.Empty;
         }
 

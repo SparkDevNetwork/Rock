@@ -559,6 +559,48 @@ namespace Rock.Field.Types
 
 #if NETFRAMEWORK
 
+        #region Formatting
+
+        /// <inheritdoc/>
+        public sealed override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            return privateValue;
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValue( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return condensed
+                ? GetCondensedTextValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return condensed
+                ? GetCondensedTextValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return condensed
+                ? GetCondensedHtmlValue( privateValue, privateConfigurationValues )
+                : GetHtmlValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public sealed override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return condensed
+                ? GetCondensedHtmlValue( privateValue, privateConfigurationValues )
+                : GetHtmlValue( privateValue, privateConfigurationValues );
+        }
+
+        #endregion Formatting
+
         #region WebForms - General Sealed
 
         /// <inheritdoc/>
@@ -666,50 +708,6 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms - Formatting Controls
-
-        /// <inheritdoc/>
-        public sealed override object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value;
-        }
-
-        /// <inheritdoc/>
-        public sealed override object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value;
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return condensed
-                ? GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return condensed
-                ? GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetTextValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return condensed
-                ? GetCondensedHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public sealed override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return condensed
-                ? GetCondensedHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) )
-                : GetHtmlValue( value, configurationValues.ToDictionary( k => k.Key, v => v.Value.Value ) );
-        }
 
         #endregion
 

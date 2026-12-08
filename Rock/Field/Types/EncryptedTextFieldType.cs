@@ -230,14 +230,6 @@ namespace Rock.Field.Types
             }
         }
 
-        /// <inheritdoc/>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value
         /// </summary>

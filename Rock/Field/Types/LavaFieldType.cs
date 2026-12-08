@@ -52,6 +52,70 @@ namespace Rock.Field.Types
             return GetHtmlValue( privateValue, null, privateConfigurationValues );
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            /*
+                12/8/26 - CLAUDE
+
+                The base FormatValue now calls GetTextValue, which for this
+                field type resolves the Lava. This override keeps the previous
+                output: the raw value, truncated when condensed. It also keeps
+                the entity overload below from resolving the Lava a second
+                time, since that overload resolves it and then calls the base,
+                which calls this method.
+
+                Reason: Preserve existing FormatValue output for Lava values.
+            */
+            if ( condensed )
+            {
+                return privateValue.Truncate( CondensedTruncateLength );
+            }
+
+            return privateValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            string newValue = privateValue;
+
+            if ( privateValue.IsLavaTemplate() )
+            {
+                // The context stays open while the Lava resolves so the
+                // template can lazy load properties of the entity.
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( null );
+                    if ( entityTypeId.HasValue && entityId.HasValue )
+                    {
+                        var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId.Value, entityId.Value );
+                        if ( entity != null )
+                        {
+                            mergeFields.Add( "Entity", entity );
+                        }
+                    }
+                    newValue = privateValue.ResolveMergeFields( mergeFields ).Trim();
+                }
+            }
+
+            return base.FormatValue( entityTypeId, entityId, newValue, privateConfigurationValues, condensed );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            // implementing this as the base method encodes the HTML and we don't want to do that with the Lava control
+            return FormatValue( entityTypeId, entityId, privateValue, privateConfigurationValues, condensed );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            // implementing this as the base method encodes the HTML and we don't want to do that with the Lava control
+            return FormatValue( privateValue, privateConfigurationValues, condensed );
+        }
+
         #endregion
 
         #region Editor Control
@@ -167,73 +231,6 @@ namespace Rock.Field.Types
             };
         }
 
-        #endregion
-
-        #region WebForms
-#if NETFRAMEWORK
-
-        /// <summary>
-        /// Formats the value.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
-        /// <param name="entityId">The entity identifier.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            string newValue = value;
-
-            if ( value.IsLavaTemplate() )
-            {
-                var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( null );
-                if ( entityTypeId.HasValue && entityId.HasValue )
-                {
-                    var entity = new EntityTypeService( RockApp.Current.CreateRockContext() ).GetEntity( entityTypeId.Value, entityId.Value );
-                    if ( entity != null )
-                    {
-                        mergeFields.Add( "Entity", entity );
-                    }
-                }
-                newValue = value.ResolveMergeFields( mergeFields ).Trim();
-            }
-
-            return base.FormatValue( parentControl, entityTypeId, entityId, newValue, configurationValues, condensed );
-        }
-
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
-        /// <param name="entityId">The entity identifier.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            // implementing this as the base method encodes the HTML and we don't want to do that with the Lava control
-            return FormatValue( parentControl, entityTypeId, entityId, value, configurationValues, condensed );
-        }
-
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            // implementing this as the base method encodes the HTML and we don't want to do that with the Lava control
-            return FormatValue( parentControl, value, configurationValues, condensed );
-        }
-
-#endif
         #endregion
     }
 }

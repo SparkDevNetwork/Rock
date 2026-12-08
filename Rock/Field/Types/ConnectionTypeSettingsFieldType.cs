@@ -100,6 +100,27 @@ namespace Rock.Field.Types
             return GetTextValue( privateValue, privateConfigurationValues );
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            /*
+                12/8/26 - CLAUDE
+
+                The base FormatValue now calls GetTextValue, which for this
+                field type returns the connection type and opportunity names.
+                This override keeps the previous output: the raw value,
+                truncated when condensed.
+
+                Reason: Preserve existing FormatValue output.
+            */
+            if ( condensed )
+            {
+                return privateValue.Truncate( CondensedTruncateLength );
+            }
+
+            return privateValue;
+        }
+
         #endregion Formatting
 
         #region Edit Control

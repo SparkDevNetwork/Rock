@@ -457,7 +457,7 @@ namespace Rock.Blocks.CheckIn.Manager
                 // assumption a Vue field component will render it; we're
                 // rendering plain HTML, so we need the WebForms-style
                 // "Yes"/"No" (and equivalent) output.
-                var formattedValue = attribute.FieldType.Field.FormatValueAsHtml( null, attribute.EntityTypeId, person.Id, rawValue, attribute.QualifierValues );
+                var formattedValue = attribute.FieldType.Field.FormatValueAsHtml( attribute.EntityTypeId, person.Id, rawValue, attribute.ConfigurationValues );
                 if ( formattedValue.IsNullOrWhiteSpace() )
                 {
                     continue;

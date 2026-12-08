@@ -2266,7 +2266,7 @@ namespace Rock.Lava
                     }
 
                     // Otherwise return the formatted value
-                    return field.FormatValue( null, attribute.EntityTypeId, entityId, rawValue, attribute.QualifierValues, false );
+                    return field.FormatValue( attribute.EntityTypeId, entityId, rawValue, attribute.ConfigurationValues, false );
                 }
             }
 

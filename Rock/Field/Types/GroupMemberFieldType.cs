@@ -109,6 +109,27 @@ namespace Rock.Field.Types
             }
         }
 
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            if ( !string.IsNullOrWhiteSpace( privateValue ) )
+            {
+                // if there are multiple group members, just pick the first one as the sort value
+                Guid guid = privateValue.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    var groupMember = new GroupMemberService( rockContext ).Get( guid );
+                    if ( groupMember != null )
+                    {
+                        // sort by Order then Description/Value (using a padded string)
+                        return groupMember.Person.FullName;
+                    }
+                }
+            }
+
+            return base.SortValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         #region Edit Control
@@ -693,48 +714,6 @@ namespace Rock.Field.Types
                     ( ( CheckBox ) controls[i] ).Checked = configurationValues[ENHANCED_SELECTION_KEY].Value.AsBoolean();
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            if ( !string.IsNullOrWhiteSpace( value ) )
-            {
-                // if there are multiple group members, just pick the first one as the sort value
-                Guid guid = value.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
-                using ( var rockContext = RockApp.Current.CreateRockContext() )
-                {
-                    var groupMember = new GroupMemberService( rockContext ).Get( guid );
-                    if ( groupMember != null )
-                    {
-                        // sort by Order then Description/Value (using a padded string)
-                        return groupMember.Person.FullName;
-                    }
-                }
-            }
-
-            return base.SortValue( parentControl, value, configurationValues );
         }
 
         /// <summary>

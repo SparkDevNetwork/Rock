@@ -490,7 +490,7 @@ namespace RockWeb.Blocks.Reporting
                 Literal lDefaultValue = e.Row.FindControl( "lDefaultValue" ) as Literal;
                 if ( lDefaultValue != null )
                 {
-                    lDefaultValue.Text = fieldType.Field.FormatValueAsHtml( lDefaultValue, attribute.EntityTypeId, null, attribute.DefaultValue, attribute.QualifierValues, true );
+                    lDefaultValue.Text = fieldType.Field.FormatValueAsHtml( attribute.EntityTypeId, null, attribute.DefaultValue, attribute.ConfigurationValues, true );
                 }
             }
         }

@@ -285,11 +285,26 @@ namespace Rock.Blocks
             return BlockCache.GetAttributeValues( key );
         }
 
+        /*
+            12/8/26 - CLAUDE
+
+            Nothing in core or in any published plugin calls these methods.
+            When FieldType.ValueAsFieldType was unified for the .NET Core
+            conversion, the values these return changed for some field types
+            (typed values for Boolean, Date, Decimal and others, strings for
+            Category and Categories). Rather than keep a second conversion
+            path alive for an unused API, these are obsolete.
+
+            Reason: Unused API whose results changed with the ValueAsFieldType cleanup.
+        */
+
         /// <summary>
         /// Gets the attribute value.
         /// </summary>
         /// <param name="key">The key.</param>
         /// <returns></returns>
+        [Obsolete( "Use GetAttributeValue() and convert the value instead." )]
+        [RockObsolete( "21.0" )]
         public object GetAttributeValueAsFieldType( string key )
         {
             var stringValue = GetAttributeValue( key );
@@ -309,6 +324,8 @@ namespace Rock.Blocks
         /// </summary>
         /// <param name="key">The key.</param>
         /// <returns></returns>
+        [Obsolete( "Use GetAttributeValue() and convert the value instead." )]
+        [RockObsolete( "21.0" )]
         public T GetAttributeValueAsFieldType<T>( string key ) where T : class
         {
             var asObject = GetAttributeValueAsFieldType( key );

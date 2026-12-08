@@ -120,6 +120,46 @@ namespace Rock.Field.Types
             return privateValue.EncodeHtml();
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            var shouldAlwaysShowCondensed = privateConfigurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
+            var showCondensed = condensed || shouldAlwaysShowCondensed;
+
+            // Original implementation returned HTML formatted string when not condensed
+            // and the plain text string when condensed.
+            return !showCondensed
+               ? GetHtmlValue( privateValue, privateConfigurationValues )
+               : GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            var shouldAlwaysShowCondensed = privateConfigurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
+            var formattedValue = FormatValue( privateValue, privateConfigurationValues, condensed );
+
+            /*
+                10/16/2026 - MSE
+
+                FormatValue returns the raw URL when condensed (or when Should
+                Always Show Condensed is set) because Lava, workflows and other
+                plain text consumers use it. Grids and attribute displays place
+                this value directly in HTML, so it is encoded here instead.
+
+                Reason: The condensed value was rendered as raw HTML.
+            */
+            return condensed || shouldAlwaysShowCondensed
+                ? formattedValue?.EncodeHtml()
+                : formattedValue;
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( privateValue, privateConfigurationValues, condensed );
+        }
+
         #endregion
 
         #region Edit Control
@@ -285,46 +325,6 @@ namespace Rock.Field.Types
                     cbShouldAlwaysShowCondensed.Checked = configurationValues[ConfigurationKey.ShouldAlwaysShowCondensed].Value.AsBoolean();
                 }
             }
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            var shouldAlwaysShowCondensed = configurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
-            var showCondensed = condensed || shouldAlwaysShowCondensed;
-
-            // Original implementation returned HTML formatted string when not condensed
-            // and the plain text string when condensed.
-            return !showCondensed
-               ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-               : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            var shouldAlwaysShowCondensed = configurationValues.GetValueOrNull( ConfigurationKey.ShouldAlwaysShowCondensed ).AsBoolean();
-            var formattedValue = FormatValue( parentControl, value, configurationValues, condensed );
-
-            /*
-                10/16/2026 - MSE
-
-                FormatValue returns the raw URL when condensed (or when Should
-                Always Show Condensed is set) because Lava, workflows and other
-                plain text consumers use it. Grids and attribute displays place
-                this value directly in HTML, so it is encoded here instead.
-
-                Reason: The condensed value was rendered as raw HTML.
-            */
-            return condensed || shouldAlwaysShowCondensed
-                ? formattedValue?.EncodeHtml()
-                : formattedValue;
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
-        {
-            return FormatValueAsHtml( parentControl, value, configurationValues, condensed );
         }
 
 

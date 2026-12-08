@@ -167,78 +167,58 @@ namespace Rock.Field
             return GetHtmlValue( privateValue, privateConfigurationValues );
         }
 
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public virtual string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        /// <inheritdoc/>
+        [RockInternal( "21.0", true )]
+        public virtual string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
         {
-            if ( condensed )
+            /*
+                12/8/26 - CLAUDE
+
+                Over a hundred field types overrode FormatValue only to call
+                GetTextValue or GetCondensedTextValue. The base now does that
+                itself so those overrides could be removed. For a field type
+                that does not override GetTextValue or GetCondensedTextValue
+                this returns exactly what the old base did: the raw value,
+                truncated when condensed.
+
+                Some plugin field types call the base method with null
+                configuration values, so null is treated as empty.
+
+                Reason: Remove duplicate FormatValue overrides.
+            */
+#if NETFRAMEWORK
+            if ( TryFormatWithLegacyOverride( privateValue, privateConfigurationValues, condensed, out var legacyValue ) )
             {
-                return value.Truncate( CondensedTruncateLength );
+                return legacyValue;
             }
+#endif
 
-            return value;
+            privateConfigurationValues = privateConfigurationValues ?? new Dictionary<string, string>();
+
+            return condensed
+                ? GetCondensedTextValue( privateValue, privateConfigurationValues )
+                : GetTextValue( privateValue, privateConfigurationValues );
         }
 
-        /// <summary>
-        /// Formats the value.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
-        /// <param name="entityId">The entity identifier.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public virtual string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        /// <inheritdoc/>
+        [RockInternal( "21.0", true )]
+        public virtual string FormatValue( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
         {
-            return FormatValue( parentControl, value, configurationValues, condensed );
+            return FormatValue( privateValue, privateConfigurationValues, condensed );
         }
 
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public virtual string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
+        /// <inheritdoc/>
+        [RockInternal( "21.0", true )]
+        public virtual string FormatValueAsHtml( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
         {
-            return FormatValue( parentControl, value, configurationValues, condensed );
+            return FormatValue( privateValue, privateConfigurationValues, condensed );
         }
 
-        /// <summary>
-        /// Formats the value as HTML.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
-        /// <param name="entityId">The entity identifier.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
-        /// <returns></returns>
-        public virtual string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
+        /// <inheritdoc/>
+        [RockInternal( "21.0", true )]
+        public virtual string FormatValueAsHtml( int? entityTypeId, int? entityId, string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed = false )
         {
-            return FormatValue( parentControl, entityTypeId, entityId, value, configurationValues, condensed );
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public virtual object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            // by default, get the field type's value
-            return value;
+            return FormatValue( entityTypeId, entityId, privateValue, privateConfigurationValues, condensed );
         }
 
         /// <summary>
@@ -253,6 +233,160 @@ namespace Rock.Field
             return value;
         }
 
+        /// <inheritdoc/>
+        public virtual object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+#if NETFRAMEWORK
+            if ( TrySortWithLegacyOverride( privateValue, privateConfigurationValues, out var legacySortValue ) )
+            {
+                return legacySortValue;
+            }
+#endif
+
+            // by default, get the formatted condensed value that would be displayed to the user
+            return FormatValue( privateValue, privateConfigurationValues, true );
+        }
+
+#if NETFRAMEWORK
+        /*
+            12/8/26 - CLAUDE
+
+            The Control parameter on these methods was never used by any core
+            field type, and System.Web.UI.Control does not exist on .NET Core.
+            Each one now forwards to the overload without a Control.
+
+            Legacy plugin field types can only override these Control
+            versions, while core callers now use the overloads without a
+            Control. So the base FormatValue and SortValue without a Control
+            call the plugin's legacy override when the field type has one,
+            which keeps those plugins' output in every core display, Lava,
+            history and sort path. A thread-static marker records which field
+            type is inside its legacy override, so an override that calls the
+            base Control method (which forwards back here) gets the default
+            behavior instead of looping. Core field types skip all of this
+            after one cached type check.
+
+            Reason: .NET Core conversion without breaking legacy plugin field types.
+        */
+
+        /// <summary>
+        /// Caches, per field type, whether it overrides the legacy
+        /// FormatValue( Control, ... ) method. Static and thread-safe since
+        /// field types are singletons; keyed by type so it never holds
+        /// per-instance state.
+        /// </summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> _overridesLegacyFormatValue = new System.Collections.Concurrent.ConcurrentDictionary<Type, bool>();
+
+        /// <summary>
+        /// Caches, per field type, whether it overrides the legacy
+        /// SortValue( Control, ... ) method.
+        /// </summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> _overridesLegacySortValue = new System.Collections.Concurrent.ConcurrentDictionary<Type, bool>();
+
+        /// <summary>
+        /// The field type whose legacy FormatValue( Control, ... ) override
+        /// is running on this thread, if any.
+        /// </summary>
+        [ThreadStatic]
+        private static Type _legacyFormatValueType;
+
+        /// <summary>
+        /// The field type whose legacy SortValue( Control, ... ) override is
+        /// running on this thread, if any.
+        /// </summary>
+        [ThreadStatic]
+        private static Type _legacySortValueType;
+
+        /// <summary>
+        /// Returns the field's current value(s)
+        /// </summary>
+        /// <param name="parentControl">The parent control.</param>
+        /// <param name="value">Information about the value</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
+        /// <returns></returns>
+        [Obsolete( "Use GetTextValue / GetCondensedTextValue, or GetHtmlValue / GetCondensedHtmlValue, depending on whether the caller needs text or HTML." )]
+        [RockObsolete( "21.0" )]
+        public virtual string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        {
+            // A legacy override reaches this only by calling the base method,
+            // so mark it as running to keep the forward below from calling it again.
+            var previousType = _legacyFormatValueType;
+            _legacyFormatValueType = GetType();
+
+            try
+            {
+                return FormatValue( value, ToPrivateConfigurationValues( configurationValues ), condensed );
+            }
+            finally
+            {
+                _legacyFormatValueType = previousType;
+            }
+        }
+
+        /// <summary>
+        /// Formats the value.
+        /// </summary>
+        /// <param name="parentControl">The parent control.</param>
+        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <param name="value">The value.</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
+        /// <returns></returns>
+        [Obsolete( "Use GetTextValue / GetCondensedTextValue, or GetHtmlValue / GetCondensedHtmlValue, depending on whether the caller needs text or HTML." )]
+        [RockObsolete( "21.0" )]
+        public virtual string FormatValue( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
+        {
+            return FormatValue( entityTypeId, entityId, value, ToPrivateConfigurationValues( configurationValues ), condensed );
+        }
+
+        /// <summary>
+        /// Formats the value as HTML.
+        /// </summary>
+        /// <param name="parentControl">The parent control.</param>
+        /// <param name="value">The value.</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
+        /// <returns></returns>
+        [Obsolete( "Use GetHtmlValue / GetCondensedHtmlValue instead." )]
+        [RockObsolete( "21.0" )]
+        public virtual string FormatValueAsHtml( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( value, ToPrivateConfigurationValues( configurationValues ), condensed );
+        }
+
+        /// <summary>
+        /// Formats the value as HTML.
+        /// </summary>
+        /// <param name="parentControl">The parent control.</param>
+        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <param name="value">The value.</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <param name="condensed">if set to <c>true</c> [condensed].</param>
+        /// <returns></returns>
+        [Obsolete( "Use GetHtmlValue / GetCondensedHtmlValue instead." )]
+        [RockObsolete( "21.0" )]
+        public virtual string FormatValueAsHtml( Control parentControl, int? entityTypeId, int? entityId, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed = false )
+        {
+            return FormatValueAsHtml( entityTypeId, entityId, value, ToPrivateConfigurationValues( configurationValues ), condensed );
+        }
+
+        /// <summary>
+        /// Returns the value using the most appropriate datatype
+        /// </summary>
+        /// <param name="parentControl">The parent control.</param>
+        /// <param name="value">The value.</param>
+        /// <param name="configurationValues">The configuration values.</param>
+        /// <returns></returns>
+        [Obsolete( "Use ValueAsFieldType( string, Dictionary<string, ConfigurationValue> ) instead." )]
+        [RockObsolete( "21.0" )]
+        public virtual object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            return ValueAsFieldType( value, configurationValues );
+        }
+
         /// <summary>
         /// Returns the value that should be used for sorting, using the most appropriate datatype
         /// </summary>
@@ -260,11 +394,141 @@ namespace Rock.Field
         /// <param name="value">The value.</param>
         /// <param name="configurationValues">The configuration values.</param>
         /// <returns></returns>
+        [Obsolete( "Use SortValue( string, Dictionary<string, string> ) instead." )]
+        [RockObsolete( "21.0" )]
         public virtual object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
         {
-            // by default, get the formatted condensed value that would be displayed to the user
-            return FormatValue( parentControl, value, configurationValues, true );
+            // A legacy override reaches this only by calling the base method,
+            // so mark it as running to keep the forward below from calling it again.
+            var previousType = _legacySortValueType;
+            _legacySortValueType = GetType();
+
+            try
+            {
+                return SortValue( value, ToPrivateConfigurationValues( configurationValues ) );
+            }
+            finally
+            {
+                _legacySortValueType = previousType;
+            }
         }
+
+        /// <summary>
+        /// Formats the value with the field type's legacy
+        /// FormatValue( Control, ... ) override when it has one and is not
+        /// already running it on this thread.
+        /// </summary>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="condensed">If set to <c>true</c> the value is condensed.</param>
+        /// <param name="formattedValue">The value returned by the legacy override.</param>
+        /// <returns><c>true</c> if the legacy override formatted the value; otherwise <c>false</c>.</returns>
+        private bool TryFormatWithLegacyOverride( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed, out string formattedValue )
+        {
+            formattedValue = null;
+
+            var fieldType = GetType();
+            if ( _legacyFormatValueType == fieldType || !OverridesLegacyMethod( _overridesLegacyFormatValue, nameof( FormatValue ), typeof( bool ) ) )
+            {
+                return false;
+            }
+
+            var previousType = _legacyFormatValueType;
+            _legacyFormatValueType = fieldType;
+
+            try
+            {
+#pragma warning disable CS0618 // Type or member is obsolete
+                formattedValue = FormatValue( null, privateValue, ToLegacyConfigurationValues( privateConfigurationValues ), condensed );
+#pragma warning restore CS0618 // Type or member is obsolete
+                return true;
+            }
+            finally
+            {
+                _legacyFormatValueType = previousType;
+            }
+        }
+
+        /// <summary>
+        /// Gets the sort value from the field type's legacy
+        /// SortValue( Control, ... ) override when it has one and is not
+        /// already running it on this thread.
+        /// </summary>
+        /// <param name="privateValue">The private (database) value.</param>
+        /// <param name="privateConfigurationValues">The private (database) configuration values.</param>
+        /// <param name="sortValue">The value returned by the legacy override.</param>
+        /// <returns><c>true</c> if the legacy override returned the sort value; otherwise <c>false</c>.</returns>
+        private bool TrySortWithLegacyOverride( string privateValue, Dictionary<string, string> privateConfigurationValues, out object sortValue )
+        {
+            sortValue = null;
+
+            var fieldType = GetType();
+            if ( _legacySortValueType == fieldType || !OverridesLegacyMethod( _overridesLegacySortValue, nameof( SortValue ) ) )
+            {
+                return false;
+            }
+
+            var previousType = _legacySortValueType;
+            _legacySortValueType = fieldType;
+
+            try
+            {
+#pragma warning disable CS0618 // Type or member is obsolete
+                sortValue = SortValue( null, privateValue, ToLegacyConfigurationValues( privateConfigurationValues ) );
+#pragma warning restore CS0618 // Type or member is obsolete
+                return true;
+            }
+            finally
+            {
+                _legacySortValueType = previousType;
+            }
+        }
+
+        /// <summary>
+        /// Determines whether this field type overrides a legacy method that
+        /// takes ( Control, string, Dictionary&lt;string, ConfigurationValue&gt; )
+        /// plus any extra parameters. Only legacy plugin field types do.
+        /// </summary>
+        /// <param name="cache">The cache of results for this method.</param>
+        /// <param name="methodName">The name of the legacy method.</param>
+        /// <param name="extraParameterTypes">The types of any parameters after the configuration values.</param>
+        /// <returns><c>true</c> if the legacy method is overridden; otherwise <c>false</c>.</returns>
+        private bool OverridesLegacyMethod( System.Collections.Concurrent.ConcurrentDictionary<Type, bool> cache, string methodName, params Type[] extraParameterTypes )
+        {
+            return cache.GetOrAdd( GetType(), type =>
+            {
+                var parameterTypes = new List<Type> { typeof( Control ), typeof( string ), typeof( Dictionary<string, ConfigurationValue> ) };
+                parameterTypes.AddRange( extraParameterTypes );
+
+                var method = type.GetMethod( methodName, parameterTypes.ToArray() );
+
+                return method != null && method.DeclaringType != typeof( FieldType );
+            } );
+        }
+
+        /// <summary>
+        /// Converts private configuration values to the legacy configuration
+        /// values that the Control methods take. Core callers never passed
+        /// <c>null</c> to those methods, so <c>null</c> becomes an empty set.
+        /// </summary>
+        /// <param name="privateConfigurationValues">The private configuration values, which may be <c>null</c>.</param>
+        /// <returns>The legacy configuration values.</returns>
+        private static Dictionary<string, ConfigurationValue> ToLegacyConfigurationValues( Dictionary<string, string> privateConfigurationValues )
+        {
+            return privateConfigurationValues?.ToDictionary( cv => cv.Key, cv => new ConfigurationValue( cv.Value ) )
+                ?? new Dictionary<string, ConfigurationValue>();
+        }
+
+        /// <summary>
+        /// Converts legacy configuration values to private configuration values.
+        /// </summary>
+        /// <param name="configurationValues">The legacy configuration values, which may be <c>null</c>.</param>
+        /// <returns>The private configuration values, or <c>null</c> if <paramref name="configurationValues"/> was <c>null</c>.</returns>
+        private static Dictionary<string, string> ToPrivateConfigurationValues( Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            return configurationValues?.ToDictionary( cv => cv.Key, cv => cv.Value.Value );
+        }
+#endif
 
         /// <summary>
         /// Setting to determine whether the value from this control is sensitive.  This is used for determining
@@ -872,7 +1136,7 @@ namespace Rock.Field
         /// <returns></returns>
         public virtual string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
         {
-            string formattedValue = FormatValue( null, value, configurationValues, true );
+            string formattedValue = FormatValue( value, configurationValues?.ToDictionary( cv => cv.Key, cv => cv.Value.Value ), true );
             return AddQuotes( formattedValue );
         }
 

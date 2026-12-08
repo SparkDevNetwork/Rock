@@ -567,7 +567,7 @@ namespace RockWeb.Blocks.Workflow
                         string value = activity.GetAttributeValue( attribute.Key );
 
                         var field = attribute.FieldType.Field;
-                        string formattedValue = field.FormatValueAsHtml( phActivityAttributes, attribute.EntityTypeId, activity.Id, value, attribute.QualifierValues );
+                        string formattedValue = field.FormatValueAsHtml( attribute.EntityTypeId, activity.Id, value, attribute.ConfigurationValues );
 
                         // The Html field returns the stored markup as-is, so clean it
                         // before it is written into the page.
@@ -1032,7 +1032,7 @@ namespace RockWeb.Blocks.Workflow
                 string value = Workflow.GetAttributeValue( attribute.Key );
 
                 var field = attribute.FieldType.Field;
-                string formattedValue = field.FormatValueAsHtml( phViewAttributes, attribute.EntityTypeId, Workflow.Id, value, attribute.QualifierValues );
+                string formattedValue = field.FormatValueAsHtml( attribute.EntityTypeId, Workflow.Id, value, attribute.ConfigurationValues );
 
                 // The Html field returns the stored markup as-is, so clean it
                 // before it is written into the page.

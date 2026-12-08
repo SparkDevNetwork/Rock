@@ -155,14 +155,6 @@ namespace Rock.Field.Types
         }
 
         /// <inheritdoc />
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) );
-        }
-
-        /// <inheritdoc />
         public override Control EditControl( Dictionary<string, ConfigurationValue> configurationValues, string id )
         {
             var ddl = new RockDropDownList

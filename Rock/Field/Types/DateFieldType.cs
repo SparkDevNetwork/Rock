@@ -71,19 +71,19 @@ namespace Rock.Field.Types
         /// <inheritdoc/>
         public override string GetTextValue( string value, Dictionary<string, string> configurationValues )
         {
-            return FormatValue( value, configurationValues, false );
+            return FormatDateValue( value, configurationValues, false );
         }
 
         /// <inheritdoc/>
         public override string GetCondensedTextValue( string value, Dictionary<string, string> configurationValues )
         {
-            return FormatValue( value, configurationValues, true );
+            return FormatDateValue( value, configurationValues, true );
         }
 
         /// <inheritdoc/>
         public override string GetCondensedHtmlValue( string value, Dictionary<string, string> configurationValues )
         {
-            return FormatValue( value, configurationValues, true ).EncodeHtml();
+            return FormatDateValue( value, configurationValues, true ).EncodeHtml();
         }
 
         /// <summary>
@@ -93,7 +93,7 @@ namespace Rock.Field.Types
         /// <param name="configurationValues">The configuration values.</param>
         /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
         /// <returns></returns>
-        private string FormatValue( string value, Dictionary<string, string> configurationValues, bool condensed )
+        private string FormatDateValue( string value, Dictionary<string, string> configurationValues, bool condensed )
         {
             if ( string.IsNullOrWhiteSpace( value ) )
             {
@@ -160,6 +160,19 @@ namespace Rock.Field.Types
                 return formattedValue;
             }
 
+        }
+
+        /// <inheritdoc/>
+        public override object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            return value.AsDateTime();
+        }
+
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            // return ValueAsFieldType which returns the value as a DateTime
+            return ValueAsFieldType( privateValue, privateConfigurationValues?.ToDictionary( k => k.Key, k => new ConfigurationValue( k.Value ) ) );
         }
 
         #endregion
@@ -710,46 +723,6 @@ namespace Rock.Field.Types
             }
 
             return values;
-        }
-
-        /// <summary>
-        /// Formats date display
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value.AsDateTime();
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            // return ValueAsFieldType which returns the value as a DateTime
-            return this.ValueAsFieldType( parentControl, value, configurationValues );
         }
 
         /// <summary>

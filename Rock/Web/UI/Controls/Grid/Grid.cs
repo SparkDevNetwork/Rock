@@ -2776,7 +2776,7 @@ $('#{this.ClientID} .{GRID_SELECT_CELL_CSS_CLASS}').on( 'click', function (event
                                     {
                                         var attrib = dataItemWithAttributes.Attributes[attributeField.DataField];
                                         var rawValue = dataItemWithAttributes.GetAttributeValue( attributeField.DataField );
-                                        var resultHtml = attrib.FieldType.Field.FormatValue( null, attrib.EntityTypeId, dataItemWithAttributes.Id, rawValue, attrib.QualifierValues, false )?.ReverseCurrencyFormatting()?.ToString();
+                                        var resultHtml = attrib.FieldType.Field.FormatValue( attrib.EntityTypeId, dataItemWithAttributes.Id, rawValue, attrib.ConfigurationValues, false )?.ReverseCurrencyFormatting()?.ToString();
                                         if ( !string.IsNullOrEmpty( resultHtml ) )
                                         {
                                             worksheet.Cells[rowCounter, columnCounter].Value = resultHtml;

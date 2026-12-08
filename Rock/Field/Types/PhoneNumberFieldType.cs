@@ -115,6 +115,16 @@ namespace Rock.Field.Types
 
         #endregion
 
+        #region Formatting
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return GetTextValue( privateValue, privateConfigurationValues );
+        }
+
+        #endregion Formatting
+
         #region WebForms
 #if NETFRAMEWORK
 
@@ -129,12 +139,6 @@ namespace Rock.Field.Types
         public override Control EditControl( System.Collections.Generic.Dictionary<string, ConfigurationValue> configurationValues, string id )
         {
             return new PhoneNumberBox { ID = id };
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <inheritdoc/>

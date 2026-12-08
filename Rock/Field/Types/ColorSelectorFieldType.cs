@@ -139,6 +139,14 @@ namespace Rock.Field.Types
             return htmlStringBuilder.ToString();
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return !condensed
+                ? GetHtmlValue( privateValue, privateConfigurationValues )
+                : GetCondensedHtmlValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         #region Edit Control
@@ -385,14 +393,6 @@ namespace Rock.Field.Types
                     colorsControl.Value = keyValuePairs.ToJson();
                 }
             }
-        }
-
-        /// <inheritdoc/>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <inheritdoc/>

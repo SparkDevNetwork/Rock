@@ -65,6 +65,30 @@ namespace Rock.Field.Types
             return string.Empty;
         }
 
+        /// <inheritdoc/>
+        public override object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues )
+        {
+            var persistedDatasetGuid = value.AsGuidOrNull();
+            if ( persistedDatasetGuid.HasValue )
+            {
+                return PersistedDatasetCache.Get( persistedDatasetGuid.Value )?.ResultDataObject;
+            }
+
+            return null;
+        }
+
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            var persistedDatasetGuid = privateValue.AsGuidOrNull();
+            if ( persistedDatasetGuid.HasValue )
+            {
+                return PersistedDatasetCache.Get( persistedDatasetGuid.Value )?.Name;
+            }
+
+            return null;
+        }
+
         #endregion
 
         #region Edit Control
@@ -185,57 +209,6 @@ namespace Rock.Field.Types
 
         #region WebForms
 #if NETFRAMEWORK
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-               ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-               : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object ValueAsFieldType( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            var persistedDatasetGuid = value.AsGuidOrNull();
-            if ( persistedDatasetGuid.HasValue )
-            {
-                return PersistedDatasetCache.Get( persistedDatasetGuid.Value ).ResultDataObject;
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            var persistedDatasetGuid = value.AsGuidOrNull();
-            if ( persistedDatasetGuid.HasValue )
-            {
-                return PersistedDatasetCache.Get( persistedDatasetGuid.Value ).Name;
-            }
-
-            return null;
-        }
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value

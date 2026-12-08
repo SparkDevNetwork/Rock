@@ -249,7 +249,7 @@ namespace Rock.Reporting
                             {
                                 // If the field has no maximum length specified, show the default condensed value.
                                 var condensed = !maximumLength.HasValue;
-                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( gReport, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
                                 if ( maximumLength.HasValue )
                                 {
                                     resultHtml = resultHtml.TruncateHtml( maximumLength.Value );

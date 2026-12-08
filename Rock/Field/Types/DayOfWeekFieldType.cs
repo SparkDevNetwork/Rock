@@ -56,6 +56,19 @@ namespace Rock.Field.Types
             return dayOfWeek.ConvertToString();
         }
 
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            int? intValue = privateValue.AsIntegerOrNull();
+            if ( intValue.HasValue )
+            {
+                System.DayOfWeek dayOfWeek = ( System.DayOfWeek ) intValue.Value;
+                return dayOfWeek;
+            }
+
+            return ( System.DayOfWeek ) 0;
+        }
+
         #endregion
 
         #region Edit Control
@@ -127,40 +140,6 @@ namespace Rock.Field.Types
 
         #region WebForms
 #if NETFRAMEWORK
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( k => k.Key, k => k.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            int? intValue = value.AsIntegerOrNull();
-            if ( intValue.HasValue )
-            {
-                System.DayOfWeek dayOfWeek = ( System.DayOfWeek ) intValue.Value;
-                return dayOfWeek;
-            }
-
-            return ( System.DayOfWeek ) 0;
-        }
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value

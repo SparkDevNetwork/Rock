@@ -925,11 +925,11 @@ namespace Rock.Blocks.Event
                 if ( originalValue.Trim() != newValue.Trim() )
                 {
                     string formattedOriginal = originalValue.IsNotNullOrWhiteSpace()
-                        ? attribute.FieldType.Field.FormatValue( null, originalValue, attribute.QualifierValues, false )
+                        ? attribute.FieldType.Field.FormatValue( originalValue, attribute.ConfigurationValues, false )
                         : string.Empty;
 
                     string formattedNew = newValue.IsNotNullOrWhiteSpace()
-                        ? attribute.FieldType.Field.FormatValue( null, newValue, attribute.QualifierValues, false )
+                        ? attribute.FieldType.Field.FormatValue( newValue, attribute.ConfigurationValues, false )
                         : string.Empty;
 
                     History.EvaluateChange( registrantChanges, attribute.Name, formattedOriginal, formattedNew );

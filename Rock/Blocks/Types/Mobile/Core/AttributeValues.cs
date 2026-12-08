@@ -208,7 +208,7 @@ namespace Rock.Blocks.Types.Mobile.Core
                 Key = attribute.Key,
                 Title = title,
                 Value = canEdit && publicEditValue.IsNotNullOrWhiteSpace() ? publicEditValue : privateValue,
-                FormattedValue = attribute.FieldType.Field?.FormatValueAsHtml( null, privateValue, attribute.QualifierValues )
+                FormattedValue = attribute.FieldType.Field?.FormatValueAsHtml( privateValue, attribute.ConfigurationValues )
             };
         }
 
@@ -408,7 +408,7 @@ namespace Rock.Blocks.Types.Mobile.Core
                 rockContext.SaveChanges();
                 attributeEntity.SaveAttributeValues( rockContext );
 
-                var formattedValue = entityAttribute.FieldType.Field?.FormatValueAsHtml( null, privateValue, entityAttribute.QualifierValues );
+                var formattedValue = entityAttribute.FieldType.Field?.FormatValueAsHtml( privateValue, entityAttribute.ConfigurationValues );
                 return ActionOk( new
                 {
                     FormattedValue = formattedValue.IsNotNullOrWhiteSpace() ? formattedValue : privateValue,

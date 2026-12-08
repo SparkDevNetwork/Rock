@@ -35,13 +35,13 @@ namespace Rock.Tests.Field.Types
             var expectedUrl = "http://test.com/test";
             var expectedResult = $@"<a href='{expectedUrl}'>{expectedUrl}</a>";
 
-            Assert.AreEqual( expectedResult, urlLinkField.FormatValue( null, expectedUrl, new Dictionary<string, ConfigurationValue>(), false ) );
+            Assert.AreEqual( expectedResult, urlLinkField.FormatValue( expectedUrl, new Dictionary<string, string>(), false ) );
 
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("false") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "false" }
             };
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
         }
 
         [TestMethod]
@@ -50,13 +50,13 @@ namespace Rock.Tests.Field.Types
             var urlLinkField = new UrlLinkFieldType();
             var expectedUrl = "http://test.com/test";
 
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, new Dictionary<string, ConfigurationValue>(), true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, new Dictionary<string, string>(), true ) );
 
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("false") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "false" }
             };
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
         }
 
         [TestMethod]
@@ -64,13 +64,13 @@ namespace Rock.Tests.Field.Types
         {
             var urlLinkField = new UrlLinkFieldType();
             var expectedUrl = "http://test.com/test";
-            var configValues = new Dictionary<string, ConfigurationValue>
+            var configValues = new Dictionary<string, string>
             {
-                { ConfigurationKey.ShouldAlwaysShowCondensed, new ConfigurationValue("true") }
+                { ConfigurationKey.ShouldAlwaysShowCondensed, "true" }
             };
 
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, true ) );
-            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( null, expectedUrl, configValues, false ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, true ) );
+            Assert.AreEqual( expectedUrl, urlLinkField.FormatValue( expectedUrl, configValues, false ) );
         }
 
         [TestMethod]
@@ -145,7 +145,7 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new UrlLinkFieldType();
 
-            var text = fieldType.FormatValue( null, value, new Dictionary<string, ConfigurationValue>(), true );
+            var text = fieldType.FormatValue( value, new Dictionary<string, string>(), true );
 
             Assert.AreEqual( value, text );
         }
@@ -157,7 +157,7 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new UrlLinkFieldType();
 
-            var text = fieldType.FormatValue( null, value, GetAlwaysShowCondensedConfiguration(), false );
+            var text = fieldType.FormatValue( value, GetAlwaysShowCondensedConfiguration(), false );
 
             Assert.AreEqual( value, text );
         }
@@ -169,8 +169,8 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new UrlLinkFieldType();
 
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, value, new Dictionary<string, ConfigurationValue>(), true ) );
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, null, value, new Dictionary<string, ConfigurationValue>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, new Dictionary<string, string>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, new Dictionary<string, string>(), true ) );
         }
 
         [TestMethod]
@@ -180,8 +180,8 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new UrlLinkFieldType();
 
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, value, GetAlwaysShowCondensedConfiguration(), false ) );
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, null, value, GetAlwaysShowCondensedConfiguration(), false ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, GetAlwaysShowCondensedConfiguration(), false ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, GetAlwaysShowCondensedConfiguration(), false ) );
         }
 
         [TestMethod]
@@ -189,16 +189,16 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new UrlLinkFieldType();
 
-            var html = fieldType.FormatValueAsHtml( null, "https://x.example/?a=1&b=2", new Dictionary<string, ConfigurationValue>(), false );
+            var html = fieldType.FormatValueAsHtml( "https://x.example/?a=1&b=2", new Dictionary<string, string>(), false );
 
             Assert.AreEqual( "<a href='https://x.example/?a=1&amp;b=2'>https://x.example/?a=1&amp;b=2</a>", html );
         }
 
-        private static Dictionary<string, ConfigurationValue> GetAlwaysShowCondensedConfiguration()
+        private static Dictionary<string, string> GetAlwaysShowCondensedConfiguration()
         {
-            return new Dictionary<string, ConfigurationValue>
+            return new Dictionary<string, string>
             {
-                [UrlLinkFieldType.ConfigurationKey.ShouldAlwaysShowCondensed] = new ConfigurationValue( "True" )
+                [UrlLinkFieldType.ConfigurationKey.ShouldAlwaysShowCondensed] = "True"
             };
         }
     }

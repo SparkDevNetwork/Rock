@@ -465,7 +465,7 @@ namespace Rock
                             }
                             if ( model != null )
                             {
-                                model.CustomSortValue = field.SortValue( null, attributeValue.Value, attributeCache.QualifierValues );
+                                model.CustomSortValue = field.SortValue( attributeValue.Value, attributeCache.ConfigurationValues );
                             }
                         }
                     }

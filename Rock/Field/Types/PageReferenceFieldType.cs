@@ -88,6 +88,13 @@ namespace Rock.Field.Types
             return privateValue;
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Note that the original FormatValue didn't call Base.FormatValue, so it wouldn't have done any condensing.
+            return GetTextValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         #region Edit Control
@@ -256,20 +263,6 @@ namespace Rock.Field.Types
         #endregion
         #region WebForms
 #if NETFRAMEWORK
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns>System.String.</returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Note that the original FormatValue didn't call Base.FormatValue, so it wouldn't have done any condensing.
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value

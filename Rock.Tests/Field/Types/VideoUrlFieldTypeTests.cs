@@ -103,7 +103,7 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            var text = fieldType.FormatValue( null, value, new Dictionary<string, ConfigurationValue>(), true );
+            var text = fieldType.FormatValue( value, new Dictionary<string, string>(), true );
 
             Assert.AreEqual( value, text );
         }
@@ -115,8 +115,8 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, value, new Dictionary<string, ConfigurationValue>(), true ) );
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, null, value, new Dictionary<string, ConfigurationValue>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, new Dictionary<string, string>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, new Dictionary<string, string>(), true ) );
         }
 
         [TestMethod]
@@ -124,7 +124,7 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            var html = fieldType.FormatValueAsHtml( null, "https://x.example/v.mp4?a=1&b=2", new Dictionary<string, ConfigurationValue>(), false );
+            var html = fieldType.FormatValueAsHtml( "https://x.example/v.mp4?a=1&b=2", new Dictionary<string, string>(), false );
 
             Assert.IsTrue( html.Contains( "src='https://x.example/v.mp4?a=1&amp;b=2'" ), html );
         }

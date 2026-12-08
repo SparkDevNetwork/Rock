@@ -144,6 +144,13 @@ namespace Rock.Field.Types
             return $"<a href=\"{encodedUrl}\">{encodedUrl}</a>";
         }
 
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Original implementation always returns non-condensed and did not HTML format.
+            return GetTextValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         /// <summary>
@@ -270,21 +277,6 @@ namespace Rock.Field.Types
             {
                 picker.SelectedValue = value;
             }
-        }
-
-        /// <summary>
-        /// Overridden to take JSON input of AssetStorageID and Key and create a URL. If the asset is using Amazon then a presigned URL is
-        /// created.
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Original implementation always returns non-condensed and did not HTML format.
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
 #endif
