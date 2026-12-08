@@ -140,9 +140,14 @@ namespace Rock.Blocks.Core
             {
                 var rockContext = new RockContext();
                 var entity = new EntityTypeService( rockContext ).GetEntity( entityType.Id, entityId.Value );
+                if ( entity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                {
+                    return $"{entityTypeName} (Not authorized to view {entityTypeName} with Id {entityId})";
+                }
+
                 if ( entity != null )
                 {
-                    var entityName = entity.ToString(); 
+                    var entityName = entity.ToString();
                     return $"{entityTypeName} ({entityName})";
                 }
             }
