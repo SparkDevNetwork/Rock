@@ -396,7 +396,19 @@ FROM [NoteCte];
             var response = await aiProviderComponent.GetChatCompletions( aiProvider, completionsRequest );
             var responseText = response.Choices?.FirstOrDefault().Text ?? string.Empty;
 
-            return responseText.ConvertToBooleanOrDefault();
+            var reply = responseText.Trim();
+
+            if ( string.Equals( reply, "true", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return true;
+            }
+
+            if ( string.Equals( reply, "false", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return false;
+            }
+
+            return null;
         }
     }
 }
