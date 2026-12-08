@@ -195,30 +195,50 @@
     // Watch for changes to the configuration that need to be reflected.
     watch(() => props.configuration, () => {
         // The configuration object changing means we are resetting everything
-        // anyway. So it's safe to reset this value that might have been changed
+        // anyway. So it's safe to reset these values that might have been changed
         // by the individual already.
         showSpouse.value = isFieldRequired(props.configuration.spouseOption);
+        spouseValues.value = props.modelValue?.spouse ?? {};
     });
 
     // Watch for changes in our modelValue and update our local values to match.
     watch(() => props.modelValue, () => {
         updateRefValue(campus, props.modelValue?.campusGuid ?? "");
         updateRefValue(personValues, props.modelValue?.person ?? {});
-        updateRefValue(spouseValues, props.modelValue?.spouse ?? {});
+
+        // A hidden spouse is sent to the parent as null (see below), so keep
+        // the pre-filled spouse values in case the spouse is shown later.
+        if (props.modelValue?.spouse || showSpouse.value) {
+            updateRefValue(spouseValues, props.modelValue?.spouse ?? {});
+        }
+
         updateRefValue(address, props.modelValue?.address ?? undefined);
         updateRefValue(maritalStatus, props.modelValue?.maritalStatusGuid ?? "");
     });
 
     // Watch for changes in our local values and update the parent's value.
-    watch([campus, personValues, spouseValues, address, maritalStatus], () => {
+    watch([campus, personValues, spouseValues, showSpouse, address, maritalStatus], () => {
         const newData: PersonEntryValuesBag = { ...props.modelValue };
 
         newData.campusGuid = campus.value !== "" ? campus.value : null;
         newData.person = personValues.value;
-        newData.spouse = spouseValues.value;
+
+        /*
+            12/7/26 - ZK
+
+            The spouse fields are pre-filled with the current person's spouse
+            when Autofill Current Person is on, even while they are hidden. Only
+            send them when the spouse section is shown, so a hidden spouse is
+            not saved to the Spouse attribute. This matches the WebForms block.
+            The watcher also runs immediately as a safeguard, so the parent gets
+            the null spouse even if no child control emits a value on load.
+
+            Reason: A hidden spouse must not be submitted.
+        */
+        newData.spouse = showSpouse.value ? spouseValues.value : null;
         newData.address = address.value ?? null;
         newData.maritalStatusGuid = maritalStatus.value !== "" ? maritalStatus.value : null;
 
         emit("update:modelValue", newData);
-    });
+    }, { immediate: true });
 </script>
