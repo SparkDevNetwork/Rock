@@ -212,6 +212,26 @@ function allGates() {
 }
 
 /**
+ * The gates a fast run takes for a change. Not built yet.
+ *
+ * @param {{ changed: string[], hasFrameworkTypes: boolean }} _input
+ * @returns {{ name: string, cmd: string, args: string[], cwd: string, why: string }[]}
+ */
+export function fastGates(_input) {
+  return [];
+}
+
+/**
+ * The run's options. Not built yet.
+ *
+ * @param {string[]} _argv
+ * @returns {{ fast: boolean, base: string }}
+ */
+export function parseOptions(_argv) {
+  return { fast: false, base: 'origin/chat-platform' };
+}
+
+/**
  * Runs the gates in order and stops at the first failure, printing each with its wall time.
  *
  * @param {{ name: string, cmd: string, args: string[], cwd: string, shell?: boolean }[]} gates
