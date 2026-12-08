@@ -22,6 +22,7 @@
 
         <KpiContainer :columns="3" isFlush class="kpi-row">
             <KpiCard title="Total Views"
+                     :help="totalViewsHelp"
                      :value="kpis.totalViews.value"
                      :valueTrend="kpis.totalViews.valueTrend"
                      :valueDescription="kpis.totalViews.valueDescription"
@@ -250,6 +251,9 @@
     // The catch-all breakdown buckets that render in a neutral color instead of a categorical one.
     const neutralSliceLabels = ["Unknown", "No Status"];
 
+    const totalViewsHelp: KpiHelpSection[] = [
+        { text: "The total number of times this content was viewed, including repeat views from the same person or session and anonymous visits." }
+    ];
     const uniqueViewsHelp: KpiHelpSection[] = [
         { text: "The number of distinct browsing sessions that viewed this content, not the number of views. The same person returning on a different day or device counts as a new view." }
     ];
