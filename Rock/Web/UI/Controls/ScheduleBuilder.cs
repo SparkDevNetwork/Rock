@@ -1589,7 +1589,7 @@ END:VCALENDAR
 
             foreach ( var dateValue in _hfSpecificDateListValues.Value.Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries ) )
             {
-                writer.Write( "<li><span>" + dateValue + "</span><a href='#' style='display: none'><i class='ti ti-x'></i></a></li>" );
+                writer.Write( "<li><span>" + dateValue.EncodeHtml() + "</span><a href='#' style='display: none'><i class='ti ti-x'></i></a></li>" );
             }
 
             writer.Write( @"
@@ -1802,7 +1802,7 @@ END:VCALENDAR
 
             foreach ( var dateRangeValue in _hfExclusionDateRangeListValues.Value.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ) )
             {
-                writer.Write( "<li><span>" + dateRangeValue + "</span> <a href='#' style='display: none'><i class='ti ti-x'></i></a></li>" );
+                writer.Write( "<li><span>" + dateRangeValue.EncodeHtml() + "</span> <a href='#' style='display: none'><i class='ti ti-x'></i></a></li>" );
             }
 
             writer.Write( @"

@@ -625,7 +625,7 @@ namespace RockWeb.Blocks.Core
             }
 
             // Show confirmation message
-            lConfirmAddMsg.Text = HttpUtility.UrlDecode( confirmationMessage );
+            lConfirmAddMsg.Text = HttpUtility.UrlDecode( confirmationMessage ).EncodeHtml();
             mdConfirmAdd.Show();
         }
 
@@ -727,7 +727,7 @@ namespace RockWeb.Blocks.Core
                 }
                 else
                 {
-                    lConfirmDeleteMsg.Text = HttpUtility.UrlDecode( confirmationMessage );
+                    lConfirmDeleteMsg.Text = HttpUtility.UrlDecode( confirmationMessage ).EncodeHtml();
                 }
 
                 mdConfirmDelete.Show();
