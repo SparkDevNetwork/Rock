@@ -7,6 +7,7 @@ failure.
 ```
 npm ci
 node ci.mjs                  every gate, with a wall time per gate
+node ci.mjs --fast           before a push: the checks, the type check and the related chat specs
 npm run check:references     just the reference gate
 npm run check:styles         just the style gate
 npm run check:parts          just the parts gate
@@ -41,10 +42,17 @@ and no more, the change that removes a finding lowers the count (`--record` rewr
 counts), and the file may only fall against the commit a run builds on. Each run prints its table,
 and the workflow writes it to the step summary.
 
-Commits reach `chat-platform` by a direct push and a newer push cancels a running workflow, so the
-gate that counts is `node ci.mjs` run locally against `origin/chat-platform` before pushing: on
-`chat-platform` it compares the debt file with the remote's tip and requires every count to be
-exact.
+Commits reach `chat-platform` by a direct push and a newer push cancels a running workflow, so a
+push is checked locally first. `node ci.mjs --fast` runs in a minute or two: the four checks and
+the type check, then jest for only the chat specs related to the client files changed since the
+merge-base with `origin/chat-platform` (`--base <commit>` names another). It builds the framework's
+types only when the framework changed or none are built, runs the gates' own tests only when a
+gate or the workflow changed, and runs every chat spec when the framework or what every spec runs
+with changed, since jest traces no spec back to those. Each gate is printed with why it was chosen.
+The C# builds and their tests are left to the workflow, which runs every gate on the push. On
+`chat-platform` the ratchets compare the debt file with the remote's tip and require every count to
+be exact; a push to it from another branch is held the same way with `CHAT_DEBT_LANDING=1` and
+`CHAT_DEBT_BASE` set to the tip it replaces.
 
 `check-types.mjs` runs the blocks package's own `vue-tsc` over Rock's Communication project,
 templates included, and fails on an error in a chat file; an error in any other file there is
