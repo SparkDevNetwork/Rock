@@ -25,6 +25,7 @@ using Rock.Attribute;
 using Rock.Blocks;
 using Rock.Model;
 using Rock.Net;
+using Rock.Utility.HtmlSanitization;
 using Rock.ViewModels.Core.Grid;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -38,6 +39,15 @@ namespace Rock.Obsidian.UI
     /// </summary>
     public static class GridBuilderExtensions
     {
+        /// <summary>
+        /// The sanitize options for an Html attribute value shown in a grid
+        /// cell: the Rich preset, with every other element unwrapped so its
+        /// text is kept.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions HtmlCellSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Rich )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
         /// <summary>
         /// Adds a new person field to the grid definition.
         /// </summary>
@@ -157,7 +167,12 @@ namespace Rock.Obsidian.UI
                     var attributesItem = selector( item );
                     var htmlValue = attributesItem.GetAttributeCondensedHtmlValue( key );
 
-                    if ( attribute.FieldType?.Guid == SystemGuid.FieldType.BOOLEAN.AsGuid() )
+                    // The Html field type returns the stored markup as-is, and the cell displays it as raw HTML.
+                    if ( attribute.FieldType?.Field is Rock.Field.Types.HtmlFieldType )
+                    {
+                        htmlValue = htmlValue.SanitizeHtml( HtmlCellSanitizeOptions );
+                    }
+                    else if ( attribute.FieldType?.Guid == SystemGuid.FieldType.BOOLEAN.AsGuid() )
                     {
                         if ( htmlValue == "Y" )
                         {

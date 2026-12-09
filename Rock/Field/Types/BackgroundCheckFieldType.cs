@@ -208,7 +208,7 @@ namespace Rock.Field.Types
                 if ( valueArray.Length == 2 )
                 {
                     var filePath = System.Web.VirtualPathUtility.ToAbsolute( "~/GetBackgroundCheck.ashx" );
-                    return string.Format( "<a href='{0}?EntityTypeId={1}&RecordKey={2}' title='{3}' class='btn btn-xs btn-default'>View</a>", filePath, valueArray[0], valueArray[1], "Report" );
+                    return string.Format( "<a href='{0}?EntityTypeId={1}&RecordKey={2}' title='{3}' class='btn btn-xs btn-default'>View</a>", filePath, Uri.EscapeDataString( valueArray[0] ).EncodeHtml(), Uri.EscapeDataString( valueArray[1] ).EncodeHtml(), "Report" );
                 }
             }
 
