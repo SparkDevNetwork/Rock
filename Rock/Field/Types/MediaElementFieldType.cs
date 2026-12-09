@@ -216,13 +216,16 @@ namespace Rock.Field.Types
 
             var (name, thumbnailUrl) = GetNameAndThumbnail( privateValue, condensed );
 
+            // A link that can't be made safe, such as a javascript: scheme, gives an empty src.
+            var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( thumbnailUrl ) ?? string.Empty;
+
             if ( condensed )
             {
-                return $"<img src='{thumbnailUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
             }
             else
             {
-                return $"<img src='{thumbnailUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
             }
         }
 
