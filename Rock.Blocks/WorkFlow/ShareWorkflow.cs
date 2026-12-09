@@ -77,22 +77,6 @@ namespace Rock.Blocks.Workflow
             "WorkflowActionFormAttribute"
         };
 
-        /// <summary>
-        /// Entity types an import may create. These are the records that make up a
-        /// workflow type in an export; any other record in the file must already exist.
-        /// </summary>
-        private static readonly HashSet<string> CreatableImportTypes = new HashSet<string>
-        {
-            "Rock.Model.WorkflowType",
-            "Rock.Model.WorkflowActivityType",
-            "Rock.Model.WorkflowActionType",
-            "Rock.Model.WorkflowActionForm",
-            "Rock.Model.WorkflowActionFormAttribute",
-            "Rock.Model.Attribute",
-            "Rock.Model.AttributeQualifier",
-            "Rock.Model.AttributeValue"
-        };
-
         #endregion Constants
 
         #region Methods
@@ -148,49 +132,6 @@ namespace Rock.Blocks.Workflow
         {
             // The export holds every action's settings, so it needs the same access as editing the type.
             return workflowType.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
-        }
-
-        /// <summary>
-        /// Determines whether an import file only creates the records that make up a workflow type.
-        /// </summary>
-        /// <param name="container">The decoded import file.</param>
-        /// <returns><c>true</c> if every record outside <see cref="CreatableImportTypes"/> already exists and keeps its identifier; otherwise <c>false</c>.</returns>
-        private bool IsImportLimitedToWorkflowRecords( ExportedEntitiesContainer container )
-        {
-            /*
-                12/03/26 - JMH
-
-                The decoder creates any record type named in the file and restores every
-                property from it, so the file could otherwise add records unrelated to a
-                workflow, such as security rules or group members. A workflow export
-                also includes records the workflow points to, like defined values or
-                system communications. Those are only reused by the decoder when they
-                already exist, so they are allowed when present and the file is
-                rejected when one would be created.
-
-                Reason: Limit an import to the records of a workflow type.
-            */
-            foreach ( var encodedEntity in container.Entities )
-            {
-                if ( CreatableImportTypes.Contains( encodedEntity.EntityType ) )
-                {
-                    continue;
-                }
-
-                if ( encodedEntity.GenerateNewGuid )
-                {
-                    return false;
-                }
-
-                var entityTypeId = EntityTypeCache.Get( encodedEntity.EntityType, false, RockContext )?.Id;
-
-                if ( !entityTypeId.HasValue || Reflection.GetIEntityForEntityType( entityTypeId.Value, encodedEntity.Guid, RockContext ) == null )
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         /// <summary>
@@ -362,11 +303,18 @@ namespace Rock.Blocks.Workflow
                 return ActionBadRequest( "The uploaded file is not a valid workflow export file." );
             }
 
-            if ( !IsImportLimitedToWorkflowRecords( container ) )
-            {
-                return ActionBadRequest( "The uploaded file contains records that can't be imported as a workflow." );
-            }
+            /*
+                12/09/26 - JMH
 
+                The decoder creates any record the file references that this site lacks,
+                such as a defined value or system communication the workflow points to.
+                That is what lets a workflow move between Rock sites, so the file's
+                records are not limited here. The page that hosts this block is
+                restricted to Rock Administration by default, who can already create
+                these records.
+
+                Reason: Keep workflows shareable between sites.
+            */
             var decoder = new EntityDecoder( RockContext );
             decoder.UserValues.Add( WorkflowCategoryUserValueKey, category );
 
