@@ -3098,7 +3098,7 @@ namespace RockWeb.Blocks.WorkFlow
             catch ( PdfGeneratorException pdfGeneratorException )
             {
                 LogException( pdfGeneratorException );
-                ShowMessage( NotificationBoxType.Danger, "Document Error", pdfGeneratorException.Message );
+                ShowMessage( NotificationBoxType.Danger, "Document Error", "Unable to generate the signed document. Please try again later." );
                 return;
             }
 

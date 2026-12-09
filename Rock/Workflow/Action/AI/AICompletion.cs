@@ -187,7 +187,8 @@ namespace Rock.Workflow.Action
             }
             catch ( Exception ex )
             {
-                errorMessages.Add( ex.InnerException.ToString() ?? ex.ToString() );
+                ExceptionLogService.LogException( ex );
+                errorMessages.Add( "The AI provider was unable to complete the request." );
                 return output;
             }
 
@@ -197,8 +198,9 @@ namespace Rock.Workflow.Action
             }
             else
             {
-                output = $"Error: {chatResponse.ErrorMessage}";
-                errorMessages.Add( output );
+                ExceptionLogService.LogException( new Exception( $"AI provider returned an error: {chatResponse.ErrorMessage}" ) );
+                output = "Error: The AI provider was unable to complete the request.";
+                errorMessages.Add( "The AI provider was unable to complete the request." );
             }
 
             return output;
