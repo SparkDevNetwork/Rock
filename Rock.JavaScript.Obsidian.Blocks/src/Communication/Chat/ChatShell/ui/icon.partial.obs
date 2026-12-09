@@ -123,6 +123,8 @@
         "alert": [{ cx: 12, cy: 12, r: 9 }, { d: "M12 8v4M12 16h.01" }],
         "bang": [{ d: "M12 6v8M12 18h.01" }],
         "check": [{ d: "m5 12 5 5L20 7" }],
+        // Two ticks, Tabler's checks: every conversation read, where one tick marks a chosen item.
+        "checks": [{ d: "m7 12 5 5L22 7" }, { d: "m2 12 5 5m5-5 5-5" }],
         "clock": [{ cx: 12, cy: 12, r: 9 }, { d: "M12 7v5l3 3" }],
         "plus": [{ d: "M12 5v14M5 12h14" }],
         // The letters GIF in a rounded box, as a menu item and a picker name a GIF.

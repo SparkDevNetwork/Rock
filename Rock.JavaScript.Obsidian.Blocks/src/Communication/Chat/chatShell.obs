@@ -51,6 +51,8 @@
                                 :isActivityOpen="panelKind === 'activity'"
                                 :hasMentionDot="shell.mentions.state.hasDot"
                                 :isOver="sidebarFold === 'over'"
+                                :isOffline="shell.state.connection !== null"
+                                :isMarkAllAsked="shell.markAll.state.isAsking"
                                 @activity="onListPanel('activity')"
                                 @hide="onSidebarAway"
                                 @select="onSelect"
@@ -58,7 +60,10 @@
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
                                 @settings="isSettingsOpen = true"
-                                @retry="shell.channels.retryLoad">
+                                @retry="shell.channels.retryLoad"
+                                @markAll="shell.markAll.ask"
+                                @markAllConfirm="shell.markAll.confirm"
+                                @markAllCancel="shell.markAll.cancel">
                     <template #veil>
                         <PageVeil region="sidebar"
                                   :isRevealed="shell.reveal.state.isSidebarRevealed"

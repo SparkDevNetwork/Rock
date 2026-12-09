@@ -30,7 +30,7 @@ import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
 import { createTimelines, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
-import { createKeepaliveSave, createReadTracker, createTabReads, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
+import { createKeepaliveSave, createMarkAll, createReadTracker, createTabReads, MarkAll, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
 import { PushDependencies, PushSound, PushState, SoundAudio } from "./composables/usePush.partial";
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
@@ -364,6 +364,9 @@ export type ChatShell = {
     /** The person asked to mark the open channel read up to a message: saved at once. */
     markRead: (messageId: number) => void;
 
+    /** Mark all as read: the Unread heading's button and Shift+Esc, its confirm and its call. */
+    markAll: MarkAll;
+
     /**
      * Whether the open visit of a room holds a read position the person moved back with Mark
      * unread, which keeps its sidebar row bold while it is open; reactive.
@@ -487,6 +490,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     let detachThreads: (() => void) | null = null;
     let detachProblems: (() => void) | null = null;
     let detachTitle: (() => void) | null = null;
+    let detachMarkAll: (() => void) | null = null;
     let isFirstMessageMarked = false;
 
     /** A signal on the person's own topic, from the live connection or another of her tabs. */
@@ -738,6 +742,26 @@ export function createChatShell(options: ShellOptions): ChatShell {
             /* eslint-disable-next-line @typescript-eslint/naming-convention */
             onPersonalEvent("channel.read", { channel_id: channelId, read_cursor: messageId });
         }
+    });
+
+    // Every row shown unread read at once, each answered row settled as a save's answer is; the
+    // open room's Mark unread ends with it, as Mark as read ends it.
+    const markAll = createMarkAll({
+        channels,
+        view: () => ({
+            activeChannelId: state.activeChannelId,
+            isActiveHidden: state.hiddenPanes.conversation,
+            isActiveHeld: state.activeChannelId !== null && tracker.isHeld(state.activeChannelId)
+        }),
+        isOffline: () => state.connection !== null,
+        max: () => session.settings().limits.mark_all_max,
+        call,
+        saved: (channelId, result, sentAt) => {
+            applySave(channelId, result, sentAt);
+            live.noteSave(channelId, result, sentAt);
+        },
+        release: () => tracker.release(),
+        notify: notice => options.notify?.(notice)
     });
 
     // a reply shown only in its thread lands nowhere else, so the open thread settles its send
@@ -1382,6 +1406,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             detachThreads = threads.attach(options.pageTargets);
             detachProblems = problems.attach(options.pageTargets);
             detachTitle = title.attachTitle();
+            detachMarkAll = markAll.attach(options.pageTargets);
             state.phase = "ready";
 
             // A start that had to wait is counted once, with how long and how many tries it took
@@ -1426,6 +1451,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
         // The same save as reading the message on screen, sent now rather than when the page
         // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
+        markAll,
+
         markRead: (messageId: number): void => {
             tracker.release();
             tracker.seen(messageId);
@@ -1575,6 +1602,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             detachThreads?.();
             detachProblems?.();
             detachTitle?.();
+            detachMarkAll?.();
             // the stop is marked, so Rock's own title comes back
             title.drawTitle();
             await hub?.stop();

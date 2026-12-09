@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-side" :class="{ 'is-phone': isPhone }" data-testid="channel-sidebar">
+    <div ref="rootElement" class="chat-side" :class="{ 'is-phone': isPhone }" data-testid="channel-sidebar">
         <!-- One row to find a conversation or start one; the page above already names the church. -->
         <div class="chat-side-top" :class="{ 'is-scrolled': isScrolled }" data-testid="sidebar-top">
             <!-- Laid over the conversation, the sidebar covers the header's button, so this one, in its place, puts it away. -->
@@ -95,6 +95,16 @@
                      :data-section="section.key">
                     <div v-if="!isNoResults" class="chat-sec">
                         <h3 class="chat-section-label chat-list-heading" data-testid="section-heading">{{ section.title }}</h3>
+                        <!-- Beside the rows it clears; offline it stays in its place, out of reach, saying why. -->
+                        <IconButton v-if="section.key === 'unread'"
+                                    class="chat-sec-btn"
+                                    icon="checks"
+                                    iconSize="sm"
+                                    label="Mark all as read"
+                                    :tooltip="markAllTip"
+                                    :aria-disabled="isOffline ? 'true' : undefined"
+                                    data-testid="section-mark-all-read"
+                                    @click="onMarkAll" />
                         <IconButton v-if="section.key === 'channels'"
                                     class="chat-sec-btn"
                                     icon="plus"
@@ -205,6 +215,26 @@
         </nav>
 
         <Tip :tip="nameTip">{{ nameTipText }}</Tip>
+
+        <!--
+            Mark all as read's confirm, asked by the Unread heading's button or Shift+Esc. Drawn over
+            the whole chat, as the delete confirm is, so it is carried to the chat's root: the
+            sidebar may be folded away or out of reach when the key asks.
+        -->
+        <Teleport :to="dialogHost ?? 'body'" :disabled="!dialogHost">
+            <div data-testid="mark-all-dialog">
+                <Dialog :isOpen="isMarkAllAsked"
+                        title="Mark all as read?"
+                        :body="markAllBody"
+                        @close="emit('markAllCancel')">
+                    <!-- Enter marks, so Shift+Esc then Enter is the whole act; brand, not danger, as nothing is destroyed. -->
+                    <template #actions>
+                        <Button kind="line" size="lg" data-testid="dialog-cancel" @click="emit('markAllCancel')">Cancel</Button>
+                        <Button kind="brand" size="lg" data-autofocus data-testid="mark-all-confirm" @click="emit('markAllConfirm')">Mark all as read</Button>
+                    </template>
+                </Dialog>
+            </div>
+        </Teleport>
 
         <!--
             Who the person is, and their settings; with online status, their face sets their status.
@@ -661,11 +691,12 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref, watch } from "vue";
+    import { computed, onMounted, PropType, ref, watch } from "vue";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import StatusMenu from "./statusMenu.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
+    import Dialog from "../ui/dialog.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import Dot from "../ui/dot.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";
@@ -678,18 +709,19 @@
     import { dayLabel, FeedLayout, timeLabel } from "../feedLayout.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { notifyIconFor, StatusChoice } from "../composables/usePrefs.partial";
+    import { markAllSentence } from "../composables/useMarkRead.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
-    import { SidebarLoadState } from "../stores/channelStore.partial";
+    import { isShownUnread, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
     import { FaceStatus, SidebarRow } from "../types.partial";
     import Tip from "../ui/tip.partial.obs";
-    import { isCutShort, useTooltip } from "../ui/tooltip.partial";
+    import { isCutShort, overlayHostOf, useTooltip } from "../ui/tooltip.partial";
     import { useChatSession } from "../chatSession.partial";
 
     // #region Types
 
     /** One of the sidebar's sections and the rooms under it. */
     type SidebarSection = {
-        key: "favorites" | "channels" | "dms";
+        key: "unread" | "favorites" | "channels" | "dms";
         title: string;
         rows: SidebarRow[];
     };
@@ -825,6 +857,24 @@
         isOver: {
             type: Boolean,
             default: false
+        },
+
+        /** Whether the person keeps their unread conversations on top, in a first section of their own. */
+        isUnreadFirst: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the live connection is lost, which puts Mark all as read out of reach. */
+        isOffline: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether Mark all as read's confirm is open. */
+        isMarkAllAsked: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -841,7 +891,13 @@
         /** Activity was pressed: Mentions and the Threads the person follows. */
         (e: "activity"): void,
         /** The sidebar laid over the conversation was asked to go back out of the way. */
-        (e: "hide"): void
+        (e: "hide"): void,
+        /** The Unread heading's Mark all as read was pressed: the block asks to confirm. */
+        (e: "markAll"): void,
+        /** The confirm's Mark all as read. */
+        (e: "markAllConfirm"): void,
+        /** The confirm was put away unanswered. */
+        (e: "markAllCancel"): void
     }>();
 
     // #region Values
@@ -858,6 +914,10 @@
     const personSkeletonWidths = [58, 44, 66, 50];
 
     const listElement = ref<HTMLElement>();
+    const rootElement = ref<HTMLElement>();
+
+    /** The chat's root, which Mark all as read's confirm is carried to; none when drawn alone. */
+    const dialogHost = ref<HTMLElement | null>(null);
 
     /** Whether rows have scrolled under the head, which then rules itself off. */
     const isScrolled = ref(false);
@@ -888,10 +948,17 @@
      */
     const sections = computed((): SidebarSection[] => {
         const needle = query.value.trim().toLowerCase();
-        const shown = needle ? props.rows.filter(row => row.title.toLowerCase().includes(needle)) : props.rows;
-        const channels = shown.filter(row => !row.is_favorite && row.room_kind === "channel");
-
+        const matched = needle ? props.rows.filter(row => row.title.toLowerCase().includes(needle)) : props.rows;
         const list: SidebarSection[] = [];
+
+        // With Unread on top, every row drawn unread comes first, out of its own section, and the
+        // section is drawn only while it holds one.
+        const unread = props.isUnreadFirst ? matched.filter(isUnread) : [];
+        if (unread.length > 0) {
+            list.push({ key: "unread", title: "Unread", rows: unread });
+        }
+        const shown = unread.length > 0 ? matched.filter(row => !unread.includes(row)) : matched;
+        const channels = shown.filter(row => !row.is_favorite && row.room_kind === "channel");
         const favorites = shown.filter(row => row.is_favorite);
         if (favorites.length > 0) {
             list.push({ key: "favorites", title: "Favorites", rows: favorites });
@@ -907,6 +974,18 @@
 
         return list;
     });
+
+    /** What the sidebar draws by besides the rows: the room open, and how. */
+    const rowView = computed((): RowView => ({ activeChannelId: props.activeChannelId, isActiveHidden: props.isActiveHidden, isActiveHeld: props.isActiveHeld }));
+
+    /** The confirm's sentence, counting the rows drawn bold and those with a mention badge, as the person sees them. */
+    const markAllBody = computed((): string => {
+        const unread = props.rows.filter(row => !row.hidden && isUnread(row));
+        return markAllSentence(unread.length, unread.filter(row => mentionsOf(row) > 0).length);
+    });
+
+    /** Mark all as read's tip: its key, or why it is out of reach. */
+    const markAllTip = computed((): string => props.isOffline ? "You're offline" : "Mark all as read (Shift+Esc)");
 
     /** A search that matches nothing, which says so rather than leaving bare headings. */
     const isNoResults = computed((): boolean => query.value.trim() !== "" && sections.value.every(section => section.rows.length === 0));
@@ -935,6 +1014,13 @@
     function onRowEnter(event: MouseEvent, row: SidebarRow): void {
         anchorNameTip(event.currentTarget, row);
         nameTip.onPointerEnter();
+    }
+
+    /** Mark all as read asks to confirm, unless the connection is lost, which its tooltip says. */
+    function onMarkAll(): void {
+        if (!props.isOffline) {
+            emit("markAll");
+        }
     }
 
     function onRowFocus(event: FocusEvent, row: SidebarRow): void {
@@ -978,32 +1064,18 @@
         return row.channel_id === props.activeChannelId;
     }
 
-    /** The open room while it is in front of the person, which is being read as they look. */
-    function isBeingRead(row: SidebarRow): boolean {
-        return isActive(row) && !props.isActiveHidden;
-    }
-
-    /**
-     * The room being read shows as unread only while its visit holds a position marked unread, a
-     * fact of the visit, never of the stored flag; one open but covered draws by what it holds, as
-     * any room not on screen does; a room the person has not joined has no reading of theirs to be
-     * behind.
-     */
+    /** Whether a row is drawn unread: the sidebar's rule, which Mark all as read counts by too. */
     function isUnread(row: SidebarRow): boolean {
-        return row.is_member && (isBeingRead(row) ? props.isActiveHeld : row.is_unread);
+        return isShownUnread(row, rowView.value);
     }
 
     function isMuted(row: SidebarRow): boolean {
         return row.notify_mode === "silent";
     }
 
-    /**
-     * The mentions a row counts. Only a channel counts them: a direct message is addressed to the
-     * person, so its bold and its dot already say it. An @all names the reader as surely as their
-     * name does, so the badge counts both; the app's icon counts by name alone.
-     */
+    /** The mentions a row's badge counts, by the sidebar's rule. */
     function mentionsOf(row: SidebarRow): number {
-        return row.room_kind !== "channel" || (isBeingRead(row) && !props.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
+        return mentionsShown(row, rowView.value);
     }
 
     /** The dot marks an unread direct message only; an unread channel is bold alone. */
@@ -1061,4 +1133,8 @@
     }, { immediate: true });
 
     // #endregion Watchers
+
+    onMounted(() => {
+        dialogHost.value = overlayHostOf(rootElement.value);
+    });
 </script>

@@ -28,9 +28,12 @@
 // as it is read, over the browser's own line between tabs, and apply it as a read saved on another
 // device: a room read in one tab is read in the others at once, with nothing added at the
 // platform. Another device learns at the save, as before.
-import { shallowRef } from "vue";
-import { createPlatformCall } from "../platformCall.partial";
-import { MarkReadResult } from "../types.partial";
+import { reactive, shallowRef } from "vue";
+import { CallResult, createPlatformCall } from "../platformCall.partial";
+import type { ChannelStore, ReadSnapshot, RowView } from "../stores/channelStore.partial";
+import { isShownUnread, mentionsShown } from "../stores/channelStore.partial";
+import { MarkReadResult, SidebarRow } from "../types.partial";
+import type { ActionNotice } from "./useMessageActions.partial";
 import type { StatusChannel } from "./statusTabs.partial";
 
 /**
@@ -486,3 +489,204 @@ export function isUnreadAfterSave(result: MarkReadResult): boolean {
 
     return result.read_cursor === null || result.last_message_id > result.read_cursor;
 }
+
+// #region Mark all read
+
+/** What Mark all as read reaches outside itself. */
+export type MarkAllDependencies = {
+    /** The sidebar, whose rows it reads and clears. */
+    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkRead" | "saveSent" | "putBackReads">;
+
+    /** The room open and how, which decides whether its row shows unread. */
+    view: () => RowView;
+
+    /** Whether the live connection is lost, so the call would not be reached. */
+    isOffline: () => boolean;
+
+    /** The most rooms one call names: the platform's mark_all_max. */
+    max: () => number;
+
+    call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
+
+    /** A room the platform moved, as a save's answer, to settle by the rule every save is settled by. */
+    saved: (channelId: string, result: MarkReadResult, sentAt: number) => void;
+
+    /** Ends the open visit's Mark unread hold, as Mark as read does. */
+    release: () => void;
+
+    notify: (notice: ActionNotice) => void;
+};
+
+/** Mark all as read: the confirm it asks, and the call. */
+export type MarkAll = {
+    /** Whether the confirm is open; reactive. */
+    state: { isAsking: boolean };
+
+    /** The rows the sidebar draws unread, and of those the ones with a mention badge. */
+    shown: () => { count: number, mentioned: number };
+
+    /** The button or Shift+Esc: the confirm, or a toast saying why there is nothing to do. */
+    ask: () => void;
+
+    cancel: () => void;
+
+    /** The confirm's Mark all as read: clears the rows at once, then sends the call. */
+    confirm: () => Promise<void>;
+
+    /** Hears Shift+Esc anywhere outside a text box. Returns what removes the listener. */
+    attach: (targets: PageEventTargets) => () => void;
+};
+
+/**
+ * The confirm's sentence: how many conversations it clears, and how many of those mention the
+ * person, by the rows the sidebar draws bold and with a badge.
+ *
+ * @param count The rows drawn unread.
+ * @param mentioned Those with a mention badge.
+ *
+ * @returns The sentence.
+ */
+export function markAllSentence(count: number, mentioned: number): string {
+    const rooms = count === 1 ? "1 conversation has new messages" : `${count} conversations have new messages`;
+    const mentions = mentioned > 0 ? `, ${mentioned} with a mention of you` : "";
+    return `${rooms}${mentions}. This clears ${count === 1 ? "it" : "them"} on every device.`;
+}
+
+/** Whether a key went to something the person types in, where Shift+Esc is the box's own. */
+function isTypingTarget(target: unknown): boolean {
+    if (!(target instanceof HTMLElement)) {
+        return false;
+    }
+
+    return target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']") !== null;
+}
+
+/**
+ * Creates Mark all as read. It sends, for each row the sidebar draws unread, the newest message id
+ * this client holds for it, never a single "up to now", which would mark read a message that had
+ * not reached this client. Hidden rooms and rooms not joined are left alone, as are threads and the
+ * Mentions inbox, which have their own read state.
+ *
+ * @param dependencies What it reaches outside itself.
+ *
+ * @returns Mark all as read.
+ */
+export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
+    const state = reactive({ isAsking: false });
+
+    /** The rows drawn unread, in the sidebar's order: the ones the person sees and the call reads. */
+    function unreadRows(): SidebarRow[] {
+        const view = dependencies.view();
+        return dependencies.channels.listed.filter(row => !row.hidden && isShownUnread(row, view));
+    }
+
+    function shown(): { count: number, mentioned: number } {
+        const view = dependencies.view();
+        const rows = unreadRows();
+        return { count: rows.length, mentioned: rows.filter(row => mentionsShown(row, view) > 0).length };
+    }
+
+    function ask(): void {
+        // before the first sidebar there is nothing the person has seen to mark
+        if (dependencies.channels.loadState !== "loaded" || state.isAsking) {
+            return;
+        }
+        if (dependencies.isOffline()) {
+            dependencies.notify({ code: "mark-all-offline", text: "You're offline", icon: "alert" });
+            return;
+        }
+        if (unreadRows().length === 0) {
+            dependencies.notify({ code: "mark-all-read", text: "Everything is read", icon: "checks" });
+            return;
+        }
+
+        state.isAsking = true;
+    }
+
+    async function confirm(): Promise<void> {
+        state.isAsking = false;
+        const view = dependencies.view();
+        const rows = unreadRows().filter(row => row.last_message_id !== null).slice(0, dependencies.max());
+        if (rows.length === 0) {
+            return;
+        }
+
+        // The rows clear at once, as a read save clears one; what they showed is kept to put back.
+        const before: ReadSnapshot[] = rows.map(row => ({
+            channel_id: row.channel_id,
+            read_cursor: row.read_cursor,
+            is_unread: row.is_unread,
+            is_marked_unread: row.is_marked_unread,
+            mention_count: row.mention_count,
+            all_mention_count: row.all_mention_count
+        }));
+        const reads = rows.map(row => ({ channel_id: row.channel_id, message_id: row.last_message_id as number }));
+        const sentAt = dependencies.channels.saveSent();
+        for (const read of reads) {
+            dependencies.channels.applyMarkRead(read.channel_id, { read_cursor: read.message_id, last_message_id: read.message_id, is_marked_unread: false }, sentAt);
+        }
+        // the open room's Mark unread ends, as Mark as read ends it
+        if (view.isActiveHeld && reads.some(read => read.channel_id === view.activeChannelId)) {
+            dependencies.release();
+        }
+
+        // the call's own key names
+        /* eslint-disable-next-line @typescript-eslint/naming-convention */
+        const result = await dependencies.call("chat_mark_all_read", { p_reads: reads });
+        const moved = result.ok ? (result.data as { rows?: unknown } | null)?.rows : undefined;
+        if (!result.ok || !Array.isArray(moved)) {
+            dependencies.channels.putBackReads(before);
+            dependencies.notify({ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" });
+            return;
+        }
+
+        // Each room the platform moved is settled as a save's answer; one it did not move was read
+        // already, on another device, and stays as cleared.
+        let count = 0;
+        for (const answer of moved as Array<Partial<MarkReadResult> & { channel_id?: unknown }>) {
+            if (typeof answer?.channel_id !== "string") {
+                continue;
+            }
+            count++;
+            dependencies.saved(answer.channel_id, {
+                read_cursor: answer.read_cursor ?? null,
+                last_message_id: answer.last_message_id ?? null,
+                ...(typeof answer.is_marked_unread === "boolean" ? { is_marked_unread: answer.is_marked_unread } : {})
+            }, sentAt);
+        }
+
+        dependencies.notify({
+            code: "mark-all-read",
+            text: count === 0 ? "Everything is read" : `Marked ${count} conversation${count === 1 ? "" : "s"} as read`,
+            icon: "checks"
+        });
+    }
+
+    return {
+        state,
+        shown,
+        ask,
+        cancel: (): void => {
+            state.isAsking = false;
+        },
+        confirm,
+        attach: (targets: PageEventTargets): (() => void) => {
+            // Shift+Esc, on every system: Ctrl+Esc is the Windows Start menu. In a text box the key
+            // is the box's own.
+            const onKeydown = (event: unknown): void => {
+                const key = event as Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "target" | "preventDefault">;
+                if (key.key !== "Escape" || !key.shiftKey || key.ctrlKey || key.altKey || key.metaKey || isTypingTarget(key.target)) {
+                    return;
+                }
+
+                key.preventDefault();
+                ask();
+            };
+
+            targets.window.addEventListener("keydown", onKeydown);
+            return () => targets.window.removeEventListener("keydown", onKeydown);
+        }
+    };
+}
+
+// #endregion Mark all read

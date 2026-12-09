@@ -141,6 +141,12 @@ export type ChannelStore = {
      */
     applyMarkRead: (channelId: string, result: MarkReadResult, sentAt?: number) => void;
 
+    /**
+     * Mark all as read was refused: each row it cleared takes back its read position, its marks
+     * and its counts as they stood, with any mention counted since kept on top.
+     */
+    putBackReads: (saved: ReadSnapshot[]) => void;
+
     /** A save of the read position is setting out; the answer to hand back with its result. */
     saveSent: () => number;
 
@@ -157,6 +163,52 @@ export type ChannelStore = {
 
 /** Where the first sidebar stands. */
 export type SidebarLoadState = "loading" | "loaded" | "failed";
+
+/** What a row shows of its reading before Mark all as read clears it, to put back on a refusal. */
+export type ReadSnapshot = Pick<SidebarRow, "channel_id" | "read_cursor" | "is_unread" | "is_marked_unread" | "mention_count" | "all_mention_count">;
+
+/**
+ * What the sidebar draws a row by besides the row: the room open, whether it is out of the
+ * person's view while it stays open, and whether its visit holds a position marked unread.
+ */
+export type RowView = {
+    activeChannelId: string | null;
+    isActiveHidden: boolean;
+    isActiveHeld: boolean;
+};
+
+/**
+ * Whether a row is drawn unread, bold, with its badge or dot: the one rule the sidebar draws by
+ * and Mark all as read counts and sends by, so its count is what the person sees. The room being
+ * read shows unread only while its visit holds a position marked unread, a fact of the visit,
+ * never of the stored flag; one open but covered draws by what it holds, as any room not on
+ * screen does; a room the person has not joined has no reading of theirs to be behind.
+ *
+ * @param row The row.
+ * @param view The room open, and how.
+ *
+ * @returns True when the row is drawn unread.
+ */
+export function isShownUnread(row: SidebarRow, view: RowView): boolean {
+    const isBeingRead = row.channel_id === view.activeChannelId && !view.isActiveHidden;
+    return row.is_member && (isBeingRead ? view.isActiveHeld : row.is_unread);
+}
+
+/**
+ * The mentions a row's badge counts. Only a channel counts them: a direct message is addressed to
+ * the person, so its bold and its dot already say it. An @all names the reader as surely as their
+ * name does, so the badge counts both; the app's icon counts by name alone. The room being read
+ * counts none, unless its visit holds a position marked unread.
+ *
+ * @param row The row.
+ * @param view The room open, and how.
+ *
+ * @returns The count the badge draws, 0 for none.
+ */
+export function mentionsShown(row: SidebarRow, view: RowView): number {
+    const isBeingRead = row.channel_id === view.activeChannelId && !view.isActiveHidden;
+    return row.room_kind !== "channel" || (isBeingRead && !view.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
+}
 
 /** What the person's own settings change on a row. */
 export type RowPrefs = Partial<Pick<SidebarRow, "is_favorite" | "hidden" | "notify_mode">>;
@@ -589,6 +641,11 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             else if (event === "channel.read") {
                 applyRead(payload);
             }
+            // Every conversation was marked read on another device or tab: the signal names no
+            // room, so the rows are read again, as after a resync.
+            else if (event === "channel.read_all") {
+                dependencies.reloadSidebar();
+            }
             // A membership, or a room's name, description or kind, changed: the signal carries
             // only the room's id, so its row is read again with the rest.
             else if (event === "membership.changed" || event === "channel.updated") {
@@ -598,7 +655,24 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         setPreview,
 
-        applyMarkRead
+        applyMarkRead,
+
+        putBackReads: (saved: ReadSnapshot[]): void => {
+            for (const before of saved) {
+                const row = find(before.channel_id);
+                if (!row) {
+                    continue;
+                }
+
+                // A newer message that reached the row meanwhile left it unread already; a mention
+                // counted since the clear stays counted on top of the ones put back.
+                row.read_cursor = before.read_cursor;
+                row.is_marked_unread = before.is_marked_unread;
+                row.is_unread = before.is_unread || row.is_unread;
+                row.mention_count = before.mention_count + row.mention_count;
+                row.all_mention_count = before.all_mention_count + row.all_mention_count;
+            }
+        }
     });
 }
 

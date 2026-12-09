@@ -67,6 +67,9 @@ export type PlatformLimits = {
 
     /** The most characters a report's note holds. */
     report_note_max_length: number;
+
+    /** The most rooms one Mark all as read names. */
+    mark_all_max: number;
 };
 
 /** The file types a message may carry, bare, as the platform lists them; empty takes no files. */
@@ -164,7 +167,8 @@ const platformLimitKeys: Array<keyof PlatformLimits> = [
     "highlight_words_max",
     "highlight_word_min_length",
     "highlight_word_max_length",
-    "report_note_max_length"
+    "report_note_max_length",
+    "mark_all_max"
 ];
 
 /** A copy of a list of strings, or empty for anything else, a list holding a non-string included. */
