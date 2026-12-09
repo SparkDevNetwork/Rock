@@ -234,6 +234,11 @@ namespace RockWeb.Blocks.Communication
         /// <param name="e">The <see cref="GridReorderEventArgs"/> instance containing the event data.</param>
         protected void gSystemPhoneNumbers_GridReorder( object sender, GridReorderEventArgs e )
         {
+            if ( !IsUserAuthorized( Authorization.EDIT ) )
+            {
+                return;
+            }
+
             var rockContext = new RockContext();
             var systemPhoneNumberService = new SystemPhoneNumberService( rockContext );
 
@@ -356,9 +361,20 @@ namespace RockWeb.Blocks.Communication
         {
             gSystemPhoneNumbers.DataKeyNames = new string[] { "Id" };
             gSystemPhoneNumbers.GridRebind += gSystemPhoneNumbers_GridRebind;
-            gSystemPhoneNumbers.GridReorder += gSystemPhoneNumbers_GridReorder;
 
             var isUserAuthorized = IsUserAuthorized( Authorization.EDIT );
+
+            var reorderField = gSystemPhoneNumbers.ColumnsOfType<ReorderField>().FirstOrDefault();
+            if ( reorderField != null )
+            {
+                reorderField.Visible = isUserAuthorized;
+            }
+
+            if ( isUserAuthorized )
+            {
+                gSystemPhoneNumbers.GridReorder += gSystemPhoneNumbers_GridReorder;
+            }
+
             var isDetailPageSet = IsDetailPageSet();
 
             var canDelete = isUserAuthorized;
