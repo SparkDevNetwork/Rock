@@ -57,7 +57,7 @@ namespace Rock.Workflow.Action.Communications
         Order = 1 )]
 
     [WorkflowTextOrAttribute( "Message", "Attribute Value",
-        Description = "The message to send. Mentions should be in the format of @{personId} (e.g. @123).",
+        Description = "The message to send. Mentions should be in the format of @{personId} (e.g. @123). Lava runs in text typed here; a message taken from an attribute is posted exactly as it is and never run as Lava.",
         IsRequired = false,
         Order = 2,
         Key = AttributeKey.Message,
@@ -122,8 +122,7 @@ namespace Rock.Workflow.Action.Communications
                 return false;
             }
 
-            var messageText = GetAttributeValueFromWorkflowTextOrAttribute( action, AttributeKey.Message )
-                .ResolveMergeFields( mergeFields );
+            var messageText = GetTextOrAttributeValueWithLavaInTextOnly( action, AttributeKey.Message, mergeFields );
 
             if ( messageText.IsNullOrWhiteSpace() )
             {

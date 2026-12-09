@@ -166,31 +166,79 @@ namespace Rock.Workflow
         protected string GetAttributeValue( WorkflowAction action, string key, bool checkWorkflowAttributeValue )
         {
             string value = GetActionAttributeValue( action, key );
-            if ( checkWorkflowAttributeValue )
+            if ( checkWorkflowAttributeValue && TryGetReferencedWorkflowAttributeValue( action, value, out var attributeValue ) )
             {
-                Guid? attributeGuid = value.AsGuidOrNull();
-                if ( attributeGuid.HasValue )
-                {
-                    var attribute = AttributeCache.Get( attributeGuid.Value );
-                    if ( attribute != null )
-                    {
-                        value = action.GetWorkflowAttributeValue( attributeGuid.Value );
-                        if ( !string.IsNullOrWhiteSpace( value ) )
-                        {
-                            if ( attribute.FieldTypeId == FieldTypeCache.Get( SystemGuid.FieldType.ENCRYPTED_TEXT.AsGuid() ).Id )
-                            {
-                                value = Security.Encryption.DecryptString( value );
-                            }
-                            else if ( attribute.FieldTypeId == FieldTypeCache.Get( SystemGuid.FieldType.SSN.AsGuid() ).Id )
-                            {
-                                value = Rock.Field.Helper.UnencryptAndCleanSocialSecurityNumber( value );
-                            }
-                        }
-                    }
-                }
+                return attributeValue;
             }
 
             return value;
+        }
+
+        /// <summary>
+        /// Gets the value of a WorkflowTextOrAttribute setting with Lava run only in text typed
+        /// into the action. When the setting names a workflow or activity attribute, that
+        /// attribute's value is returned exactly as it is held and never resolved.
+        /// </summary>
+        /// <param name="action">The workflow action.</param>
+        /// <param name="key">The attribute key.</param>
+        /// <param name="mergeFields">The merge fields the typed text is resolved with.</param>
+        /// <returns>The typed text resolved, or the attribute's value as it is held.</returns>
+        /// <remarks>
+        /// Typed text is the administrator's own template. An attribute's value can hold text from
+        /// outside the organization, such as a webhook payload or a message someone wrote, and
+        /// Lava filters need no enabled command to read records or create login tokens, so that
+        /// value is data. Typed text that wants it uses {{ Workflow | Attribute:'Key' }}, which
+        /// writes the value once without running it.
+        /// </remarks>
+        internal string GetTextOrAttributeValueWithLavaInTextOnly( WorkflowAction action, string key, Dictionary<string, object> mergeFields )
+        {
+            var setting = GetActionAttributeValue( action, key );
+            if ( TryGetReferencedWorkflowAttributeValue( action, setting, out var attributeValue ) )
+            {
+                return attributeValue;
+            }
+
+            return setting.ResolveMergeFields( mergeFields );
+        }
+
+        /// <summary>
+        /// Reads the workflow or activity attribute a setting names by its Guid, decrypting an
+        /// encrypted text or SSN value.
+        /// </summary>
+        /// <param name="action">The workflow action.</param>
+        /// <param name="setting">The action's setting, which may be an attribute's Guid.</param>
+        /// <param name="value">The attribute's value when the setting names one.</param>
+        /// <returns><c>true</c> if the setting names an attribute; otherwise <c>false</c>.</returns>
+        private static bool TryGetReferencedWorkflowAttributeValue( WorkflowAction action, string setting, out string value )
+        {
+            value = null;
+
+            Guid? attributeGuid = setting.AsGuidOrNull();
+            if ( !attributeGuid.HasValue )
+            {
+                return false;
+            }
+
+            var attribute = AttributeCache.Get( attributeGuid.Value );
+            if ( attribute == null )
+            {
+                return false;
+            }
+
+            value = action.GetWorkflowAttributeValue( attributeGuid.Value );
+            if ( !string.IsNullOrWhiteSpace( value ) )
+            {
+                if ( attribute.FieldTypeId == FieldTypeCache.Get( SystemGuid.FieldType.ENCRYPTED_TEXT.AsGuid() ).Id )
+                {
+                    value = Security.Encryption.DecryptString( value );
+                }
+                else if ( attribute.FieldTypeId == FieldTypeCache.Get( SystemGuid.FieldType.SSN.AsGuid() ).Id )
+                {
+                    value = Rock.Field.Helper.UnencryptAndCleanSocialSecurityNumber( value );
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

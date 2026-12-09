@@ -57,7 +57,7 @@ namespace Rock.Workflow.Action.Communications
         Order = 1 )]
 
     [WorkflowTextOrAttribute( "Message", "Attribute Value",
-        Description = "The message to send. <span class='tip tip-lava'></span>",
+        Description = "The message to send. Lava runs in text typed here; a message taken from an attribute is posted exactly as it is and never run as Lava. <span class='tip tip-lava'></span>",
         IsRequired = true,
         Order = 2,
         Key = AttributeKey.Message,
@@ -101,8 +101,7 @@ namespace Rock.Workflow.Action.Communications
             // A sender is optional, so a blank one is a system line rather than an error.
             var sender = GetPersonFromAttributeValue( action, AttributeKey.Sender, true, rockContext );
 
-            var message = GetAttributeValueFromWorkflowTextOrAttribute( action, AttributeKey.Message )
-                .ResolveMergeFields( GetMergeFields( action ) );
+            var message = GetTextOrAttributeValueWithLavaInTextOnly( action, AttributeKey.Message, GetMergeFields( action ) );
 
             if ( message.IsNullOrWhiteSpace() )
             {
