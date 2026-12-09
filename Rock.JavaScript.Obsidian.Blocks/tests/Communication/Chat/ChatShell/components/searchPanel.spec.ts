@@ -561,6 +561,25 @@ describe("the files list", () => {
         expect(w.emitted("openFile")).toBeUndefined();
     });
 
+    test("a photo's lead is a named button the keyboard reaches by Left from the row, and Right returns to the row", async () => {
+        const w = drawFiles({ rows: [photoRow("p1", oct3)] });
+
+        const photo = w.get("[data-testid='file-row-photo']");
+        expect(photo.element.tagName).toBe("BUTTON");
+        expect(photo.attributes("aria-label")).toBe("Open photo IMG_2231.jpg");
+        expect(photo.element.closest("[aria-hidden='true'], [inert]")).toBeNull();
+        const open = w.get("[data-testid='file-row-open']");
+        const hint = document.getElementById(open.attributes("aria-describedby") ?? "");
+        expect(hint?.textContent).toContain("Left arrow");
+
+        (open.element as HTMLElement).focus();
+        await open.trigger("keydown", { key: "ArrowLeft" });
+        expect(document.activeElement).toBe(photo.element);
+
+        await photo.trigger("keydown", { key: "ArrowRight" });
+        expect(document.activeElement).toBe(open.element);
+    });
+
     test("Download is the file's link under its name in the row's actions, out of the tab order, reached by Right from the row and left by Left", async () => {
         const w = drawFiles({ rows: [fileRow("f1", oct3)] });
 
