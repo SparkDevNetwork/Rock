@@ -308,6 +308,12 @@ namespace RockWeb.Blocks.Cms
             SiteService siteService = new SiteService( rockContext );
             Site site = siteService.Get( hfSiteId.Value.AsInteger() );
 
+            if ( site == null || !site.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            {
+                mdThemeCompile.Show( "Not authorized to compile this theme.", ModalAlertType.Warning );
+                return;
+            }
+
             string messages = string.Empty;
             var theme = new RockTheme( site.Theme );
             bool success = theme.Compile( out messages );
@@ -318,7 +324,8 @@ namespace RockWeb.Blocks.Cms
             }
             else
             {
-                mdThemeCompile.Show( string.Format( "An error occurred compiling the theme {0}. Message: {1}.", site.Theme, messages ), ModalAlertType.Warning );
+                ExceptionLogService.LogException( new Exception( string.Format( "An error occurred compiling the theme {0}. Message: {1}.", site.Theme, messages ) ) );
+                mdThemeCompile.Show( "An error occurred compiling the theme.", ModalAlertType.Warning );
             }
         }
 

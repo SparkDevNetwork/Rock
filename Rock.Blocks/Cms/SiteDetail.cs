@@ -905,6 +905,17 @@ namespace Rock.Blocks.Cms
             string modalTitle;
 
             var entity = GetInitialEntity();
+
+            if ( entity == null )
+            {
+                return ActionBadRequest( "Site not found." );
+            }
+
+            if ( !entity.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Not authorized to edit this site." );
+            }
+
             var siteIdQualifierValue = entity.Id.ToString();
             var attributes = GetSiteAttributes( RockContext, siteIdQualifierValue );
 
@@ -935,13 +946,15 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult CompileTheme( string idKey )
         {
-            var rockContext = new RockContext();
-            SiteService siteService = new SiteService( rockContext );
-            Site site = siteService.Get( idKey );
-
-            if ( site == null )
+            // An empty key would make TryGetEntityForEditAction create a new site.
+            if ( idKey.IsNullOrWhiteSpace() )
             {
                 return ActionBadRequest( "Unable to find the requested site." );
+            }
+
+            if ( !TryGetEntityForEditAction( idKey, out var site, out var actionError ) )
+            {
+                return actionError;
             }
 
             string messages;
@@ -954,7 +967,9 @@ namespace Rock.Blocks.Cms
             }
             else
             {
-                return ActionBadRequest( string.Format( "An error occurred compiling the theme {0}. Message: {1}.", site.Theme, messages ) );
+                ExceptionLogService.LogException( new Exception( string.Format( "An error occurred compiling the theme {0}. Message: {1}.", site.Theme, messages ) ) );
+
+                return ActionBadRequest( "An error occurred compiling the theme." );
             }
         }
 
