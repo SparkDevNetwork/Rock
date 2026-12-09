@@ -238,19 +238,32 @@ namespace Rock.Blocks.Finance
         {
             // Provide the organization's default currency so the client formats amounts
             // with the correct symbol and decimal places instead of a hard-coded "$".
-            var currencyInfo = new RockCurrencyCodeInfo();
-
+            // Rows in a foreign currency override this with their own currency info.
             var options = new FinancialScheduledTransactionListOptionsBag
             {
-                CurrencyInfo = new CurrencyInfoBag
-                {
-                    Symbol = currencyInfo.Symbol,
-                    DecimalPlaces = currencyInfo.DecimalPlaces,
-                    SymbolLocation = currencyInfo.SymbolLocation
-                }
+                CurrencyInfo = GetCurrencyInfoBag( null )
             };
 
             return options;
+        }
+
+        /// <summary>
+        /// Gets the currency formatting details for the specified currency code. When
+        /// the currency code is <c>null</c> or not found, the organization's default
+        /// currency is used.
+        /// </summary>
+        /// <param name="currencyCodeValueId">The currency code defined value identifier.</param>
+        /// <returns>The currency formatting details to send to the client.</returns>
+        private static CurrencyInfoBag GetCurrencyInfoBag( int? currencyCodeValueId )
+        {
+            var currencyInfo = new RockCurrencyCodeInfo( currencyCodeValueId );
+
+            return new CurrencyInfoBag
+            {
+                Symbol = currencyInfo.Symbol,
+                DecimalPlaces = currencyInfo.DecimalPlaces,
+                SymbolLocation = currencyInfo.SymbolLocation
+            };
         }
 
         /// <summary>
@@ -408,6 +421,7 @@ namespace Rock.Blocks.Finance
                     FinancialScheduledTransaction = a,
                     AuthorizedPerson = a.AuthorizedPersonAlias.Person,
                     CurrencyTypeValueId = a.FinancialPaymentDetail.CurrencyTypeValueId,
+                    ForeignCurrencyCodeValueId = a.ForeignCurrencyCodeValueId,
                     AccountLines = a.ScheduledTransactionDetails.Select( d => new AccountLine
                     {
                         AccountId = d.AccountId,
@@ -505,6 +519,9 @@ namespace Rock.Blocks.Finance
                 .AddDateTimeField( "endDate", a => a.FinancialScheduledTransaction.EndDate )
                 .AddDateTimeField( "nextPayment", a => a.FinancialScheduledTransaction.NextPaymentDate )
                 .AddTextField( "currencyType", a => DefinedValueCache.GetValue( a.CurrencyTypeValueId ) )
+                // Rows without a foreign currency send null so the client uses the
+                // organization default from the box options, skipping the per-row reads.
+                .AddField( "currencyInfo", a => a.ForeignCurrencyCodeValueId.HasValue ? GetCurrencyInfoBag( a.ForeignCurrencyCodeValueId ) : null )
                 .AddField( "accounts", a => a.Accounts )
                 .AddField( "isActive", a => a.FinancialScheduledTransaction.IsActive )
                 .AddAttributeFieldsFrom( a => a.FinancialScheduledTransaction, _gridAttributes.Value );
@@ -628,6 +645,13 @@ namespace Rock.Blocks.Finance
             /// type from cache without lazy-loading the payment detail per row.
             /// </summary>
             public int? CurrencyTypeValueId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the foreign currency code defined value identifier, projected in
+            /// the list query so each row can be formatted in its own currency. When
+            /// <c>null</c>, the organization's default currency is used.
+            /// </summary>
+            public int? ForeignCurrencyCodeValueId { get; set; }
         }
 
         /// <summary>
