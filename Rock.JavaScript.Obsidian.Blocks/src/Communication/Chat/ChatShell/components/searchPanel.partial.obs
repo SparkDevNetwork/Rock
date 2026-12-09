@@ -932,9 +932,9 @@
 
     // The files listed are linked, in one call with every other file drawn in the same moment, and
     // kept linked while Files is shown; letting go when the list changes, Messages is chosen or
-    // the panel closes.
-    watch(() => [isFiles.value, files.value.rows] as const, ([isShown, rows], _old, onCleanup) => {
-        if (views && isShown && rows.length > 0) {
+    // the panel closes. Messages reads nothing of Files, so a list kept behind it wakes nothing.
+    watch(() => isFiles.value ? files.value.rows : null, (rows, _old, onCleanup) => {
+        if (views && rows && rows.length > 0) {
             onCleanup(views.links.subscribe(rows));
         }
     }, { immediate: true });
