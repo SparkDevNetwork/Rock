@@ -743,18 +743,16 @@ function() {
 
             var settings = new FilterSettings( selection );
 
-            if ( !settings.IsValid )
-            {
-                return true;
-            }
-
             using ( var rockContext = new RockContext() )
             {
-                var stepProgram = new StepProgramService( rockContext ).Get( settings.StepProgramGuid.Value );
-
-                if ( stepProgram != null && !stepProgram.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                if ( settings.StepProgramGuid.HasValue )
                 {
-                    return false;
+                    var stepProgram = new StepProgramService( rockContext ).Get( settings.StepProgramGuid.Value );
+
+                    if ( stepProgram != null && !stepProgram.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                    {
+                        return false;
+                    }
                 }
 
                 // Step types and statuses use their program as the parent authority.
