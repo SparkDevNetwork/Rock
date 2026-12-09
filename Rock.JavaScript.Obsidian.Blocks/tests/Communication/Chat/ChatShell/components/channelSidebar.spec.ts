@@ -28,6 +28,7 @@ import { nextTick } from "vue";
 import ChannelSidebar from "../../../../../src/Communication/Chat/ChatShell/components/channelSidebar.partial.obs";
 import MembersPanel from "../../../../../src/Communication/Chat/ChatShell/components/membersPanel.partial.obs";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
+import IconButton from "../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs";
 import { avatarHue } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 import { unveiledAttribute } from "../../../../../src/Communication/Chat/ChatShell/ui/imageReveal.partial";
 import { FaceStatus, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -1749,7 +1750,9 @@ describe("the Unread section and Mark all as read", () => {
         expect(button.classes()).toEqual(expect.arrayContaining(["chat-sec-btn", "chat-icon-btn"]));
         expect(button.attributes("aria-label")).toBe("Mark all as read");
         expect(button.find("use, svg").exists()).toBe(true);
-        expect(button.html()).toContain("Mark all as read (Shift+Esc)");
+        // the tip is carried out to the overlay layer only while shown, so its words are read from the button's part
+        expect(w.findAllComponents(IconButton).find(b => b.attributes("data-testid") === "section-mark-all-read")?.props("tooltip"))
+            .toBe("Mark all as read (Shift+Esc)");
         await button.trigger("click");
         expect(w.emitted("markAll")).toHaveLength(1);
     });
@@ -1759,13 +1762,17 @@ describe("the Unread section and Mark all as read", () => {
         const button = w.get("[data-testid='section-mark-all-read']");
 
         expect(button.attributes("aria-disabled")).toBe("true");
-        expect(button.html()).toContain("You're offline");
+        expect(w.findAllComponents(IconButton).find(b => b.attributes("data-testid") === "section-mark-all-read")?.props("tooltip"))
+            .toBe("You're offline");
         await button.trigger("click");
         expect(w.emitted("markAll")).toBeUndefined();
     });
 
     test("confirms with the count of bold rows and of those with a mention, Mark all as read focused", async () => {
-        const w = mountSidebar({ isMarkAllAsked: true });
+        const w = mountSidebar();
+        // asked as the key or the button asks it: the dialog opens, and its focus lands a tick later
+        await w.setProps({ isMarkAllAsked: true });
+        await nextTick();
         await nextTick();
         const dialog = w.get("[data-testid='mark-all-dialog'] [data-testid='dialog']");
 

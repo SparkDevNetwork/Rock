@@ -956,7 +956,8 @@ describe("mark all read", () => {
         };
         const box = document.createElement("textarea");
         const editable = document.createElement("div");
-        editable.contentEditable = "true";
+        // jsdom keeps no contentEditable property, so the attribute a browser reflects it to is set
+        editable.setAttribute("contenteditable", "true");
 
         press("Escape", false, document.body);
         expect(h.markAll.state.isAsking).toBe(false);
