@@ -286,10 +286,11 @@ describe("the highlighter's markup", () => {
         const pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
         mockHighlighter.current = realHighlighter();
         const plain = draw({ text: pasted });
-        const coloured = draw({ text: pasted, lang: "html" });
+        const coloured = draw({ text: pasted, lang: "sql" });
         await runIdle();
 
         expect(plain.get("code").element.textContent).toBe(pasted);
+        expect(coloured.findAll("code span").length).toBeGreaterThan(0);
         expect(coloured.get("code").element.textContent).toBe(pasted);
         expect(coloured.get("code").element.textContent).not.toContain("LAVA RAN");
     });
