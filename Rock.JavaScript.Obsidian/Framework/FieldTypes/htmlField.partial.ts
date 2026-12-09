@@ -42,10 +42,11 @@ const configurationComponent = defineAsyncComponent(async () => {
 });
 
 /**
- * The sanitize options for displaying a value: the Rich preset, with every
- * other element unwrapped so its text is kept.
+ * The sanitize options for displaying a value:
+ * the Rich preset without data attributes, with every other element unwrapped so its text is kept.
  */
 const displaySanitizeOptions = new HtmlSanitizeOptions(HtmlSanitizeOptions.rich)
+    .disallowDataAttributes()
     .setDefaultRemovalMode(HtmlTagRemovalMode.Unwrap)
     .makeReadOnly();
 
