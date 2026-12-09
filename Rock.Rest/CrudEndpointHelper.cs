@@ -136,6 +136,16 @@ namespace Rock.Rest
                     postedAuditModel.ModifiedAuditValuesAlreadyUpdated = false;
                 }
 
+                // A new record starts unapproved unless the caller may approve it.
+                if ( !IsSecurityIgnored )
+                {
+                    var approvalError = ApprovalFieldGuard.ApplyToNew( entity, _controller.RockRequestContext.CurrentPerson );
+                    if ( approvalError != null )
+                    {
+                        return BadRequest( approvalError );
+                    }
+                }
+
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var service = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), rockContext );
@@ -409,6 +419,13 @@ namespace Rock.Rest
                     */
                     NotClientWritableAttribute.RestoreOriginalValues( rockContext, targetEntity, typeof( TEntity ) );
 
+                    // Keep the stored approval values unless the caller may approve the record. We restore
+                    // instead of rejecting so clients that echo the whole record keep working.
+                    if ( !IsSecurityIgnored )
+                    {
+                        ApprovalFieldGuard.ApplyToUpdate( rockContext, targetEntity, _controller.RockRequestContext.CurrentPerson, true );
+                    }
+
                     // The check above authorized the record as it is stored. Authorize it again with the
                     // posted values applied, since they may change who is allowed to edit it.
                     if ( !CheckAuthorizedAfterUpdate( targetEntity, out authorizationResult ) )
@@ -619,6 +636,15 @@ namespace Rock.Rest
                         }
                     }
 
+                    if ( !IsSecurityIgnored )
+                    {
+                        var changedApprovalProperty = ApprovalFieldGuard.ApplyToUpdate( rockContext, entity, _controller.RockRequestContext.CurrentPerson, false );
+                        if ( changedApprovalProperty != null )
+                        {
+                            return BadRequest( $"Modifying property '{changedApprovalProperty}' is not permitted." );
+                        }
+                    }
+
                     // The check above authorized the record as it is stored. Authorize it again with the
                     // patched values applied, since they may change who is allowed to edit it.
                     if ( !CheckAuthorizedAfterUpdate( entity, out authorizationResult ) )
@@ -774,6 +800,8 @@ namespace Rock.Rest
 
                     attributedEntity.LoadAttributes( rockContext );
 
+                    var isAnyValueChanged = false;
+
                     // Loop over every key in the values dictionary and look
                     // for  matching attribute.
                     foreach ( var attrKey in values.Keys )
@@ -807,10 +835,22 @@ namespace Rock.Rest
                             }
                         }
 
-                        attributedEntity.SetAttributeValue( attrKey, values[attrKey] ?? string.Empty );
+                        var newValue = values[attrKey] ?? string.Empty;
+
+                        isAnyValueChanged = isAnyValueChanged || ( attributedEntity.GetAttributeValue( attrKey ) ?? string.Empty ) != newValue;
+
+                        attributedEntity.SetAttributeValue( attrKey, newValue );
                     }
 
                     attributedEntity.SaveAttributeValues( rockContext );
+
+                    // A changed value sends the record back for approval unless the caller may approve it.
+                    if ( isAnyValueChanged
+                        && !IsSecurityIgnored
+                        && ApprovalFieldGuard.ApplyToAttributeEdit( entity, _controller.RockRequestContext.CurrentPerson, rockContext ) )
+                    {
+                        rockContext.SaveChanges();
+                    }
 
                     return NoContent();
                 }
