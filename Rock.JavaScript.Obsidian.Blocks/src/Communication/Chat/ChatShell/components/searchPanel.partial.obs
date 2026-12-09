@@ -97,7 +97,7 @@
             </div>
         </template>
 
-        <span :id="`${uid}-hint`" class="chat-sr-only">{{ isFiles ? "Up and down arrows move between files. Right arrow reaches the file's Download button." : "Up and down arrows move between results." }}</span>
+        <span :id="`${uid}-hint`" class="chat-sr-only">{{ isFiles ? "Up and down arrows move between files. Right arrow reaches the file's Download button, and Left arrow a photo's viewer." : "Up and down arrows move between results." }}</span>
         <template v-if="isFiles">
             <ul class="chat-ls-list" :class="{ 'is-phone': isPhone }" :aria-label="`Files in ${conversationTitle}`" @keydown="onFilesKeydown">
                 <ListRow v-for="drawn in drawnFiles"
@@ -125,6 +125,7 @@
                                 type="button"
                                 class="chat-sp-thumb"
                                 data-testid="file-row-photo"
+                                :data-photo-of="drawn.id"
                                 tabindex="-1"
                                 :aria-label="`Open photo ${drawn.name}`"
                                 @click="openPhoto(drawn.id)">
@@ -750,31 +751,31 @@
     }
 
     /**
-     * The files list's own keys, beside the list's: Right reaches a row's Download and Left returns,
-     * as Pinned's Unpin is reached. Up, Down, Home and End pressed on Download move between rows as
-     * from the row itself.
+     * The files list's own keys, beside the list's: Left and Right step between a row's controls in
+     * the order they are drawn, a photo's viewer, the row, then Download, as Pinned's Unpin is
+     * reached; so a keyboard opens a photo as a pointer does. Up, Down, Home and End pressed on the
+     * photo or Download move between rows as from the row itself.
      */
     function onFilesKeydown(event: KeyboardEvent): void {
         const target = event.target as HTMLElement | null;
         const row = target?.closest<HTMLElement>(".chat-ls-row");
         const hit = row?.querySelector<HTMLElement>("[data-focus-stop='search-row']");
-        if (!row || !hit) {
+        if (!row || !hit || !target) {
             return;
         }
 
-        const isOnHit = target === hit;
-        if (event.key === "ArrowRight" && isOnHit) {
-            const download = row.querySelector<HTMLElement>("[data-download-of]");
-            if (download) {
+        const stops = [row.querySelector<HTMLElement>("[data-photo-of]"), hit, row.querySelector<HTMLElement>("[data-download-of]")]
+            .filter((stop): stop is HTMLElement => !!stop);
+        const at = stops.indexOf(target);
+        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+        if (step !== 0 && at >= 0) {
+            const next = stops[at + step];
+            if (next) {
                 event.preventDefault();
-                download.focus();
+                next.focus();
             }
         }
-        else if (event.key === "ArrowLeft" && !isOnHit) {
-            event.preventDefault();
-            hit.focus();
-        }
-        else if (!isOnHit) {
+        else if (target !== hit) {
             fileKeys.itemAttrs(hit.dataset.fileId ?? "").onKeydown(event);
         }
     }
