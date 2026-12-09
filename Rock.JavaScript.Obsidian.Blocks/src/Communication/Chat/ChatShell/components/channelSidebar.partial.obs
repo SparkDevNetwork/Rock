@@ -48,6 +48,7 @@
 
         <nav ref="listElement"
              class="chat-side-list"
+             :class="{ 'is-compact': isCompact }"
              aria-label="Conversations"
              :aria-busy="loadState === 'loading' || isVeiled ? 'true' : undefined"
              :inert="isVeiled || undefined"
@@ -65,9 +66,9 @@
                 <span class="chat-sr-only">Loading conversations</span>
                 <div aria-hidden="true">
                     <div class="chat-sec"><h3 data-testid="sidebar-skeleton-heading">Channels</h3></div>
-                    <Skeleton v-for="width in channelSkeletonWidths" :key="`channel-${width}`" class="chat-side-skel-ch" shape="channel" :widths="[width]" data-testid="sidebar-skeleton" />
+                    <Skeleton v-for="width in channelSkeletonWidths" :key="`channel-${width}`" class="chat-side-skel-ch" shape="channel" :widths="[width]" :isCompact="isCompact" data-testid="sidebar-skeleton" />
                     <div class="chat-sec"><h3 data-testid="sidebar-skeleton-heading">Direct messages</h3></div>
-                    <Skeleton v-for="width in personSkeletonWidths" :key="`person-${width}`" class="chat-side-skel-dm" shape="person" :widths="[width, 32]" data-testid="sidebar-skeleton" />
+                    <Skeleton v-for="width in personSkeletonWidths" :key="`person-${width}`" class="chat-side-skel-dm" shape="person" :widths="[width, 32]" :isCompact="isCompact" data-testid="sidebar-skeleton" />
                 </div>
             </div>
 
@@ -150,43 +151,43 @@
                                 @focus="onRowFocus($event, row)"
                                 @blur="nameTip.onBlur"
                                 @click="emit('select', row.channel_id)">
-                            <!-- A channel: one dense line, its icon, its name, and bold when unread. -->
-                            <template v-if="lookOf(row) === 'community'">
-                                <span class="chat-row-face" aria-hidden="true">
-                                    <ChannelMark class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
-                                </span>
-                                <span class="chat-row-title">
+                            <!-- A channel's tile, a person's face or a group's mark, in the one face column. -->
+                            <span class="chat-row-face" aria-hidden="true">
+                                <ChannelMark v-if="lookOf(row) === 'community'" class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
+                                <Avatar v-else-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="faceSize" :status="rowStatus(row)" />
+                                <GroupFace v-else :people="rowPeople(row).map(personFace)" :count="row.dm_other_count" :size="faceSize" />
+                            </span>
+
+                            <!--
+                                One dense line: a channel always, and every row in Compact. Its name,
+                                the private lock and the muted mark beside it, bold when unread.
+                            -->
+                            <span v-if="isOneLine(row)" class="chat-row-title">
+                                <span class="chat-row-name" data-testid="row-name">{{ row.title }}</span>
+                                <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
+                                <Icon v-if="lookOf(row) === 'community' && !row.is_public" name="lock" class="chat-row-lock" data-testid="row-lock" />
+                                <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
+                            </span>
+
+                            <!-- A direct message's two lines: the name and time over the preview and the end mark. -->
+                            <span v-else class="chat-row-main">
+                                <span class="chat-row-top">
                                     <span class="chat-row-name" data-testid="row-name">{{ row.title }}</span>
-                                    <Icon v-if="!row.is_public" name="lock" class="chat-row-lock" data-testid="row-lock" />
+                                    <!-- The person's status is heard as part of their name, before the time and the preview. -->
+                                    <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
                                     <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
+                                    <span class="chat-row-time" data-testid="row-time">{{ timeOf(row) }}</span>
                                 </span>
-                            </template>
-
-                            <!-- A direct message: the face, the name and time over the preview and the end mark. -->
-                            <template v-else>
-                                <span class="chat-row-face" aria-hidden="true">
-                                    <Avatar v-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="36" :status="rowStatus(row)" />
-                                    <GroupFace v-else :people="rowPeople(row).map(personFace)" :count="row.dm_other_count" />
-                                </span>
-                                <span class="chat-row-main">
-                                    <span class="chat-row-top">
-                                        <span class="chat-row-name" data-testid="row-name">{{ row.title }}</span>
-                                        <!-- The person's status is heard as part of their name, before the time and the preview. -->
-                                        <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
-                                        <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
-                                        <span class="chat-row-time" data-testid="row-time">{{ timeOf(row) }}</span>
-                                    </span>
-                                    <span class="chat-row-sub">
-                                        <span class="chat-row-prev" data-testid="row-preview">{{ row.preview_line }}</span>
-                                        <span class="chat-row-end">
-                                            <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
-                                            <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
-                                        </span>
+                                <span class="chat-row-sub">
+                                    <span class="chat-row-prev" data-testid="row-preview">{{ row.preview_line }}</span>
+                                    <span class="chat-row-end">
+                                        <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
+                                        <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
                                     </span>
                                 </span>
-                            </template>
+                            </span>
 
-                            <span v-if="lookOf(row) === 'community'" class="chat-row-end">
+                            <span v-if="isOneLine(row)" class="chat-row-end">
                                 <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
                                 <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
                             </span>
@@ -453,6 +454,21 @@
 }
 
 /*
+    On a phone the heading's 26px button reaches 44px around its middle whatever the pointer says,
+    so its look and the heading's height stay while it keeps a finger's target, Compact's 40px
+    heading included.
+*/
+.is-phone .chat-sec-btn::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    min-width: 44px;
+    min-height: 44px;
+    content: "";
+    transform: translate(-50%, -50%);
+}
+
+/*
     A room: a 36px column first, a direct message's face or a channel's tile centred in it, so
     every row starts on one edge. Heights and lines are whole pixels, so the badge's layer and the
     text in it land on the pixel grid.
@@ -678,6 +694,72 @@
     height: 56px;
 }
 
+/*
+    Compact: the whole list as one tighter rhythm, every size scaled from the rows' 44px to 32px
+    (48px to 44px on a phone, a finger's target). Each row is one line in a face column of the
+    mention chip's 20px (22px on a phone); a heading shrinks by the rows' ratio, keeping 2px more
+    so its 26px button stays clear of the row under it; the list's foot with them. The head and the
+    foot of the sidebar keep their sizes.
+*/
+.chat-side-list.is-compact {
+    padding: 4px 8px 8px;
+}
+
+.is-compact .chat-sec {
+    padding: 6px 8px 2px 10px;
+}
+
+.is-phone .is-compact .chat-sec {
+    padding: 10px 8px 4px 10px;
+}
+
+.is-compact .chat-row.is-cs {
+    gap: 8px;
+    height: 32px;
+    border-radius: var(--chat-r-inset);
+}
+
+.is-phone .is-compact .chat-row.is-cs {
+    height: 44px;
+}
+
+.is-compact .chat-row-face {
+    width: 20px;
+}
+
+.is-phone .is-compact .chat-row-face {
+    width: 22px;
+}
+
+.is-compact .chat-ch-tile {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--chat-r-inline);
+}
+
+.is-phone .is-compact .chat-ch-tile {
+    width: 22px;
+    height: 22px;
+}
+
+/* Browse's search glyph sized to the smaller tile, as a channel's letter is. */
+.is-compact .chat-ch-tile.is-browse {
+    --chat-ic-size: 13px;
+    --chat-ic-stroke: 2;
+}
+
+/* Loading rows at the chosen density, one line each, so nothing changes shape as the rows land. */
+.is-compact .chat-side-skel-ch,
+.is-compact .chat-side-skel-dm {
+    gap: 8px;
+    height: 32px;
+}
+
+.is-phone .is-compact .chat-side-skel-ch,
+.is-phone .is-compact .chat-side-skel-dm {
+    height: 44px;
+}
+
 /* A new person with nothing to list yet: the words, then one filled button and one quiet one. */
 .chat-side-empty {
     padding: 24px 0 16px;
@@ -712,7 +794,7 @@
     import { notifyIconFor, StatusChoice } from "../composables/usePrefs.partial";
     import { markAllSentence } from "../composables/useMarkRead.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
-    import { isShownUnread, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
+    import { isShownUnread, isUnreadPlaced, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
     import { FaceStatus, SidebarRow } from "../types.partial";
     import Tip from "../ui/tip.partial.obs";
     import { isCutShort, overlayHostOf, useTooltip } from "../ui/tooltip.partial";
@@ -866,6 +948,21 @@
             default: false
         },
 
+        /**
+         * The room open that was unread as it opened, which the store holds in Unread while it is
+         * open and read, so nothing moves under the pointer; null for none.
+         */
+        heldUnreadId: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the person chose Compact: every row one line, the whole list tightened as one rhythm. */
+        isCompact: {
+            type: Boolean,
+            default: false
+        },
+
         /** Whether the live connection is lost, which puts Mark all as read out of reach. */
         isOffline: {
             type: Boolean,
@@ -955,9 +1052,10 @@
         const matched = needle ? props.rows.filter(row => row.title.toLowerCase().includes(needle)) : props.rows;
         const list: SidebarSection[] = [];
 
-        // With Unread on top, every row drawn unread comes first, out of its own section, and the
-        // section is drawn only while it holds one.
-        const unread = props.isUnreadFirst ? matched.filter(isUnread) : [];
+        // With Unread on top, the rows the store places among the unread come first, out of their
+        // own sections, the room open only if it was unread as it opened; the section is drawn
+        // only while it holds one.
+        const unread = props.isUnreadFirst ? matched.filter(row => isUnreadPlaced(row, props.activeChannelId, props.heldUnreadId)) : [];
         if (unread.length > 0) {
             list.push({ key: "unread", title: "Unread", rows: unread });
         }
@@ -981,6 +1079,9 @@
 
     /** What the sidebar draws by besides the rows: the room open, and how. */
     const rowView = computed((): RowView => ({ activeChannelId: props.activeChannelId, isActiveHidden: props.isActiveHidden, isActiveHeld: props.isActiveHeld }));
+
+    /** A face's size in its column: the sidebar's 36px, or in Compact the mention chip's 20px, 22px on a phone. */
+    const faceSize = computed((): number => props.isCompact ? (isPhone.value ? 22 : 20) : 36);
 
     /** The confirm's sentence, counting the rows drawn bold and those with a mention badge, as the person sees them. */
     const markAllBody = computed((): string => {
@@ -1054,6 +1155,11 @@
         return row.room_kind === "channel" ? "community" : "conversational";
     }
 
+    /** Whether a row is drawn as one line: a channel always, and every row in Compact. */
+    function isOneLine(row: SidebarRow): boolean {
+        return props.isCompact || lookOf(row) === "community";
+    }
+
     /** A two-person conversation's other person, by primary alias; empty for a row that names none. */
     function otherAliasOf(row: SidebarRow): string {
         return rowPeople(row)[0]?.person_alias_guid ?? "";
@@ -1096,7 +1202,7 @@
 
     function rowClasses(row: SidebarRow): Record<string, boolean> {
         return {
-            "is-cs": lookOf(row) === "community",
+            "is-cs": isOneLine(row),
             "is-unread": isUnread(row),
             "is-muted": isMuted(row),
             "is-mention": mentionsOf(row) > 0,

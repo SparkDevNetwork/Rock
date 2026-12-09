@@ -227,6 +227,15 @@
             default: false
         },
 
+        /**
+         * A sidebar row in Compact: a channel or a conversation as one line, its tile or face at the
+         * mention chip's 20px (22px on a phone), as the compact row draws them.
+         */
+        isCompact: {
+            type: Boolean,
+            default: false
+        },
+
         /** The element drawn, li inside a list. */
         as: {
             type: String as PropType<RowElement>,
@@ -243,13 +252,16 @@
     }
 
     /** The bones of each shape, measured from the real rows. */
+    /** A compact row's tile or face. */
+    const compactLead = computed((): number => isPhone.value ? 22 : 20);
+
     const plan = computed((): Plan => {
         switch (props.shape) {
             case "channel":
-                return { lead: "tile", leadSize: 32, lines: [{ width: widthAt(0, 60), height: 10 }], trail: null };
+                return { lead: "tile", leadSize: props.isCompact ? compactLead.value : 32, lines: [{ width: widthAt(0, 60), height: 10 }], trail: null };
 
             case "person":
-                return {
+                return props.isCompact ? { lead: "face", leadSize: compactLead.value, lines: [{ width: widthAt(0, 56), height: 10 }], trail: null } : {
                     lead: "face",
                     leadSize: 36,
                     lines: [{ width: widthAt(0, 56), height: 10 }, { width: widthAt(1, 32), height: 8 }],
