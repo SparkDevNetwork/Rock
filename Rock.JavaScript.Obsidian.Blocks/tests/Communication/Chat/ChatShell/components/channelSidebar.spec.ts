@@ -1768,7 +1768,7 @@ describe("the Unread section and Mark all as read", () => {
         expect(w.emitted("markAll")).toBeUndefined();
     });
 
-    test("confirms with the count of bold rows and of those with a mention, Mark all as read focused", async () => {
+    test("confirms with the count of bold rows and of those with a mention, Cancel focused first as the delete confirm is", async () => {
         const w = mountSidebar();
         // asked as the key or the button asks it: the dialog opens, and its focus lands a tick later
         await w.setProps({ isMarkAllAsked: true });
@@ -1778,14 +1778,16 @@ describe("the Unread section and Mark all as read", () => {
 
         expect(dialog.get(".chat-dialog-title").text()).toBe("Mark all as read?");
         expect(dialog.get(".chat-dialog-body").text()).toBe("3 conversations have new messages, 2 with a mention of you. This clears them on every device.");
-        const confirm = dialog.get("[data-testid='mark-all-confirm']");
+        // the block's confirms start on Cancel, so Enter right after the key never acts by accident
+        const cancel = dialog.get("[data-testid='dialog-cancel']");
+        expect(document.activeElement).toBe(cancel.element);
+        const confirm = dialog.get("[data-testid='dialog-confirm']");
         expect(confirm.text()).toBe("Mark all as read");
         expect(confirm.classes()).toContain("is-brand");
-        expect(document.activeElement).toBe(confirm.element);
 
         await confirm.trigger("click");
         expect(w.emitted("markAllConfirm")).toHaveLength(1);
-        await dialog.get("[data-testid='dialog-cancel']").trigger("click");
+        await cancel.trigger("click");
         expect(w.emitted("markAllCancel")).toHaveLength(1);
     });
 });
