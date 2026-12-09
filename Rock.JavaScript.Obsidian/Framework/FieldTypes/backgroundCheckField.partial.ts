@@ -64,11 +64,15 @@ export class BackgroundCheckFieldType extends FieldTypeBase {
             const filePath = configurationValues[ConfigurationKey.FilePath];
             const entityTypeGuid = configurationValues[ConfigurationKey.OriginalProviderEntityTypeGuid];
 
+            const linkBase = `${escapeHtml(filePath ?? "")}?EntityTypeGuid=${escapeHtml(encodeURIComponent(entityTypeGuid ?? ""))}`;
+
             if (clientValue.isFileBased) {
-                htmlValue = `<a href='${filePath}?EntityTypeGuid=${entityTypeGuid}&RecordKey=${clientValue.binaryFileGuid}' title='${escapeHtml(clientValue.fileName ?? "")}' class='btn btn-xs btn-default'>View</a>`;
+                const recordKey = escapeHtml(encodeURIComponent(clientValue.binaryFileGuid ?? ""));
+                htmlValue = `<a href='${linkBase}&RecordKey=${recordKey}' title='${escapeHtml(clientValue.fileName ?? "")}' class='btn btn-xs btn-default'>View</a>`;
             }
             else if (clientValue.recordKey) {
-                htmlValue = `<a href='${filePath}?EntityTypeGuid=${entityTypeGuid}&RecordKey=${clientValue.recordKey}' title='${escapeHtml(clientValue.fileName ?? "")}' class='btn btn-xs btn-default'>View</a>`;
+                const recordKey = escapeHtml(encodeURIComponent(clientValue.recordKey));
+                htmlValue = `<a href='${linkBase}&RecordKey=${recordKey}' title='${escapeHtml(clientValue.fileName ?? "")}' class='btn btn-xs btn-default'>View</a>`;
             }
         }
         catch {
