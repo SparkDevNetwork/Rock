@@ -2354,25 +2354,43 @@ describe("a feed holding its reader at the newest message", () => {
     // newest message, the size watcher would take them back there, a scroll that stops the glide
     // where it stands, so the press did nothing and only a second press, the divider now held,
     // moved the feed.
-    test("the unread strip's press whose first unread joins the rows held glides to the New divider, and the frame that drew the rows above, reported before the glide moves, does not take the reader back to the newest message", async () => {
-        const state = timeline([20, 21, 22].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 4, unreadCount: 18, firstUnreadId: 5 });
-        const wrapper = draw({ timeline: state, readCursor: 4, loadOlder: async () => undefined });
-        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
-        layOut(wrapper, sizes);
-        const real = HTMLElement.prototype.getBoundingClientRect;
-        const spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-            return this.dataset.testid === "unread-divider"
-                ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
-                : real.call(this);
+    describe("the unread strip's press whose first unread joins the rows held", () => {
+        let spy: jest.SpyInstance;
+
+        // the New divider stands 600 px above the top of the feed, scrolled to its newest end at 2500
+        beforeEach(() => {
+            const real = HTMLElement.prototype.getBoundingClientRect;
+            spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+                return this.dataset.testid === "unread-divider"
+                    ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
+                    : real.call(this);
+            });
         });
-        try {
+
+        afterEach(() => {
+            spy.mockRestore();
+        });
+
+        /** Where the glide goes: the New divider 52 px below the feed's top. */
+        const toDivider = 2500 - 600 - 52;
+
+        /**
+         * Presses the strip and, as the shell names the landing, joins the window's rows above the
+         * rows held, up to the frame that drew them: the browser's report of that frame, still at
+         * the newest end, and the size watchers after it. Every scroll the feed asks for from the
+         * press on is recorded in order: a glide, or a scroll set at once, which in a browser stops
+         * a glide in flight where it stands.
+         */
+        async function pressAndJoin(): Promise<{ wrapper: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }, asked: string[] }> {
+            const state = timeline([20, 21, 22].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 4, unreadCount: 18, firstUnreadId: 5 });
+            const wrapper = draw({ timeline: state, readCursor: 4, loadOlder: async () => undefined });
+            const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+            layOut(wrapper, sizes);
             FakeIntersectionObserver.report(wrapper.get("[data-testid='unread-divider']").element, false);
             await nextTick();
             await wrapper.get(".chat-strip-jump").trigger("click");
             expect(wrapper.emitted("jumpToUnread")).toEqual([[5]]);
 
-            // every scroll the feed asks for, in order: a glide, or a scroll set at once, which in
-            // a browser stops a glide in flight where it stands
             const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
             const asked: string[] = [];
             Object.defineProperty(scroller, "scrollTop", {
@@ -2387,7 +2405,6 @@ describe("a feed holding its reader at the newest message", () => {
                 asked.push(`glide ${options.top}`);
             }) as typeof scroller.scrollTo;
 
-            // the shell names the landing, then the window opened around it joins the rows held
             await wrapper.setProps({ landOnId: 5, isLandingUnread: true });
             state.messages.unshift(...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map(id => message(id, anna, at(14, id))));
             sizes.scrollHeight = 3000;
@@ -2395,17 +2412,45 @@ describe("a feed holding its reader at the newest message", () => {
                 await nextTick();
             }
 
-            // the frame that drew the rows: its scroll, still at the end, then the size watchers
             echoScroll(wrapper);
             await resize();
+            return { wrapper, sizes, asked };
+        }
 
-            const glide = asked.indexOf(`glide ${2500 - 600 - 52}`);
+        /** What the feed asked for after its glide to the divider. */
+        function afterGlide(asked: string[]): string[] {
+            const glide = asked.indexOf(`glide ${toDivider}`);
             expect(glide).toBeGreaterThanOrEqual(0);
-            expect(asked.slice(glide + 1)).toEqual([]);
+            return asked.slice(glide + 1);
         }
-        finally {
-            spy.mockRestore();
+
+        /** A frame of the glide, or of the person's own scroll, as the browser reports it, then a row settling. */
+        async function frameAt(wrapper: VueWrapper, sizes: { scrollTop: number }, top: number): Promise<void> {
+            sizes.scrollTop = top;
+            echoScroll(wrapper);
+            await resize();
         }
+
+        test("glides to the New divider, and the frame that drew the rows above, reported before the glide moves, does not take the reader back to the newest message", async () => {
+            const { asked } = await pressAndJoin();
+
+            expect(afterGlide(asked)).toEqual([]);
+        });
+
+        // A smooth scroll eases in: its first frames move a pixel or two, then a few more, still
+        // within the newest message's reach for about 70 ms. Read as the reader arriving there, a
+        // photo, a link preview or reactions settling in the rows just joined took them back to the
+        // newest message and stopped the glide, the same press that did nothing.
+        test("its first eased frames, still within the newest message's reach, are not the reader arriving there, so rows settling on the way do not take them back", async () => {
+            const { wrapper, sizes, asked } = await pressAndJoin();
+
+            for (const top of [2498, 2490, 2475, 2449]) {
+                await frameAt(wrapper, sizes, top);
+            }
+
+            expect(afterGlide(asked)).toEqual([]);
+            expect(sizes.scrollTop).toBe(2449);
+        });
     });
 
     test("Jump to latest takes the reader to the newest message, so rows settling on the way keep them going there", async () => {
