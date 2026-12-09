@@ -26,7 +26,10 @@
                     </SurfacePage>
                     <slot name="pages" />
                 </div>
-                <slot v-else />
+                <!-- The content alone scrolls under the handle when it runs past the sheet's height. -->
+                <div v-else class="chat-sheet-body" data-testid="sheet-body">
+                    <slot />
+                </div>
             </div>
         </Transition>
     </Teleport>
@@ -109,6 +112,26 @@
     color: var(--chat-text);
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/*
+    The sheet's own content, laid out as the sheet's column, scrolling within the sheet's height when
+    it runs past it, as a held link's choices over a message's whole menu do on a short phone, so its
+    last item is always in reach while the handle stays. The scroll is the sheet's alone, never the
+    page's behind it. It reaches past its box by a focus ring's width and pads back, so a ring on
+    an item at its edge is drawn whole rather than clipped by the scroll.
+*/
+.chat-sheet-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding: 4px;
+    margin: -4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
 /* The pages, the one on top in the flow; a page set aside or going back is placed over it. */
