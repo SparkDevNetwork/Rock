@@ -255,7 +255,6 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
-    import { isMotionReduced } from "../ui/viewport.partial";
     import { failureNote } from "../composables/saveRule.partial";
     import { useActionBar } from "../composables/useActionBar.partial";
     import { MessageActionRequest } from "../composables/useMessageActions.partial";
@@ -701,10 +700,10 @@
     }
 
     /**
-     * Brings the reply a push or a link named to the middle of the scroller, flashes it and gives
-     * it focus, as a jump to a message does, once the thread is placed at its newest, so that
-     * placing does not scroll it away again. Focus moves from the composer to the reply, which is
-     * what the person came to read.
+     * Puts the reply a push or a link named in the middle of the scroller with one write, holds it
+     * there as replies settle until the person scrolls, flashes it and gives it focus, as a jump to
+     * a message does, once the thread is placed at its newest, so that placing does not scroll it
+     * away again. Focus moves from the composer to the reply, which is what the person came to read.
      */
     async function land(): Promise<void> {
         const id = props.landOnId;
@@ -722,13 +721,10 @@
             return;
         }
 
-        // the reader is where the landing takes them from its first frame, so a reply settling on the way does not pull them back
         const element = scroller();
         if (element) {
-            const box = row.getBoundingClientRect();
-            reader.goingTo(element.scrollTop + box.top - element.getBoundingClientRect().top - (element.clientHeight - box.height) / 2);
+            reader.hold(`[data-reply-id='${id}']`, (element.clientHeight - row.offsetHeight) / 2);
         }
-        row.scrollIntoView({ block: "center", behavior: isMotionReduced() ? "auto" : "smooth" });
         row.focus({ preventScroll: true });
     }
 
@@ -782,12 +778,15 @@
         }
     }, { immediate: true });
 
-    // Older replies go in above without moving what the reader is looking at; newer ones, and
+    // Older replies go in above without moving what the reader is looking at: the reply on screen,
+    // read before they are drawn, stays where it stands, and through what settles above it after,
+    // until the person scrolls; a landing's reply already held stays the one held. Newer ones, and
     // someone starting to type, are followed when the reader is at the bottom, and the reader's own
     // replies always are.
     watch([() => props.replies[0]?.id, newestReplyId, () => pendingReplies.value.length, () => !!drawnTyping.value], async ([firstId, newestId, pendingCount], [oldFirstId, oldNewestId, oldPendingCount]) => {
         const element = scroller();
-        const fromEnd = element ? reader.endOf() - element.scrollTop : 0;
+        const isOlderAbove = firstId !== oldFirstId && oldFirstId !== undefined && newestId === oldNewestId;
+        const keepTop = isOlderAbove && isPlaced.value ? reader.keepTop("data-reply-id") : null;
         // the tail reads the reader too, before the same render, and either may run first; a
         // second read with no scroll between changes nothing
         reader.read();
@@ -799,8 +798,8 @@
             return;
         }
 
-        if (firstId !== oldFirstId && oldFirstId !== undefined && newestId === oldNewestId) {
-            element.scrollTop = reader.endOf() - fromEnd;
+        if (isOlderAbove) {
+            keepTop?.();
         }
         else if (shouldFollow) {
             reader.toNewest();

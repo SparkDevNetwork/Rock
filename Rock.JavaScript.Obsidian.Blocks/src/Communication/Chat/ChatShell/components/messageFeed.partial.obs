@@ -632,7 +632,8 @@
     import { pageRevealKey } from "../pageLoad.partial";
     import { useViewArrivals } from "../messageMotion.partial";
     import { useFeedTail } from "../composables/useFeedTail.partial";
-    import { useNewestEnd } from "../composables/useNewestEnd.partial";
+    import { topIn, useNewestEnd } from "../composables/useNewestEnd.partial";
+    import { isMotionReduced } from "../ui/viewport.partial";
     import { useActionBar } from "../composables/useActionBar.partial";
     import { provideRowKeys, useListKeys } from "../composables/useListKeys.partial";
 
@@ -1240,8 +1241,9 @@
             return;
         }
 
-        if (feed.value && dividerElement) {
-            reader.moveTo(readingTop(feed.value, dividerElement));
+        const row = feed.value?.querySelector<HTMLElement>(`[data-message-id='${dividerBeforeId.value}']`);
+        if (feed.value && row) {
+            holdInView(feed.value, row, unreadOffset(feed.value, row), true);
         }
     }
 
@@ -1272,7 +1274,7 @@
             return;
         }
 
-        reader.moveTo(reader.endOf());
+        reader.glideToNewest();
         newCount.value = 0;
         if (isFocused) {
             focusNewest();
@@ -1341,15 +1343,18 @@
     }
 
     /**
-     * Brings a jumped-to message to the middle of the feed, flashes it and gives it focus, so a
+     * Puts a jumped-to message in the middle of the feed, flashes it and gives it focus, so a
      * keyboard carries on from the original. The flash is let go first, so a second jump to the
      * message still flashing plays it again. The unread strip's landing on the first unread is
-     * where reading stopped rather than a find: the New divider above it is brought to the top,
-     * as the strip's own jump brings it, the message itself when no divider stands there, and
-     * nothing flashes. On the feed's first paint the message is simply there; in an open feed the
-     * reader glides to it.
+     * where reading stopped rather than a find: it stands where reading starts with the New
+     * divider above it, as the strip's own press puts it, and nothing flashes. Placed the same
+     * way whether the feed was just drawn there or was already open; only an open feed plays its
+     * entrance for it, since a feed just drawn plays its own.
+     *
+     * @param id The message landed on.
+     * @param isOpen Whether the feed was already showing rows.
      */
-    async function land(id: number, isFirstPaint: boolean): Promise<void> {
+    async function land(id: number, isOpen: boolean): Promise<void> {
         if (id === landedId) {
             return;
         }
@@ -1370,25 +1375,35 @@
             return;
         }
 
-        const box = row.getBoundingClientRect();
-        const top = isUnread
-            ? readingTop(scroller, dividerElement ?? row)
-            : scroller.scrollTop + box.top - scroller.getBoundingClientRect().top - (scroller.clientHeight - box.height) / 2;
-        if (isFirstPaint) {
-            reader.placeAt(top);
-        }
-        else {
-            reader.moveTo(top);
-        }
+        holdInView(scroller, row, isUnread ? unreadOffset(scroller, row) : (scroller.clientHeight - row.offsetHeight) / 2, isOpen);
         row.focus({ preventScroll: true });
     }
 
     /**
-     * Where the reader stands with an element just below the band the day label keeps once the
-     * strip has gone, which the element coming into view puts away, so it is the first thing read.
+     * Puts a row in its place with one write and holds it there until the person scrolls. In an
+     * open feed a row that was off screen comes in with the feed's entrance, the rise a landing far
+     * back drawn afresh plays, so the rows never seem to jump under the person; a row already on
+     * screen simply moves, and with less motion asked for nothing plays.
      */
-    function readingTop(scroller: HTMLElement, element: Element): number {
-        return scroller.scrollTop + element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 52;
+    function holdInView(scroller: HTMLElement, row: HTMLElement, offset: number, isOpen: boolean): void {
+        const top = topIn(scroller, row);
+        const isOffScreen = top + row.offsetHeight <= scroller.scrollTop || top >= scroller.scrollTop + scroller.clientHeight;
+        reader.hold(`[data-message-id='${row.dataset.messageId}']`, offset);
+        if (isOpen && isOffScreen && !isMotionReduced()) {
+            void replayEntrance();
+        }
+    }
+
+    /**
+     * How far under the feed's top the first unread is held: just below the band the day label
+     * keeps once the strip has gone, with the New divider above it, so the divider is the first
+     * thing read and the band coming into view puts the label away. The message is what is held,
+     * so the divider going, as a reread finding everything read takes it, leaves the message where
+     * it stands.
+     */
+    function unreadOffset(scroller: HTMLElement, row: HTMLElement): number {
+        const divider = dividerElement instanceof HTMLElement ? dividerElement : null;
+        return 52 + (divider ? Math.max(0, topIn(scroller, row) - topIn(scroller, divider)) : 0);
     }
 
     /**
@@ -1416,11 +1431,8 @@
         const pills = scroller.querySelectorAll<HTMLElement>(".chat-day-pill");
         let day: { key: string, label: string, offset: number } | null = null;
         for (let index = 0; index < pills.length; index++) {
-            // its place in the frame, up the boxes it is laid out in, less how far the feed is scrolled
-            let top = -scroller.offsetTop - scroller.scrollTop;
-            for (let box: HTMLElement | null = pills[index]; box && box !== scroller.offsetParent; box = box.offsetParent as HTMLElement | null) {
-                top += box.offsetTop;
-            }
+            // its place in the content, less how far the feed is scrolled
+            const top = topIn(scroller, pills[index]) - scroller.scrollTop;
 
             // Half a pixel either way is the browser's rounding, not a pill inside the band.
             if (top > bandBottom - 0.5) {
@@ -1508,7 +1520,12 @@
         const isJoin = wasWindowDrawn && !props.feedWindow;
         wasWindowDrawn = !!props.feedWindow;
         const shouldFollow = isAtNewest.value && !props.feedWindow && !isJoin;
-        const fromEnd = reader.endOf() - (feed.value?.scrollTop ?? 0);
+        // An older page going in above, or the live rows joining a window: the row the reader is
+        // on, read before the change is drawn, stays where it stands, as a browser that anchors
+        // scrolling would keep it, and through what settles above it after, until the person
+        // scrolls; the mark at the top leaves view until they scroll up again. A landing's row
+        // already held stays the one held.
+        const keepTop = !shouldFollow && (isJoin || (first !== oldFirst && newest === oldNewest)) ? reader.keepTop("data-message-id") : null;
         // a window's arrivals are counted from the live timeline as they come
         if (!props.feedWindow) {
             noteArrivals(!shouldFollow);
@@ -1516,19 +1533,11 @@
         await nextTick();
         observeRows();
 
-        // read where the reader is once the live rows are drawn, before a change of size would take them to the end
-        if (isJoin && feed.value) {
-            reader.goingTo(feed.value.scrollTop);
-        }
-
         if (shouldFollow) {
             reader.toNewest();
         }
-        else if (feed.value && first !== oldFirst && newest === oldNewest) {
-            // An older page went in above: the reader stays as far from the newest end as they
-            // were, so what they were reading holds still, as a browser that anchors scrolling
-            // would keep it, and the mark at the top leaves view until they scroll up again.
-            feed.value.scrollTop = reader.endOf() - fromEnd;
+        else {
+            keepTop?.();
         }
 
         if (drawnMessages.value.length > 0) {
@@ -1625,24 +1634,29 @@
         }
     });
 
-    // The rows' first paint already holds the landing in view; a landing in the open feed glides.
+    // A landing is placed once its message is drawn, in the rows' first paint or in the open feed.
     watch([heldLandingId, isDrawn], ([id], [, wasDrawn]) => {
         if (id !== null) {
-            void land(id, !wasDrawn);
+            void land(id, !!wasDrawn);
         }
     }, { flush: "post" });
 
-    // The conversation coming back into view is a switch's entrance too. The class goes and
-    // returns across a render, since an animation only restarts when its class is added anew.
-    watch(() => props.isCovered, async isCovered => {
-        if (isCovered || !isDrawn.value) {
-            return;
-        }
-
+    /**
+     * Plays the feed's entrance again. The class goes and returns across a render, since an
+     * animation only restarts when its class is added anew.
+     */
+    async function replayEntrance(): Promise<void> {
         isEnteringDrawn.value = false;
         await nextTick();
         feed.value?.getBoundingClientRect();
         isEnteringDrawn.value = true;
+    }
+
+    // The conversation coming back into view is a switch's entrance too.
+    watch(() => props.isCovered, isCovered => {
+        if (!isCovered && isDrawn.value) {
+            void replayEntrance();
+        }
     });
 
     /** Plays the entrance a feed mounted before its rows were drawn, once they are and the column is revealed. */
@@ -1666,7 +1680,7 @@
 
         paint();
         if (heldLandingId.value !== null) {
-            void land(heldLandingId.value, true);
+            void land(heldLandingId.value, false);
         }
     });
 

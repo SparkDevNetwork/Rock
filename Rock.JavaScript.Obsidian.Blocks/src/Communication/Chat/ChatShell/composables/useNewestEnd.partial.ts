@@ -14,11 +14,13 @@
 // limitations under the License.
 // </copyright>
 //
-// Whether the reader of a view is at its newest message: the conversation's feed or the thread's
-// drawer. It is theirs to change by scrolling, never measured again whenever the view happens to
-// change, so a composer growing under the scroller, a photo decoding or a page replacing the held
-// one keeps a reader at the newest message there and leaves a reader scrolled up alone. The view's
-// tail asks it whether the reader follows, so an arrival plays the same way in both views.
+// Where the reader of a view is, and every way the view moves them: the conversation's feed or the
+// thread's drawer. The reader is following the newest message, held on one row a landing put in
+// place, or free at their own place. Only their own scroll changes that, never the view measuring
+// again whenever it happens to change, so a composer growing under the scroller, a photo decoding
+// or a page replacing the held one keeps a reader where they were. Every scroll the view makes is
+// made here, which is what lets a scroll this owner did not make be known as the person's. The
+// view's tail asks it whether the reader follows, so an arrival plays the same way in both views.
 
 import { onBeforeUnmount, onMounted, readonly, Ref, ref } from "vue";
 import { isMotionReduced } from "../ui/viewport.partial";
@@ -42,6 +44,25 @@ export function endOf(scroller: HTMLElement, content: HTMLElement): number {
     return Math.max(0, content.offsetTop + content.offsetHeight + (Number.isNaN(padding) ? 0 : padding) - scroller.clientHeight);
 }
 
+/**
+ * Where an element stands in a scroller's content: the scroll top that would put it at the
+ * scroller's top edge. Read up the boxes it is laid out in, which no transform moves, so the
+ * feed's entrance rising, a reply rising in or the tail gliding the stack never shifts it.
+ *
+ * @param scroller The view's scroller.
+ * @param element An element drawn inside it.
+ *
+ * @returns Its top, from the top of the scroller's content.
+ */
+export function topIn(scroller: HTMLElement, element: HTMLElement): number {
+    let top = -scroller.offsetTop;
+    for (let box: HTMLElement | null = element; box && box !== scroller.offsetParent; box = box.offsetParent as HTMLElement | null) {
+        top += box.offsetTop;
+    }
+
+    return top;
+}
+
 /** Where a view's reader is, and the ways the view moves them. */
 export type NewestEnd = {
     /** Whether the reader is at the newest message. */
@@ -53,30 +74,43 @@ export type NewestEnd = {
     /** The scroll top at the newest end, read from layout so a glide in flight does not move it. */
     endOf: () => number;
 
-    /** Scrolls to the newest message, where the reader is then. */
+    /** Scrolls to the newest message, where the reader is then; a row held is let go. */
     toNewest: () => void;
 
     /**
-     * The reader is going to a place, as a jump or a landing takes them: they are where it goes from
-     * the moment it starts, so its first frames, still near the bottom, and rows settling on the way
-     * neither read as the reader at the newest message nor pull them back to it.
+     * Puts a row with its top the given distance under the scroller's top, with one write, and
+     * keeps it there as rows above or below it settle, until the person scrolls or the view takes
+     * the reader to the newest message. The row is named by its message's attribute, so a row the
+     * view draws again, as a run of messages regrouping when the New divider goes, is still the
+     * one held. A place within the newest message's reach is the newest message, which the reader
+     * then follows.
      */
-    goingTo: (top: number) => void;
+    hold: (row: string, offset: number) => void;
 
     /**
-     * Takes the reader to a place, smoothly unless the person asked for less motion. From more than
-     * two screens away they are put one screen short of it at once and glide the rest, since a glide
-     * across many screens is a long blur that shows nothing.
+     * Reads, before a change is drawn, the first row on screen among those carrying the attribute
+     * given, and where it stands, and gives back what holds it there once the change is drawn:
+     * rows going in above it then leave it where it was. Nothing while a row is already held,
+     * which stays the one held.
      */
-    moveTo: (top: number) => void;
+    keepTop: (attribute: string) => (() => void) | null;
 
-    /** Puts the reader at a place at once, as a view first painted at a landing opens there. */
-    placeAt: (top: number) => void;
+    /**
+     * Jump to latest: takes the reader to the newest message, smoothly unless the person asked for
+     * less motion. From more than two screens away they are put one screen short of it at once and
+     * glide the rest, since a glide across many screens is a long blur that shows nothing. They are
+     * at the newest message from the start, so what settles on the way keeps them going there.
+     */
+    glideToNewest: () => void;
 };
 
+/** What the person does to the scroller that is theirs before any scroll of theirs is reported. */
+const takeOvers = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
 /**
- * A view's reader at its newest end, from the moment it mounts: the scroller and the content are
- * watched for a change of size, which keeps a reader at the newest message there.
+ * A view's reader at its newest end, from the moment it mounts: the scroller, the content and the
+ * box the content stands in are watched for a change of size, which keeps a reader at the newest
+ * message there and a held row in its place.
  *
  * @param scroller The view's scroller.
  * @param content The box that holds what it draws.
@@ -87,41 +121,119 @@ export type NewestEnd = {
  */
 export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HTMLElement | null>, onResized?: () => void, isEndNewest: () => boolean = () => true): NewestEnd {
     const isAtNewest = ref(true);
-    // where the last read found the scroller, so a read can tell a move down from a move up
+    // where the last read or write left the scroller, so a read can tell a move down from a move up
     let readerTop = 0;
+    // The row a landing put in place and how far under the scroller's top it stands. While it is
+    // held, a scroll reported where this owner last put the scroller is that write coming back and
+    // decides nothing; a scroll anywhere else is the person's and lets it go.
+    let held: { row: string, offset: number } | null = null;
+    // The scroller whose scroll anchoring is off while a row is held. The browser keeps the first
+    // row it sees still as rows above settle and reports that as a scroll no one asked for, which
+    // would read as the person's; the hold keeps its own row instead.
+    let anchorless: HTMLElement | null = null;
     let sizeObserver: ResizeObserver | null = null;
+    let listened: HTMLElement | null = null;
 
     function endOfScroller(element: HTMLElement): number {
         return content.value ? endOf(element, content.value) : element.scrollHeight - element.clientHeight;
     }
 
+    function letGo(): void {
+        held = null;
+        if (anchorless) {
+            anchorless.style.overflowAnchor = "";
+            anchorless = null;
+        }
+    }
+
+    // A wheel, a finger, a press on the scrollbar or a key is the person taking the scroller, so
+    // the hold ends before their first scroll is reported, and a row settling in that frame is
+    // never put back against them.
+    function onTakeOver(): void {
+        if (held) {
+            letGo();
+        }
+    }
+
+    /**
+     * Puts the held row back in its place: a no-op when nothing above it moved. A row taken away
+     * (deleted, hidden, blocked) ends the hold with no write. A place within the newest message's
+     * reach is the newest message, so the reader follows from there.
+     */
+    function place(element: HTMLElement): void {
+        if (!held) {
+            return;
+        }
+
+        const row = element.querySelector<HTMLElement>(held.row);
+        if (!row) {
+            letGo();
+            return;
+        }
+
+        const end = endOfScroller(element);
+        const top = Math.min(Math.max(0, topIn(element, row) - held.offset), end);
+        // A pixel is the browser's rounding, not a move.
+        if (Math.abs(element.scrollTop - top) >= 1) {
+            element.scrollTop = top;
+        }
+
+        // what the scroller reports after the write, its clamps and fractions included
+        readerTop = element.scrollTop;
+        if (end - readerTop < nearBottomPx) {
+            letGo();
+            isAtNewest.value = true;
+        }
+        else {
+            isAtNewest.value = false;
+        }
+    }
+
+    function hold(row: string, offset: number): void {
+        const element = scroller();
+        if (!element) {
+            return;
+        }
+
+        held = { row, offset };
+        anchorless = element;
+        element.style.overflowAnchor = "none";
+        place(element);
+    }
+
     function toNewest(): void {
         const element = scroller();
         if (element) {
+            letGo();
             element.scrollTop = endOfScroller(element);
             isAtNewest.value = true;
             readerTop = element.scrollTop;
         }
     }
 
-    function goingTo(top: number): void {
-        const element = scroller();
-        if (element) {
-            const end = endOfScroller(element);
-            isAtNewest.value = end - Math.min(Math.max(0, top), end) < nearBottomPx;
-            readerTop = element.scrollTop;
-        }
-    }
-
     onMounted(() => {
         const element = scroller();
-        if (typeof ResizeObserver === "undefined" || !element) {
+        if (!element) {
             return;
         }
+
+        listened = element;
+        for (const type of takeOvers) {
+            element.addEventListener(type, onTakeOver, { passive: true });
+        }
+
+        if (typeof ResizeObserver === "undefined") {
+            return;
+        }
+
         // The browser keeps a scroll's top as a box changes size, which would leave the newest
-        // rows under the composer, or above the foot of a row that grew.
+        // rows under the composer, or above the foot of a row that grew, and a held row moved by
+        // whatever settled above it.
         sizeObserver = new ResizeObserver(() => {
-            if (isAtNewest.value && isEndNewest()) {
+            if (held) {
+                place(element);
+            }
+            else if (isAtNewest.value && isEndNewest()) {
                 toNewest();
             }
             onResized?.();
@@ -129,12 +241,23 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         sizeObserver.observe(element);
         if (content.value) {
             sizeObserver.observe(content.value);
+            // The box the content stands in holds the view's padding: a feed's clip, whose top room
+            // goes with the unread strip's while neither the content nor the scroller changes size.
+            const frame = content.value.parentElement;
+            if (frame && frame !== element) {
+                sizeObserver.observe(frame, { box: "border-box" });
+            }
         }
     });
 
     onBeforeUnmount(() => {
         sizeObserver?.disconnect();
         sizeObserver = null;
+        for (const type of takeOvers) {
+            listened?.removeEventListener(type, onTakeOver);
+        }
+        listened = null;
+        letGo();
     });
 
     return {
@@ -143,14 +266,20 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         // A move down into the newest message's reach, or a scroll that lands at the very end whoever
         // moved it (the browser clamps a reader to the end when content shrinks), puts them at it,
         // and only a move up out of the reach takes them from it. With no move, nothing changes,
-        // whatever the content did meanwhile. The first frames of a smooth scroll up are still in
-        // reach but not at the end, so they stay a move up.
+        // whatever the content did meanwhile. A row held stays held through the report of the
+        // owner's own write; any other place is the person's, which lets it go and is read as theirs.
         read: () => {
             const element = scroller();
             if (!element) {
                 return;
             }
             const top = element.scrollTop;
+            if (held) {
+                if (Math.abs(top - readerTop) <= 1) {
+                    return;
+                }
+                letGo();
+            }
             const fromEnd = endOfScroller(element) - top;
             const isNear = fromEnd < nearBottomPx;
             if (isNear && (top > readerTop || fromEnd <= endSlackPx)) {
@@ -169,30 +298,37 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
 
         toNewest,
 
-        goingTo,
+        hold,
 
-        moveTo: top => {
+        keepTop: attribute => {
             const element = scroller();
-            if (!element) {
-                return;
+            if (!element || held) {
+                return null;
             }
-            const target = Math.min(Math.max(0, top), endOfScroller(element));
-            const away = target - element.scrollTop;
-            if (Math.abs(away) > 2 * element.clientHeight) {
-                element.scrollTop = target - Math.sign(away) * element.clientHeight;
+            const top = element.scrollTop;
+            for (const row of element.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+                const at = topIn(element, row);
+                if (at + row.offsetHeight > top) {
+                    const name = `[${attribute}='${row.getAttribute(attribute)}']`;
+                    return () => hold(name, at - top);
+                }
             }
-            goingTo(target);
-            element.scrollTo?.({ top: target, behavior: isMotionReduced() ? "auto" : "smooth" });
+            return null;
         },
 
-        placeAt: top => {
+        glideToNewest: () => {
             const element = scroller();
             if (!element) {
                 return;
             }
-            const target = Math.min(Math.max(0, top), endOfScroller(element));
-            element.scrollTop = target;
-            goingTo(target);
+            letGo();
+            const target = endOfScroller(element);
+            if (target - element.scrollTop > 2 * element.clientHeight) {
+                element.scrollTop = target - element.clientHeight;
+            }
+            isAtNewest.value = true;
+            readerTop = element.scrollTop;
+            element.scrollTo?.({ top: target, behavior: isMotionReduced() ? "auto" : "smooth" });
         }
     };
 }
