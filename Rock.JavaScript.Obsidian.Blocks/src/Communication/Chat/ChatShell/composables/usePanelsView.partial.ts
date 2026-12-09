@@ -406,7 +406,7 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
  * @param activeChannelId The open conversation.
  * @param column What the results need of the frame: whether the column holds a conversation's results, Search itself or a thread opened from it; the list a reply's thread goes back to; the landings; and bringing a result's conversation over the results where only one pane shows.
  *
- * @returns The rows' handler and Activity's field's.
+ * @returns The rows' handlers, a result's and a file's, and Activity's field's.
  */
 export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, column: SearchColumn) {
     const { isHeld, origin, landOnReply, landInConversation, showResult } = column;
@@ -424,16 +424,34 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
             shell.value.rooms.searchRoomFound(room);
         }
 
-        if (row.parent_id !== null) {
-            if (row.channel_id !== activeChannelId.value) {
-                void shell.value.selectChannel(row.channel_id);
+        land(row.channel_id, row.parent_id, messageId);
+    }
+
+    /** A file in Files lands on the message it was sent with, in its thread where it was a reply, as a result does. */
+    function onFileOpen(fileId: string): void {
+        const search = shell.value.search;
+        const channelId = search.state.files.channelId;
+        const row = search.state.files.rows.find(r => r.id === fileId);
+        if (!row || !channelId) {
+            return;
+        }
+
+        search.openedFile(fileId);
+        land(channelId, row.parent_id, row.message_id);
+    }
+
+    /** Lands on a message: a reply in its thread with a way back to the list, else in its conversation beside the list. */
+    function land(channelId: string, rootId: number | null, messageId: number): void {
+        if (rootId !== null) {
+            if (channelId !== activeChannelId.value) {
+                void shell.value.selectChannel(channelId);
             }
-            void landOnReply({ channelId: row.channel_id, rootId: row.parent_id, messageId }, origin());
+            void landOnReply({ channelId, rootId, messageId }, origin());
             return;
         }
 
         showResult();
-        void landInConversation(row.channel_id, messageId);
+        void landInConversation(channelId, messageId);
     }
 
     // Results never move live; only a search of the conversation runs again in the next one.
@@ -452,5 +470,5 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
         }
     }
 
-    return { onSearchOpen, onActivityQuery };
+    return { onSearchOpen, onFileOpen, onActivityQuery };
 }

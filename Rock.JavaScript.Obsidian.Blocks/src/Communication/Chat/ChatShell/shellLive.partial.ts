@@ -562,6 +562,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             timelines.applyEvent(channelId, event, payload);
             // the Pinned panel's list, open on this room or not, takes what changes its rows
             pins.applyEvent(channelId, event, payload);
+            // and Search's files list of this room, a file sent joining it and a deleted one leaving
+            search.applyEvent(channelId, event, payload);
 
             // Any copy settles the send, after the views have taken theirs: a reply kept to a thread
             // that is not open is kept by no view. A message of a channel still loading settles at

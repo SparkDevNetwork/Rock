@@ -985,6 +985,27 @@ export type SearchPage = {
 };
 
 /**
+ * One file of chat_list_files: a photo or file as its message carries it, with the message it
+ * was sent with, the thread it is in, who sent it and when. GIFs are never listed.
+ */
+export type FileRow = FileItem & {
+    message_id: number;
+
+    /** The thread's root where it was sent as a reply; null in the conversation itself. */
+    parent_id: number | null;
+
+    /** The sender under their primary alias; null for a sender no longer known. */
+    sender: ChatPerson | null;
+    sent_at: string;
+};
+
+/** What chat_list_files returns: a page of a conversation's files, newest first, and the message id the next page starts below, or null at the end. */
+export type FileListPage = {
+    files: FileRow[];
+    cursor: number | null;
+};
+
+/**
  * One of the newest mentions of the reader, by name or with @all, still unread where it lives, as
  * the bootstrap's me.unread_mentions lists them, newest first.
  */

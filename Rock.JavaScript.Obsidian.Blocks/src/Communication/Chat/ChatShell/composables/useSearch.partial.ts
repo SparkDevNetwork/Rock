@@ -30,10 +30,19 @@
 // The answer is read only for its message, the words to mark, the rooms and the cursor. Whatever
 // else a row carries, a keyword score today and perhaps a passage from a later ranker, is never
 // read, so the screen cannot come to depend on which ranker answered.
+//
+// A conversation's Search has a second subject beside its messages: Files, every photo and file
+// shared there, newest first. Each subject keeps its own words and pages, so the switch between
+// them asks nothing; From and Date are one choice for both, and Files has its own Type. Files lists
+// at once with no words, and its field filters by a name's letters as they are typed, a pause after
+// the last keystroke, since a name matches part of a word where a message search needs whole ones.
+// Unlike results, the files listed follow the room live: a new file joins the top and a deleted,
+// hidden or moderated message's files leave, as the Pinned list follows its room.
 import { reactive } from "vue";
 import { MessageMask, maskHeld } from "../heldMessage.partial";
 import { CallResult } from "../platformCall.partial";
-import { ChatError, PersonRow, SearchResult, SearchRoom, TimelineMessage } from "../types.partial";
+import { ChatError, FileRow, isFileItem, MessageCreatedEvent, PersonRow, SearchResult, SearchRoom, TimelineMessage } from "../types.partial";
+import { useLatestSearch } from "./useLatestSearch.partial";
 
 // #region Types
 
@@ -42,6 +51,42 @@ export type SearchScope = "conversation" | "all";
 
 /** The Date filter's choices: any time, since the local day began, or the last 7, 30 or 365 days. */
 export type SearchDate = "any" | "today" | "week" | "month" | "year";
+
+/** What a conversation's Search lists: its messages, or the photos and files shared there. */
+export type SearchSubject = "messages" | "files";
+
+/** Files' Type filter: every file, photos alone, or every other file. */
+export type FileType = "any" | "photo" | "file";
+
+/** What Files holds for the panel, apart from the messages' search. */
+export type FilesState = {
+    /** The words as typed, a name's letters, asked a pause after the last keystroke. */
+    query: string;
+    type: FileType;
+
+    /** The files in the order the answer gave them, newest first, with any heard live since on top. */
+    rows: FileRow[];
+
+    /** The words the rows on screen were listed for, which their names mark; empty for every file. */
+    shownQuery: string;
+
+    /**
+     * The conversation the rows on screen are of; null before a list is read, or once a change
+     * made while Messages was shown left them behind, so Files reads again when it is chosen.
+     */
+    channelId: string | null;
+    hasMore: boolean;
+
+    /** The message id the next page starts below, as the answer gave it. */
+    cursor: number | null;
+    isLoading: boolean;
+    isLoadingMore: boolean;
+    error: ChatError | null;
+    moreError: ChatError | null;
+
+    /** The file whose row was just opened. */
+    currentId: string | null;
+};
 
 /** What the search holds for the panel. */
 export type SearchState = {
@@ -82,6 +127,10 @@ export type SearchState = {
 
     /** The message whose row was just opened. */
     currentId: number | null;
+
+    /** What a conversation's Search shows; Messages, as every Search opens. */
+    subject: SearchSubject;
+    files: FilesState;
 };
 
 /** What the search reaches outside itself. */
@@ -112,13 +161,28 @@ export type Search = {
 
     /** The conversation on screen changed: a search of one conversation follows it. */
     channelShown: (channelId: string | null) => Promise<void>;
+
+    /** The next page of the subject shown. */
     loadMore: () => Promise<void>;
 
-    /** Runs the search on screen again. */
+    /** Runs the search on screen again, or reads the files listed again. */
     refresh: () => Promise<void>;
 
     /** A row was opened, which the panel marks as its current one. */
     opened: (messageId: number) => void;
+
+    /** Shows Messages or Files; a conversation's Search alone has Files. */
+    setSubject: (subject: SearchSubject) => Promise<void>;
+
+    /** The name typed in Files, asked a pause after the last keystroke. */
+    setFileQuery: (text: string) => void;
+    setType: (type: FileType) => Promise<void>;
+
+    /** A file's row was opened, which the panel marks as its current one. */
+    openedFile: (fileId: string) => void;
+
+    /** A room's event, which the files listed take where it adds or takes away a file. */
+    applyEvent: (channelId: string, event: string, payload: unknown) => void;
 
     /** The panel closed: anything on its way is dropped. */
     close: () => void;
@@ -138,8 +202,23 @@ type SearchAsk = {
 
 // #endregion Types
 
+/** One files listing as the platform is asked it, before the cursor and page size each page adds. */
+type FilesAsk = {
+    p_channel_id: string;
+    p_kind: Exclude<FileType, "any"> | null;
+    p_query: string | null;
+    p_from: string | null;
+    p_since: string | null;
+};
+
 /** The page size the platform's contract gives search (search_page_size). */
 export const searchPageSize = 20;
+
+/** About how many files a page of chat_list_files holds; a page ends on a whole message. */
+export const filesPageSize = 30;
+
+/** The longest name the platform filters files by; a longer one is cut, still matching every file it would. */
+const fileNameMax = 200;
 
 /** The fewest characters the platform searches for (search_query_min). */
 export const searchQueryMin = 2;
@@ -219,6 +298,52 @@ function readRow(value: unknown): SearchResult | null {
 }
 
 /**
+ * One file of a page, read for what the screen draws and nothing else; null for a row of a shape
+ * this client was not built with.
+ */
+function readFile(value: unknown): FileRow | null {
+    const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
+    if (!row || typeof row.id !== "string" || typeof row.message_id !== "number" || (row.kind !== "image" && row.kind !== "file")) {
+        return null;
+    }
+
+    const sender = row.sender && typeof row.sender === "object" ? row.sender as FileRow["sender"] : null;
+    return {
+        id: row.id,
+        key: typeof row.key === "string" ? row.key : "",
+        kind: row.kind,
+        name: typeof row.name === "string" ? row.name : "",
+        size: typeof row.size === "number" ? row.size : 0,
+        type: typeof row.type === "string" ? row.type : "",
+        width: typeof row.width === "number" ? row.width : null,
+        height: typeof row.height === "number" ? row.height : null,
+        preview: typeof row.preview === "string" ? row.preview : null,
+        message_id: row.message_id,
+        parent_id: typeof row.parent_id === "number" ? row.parent_id : null,
+        sender,
+        sent_at: typeof row.sent_at === "string" ? row.sent_at : ""
+    };
+}
+
+/** Files with nothing listed, as a Search begins. */
+function noFiles(): FilesState {
+    return {
+        query: "",
+        type: "any",
+        rows: [],
+        shownQuery: "",
+        channelId: null,
+        hasMore: false,
+        cursor: null,
+        isLoading: false,
+        isLoadingMore: false,
+        error: null,
+        moreError: null,
+        currentId: null
+    };
+}
+
+/**
  * Creates the search.
  *
  * @param dependencies What the search reaches outside itself.
@@ -246,7 +371,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
         error: null,
         moreError: null,
         fieldNote: null,
-        currentId: null
+        currentId: null,
+        subject: "messages",
+        files: noFiles()
     }) as SearchState;
 
     /** Every ask and every close moves this on, so only the newest ask's answer is written. */
@@ -259,6 +386,19 @@ export function createSearch(dependencies: SearchDependencies): Search {
      * search that failed), and its date window was fixed when its first page was asked.
      */
     let shownAsk: SearchAsk | null = null;
+
+    /**
+     * Every read of Files' first page, a close and a change that leaves its rows behind move this
+     * on, so only the newest read's answer is written and a later page asked before it is dropped.
+     */
+    let filesTurn = 0;
+
+    /** The listing whose rows are on screen, which Load more continues and a live file is held to. */
+    let shownFilesAsk: FilesAsk | null = null;
+
+    // Typing in Files asks once a pause after the last keystroke, the shared pause every search
+    // box keeps; the turn above, not this, decides which answer is written.
+    const typing = useLatestSearch<void>(() => readFiles(false));
 
     /** Writes a page's rows through the mask, a blocked sender's rows dropped. */
     function shown(values: unknown[]): SearchResult[] {
@@ -366,12 +506,215 @@ export function createSearch(dependencies: SearchDependencies): Search {
         return state.ranQuery !== null && query !== null ? runQuery(query) : Promise.resolve();
     }
 
+    /** Whether a person is someone the reader blocked, by the alias a file names them under. */
+    function isBlockedSender(aliasGuid: string | null | undefined): boolean {
+        return mask({ person_alias_guid: aliasGuid ?? null, message_type: "text" }).blocked === true;
+    }
+
+    /** Writes a page's files, a blocked sender's left out. */
+    function shownFiles(values: unknown[]): FileRow[] {
+        return values
+            .map(readFile)
+            .filter((row): row is FileRow => row !== null && !isBlockedSender(row.sender?.person_alias_guid));
+    }
+
+    /** A new listing of the open conversation for the words, under the filters as they stand now. */
+    function filesAskFor(query: string): FilesAsk | null {
+        if (!state.channelId) {
+            return null;
+        }
+
+        const name = query.trim().slice(0, fileNameMax);
+        return {
+            p_channel_id: state.channelId,
+            p_kind: state.files.type === "any" ? null : state.files.type,
+            p_query: name === "" ? null : name,
+            p_from: state.from?.person_alias_guid ?? null,
+            p_since: searchDateSince(state.date, now())
+        };
+    }
+
+    function sendFiles(filesAsk: FilesAsk, before: number | null): Promise<CallResult> {
+        return call("chat_list_files", { ...filesAsk, p_before: before, p_limit: filesPageSize });
+    }
+
+    /**
+     * Reads Files' first page. A read the person asked for at once, Files chosen, a room switch or
+     * a chip changed, shows the skeleton; one typing asked keeps the rows on screen until its
+     * answer replaces them, so the list never blinks as a name is typed.
+     */
+    async function readFiles(isFresh: boolean): Promise<void> {
+        const filesAsk = filesAskFor(state.files.query);
+        if (isStopped || !filesAsk) {
+            return;
+        }
+
+        const turn = ++filesTurn;
+        const files = state.files;
+        files.error = null;
+        files.moreError = null;
+        files.isLoadingMore = false;
+        if (isFresh) {
+            files.isLoading = true;
+        }
+
+        const result = await sendFiles(filesAsk, null);
+        if (isStopped || turn !== filesTurn) {
+            return;
+        }
+
+        files.isLoading = false;
+        if (!result.ok) {
+            files.error = result.error;
+            return;
+        }
+
+        const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
+        shownFilesAsk = filesAsk;
+        files.channelId = filesAsk.p_channel_id;
+        files.shownQuery = filesAsk.p_query ?? "";
+        files.rows = shownFiles(Array.isArray(page.files) ? page.files : []);
+        files.cursor = typeof page.cursor === "number" ? page.cursor : null;
+        files.hasMore = files.cursor !== null;
+        files.currentId = null;
+    }
+
+    /** Reads Files again at once, dropping a pause typing began; rows of another room go first. */
+    function readFilesNow(): Promise<void> {
+        typing.cancel();
+        if (state.files.channelId !== state.channelId) {
+            state.files.rows = [];
+        }
+
+        return readFiles(true);
+    }
+
+    /**
+     * A change made while Messages is shown leaves Files' rows behind: they go, with any read on
+     * its way, so Files reads afresh when it is chosen rather than showing a list the change undid.
+     */
+    function leaveFilesBehind(): void {
+        typing.cancel();
+        filesTurn++;
+        shownFilesAsk = null;
+        Object.assign(state.files, { rows: [], channelId: null, hasMore: false, cursor: null, isLoading: false, isLoadingMore: false, error: null, moreError: null });
+    }
+
+    /** Files follows a change to what it lists: read again when shown, else read when chosen. */
+    function filesFollow(): Promise<void> {
+        if (state.scope !== "conversation") {
+            return Promise.resolve();
+        }
+
+        if (state.subject === "files") {
+            return readFilesNow();
+        }
+
+        leaveFilesBehind();
+        return Promise.resolve();
+    }
+
+    async function loadMoreFiles(): Promise<void> {
+        const files = state.files;
+        const filesAsk = shownFilesAsk;
+        const before = files.cursor;
+        if (isStopped || filesAsk === null || before === null || files.isLoading || files.isLoadingMore) {
+            return;
+        }
+
+        const turn = filesTurn;
+        files.isLoadingMore = true;
+        files.moreError = null;
+        const result = await sendFiles(filesAsk, before);
+        if (isStopped || turn !== filesTurn) {
+            return;
+        }
+
+        files.isLoadingMore = false;
+        if (!result.ok) {
+            files.moreError = result.error;
+            return;
+        }
+
+        // A file heard live between pages may be on the next page too; never list it twice.
+        const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
+        const held = new Set(files.rows.map(row => row.id));
+        files.rows = [...files.rows, ...shownFiles(Array.isArray(page.files) ? page.files : []).filter(row => !held.has(row.id))];
+        files.cursor = typeof page.cursor === "number" ? page.cursor : null;
+        files.hasMore = files.cursor !== null;
+    }
+
+    /**
+     * A message sent in the room: its photos and files join the top, in the order sent, where the
+     * listing on screen would hold them. From names a person, whom the platform matches under every
+     * alias; live, a file is held to the one alias From was chosen by, and a file sent under
+     * another of that person's aliases is listed at the next read.
+     */
+    function addSent(message: Partial<MessageCreatedEvent & TimelineMessage>, messageId: number): void {
+        const filesAsk = shownFilesAsk;
+        const files = state.files;
+        if (!filesAsk || message.blocked || (message.visibility ?? "visible") !== "visible" || isBlockedSender(message.person_alias_guid)
+            || files.rows.some(row => row.message_id === messageId)) {
+            return;
+        }
+
+        if (filesAsk.p_from !== null && message.person_alias_guid?.toLowerCase() !== filesAsk.p_from.toLowerCase()) {
+            return;
+        }
+
+        const name = filesAsk.p_query?.toLowerCase() ?? "";
+        const sender = message.person_alias_guid
+            ? { person_alias_guid: message.person_alias_guid, nick_name: message.sender_nick_name ?? null, last_name: message.sender_last_name ?? null, avatar_url: message.sender_avatar_url ?? null }
+            : null;
+        const added: FileRow[] = (Array.isArray(message.attachments) ? message.attachments : [])
+            .filter(isFileItem)
+            .filter(item => filesAsk.p_kind === null || (filesAsk.p_kind === "photo") === (item.kind === "image"))
+            .filter(item => name === "" || item.name.toLowerCase().includes(name))
+            .map(item => ({ ...item, message_id: messageId, parent_id: message.parent_id ?? null, sender, sent_at: message.created_at ?? "" }));
+        if (added.length > 0) {
+            files.rows = [...added, ...files.rows];
+        }
+    }
+
+    /** The next page of the messages' search on screen. */
+    async function loadMoreMessages(): Promise<void> {
+        const searchAsk = shownAsk;
+        const cursor = state.cursor;
+        if (isStopped || searchAsk === null || !cursor || state.isLoading || state.isLoadingMore) {
+            return;
+        }
+
+        const thisAsk = generation;
+        state.isLoadingMore = true;
+        state.moreError = null;
+        const result = await send(searchAsk, cursor);
+        if (isStopped || thisAsk !== generation) {
+            return;
+        }
+
+        state.isLoadingMore = false;
+        if (!result.ok) {
+            state.moreError = result.error;
+            return;
+        }
+
+        // A message sent between pages can shift a ranker's place by a row; never draw it twice.
+        const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
+        const values = Array.isArray(page.results) ? page.results : [];
+        const held = new Set(state.rows.map(row => row.message.id));
+        state.rows = [...state.rows, ...shown(values).filter(row => !held.has(row.message.id))];
+        takePage(page, values.length);
+    }
+
     return {
         state,
 
         begin: (options): Promise<void> => {
             generation++;
             shownAsk = null;
+            typing.cancel();
+            filesTurn++;
+            shownFilesAsk = null;
             Object.assign(state, {
                 query: options.query ?? "",
                 ranQuery: null,
@@ -389,7 +732,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
                 error: null,
                 moreError: null,
                 fieldNote: null,
-                currentId: null
+                currentId: null,
+                subject: "messages",
+                files: noFiles()
             });
             const query = (options.query ?? "").trim();
             return query.length >= searchQueryMin ? runQuery(query) : Promise.resolve();
@@ -410,66 +755,95 @@ export function createSearch(dependencies: SearchDependencies): Search {
             return runQuery(query);
         },
 
-        setFrom: (person): Promise<void> => {
+        // From and Date mean one thing in both lists, so each change reaches both.
+        setFrom: async (person): Promise<void> => {
             state.from = person;
-            return rerun();
+            await Promise.all([rerun(), filesFollow()]);
         },
 
-        setDate: (date): Promise<void> => {
+        setDate: async (date): Promise<void> => {
             state.date = date;
-            return rerun();
+            await Promise.all([rerun(), filesFollow()]);
         },
 
         // Results never move live: only a search of the conversation follows a switch, and runs
-        // there. A search of every conversation keeps its rows, since a result opened switches room.
-        channelShown: (channelId): Promise<void> => {
+        // there, and Files with it. A search of every conversation keeps its rows, since a result
+        // opened switches room.
+        channelShown: async (channelId): Promise<void> => {
             if (!channelId || channelId === state.channelId) {
-                return Promise.resolve();
+                return;
             }
 
             state.channelId = channelId;
-            return state.scope === "conversation" ? rerun() : Promise.resolve();
+            if (state.scope === "conversation") {
+                await Promise.all([rerun(), filesFollow()]);
+            }
         },
 
-        loadMore: async (): Promise<void> => {
-            const searchAsk = shownAsk;
-            const cursor = state.cursor;
-            if (isStopped || searchAsk === null || !cursor || state.isLoading || state.isLoadingMore) {
-                return;
+        loadMore: (): Promise<void> => state.subject === "files" ? loadMoreFiles() : loadMoreMessages(),
+
+        refresh: (): Promise<void> => {
+            if (state.subject === "files") {
+                return readFilesNow();
             }
 
-            const thisAsk = generation;
-            state.isLoadingMore = true;
-            state.moreError = null;
-            const result = await send(searchAsk, cursor);
-            if (isStopped || thisAsk !== generation) {
-                return;
-            }
-
-            state.isLoadingMore = false;
-            if (!result.ok) {
-                state.moreError = result.error;
-                return;
-            }
-
-            // A message sent between pages can shift a ranker's place by a row; never draw it twice.
-            const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
-            const values = Array.isArray(page.results) ? page.results : [];
-            const held = new Set(state.rows.map(row => row.message.id));
-            state.rows = [...state.rows, ...shown(values).filter(row => !held.has(row.message.id))];
-            takePage(page, values.length);
+            return state.ranQuery !== null ? runQuery(state.ranQuery) : Promise.resolve();
         },
-
-        refresh: (): Promise<void> => state.ranQuery !== null ? runQuery(state.ranQuery) : Promise.resolve(),
 
         opened: (messageId): void => {
             state.currentId = messageId;
+        },
+
+        // Files are listed per conversation, so Activity's search across every one has no Files.
+        setSubject: (subject): Promise<void> => {
+            if (isStopped || state.scope !== "conversation") {
+                return Promise.resolve();
+            }
+
+            state.subject = subject;
+            return subject === "files" && state.files.channelId !== state.channelId ? readFilesNow() : Promise.resolve();
+        },
+
+        setFileQuery: (text): void => {
+            state.files.query = text;
+            if (state.subject === "files") {
+                typing.set(text);
+            }
+        },
+
+        setType: (type): Promise<void> => {
+            state.files.type = type;
+            return filesFollow();
+        },
+
+        openedFile: (fileId): void => {
+            state.files.currentId = fileId;
+        },
+
+        // A deleted, hidden or moderated message's files leave; an edit changes no file.
+        applyEvent: (channelId, event, payload): void => {
+            const message = payload as Partial<MessageCreatedEvent & TimelineMessage> | null;
+            if (isStopped || state.scope !== "conversation" || state.files.channelId === null || channelId !== state.files.channelId || typeof message?.id !== "number") {
+                return;
+            }
+
+            const messageId = message.id;
+            if (event === "message.created") {
+                addSent(message, messageId);
+            }
+            else if (event === "message.deleted" || (event === "message.visibility" && (payload as { state?: unknown }).state !== "visible")) {
+                state.files.rows = state.files.rows.filter(row => row.message_id !== messageId);
+            }
         },
 
         close: (): void => {
             generation++;
             state.isLoading = false;
             state.isLoadingMore = false;
+            typing.cancel();
+            filesTurn++;
+            state.files.isLoading = false;
+            state.files.isLoadingMore = false;
         },
 
         remask: (): void => {
@@ -477,11 +851,16 @@ export function createSearch(dependencies: SearchDependencies): Search {
             if (state.rows.some(row => row.message.blocked)) {
                 state.rows = state.rows.filter(row => !row.message.blocked);
             }
+            if (state.files.rows.some(row => isBlockedSender(row.sender?.person_alias_guid))) {
+                state.files.rows = state.files.rows.filter(row => !isBlockedSender(row.sender?.person_alias_guid));
+            }
         },
 
         stop: (): void => {
             isStopped = true;
             generation++;
+            filesTurn++;
+            typing.stop();
         }
     };
 }
