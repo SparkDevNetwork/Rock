@@ -132,7 +132,7 @@ type Call = { name: string, args: Record<string, unknown> };
  * The actions over real timelines holding the given messages in the open channel, a call path
  * answering each call with the next answer, a deferred one when the test resolves it by hand.
  */
-async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { writeText?: (text: string) => Promise<void>, threads?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null } = {}): Promise<{
+async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { writeText?: (text: string) => Promise<void>, pageHref?: () => string, threads?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null } = {}): Promise<{
     actions: ReturnType<typeof createMessageActions>,
     timelines: ReturnType<typeof createTimelines>,
     calls: Call[],
@@ -567,6 +567,50 @@ describe("copying a message's text", () => {
     });
 });
 
+describe("copying a link to a message", () => {
+    const page = "https://church.example.org/chat?ChannelGuid=c0000009-0000-4000-8000-000000000000&Message=9#top";
+
+    test("writes the chat page's link to the message, ids only, and says Link copied", async () => {
+        const writeText = jest.fn(async (_text: string) => undefined);
+        const { actions, notices } = await setup([message(42, { body: "Doors open at 6" })], [], { writeText, pageHref: () => page });
+
+        await actions.copyLink(channel, message(42, { body: "Doors open at 6" }));
+
+        expect(writeText.mock.calls).toEqual([[`https://church.example.org/chat?ChannelGuid=${channel}&Message=42`]]);
+        expect(notices.mock.calls).toEqual([[{ code: "link-copied", text: "Link copied", icon: "copy" }]]);
+    });
+
+    test("a reply's link names its thread's root", async () => {
+        const writeText = jest.fn(async (_text: string) => undefined);
+        const { actions } = await setup([message(42)], [], { writeText, pageHref: () => page });
+
+        await actions.copyLink(channel, message(43, { parent_id: 40 }));
+
+        expect(writeText.mock.calls).toEqual([[`https://church.example.org/chat?ChannelGuid=${channel}&ThreadRoot=40&Message=43`]]);
+    });
+
+    test("a clipboard the browser refuses, or none, says copy isn't available, as copying text does", async () => {
+        const refusing = await setup([message(42)], [], { writeText: async () => Promise.reject(new Error("denied")), pageHref: () => page });
+        await refusing.actions.copyLink(channel, message(42));
+        expect(noticeTexts(refusing.notices)).toEqual(["Copy isn't available here"]);
+
+        const none = await setup([message(42)], [], { pageHref: () => page });
+        await none.actions.copyLink(channel, message(42));
+        expect(noticeTexts(none.notices)).toEqual(["Copy isn't available here"]);
+    });
+
+    test("after stop, nothing is written or said", async () => {
+        const writeText = jest.fn(async (_text: string) => undefined);
+        const { actions, notices } = await setup([message(42)], [], { writeText, pageHref: () => page });
+        actions.stop();
+
+        await actions.copyLink(channel, message(42));
+
+        expect(writeText).not.toHaveBeenCalled();
+        expect(notices).not.toHaveBeenCalled();
+    });
+});
+
 describe("the message being quoted", () => {
     test("is held per conversation, so a quote started in one is not drawn in another, and cancel drops it", async () => {
         const { actions } = await setup([message(42)]);
@@ -777,16 +821,16 @@ describe("the message menu", () => {
     test("the reader's own message: Edit and Copy, then Delete at the end", () => {
         const entries = messageMenu(own(42), { ...member, isOwn: true });
 
-        expect(keys(entries)).toEqual(["message:edit", "message:copy", "end:delete"]);
+        expect(keys(entries)).toEqual(["message:edit", "message:copy", "message:link", "end:delete"]);
         expect(entries[0]).toEqual(expect.objectContaining({ label: "Edit message", icon: "pencil", hint: "Up" }));
-        expect(entries[2]).toEqual(expect.objectContaining({ label: "Delete message", icon: "trash", isDanger: true }));
+        expect(entries[3]).toEqual(expect.objectContaining({ label: "Delete message", icon: "trash", isDanger: true }));
     });
 
     test("a leader sees Pin message in the place group, after Mark unread and before Block", () => {
         const entries = messageMenu(message(42), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "end:block", "end:report"]);
-        expect(entries[2]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
+        expect(keys(entries)).toEqual(["message:copy", "message:link", "place:markUnread", "place:pin", "end:block", "end:report"]);
+        expect(entries[3]).toEqual(expect.objectContaining({ label: "Pin message", icon: "pushpin" }));
     });
 
     test("a pinned message offers Unpin message instead", () => {
@@ -797,7 +841,7 @@ describe("the message menu", () => {
     });
 
     test("a member who may not pin sees only Mark unread in the place group", () => {
-        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "place:markUnread", "end:block", "end:report"]);
+        expect(keys(messageMenu(message(42), member))).toEqual(["message:copy", "message:link", "place:markUnread", "end:block", "end:report"]);
     });
 
     // Mark unread moves the reader's own place back above someone else's message in the
@@ -805,7 +849,7 @@ describe("the message menu", () => {
     test("Mark unread is offered on another person's message in the feed, with the unread dot's glyph", () => {
         const entries = messageMenu(message(42), member);
 
-        expect(entries[1]).toEqual(expect.objectContaining({ key: "markUnread", label: "Mark unread", icon: "message-dot", group: "place" }));
+        expect(entries[2]).toEqual(expect.objectContaining({ key: "markUnread", label: "Mark unread", icon: "message-dot", group: "place" }));
     });
 
     test("Mark unread is never offered on the reader's own message, in the thread's drawer, on a reply kept to its thread, a system line, a block post or a deleted message", () => {
@@ -823,14 +867,24 @@ describe("the message menu", () => {
     test("the server's actions are their own group, by place in the list, one with a call outside the prefix drawn disabled", () => {
         const entries = messageMenu(message(42, { actions: [{ id: "a", label: "Approve", call: "chat_action_approve" }, { id: "b", label: "Nope", call: "chat_delete_message" }] }), leader);
 
-        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "place:pin", "server:action 0", "server:action 1", "end:block", "end:report"]);
-        expect(entries[3]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
-        expect(entries[3].isDisabled).toBeFalsy();
-        expect(entries[4].isDisabled).toBe(true);
+        expect(keys(entries)).toEqual(["message:copy", "message:link", "place:markUnread", "place:pin", "server:action 0", "server:action 1", "end:block", "end:report"]);
+        expect(entries[4]).toEqual(expect.objectContaining({ label: "Approve", icon: "bolt" }));
+        expect(entries[4].isDisabled).toBeFalsy();
+        expect(entries[5].isDisabled).toBe(true);
+    });
+
+    // A message's link sits with Copy text, in the feed and in a thread alike, on anyone's message.
+    test("Copy link to message follows Copy text in the message group, with the link glyph", () => {
+        const entry = messageMenu(message(42), member).find(e => e.key === "link");
+
+        expect(entry).toEqual({ key: "link", label: "Copy link to message", icon: "link", group: "message" });
+        expect(keys(messageMenu(message(43, { parent_id: 40 }), { ...member, isInThread: true })).slice(0, 2)).toEqual(["message:copy", "message:link"]);
+        expect(keys(messageMenu(own(42), { ...member, isOwn: true }))).toContain("message:link");
+        expect(messageMenu(message(42), { ...member, isJoined: false })).toEqual([]);
     });
 
     test("a thread's drawer never offers Pin, as pins belong to the conversation's feed", () => {
-        expect(keys(messageMenu(message(42), { ...leader, isInThread: true }))).toEqual(["message:copy", "end:block", "end:report"]);
+        expect(keys(messageMenu(message(42), { ...leader, isInThread: true }))).toEqual(["message:copy", "message:link", "end:block", "end:report"]);
     });
 
     test("a reply kept to its thread, a system line and a block post are not pinnable", () => {
@@ -869,6 +923,7 @@ describe("the message menu", () => {
         actions.choose("unpin", target);
         actions.choose("markUnread", target);
         actions.choose("copy", target);
+        actions.choose("link", target);
         actions.choose("action 0", target);
 
         expect(requests).toEqual([
@@ -876,6 +931,7 @@ describe("the message menu", () => {
             { kind: "unpin", message: target },
             { kind: "markUnread", message: target },
             { kind: "copy", message: target },
+            { kind: "link", message: target },
             { kind: "server", message: target, action: { id: "a", label: "Approve", call: "chat_action_approve" } }
         ]);
     });
@@ -917,8 +973,8 @@ describe("the message menu", () => {
     test("a Chat Administrator in a channel sees Remove message last, in danger, with the hidden eye", () => {
         const entries = messageMenu(message(42), { ...member, isModerator: true });
 
-        expect(keys(entries)).toEqual(["message:copy", "place:markUnread", "end:block", "end:report", "end:remove"]);
-        expect(entries[4]).toEqual(expect.objectContaining({ label: "Remove message", icon: "eye-off", isDanger: true }));
+        expect(keys(entries)).toEqual(["message:copy", "message:link", "place:markUnread", "end:block", "end:report", "end:remove"]);
+        expect(entries[5]).toEqual(expect.objectContaining({ label: "Remove message", icon: "eye-off", isDanger: true }));
     });
 
     test("Remove message is offered on what Report is, and only to a moderator there", () => {

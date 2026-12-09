@@ -114,6 +114,12 @@ let mockStarting = false;
 /** Set by a test about a linked room the page load cannot open: the start opens nothing. */
 let mockOpenRefused = false;
 
+/**
+ * Rooms the reader may not read: opening one is refused, and a page load whose link names one puts
+ * it on screen as it asks, then falls back to the first room on the sidebar, as the shell's does.
+ */
+const mockRefusedRooms = new Set<string>();
+
 /** The phone pane the block drew as its shell started, before sign-in could name any room. */
 let mockPaneAtStart: string | null = null;
 
@@ -296,12 +302,24 @@ function fakeShell(): Record<string, unknown> {
             if (mockConfig.channelGuid) {
                 state.activeChannelId = (mockConfig.channelGuid as string).toLowerCase();
             }
+
+            if (state.activeChannelId && mockRefusedRooms.has(state.activeChannelId)) {
+                await nextTick();
+                state.activeChannelId = null;
+                state.activeChannelId = team.channel_id;
+            }
         }),
         stop: jest.fn(async () => {
             (mockShell?.drafts as { stop: () => void } | undefined)?.stop();
         }),
+        // answers how the open went, as the shell's does: a room the reader may not read is refused
         selectChannel: jest.fn(async (channelId: string) => {
+            if (mockRefusedRooms.has(channelId)) {
+                return "refused";
+            }
+
             state.activeChannelId = channelId;
+            return "opened";
         }),
         relink: jest.fn(),
         // the room the page load opens first, known before sign-in: here the link's
@@ -910,6 +928,7 @@ afterEach(() => {
     mockShellOptions = null;
     mockStarting = false;
     mockOpenRefused = false;
+    mockRefusedRooms.clear();
     mockPaneAtStart = null;
     // the next block starts on a page entry of its own, as a fresh page does
     window.history.replaceState(null, "");
@@ -4790,6 +4809,129 @@ describe("a missed-message email's links", () => {
 
         expect(isSettingsOpen()).toBe(true);
         expect(scrolledTo).not.toContain(notificationsGroup());
+    });
+});
+
+// A link to one message, copied from its menu, is the page's own address naming the conversation
+// and the message, and a reply's thread root: the parameters Rock reads into the init box. A room
+// the reader may not read opens nothing of itself and says the message isn't available, the words
+// a deleted message or a mistyped link gets, so a link never tells one from another. Pressed inside
+// chat, a link to a room on the sidebar opens in place; anything else is the browser's to open.
+describe("a link to a message", () => {
+    const secret = "c0000099-0000-4000-8000-000000000000";
+    const threadsOf = (): Record<string, jest.Mock> => mockShell!.threads as Record<string, jest.Mock>;
+    const toastText = (w: VueWrapper): string => w.find("[data-testid='error-toast']").text();
+    const activeChannelId = (): string | null => (mockShell!.state as { activeChannelId: string | null }).activeChannelId;
+
+    const scrollIntoViewBefore = Element.prototype.scrollIntoView;
+
+    /** Whether the last click the page saw was taken by the block; the page itself then follows none. */
+    let wasPrevented: boolean | null = null;
+    const notePrevented = (event: Event): void => {
+        wasPrevented = event.defaultPrevented;
+        event.preventDefault();
+    };
+
+    beforeEach(() => {
+        // jsdom lays nothing out and has no scrollIntoView
+        Element.prototype.scrollIntoView = (): void => undefined;
+        wasPrevented = null;
+        document.addEventListener("click", notePrevented);
+    });
+
+    afterEach(() => {
+        Element.prototype.scrollIntoView = scrollIntoViewBefore;
+        document.removeEventListener("click", notePrevented);
+    });
+
+    /** Presses a link drawn in the open conversation, as a message's body draws one. */
+    async function press(w: VueWrapper, href: string, init: MouseEventInit = {}): Promise<void> {
+        const link = document.createElement("a");
+        link.href = href;
+        link.target = "_blank";
+        link.textContent = href;
+        w.get("[data-testid='frame-main']").element.appendChild(link);
+        link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
+        await settle();
+        link.remove();
+    }
+
+    const linkTo = (channelId: string, rest: string): string => `${window.location.origin}${window.location.pathname}?ChannelGuid=${channelId}${rest}`;
+
+    test("a page opened at a message's link in a room the reader may not read opens where it would have and says the message isn't available", async () => {
+        mockRefusedRooms.add(secret);
+        Object.assign(mockConfig, { channelGuid: secret.toUpperCase(), messageId: 30 });
+        const w = await mountBlock(1200);
+        await settle();
+
+        expect(activeChannelId()).toBe(team.channel_id);
+        expect(toastText(w)).toContain("That message isn't available.");
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBeNull();
+    });
+
+    test("a page opened at a reply's link in such a room says the same", async () => {
+        mockRefusedRooms.add(secret);
+        Object.assign(mockConfig, { channelGuid: secret.toUpperCase(), threadRootId: 40, messageId: 42 });
+        const w = await mountBlock(1200);
+        await settle();
+
+        expect(activeChannelId()).toBe(team.channel_id);
+        expect(toastText(w)).toContain("That message isn't available.");
+    });
+
+    test("a page opened at a readable message's link says nothing of the kind", async () => {
+        timelineOf(team.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
+        Object.assign(mockConfig, { channelGuid: team.channel_id.toUpperCase(), messageId: 30 });
+        const w = await mountBlock(1200);
+        await settle();
+
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
+        expect(w.find("[data-testid='error-toast']").exists() && toastText(w).includes("isn't available")).toBe(false);
+    });
+
+    test("pressed in chat, a link to a message in a room on the sidebar lands on it in place", async () => {
+        timelineOf(dmAnna.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+
+        await press(w, linkTo(dmAnna.channel_id.toUpperCase(), "&Message=30"));
+
+        expect(wasPrevented).toBe(true);
+        expect(activeChannelId()).toBe(dmAnna.channel_id);
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
+    });
+
+    test("pressed in chat, a link to a reply opens its thread at the reply", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, dmAnna.channel_id);
+
+        await press(w, linkTo(team.channel_id, "&ThreadRoot=40&Message=42"));
+
+        expect(wasPrevented).toBe(true);
+        expect(mockShell!.selectChannel).toHaveBeenCalledWith(team.channel_id);
+        expect(threadsOf().openThread).toHaveBeenCalledWith(team.channel_id, 40);
+    });
+
+    // A press that asks for a new tab or window, or another button, is the browser's; so is a room
+    // the sidebar does not hold, which a fresh page opens and answers for, and any other page.
+    test("a modified or other press, a room not on the sidebar, or another page is left to the browser", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        (mockShell!.selectChannel as jest.Mock).mockClear();
+
+        for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+            await press(w, linkTo(dmAnna.channel_id, "&Message=30"), init);
+            expect(wasPrevented).toBe(false);
+        }
+
+        await press(w, linkTo(secret, "&Message=30"));
+        expect(wasPrevented).toBe(false);
+
+        await press(w, `https://elsewhere.example.org/?ChannelGuid=${dmAnna.channel_id}&Message=30`);
+        expect(wasPrevented).toBe(false);
+
+        expect(mockShell!.selectChannel).not.toHaveBeenCalled();
+        expect(activeChannelId()).toBe(team.channel_id);
     });
 });
 

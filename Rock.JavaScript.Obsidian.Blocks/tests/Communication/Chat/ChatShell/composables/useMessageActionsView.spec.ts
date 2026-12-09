@@ -42,12 +42,13 @@ afterEach(() => {
     host = null;
 });
 
-function setUp(activeChannelId: string | null, thread: { channelId: string, rootId: number } | null = null, child: Component | null = null): { view: OverlaysView, actions: { startQuote: jest.Mock, askDelete: jest.Mock, removePreview: jest.Mock }, openCard: jest.Mock, openReactionPicker: jest.Mock, shell: ShallowRef<ChatShell> } {
+function setUp(activeChannelId: string | null, thread: { channelId: string, rootId: number } | null = null, child: Component | null = null): { view: OverlaysView, actions: { startQuote: jest.Mock, askDelete: jest.Mock, removePreview: jest.Mock, copyLink: jest.Mock }, openCard: jest.Mock, openReactionPicker: jest.Mock, shell: ShallowRef<ChatShell> } {
     const state = reactive({ quotes: {} as Record<string, TimelineMessage>, editing: null, confirmingDelete: null as { channelId: string, message: TimelineMessage } | null });
     const actions = {
         state,
         startQuote: jest.fn(),
         removePreview: jest.fn(async () => true),
+        copyLink: jest.fn(async () => undefined),
         askDelete: jest.fn((channelId: string, m: TimelineMessage) => {
             state.confirmingDelete = { channelId, message: m };
         })
@@ -157,6 +158,19 @@ test("Remove on a link's preview goes to the room it was pressed in, and nowhere
     const conversation = setUp(team);
     conversation.view.onMessageAction({ kind: "removePreview", message } as MessageActionRequest, null);
     expect(conversation.actions.removePreview).toHaveBeenCalledWith(team, message);
+});
+
+// A message's link names the room it was pressed in: the conversation's, or the open thread's.
+test("Copy link to message copies the link for the room it was pressed in, and nothing once that place is gone", () => {
+    const { view, actions } = setUp(team, { channelId: pair, rootId: 7 });
+
+    view.onMessageAction({ kind: "link", message } as MessageActionRequest, null);
+    view.onMessageAction({ kind: "link", message } as MessageActionRequest, 7);
+    expect(actions.copyLink.mock.calls).toEqual([[team, message], [pair, message]]);
+
+    const gone = setUp(null);
+    gone.view.onMessageAction({ kind: "link", message } as MessageActionRequest, null);
+    expect(gone.actions.copyLink).not.toHaveBeenCalled();
 });
 
 // An editor is drawn deep in a row, and the words of an edit left unfinished are the message

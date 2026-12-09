@@ -231,7 +231,7 @@ describe("the menu", () => {
     test("on the person's own message: Edit, Copy, the server's actions, then Delete, each group apart", async () => {
         const w = await shown({ message: own({ actions: [approve] }), isOwn: true });
 
-        expect(await menuOf(w)).toEqual(["Edit message", "Copy text", "---", "Approve", "---", "Delete message"]);
+        expect(await menuOf(w)).toEqual(["Edit message", "Copy text", "Copy link to message", "---", "Approve", "---", "Delete message"]);
     });
 
     test("on someone else's message: Copy, Mark unread, the server's actions, then Block, each group apart", async () => {
@@ -239,7 +239,7 @@ describe("the menu", () => {
 
         const items = await menuOf(w);
 
-        expect(items).toEqual(["Copy text", "---", "Mark unread", "---", "Approve", "---", "Block", "Report"]);
+        expect(items).toEqual(["Copy text", "Copy link to message", "---", "Mark unread", "---", "Approve", "---", "Block", "Report"]);
         expect(items).not.toContain("Mark unread from here");
     });
 
@@ -256,7 +256,7 @@ describe("the menu", () => {
     test("for one who may pin: Pin message in its own group after Copy, which asks to pin", async () => {
         const w = await shown({ message: message({ actions: [approve] }), canPin: true });
 
-        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Pin message", "---", "Approve", "---", "Block", "Report"]);
+        expect(await menuOf(w)).toEqual(["Copy text", "Copy link to message", "---", "Mark unread", "Pin message", "---", "Approve", "---", "Block", "Report"]);
         menuItem("Pin message").click();
         await settle();
         expect(w.emitted("choose")).toEqual([["pin", expect.objectContaining({ id: 42 })]]);
@@ -265,20 +265,20 @@ describe("the menu", () => {
     test("Unpin message on a pinned message, for one who may pin", async () => {
         const w = await shown({ message: message({ pinned_at: "2026-11-24T09:41:00Z" }), canPin: true });
 
-        expect(await menuOf(w)).toEqual(["Copy text", "---", "Mark unread", "Unpin message", "---", "Block", "Report"]);
+        expect(await menuOf(w)).toEqual(["Copy text", "Copy link to message", "---", "Mark unread", "Unpin message", "---", "Block", "Report"]);
     });
 
     test("with no server actions, no empty group is drawn", async () => {
         const w = await shown({ message: own(), isOwn: true });
 
-        expect(await menuOf(w)).toEqual(["Edit message", "Copy text", "---", "Delete message"]);
+        expect(await menuOf(w)).toEqual(["Edit message", "Copy text", "Copy link to message", "---", "Delete message"]);
     });
 
     test("leaves Edit off the person's own block post", async () => {
         const card = own({ message_type: "system", blocks: [{ type: "text", text: "Signups open", fallback: { type: "text", text: "Signups open" } }] });
         const w = await shown({ message: card, isOwn: true });
 
-        expect(await menuOf(w)).toEqual(["Copy text", "---", "Delete message"]);
+        expect(await menuOf(w)).toEqual(["Copy text", "Copy link to message", "---", "Delete message"]);
     });
 
     test("Edit carries its key hint, Up", async () => {
@@ -308,6 +308,7 @@ describe("the menu", () => {
     test.each([
         ["Edit message", "edit"],
         ["Copy text", "copy"],
+        ["Copy link to message", "link"],
         ["Delete message", "delete"]
     ])("%s asks for its action with the message", async (label, event) => {
         const target = own();

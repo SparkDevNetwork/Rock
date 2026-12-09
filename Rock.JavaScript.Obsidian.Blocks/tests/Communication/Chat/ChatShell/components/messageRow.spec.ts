@@ -1823,14 +1823,14 @@ describe("the phone's action sheet", () => {
         test("for the person's own message: Reply in thread, Quote, Edit, Copy, the server's actions, then Delete", async () => {
             await openSheet({ message: own({ actions: [approve] }), isOwn: true });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Edit message", "Copy text", "Pin message", "Approve request", "Delete message"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Edit message", "Copy text", "Copy link to message", "Pin message", "Approve request", "Delete message"]);
             expect(sheetItem("Delete message").classList).toContain("is-danger");
         });
 
         test("for another person's message: Reply in thread, Quote, Copy, Mark unread and Block", async () => {
             await openSheet({ message: message() });
 
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block", "Report"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Copy link to message", "Mark unread", "Pin message", "Block", "Report"]);
         });
 
         test("Block asks for the sender as the bar's does, and is never offered on a system line or a post from the church", async () => {
@@ -1854,7 +1854,7 @@ describe("the phone's action sheet", () => {
         test("draw the menu's one list, its groups split by the same separators as the bar's More", async () => {
             await openSheet({ message: message({ actions: [approve] }), isChannel: true, isPersonLeader: true });
 
-            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "---", "Mark unread", "Pin message", "---", "Approve request", "---", "Block", "Report"]);
+            expect(itemsAndSeparators()).toEqual(["Reply in thread", "Quote", "Copy text", "Copy link to message", "---", "Mark unread", "Pin message", "---", "Approve request", "---", "Block", "Report"]);
         });
 
         test("offer Pin in a channel to its leader and a Chat Administrator, never to a member", async () => {
@@ -1871,7 +1871,7 @@ describe("the phone's action sheet", () => {
         test("offer Remove message to a Chat Administrator in a channel, never in a direct message or group, nor to a member", async () => {
             const target = message();
             const w = await openSheet({ message: target, isChannel: true, isChatAdministrator: true });
-            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Mark unread", "Pin message", "Block", "Report", "Remove message"]);
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Copy link to message", "Mark unread", "Pin message", "Block", "Report", "Remove message"]);
             expect(sheetItem("Remove message").classList).toContain("is-danger");
             sheetItem("Remove message").click();
             await nextTick();
@@ -1902,7 +1902,7 @@ describe("the phone's action sheet", () => {
         test("leave out Reply in thread inside a thread", async () => {
             await openSheet({ message: own({ parent_id: 40 }), isOwn: true, isInThread: true });
 
-            expect(itemLabels()).toEqual(["Quote", "Edit message", "Copy text", "Delete message"]);
+            expect(itemLabels()).toEqual(["Quote", "Edit message", "Copy text", "Copy link to message", "Delete message"]);
         });
 
         // A block post draws as its card, with its own buttons, so a tap on it opens no sheet at
@@ -1920,7 +1920,7 @@ describe("the phone's action sheet", () => {
             const w = await openSheet({ message: target, isOwn: true });
 
             let closes = 0;
-            for (const label of ["Reply in thread", "Quote", "Edit message", "Copy text", "Approve request", "Delete message"]) {
+            for (const label of ["Reply in thread", "Quote", "Edit message", "Copy text", "Copy link to message", "Approve request", "Delete message"]) {
                 if (!sheet()) {
                     await hold(w.element);
                     await nextTick();
@@ -1935,10 +1935,11 @@ describe("the phone's action sheet", () => {
                 [{ kind: "quote", message: target }],
                 [{ kind: "edit", message: target }],
                 [{ kind: "copy", message: target }],
+                [{ kind: "link", message: target }],
                 [{ kind: "server", message: target, action: approve }],
                 [{ kind: "delete", message: target }]
             ]);
-            expect(closes).toBe(6);
+            expect(closes).toBe(7);
         });
 
         // A tap's open puts focus on the reactions' row itself, so no reaction is ringed as if it
