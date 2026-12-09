@@ -4869,7 +4869,9 @@ describe("a link to a message", () => {
         expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBeNull();
     });
 
-    test("a page opened at a reply's link in such a room says the same", async () => {
+    // The thread waits for its room to open, so a room the reader may not read never shows a
+    // drawer, not even one that closes again as the page falls back to another room.
+    test("a page opened at a reply's link in such a room says the same and never opens the drawer", async () => {
         mockRefusedRooms.add(secret);
         Object.assign(mockConfig, { channelGuid: secret.toUpperCase(), threadRootId: 40, messageId: 42 });
         const w = await mountBlock(1200);
@@ -4877,6 +4879,7 @@ describe("a link to a message", () => {
 
         expect(activeChannelId()).toBe(team.channel_id);
         expect(toastText(w)).toContain("That message isn't available.");
+        expect(threadsOf().openThread).not.toHaveBeenCalled();
     });
 
     test("a page opened at a readable message's link says nothing of the kind", async () => {
