@@ -24,9 +24,10 @@
                         title="Amount"
                         field="amount"
                         :filter="numberValueFilter"
+                        :quickFilterValue="getRowAmountQuickFilterValue"
                         width="120px">
             <template #format="{ row }">
-                {{ toCurrencyOrNull(row.amount, config.options?.currencyInfo) }}
+                {{ toCurrencyOrNull(row.amount, getRowCurrencyInfo(row)) }}
             </template>
         </CurrencyColumn>
 
@@ -40,7 +41,7 @@
             <template #format="{ row }">
                 <div class="text-sm">
                     <div v-for="account in row.accounts">
-                        {{ account.name }}: {{ toCurrencyOrNull(account.amount, config.options?.currencyInfo) }}
+                        {{ account.name }}: {{ toCurrencyOrNull(account.amount, getRowCurrencyInfo(row)) }}
                     </div>
                 </div>
             </template>
@@ -122,6 +123,7 @@
     import { ListBlockBox } from "@Obsidian/ViewModels/Blocks/listBlockBox";
     import { FinancialScheduledTransactionListOptionsBag } from "@Obsidian/ViewModels/Blocks/Finance/FinancialScheduledTransactionList/financialScheduledTransactionListOptionsBag";
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
+    import { CurrencyInfoBag } from "@Obsidian/ViewModels/Utility/currencyInfoBag";
     import { AccountAmount, GridSettingsOptions, NavigationUrlKey, PreferenceKey } from "./FinancialScheduledTransactionList/types.partial";
     import { computed, reactive, ref, watch } from "vue";
     import GridSettingsModal from "./FinancialScheduledTransactionList/gridSettingsModal.partial.obs";
@@ -180,6 +182,30 @@
         else {
             throw new Error(result.errorMessage ?? "Unknown error while trying to load grid data.");
         }
+    }
+
+    /**
+     * Gets the currency formatting details for a row. Rows in a foreign currency
+     * carry their own currency info; all others use the organization's default.
+     *
+     * @param row The row whose amounts will be formatted.
+     *
+     * @returns The currency formatting details to use for the row.
+     */
+    function getRowCurrencyInfo(row: Record<string, unknown>): CurrencyInfoBag | null | undefined {
+        return (row.currencyInfo as CurrencyInfoBag | null | undefined) ?? config.options?.currencyInfo;
+    }
+
+    /**
+     * Gets the quick filter text for the amount column, formatted in the row's
+     * own currency so searching matches what the cell displays.
+     *
+     * @param row The row to be filtered.
+     *
+     * @returns The formatted amount, or an empty string if there is no amount.
+     */
+    function getRowAmountQuickFilterValue(row: Record<string, unknown>): string {
+        return toCurrencyOrNull(row.amount as number | null, getRowCurrencyInfo(row)) ?? "";
     }
 
     // #endregion
