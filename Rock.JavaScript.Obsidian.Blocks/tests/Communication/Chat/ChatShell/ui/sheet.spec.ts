@@ -184,6 +184,23 @@ describe("the sheet", () => {
         expect(find("sheet")?.classList.contains("is-picker")).toBe(false);
     });
 
+    // A short phone with a long list, a held link's choices over a message's whole menu, still
+    // reaches its last item: the sheet's body scrolls inside the sheet's height while the handle
+    // stays, rather than running its last items off the screen.
+    it("scrolls its body within its height, the handle staying, so every item is in reach on a short screen", async () => {
+        sheet();
+        await settle();
+        const body = find("sheet-body");
+        expect(body?.parentElement).toBe(find("sheet"));
+        expect(body?.contains(find("one"))).toBe(true);
+        expect(body?.contains(find("sheet")?.querySelector(".chat-sheet-handle") ?? null)).toBe(false);
+
+        const rule = ruleOf(styleOf("sheet.partial.obs"), ".chat-sheet-body");
+        expect(rule).toMatch(/overflow-y:\s*auto/);
+        expect(rule).toMatch(/min-height:\s*0/);
+        expect(rule).toMatch(/overscroll-behavior:\s*contain/);
+    });
+
     it("keeps clear of a phone's home bar and slides up its whole height, a fade alone under reduced motion", () => {
         const source = readFileSync(require.resolve("../../../../../src/Communication/Chat/ChatShell/ui/sheet.partial.obs"), "utf8");
         expect(source).toMatch(/safe-area-inset-bottom/);
