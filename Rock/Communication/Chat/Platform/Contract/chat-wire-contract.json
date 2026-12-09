@@ -436,6 +436,7 @@
     ]
   },
   "limits": {
+    "mark_all_max": 2000,
     "dm_max_others": 8,
     "report_reasons": [
       "harassment",

@@ -307,6 +307,8 @@ function fakeShell(): Record<string, unknown> {
         readAsAdministrator: jest.fn(async () => undefined),
         seen: jest.fn(),
         markRead: jest.fn(),
+        // Mark all as read, its confirm closed
+        markAll: reactive({ state: { isAsking: false }, shown: () => ({ count: 0, mentioned: 0 }), ask: jest.fn(), cancel: jest.fn(), confirm: jest.fn(async () => undefined), attach: () => () => undefined }),
         // no visit here holds a position marked unread
         isReadHeld: () => false,
         cameBack: jest.fn(),
