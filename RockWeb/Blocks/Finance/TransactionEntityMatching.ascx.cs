@@ -228,7 +228,7 @@ namespace RockWeb.Blocks.Finance
             ddlBatch.Visible = this.GetAttributeValue( "ShowBatchFilter" ).AsBoolean();
             dvpDataView.Visible = this.GetAttributeValue( "ShowDataviewFilter" ).AsBoolean();
             nbBlockConfigurationWarning.Visible = false;
-            int? transactionId = this.PageParameter( "TransactionId" ).AsIntegerOrNull() ?? Rock.Utility.IdHasher.Instance.GetId( this.PageParameter( "TransactionId" ) );
+            int? transactionId = ( !PageCache.Layout.Site.DisablePredictableIds ? this.PageParameter( "TransactionId" ).AsIntegerOrNull() : null ) ?? Rock.Utility.IdHasher.Instance.GetId( this.PageParameter( "TransactionId" ) );
             if ( transactionId.HasValue )
             {
                 ddlBatch.Visible = false;
@@ -568,7 +568,7 @@ namespace RockWeb.Blocks.Finance
 
             lHeaderHtml.Text = headers.ToString();
 
-            int? transactionId = this.PageParameter( "TransactionId" ).AsIntegerOrNull() ?? Rock.Utility.IdHasher.Instance.GetId( this.PageParameter( "TransactionId" ) );
+            int? transactionId = ( !PageCache.Layout.Site.DisablePredictableIds ? this.PageParameter( "TransactionId" ).AsIntegerOrNull() : null ) ?? Rock.Utility.IdHasher.Instance.GetId( this.PageParameter( "TransactionId" ) );
             DataViewCache dataView = null;
 
             if ( batchId.HasValue || dataViewId.HasValue || transactionId.HasValue )
@@ -611,7 +611,22 @@ namespace RockWeb.Blocks.Finance
                     }
 
                     int maxResults = this.GetAttributeValue( "MaxNumberofResults" ).AsIntegerOrNull() ?? 1000;
-                    _financialTransactionDetailList = financialTransactionDetailQuery.OrderByDescending( a => a.Transaction.TransactionDateTime ).Take( maxResults ).ToList();
+                    // Keep only rows whose batch the current person may edit.
+                    var candidateBatchIdQry = financialTransactionDetailQuery
+                        .Where( a => a.Transaction.BatchId.HasValue )
+                        .Select( a => a.Transaction.BatchId.Value );
+                    var editableBatchIds = new FinancialBatchService( rockContext ).Queryable()
+                        .Where( b => candidateBatchIdQry.Contains( b.Id ) && b.Status != BatchStatus.Closed && !b.IsAutomated )
+                        .ToList()
+                        .Where( b => CanEditBatch( b ) )
+                        .Select( b => b.Id )
+                        .ToList();
+
+                    _financialTransactionDetailList = financialTransactionDetailQuery
+                        .Where( a => a.Transaction.BatchId.HasValue && editableBatchIds.Contains( a.Transaction.BatchId.Value ) )
+                        .OrderByDescending( a => a.Transaction.TransactionDateTime )
+                        .Take( maxResults )
+                        .ToList();
                 }
                 catch (Exception ex)
                 {
@@ -644,7 +659,7 @@ namespace RockWeb.Blocks.Finance
                 }
 
                 phTableRows.Controls.Clear();
-                btnSave.Visible = _financialTransactionDetailList.Any();
+                btnSave.Visible = _financialTransactionDetailList.Any() && IsUserAuthorized( Rock.Security.Authorization.EDIT );
                 string appRoot = this.ResolveRockUrl( "~/" );
                 string themeRoot = this.ResolveRockUrl( "~~/" );
 
@@ -750,6 +765,20 @@ namespace RockWeb.Blocks.Finance
         }
 
         /// <summary>
+        /// Determines whether the current person may change transactions in the batch. The batch must not be closed or
+        /// automated, and the person must have Edit on it.
+        /// </summary>
+        /// <param name="batch">The batch.</param>
+        /// <returns><c>true</c> if the current person may edit the batch; otherwise, <c>false</c>.</returns>
+        private bool CanEditBatch( FinancialBatch batch )
+        {
+            return batch != null
+                && batch.Status != BatchStatus.Closed
+                && !batch.IsAutomated
+                && batch.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson );
+        }
+
+        /// <summary>
         /// Assigns the entity to transaction detail.
         /// </summary>
         /// <param name="entityId">The entity identifier.</param>
@@ -759,6 +788,10 @@ namespace RockWeb.Blocks.Finance
             if ( financialTransactionDetailId.HasValue )
             {
                 var financialTransactionDetailLookup = _financialTransactionDetailList.FirstOrDefault( a => a.Id == financialTransactionDetailId );
+                if ( financialTransactionDetailLookup == null )
+                {
+                    return;
+                }
 
                 // An un-match operation is only allowed if the entity type is already our target entity type.
                 if ( financialTransactionDetailLookup.EntityTypeId != _transactionEntityType.Id && !entityId.HasValue )
@@ -771,7 +804,17 @@ namespace RockWeb.Blocks.Finance
                     || _blockTransactionTypeId.HasValue && _blockTransactionTypeId != financialTransactionDetailLookup.Transaction.TransactionTypeValueId )
                 {
                     var rockContext = RockApp.Current.CreateRockContext();
-                    var financialTransactionDetail = new FinancialTransactionDetailService( rockContext ).Get( financialTransactionDetailId.Value );
+                    var financialTransactionDetail = new FinancialTransactionDetailService( rockContext ).Queryable()
+                        .Include( d => d.Transaction.Batch )
+                        .FirstOrDefault( d => d.Id == financialTransactionDetailId.Value );
+
+                    if ( financialTransactionDetail == null
+                        || !IsUserAuthorized( Rock.Security.Authorization.EDIT )
+                        || !CanEditBatch( financialTransactionDetail.Transaction.Batch ) )
+                    {
+                        return;
+                    }
+
                     financialTransactionDetail.EntityTypeId = _transactionEntityType.Id;
                     financialTransactionDetail.EntityId = entityId;
 
@@ -868,6 +911,13 @@ namespace RockWeb.Blocks.Finance
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnSave_Click( object sender, EventArgs e )
         {
+            if ( !IsUserAuthorized( Rock.Security.Authorization.EDIT ) )
+            {
+                nbErrorMessage.Text = "You are not authorized to save changes.";
+                nbErrorMessage.Visible = true;
+                return;
+            }
+
             if ( _transactionEntityType != null )
             {
                 if ( _transactionEntityType.Id == EntityTypeCache.GetId<GroupMember>() )

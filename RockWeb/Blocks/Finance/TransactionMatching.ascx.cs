@@ -597,6 +597,7 @@ namespace RockWeb.Blocks.Finance
             {
                 hfDoFadeIn.Value = "1";
                 nbSaveError.Visible = false;
+                nbNotAuthorized.Visible = false;
                 int? fromTransactionId = hfTransactionId.Value.AsIntegerOrNull();
                 int? toTransactionId = null;
 
@@ -655,6 +656,9 @@ namespace RockWeb.Blocks.Finance
                     qryTransactionsToMatch = qryTransactionsToMatch.Where( a => a.BatchId == batchId );
                 }
 
+                var editableBatchIds = GetEditableBatchIds( rockContext, batchId );
+                qryTransactionsToMatch = qryTransactionsToMatch.Where( a => a.BatchId.HasValue && editableBatchIds.Contains( a.BatchId.Value ) );
+
                 // if a specific transactionId was specified (because we are navigating thru history), load that one. Otherwise, if a batch is specified, get the first unmatched transaction in that batch
                 if ( toTransactionId.HasValue )
                 {
@@ -690,6 +694,8 @@ namespace RockWeb.Blocks.Finance
                     {
                         qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.Where( a => a.BatchId == batchId );
                     }
+
+                    qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.Where( a => a.BatchId.HasValue && editableBatchIds.Contains( a.BatchId.Value ) );
 
                     // put them in a predictable order
                     qryRemainingTransactionsToMatch = qryRemainingTransactionsToMatch.OrderBy( a => a.CreatedDateTime ).ThenBy( a => a.Id );
@@ -731,6 +737,16 @@ namespace RockWeb.Blocks.Finance
                 }
 
                 nbIsInProcess.Visible = false;
+                if ( transactionToMatch != null && !CanEditTransaction( rockContext, transactionToMatch ) )
+                {
+                    nbNotAuthorized.Text = "You are not authorized to edit this transaction.";
+                    nbNotAuthorized.Visible = true;
+                    pnlEdit.Visible = false;
+                    lbFinish.Visible = batchId != 0;
+                    hfTransactionId.Value = string.Empty;
+                    return;
+                }
+
                 if ( transactionToMatch != null )
                 {
                     if ( transactionToMatch.ProcessedByPersonAlias != null )
@@ -1191,7 +1207,8 @@ namespace RockWeb.Blocks.Finance
 
             if ( financialTransaction != null &&
                 financialTransaction.ProcessedByPersonAliasId == CurrentPersonAliasId &&
-                financialTransaction.AuthorizedPersonAliasId == null )
+                financialTransaction.AuthorizedPersonAliasId == null &&
+                CanEditTransaction( rockContext, financialTransaction ) )
             {
                 // if the current user marked this as processed, and it wasn't matched, clear out the processedby fields.  Otherwise, assume the other person is still editing it
                 financialTransaction.ProcessedByPersonAliasId = null;
@@ -1261,6 +1278,13 @@ namespace RockWeb.Blocks.Finance
                     .Include( a => a.AuthorizedPersonAlias.Person )
                     .Include( a => a.ProcessedByPersonAlias.Person )
                     .FirstOrDefault( t => t.Id == txnId );
+
+            if ( !CanEditTransaction( rockContext, financialTransaction ) )
+            {
+                nbSaveError.Text = "You are not authorized to edit this transaction.";
+                nbSaveError.Visible = true;
+                return;
+            }
 
             // set the AuthorizedPersonId (the person who wrote the check, for example) to the if the SelectNew person (if selected) or person selected in the drop down (if there is somebody selected)
             int? authorizedPersonId = ppSelectNew.PersonId ?? ddlIndividual.SelectedValue.AsIntegerOrNull();
@@ -1577,7 +1601,7 @@ namespace RockWeb.Blocks.Finance
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var batch = new FinancialBatchService( rockContext ).Get( batchId.Value );
-                    if ( batch != null && batch.Status == BatchStatus.Pending )
+                    if ( batch != null && batch.Status == BatchStatus.Pending && CanEditBatch( batch ) )
                     {
                         batch.Status = BatchStatus.Open;
                         rockContext.SaveChanges();
@@ -1945,6 +1969,70 @@ namespace RockWeb.Blocks.Finance
             return _batchId;
         }
         private int _batchId;
+
+        /// <summary>
+        /// Determines whether the current person may change transactions in the batch. Requires Edit on the block and on
+        /// the batch, and the batch must not be closed or automated.
+        /// </summary>
+        /// <param name="batch">The batch.</param>
+        /// <returns><c>true</c> if the current person may edit the batch; otherwise, <c>false</c>.</returns>
+        private bool CanEditBatch( FinancialBatch batch )
+        {
+            return batch != null
+                && IsUserAuthorized( Rock.Security.Authorization.EDIT )
+                && batch.Status != BatchStatus.Closed
+                && !batch.IsAutomated
+                && batch.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson );
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the batches with unmatched transactions that the current person may edit, limited to
+        /// the given batch when one is specified.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="batchId">The batch identifier, or 0 for every batch.</param>
+        /// <returns>The editable batch identifiers.</returns>
+        private List<int> GetEditableBatchIds( RockContext rockContext, int batchId )
+        {
+            var batchQry = new FinancialBatchService( rockContext ).Queryable()
+                .Where( b => b.Status != BatchStatus.Closed
+                    && !b.IsAutomated
+                    && b.Transactions.Any( t => t.AuthorizedPersonAliasId == null ) );
+
+            if ( batchId != 0 )
+            {
+                batchQry = batchQry.Where( b => b.Id == batchId );
+            }
+
+            return batchQry
+                .ToList()
+                .Where( b => CanEditBatch( b ) )
+                .Select( b => b.Id )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Determines whether the current person may change the transaction. Its batch must be editable and, when the
+        /// page is limited to a batch, it must belong to that batch.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="transaction">The transaction.</param>
+        /// <returns><c>true</c> if the current person may edit the transaction; otherwise, <c>false</c>.</returns>
+        private bool CanEditTransaction( RockContext rockContext, FinancialTransaction transaction )
+        {
+            if ( transaction == null )
+            {
+                return false;
+            }
+
+            var batch = new FinancialBatchService( rockContext ).Get( transaction.BatchId ?? 0 );
+            if ( !CanEditBatch( batch ) )
+            {
+                return false;
+            }
+
+            return GetBatchId() == 0 || transaction.BatchId == GetBatchId();
+        }
 
         /// <summary>
         /// Gets the current transaction.
