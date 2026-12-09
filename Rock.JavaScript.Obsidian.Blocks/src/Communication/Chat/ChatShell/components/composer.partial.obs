@@ -241,22 +241,12 @@
 </template>
 
 <style scoped>
-.chat-composer {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: 6px;
-    padding: 0 20px 14px;
-}
-
-/* A thread's composer sits tighter in the narrower panel; a phone's padding, after it, wins there too. */
-.chat-composer.is-thread {
-    padding: 0 14px 12px;
-}
-
-.chat-composer.is-phone {
-    padding: 0 10px 10px;
-}
+/*
+    The composer's resting place, its padding in each kind, its gap, the box's ring around one
+    line of the editor and the foot's line, is the sheet's, shared with the loading veil's
+    stand-in for it so the box stands still as the veil lifts. What is here is the composer's own:
+    its controls, its states and its strips.
+*/
 
 /*
  * The strip's holder, one grid row that gives the strip's height back as it leaves; the bottom
@@ -383,6 +373,7 @@
 /*
     The box draws the focus for the text inside it, a ring and a soft glow in the church color. Its
     row has one control height, the icon buttons' and Send's, so every control centres on the others.
+    Its padding, ring and resting height are the sheet's.
 */
 .chat-composer-box {
     --chat-icon-btn-s: 34px;
@@ -390,12 +381,7 @@
     display: flex;
     gap: 6px;
     align-items: flex-end;
-    padding: 6px;
     margin: 0;
-    background: var(--chat-surface);
-    border: 1px solid var(--chat-line-strong);
-    border-radius: var(--chat-r-field);
-    box-shadow: var(--chat-shadow-composer);
     transition: border-color var(--chat-t-fast) var(--chat-ease-state), box-shadow var(--chat-t-base) var(--chat-ease-state);
 }
 
@@ -482,19 +468,9 @@
 }
 
 /*
- * One line at every width, so the box above never moves. The counter, the warning about the limit,
- * never gives way; the words beside it are cut at their end, so a long room name shortens first. The cut is drawn only, and the switch is still named by the whole sentence.
+ * The foot is one line, the sheet's, so the box above never moves. The counter, the warning about
+ * the limit, never gives way; the words beside it are cut at their end, so a long room name shortens first. The cut is drawn only, and the switch is still named by the whole sentence.
  */
-.chat-composer-foot {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    min-height: 16px;
-    padding: 0 14px;
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
-}
-
 .chat-composer-hint,
 .chat-composer-also-text {
     min-width: 0;

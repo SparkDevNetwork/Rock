@@ -59,7 +59,11 @@
                     </template>
                 </div>
 
-                <div class="chat-veil-composer" aria-hidden="true"></div>
+                <!-- The composer's resting place from the sheet, its box empty, so the real box takes over where it stands. -->
+                <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
+                    <div class="chat-composer-box chat-veil-composer"></div>
+                    <div class="chat-composer-foot"></div>
+                </div>
             </template>
         </div>
     </Transition>
@@ -144,17 +148,6 @@
     overflow: hidden;
 }
 
-/* The composer's box, which the real one takes over: same margins, same rule. */
-.chat-veil-composer {
-    flex: none;
-    height: 52px;
-    margin: 0 20px 14px;
-    background: var(--chat-surface);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-field);
-    box-shadow: var(--chat-shadow-composer);
-}
-
 /* The veil goes as the content under it comes in. */
 .chat-veil-leave-active {
     transition: opacity var(--chat-d-skel-out) var(--chat-ease-out);
@@ -166,6 +159,7 @@
 </style>
 
 <script setup lang="ts">
+    import { useChatSession } from "../chatSession.partial";
     import { RoomLook } from "../pageLoad.partial";
     import Dot from "../ui/dot.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
@@ -193,6 +187,9 @@
     /** The widths of the list's rows, varied so a column of them reads as names rather than stripes. */
     const channelWidths = [58, 44, 66];
     const personWidths = [50, 40, 62, 48];
+
+    /** Whether the frame is a phone's, read from the session as the composer reads it, so the stand-in takes a phone's place too. */
+    const { isPhone } = useChatSession();
 
     /**
      * The region is revealed and the veil fades out over it: inert from that moment, to pointer

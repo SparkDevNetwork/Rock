@@ -218,6 +218,9 @@
     --chat-emoji-tool: 19px;
     --chat-emoji-tray: 24px;
 
+    /* One line of a message being written, its 21px line in its padding: the editor's least height and the composer box's resting row. */
+    --chat-editor-line: 35px;
+
     /*
         Layers, lowest first. Raised and sticky lift a part over its own scrolling neighbours; a
         chooser (New message's To field) drops its suggestions over them; the first load's veil
@@ -1386,6 +1389,55 @@ body:has(#cms-admin-footer) .chat-shell {
     margin: 0;
     font-family: inherit;
     line-height: 16px;
+}
+
+/*
+    The composer's resting place, and the loading veil's stand-in for it, as one place, so the box
+    stands still when the composer takes over from the veil, above Rock's admin footer for a page
+    editor as for anyone else. Each kind keeps its own padding, a thread's tighter in the narrower
+    panel and a phone's, after it, winning there too; the box holds one line of the editor inside
+    its padding and ring, so an empty box stands as tall as a box holding the editor; the foot
+    under it is one line of its words, a desktop's key hint, so the box never moves. A phone draws
+    no hint, only the counter, so its foot keeps the counter's 16px. Each draws only what fills it;
+    the composer keeps its controls and states.
+*/
+.chat-shell .chat-composer {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 20px 14px;
+}
+
+.chat-shell .chat-composer.is-thread {
+    padding: 0 14px 12px;
+}
+
+.chat-shell .chat-composer.is-phone {
+    padding: 0 10px 10px;
+}
+
+.chat-shell .chat-composer-box {
+    min-height: calc(var(--chat-editor-line) + 2 * 6px + 2px);
+    padding: 6px;
+    background: var(--chat-surface);
+    border: 1px solid var(--chat-line-strong);
+    border-radius: var(--chat-r-field);
+    box-shadow: var(--chat-shadow-composer);
+}
+
+.chat-shell .chat-composer-foot {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-height: 1lh;
+    padding: 0 14px;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+.chat-shell .chat-composer.is-phone .chat-composer-foot {
+    min-height: 16px;
 }
 
 /* A hairline of air between one row's fill and the next. */
