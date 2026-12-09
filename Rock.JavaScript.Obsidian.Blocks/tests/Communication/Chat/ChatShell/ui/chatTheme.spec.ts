@@ -1533,10 +1533,12 @@ describe("the composer's resting place", () => {
         expect(styleRules(veilPath, /chat-composer/)).toEqual([]);
     });
 
+    // Matched as declarations, so the box's transition may still name the shadow its focus changes.
     test("the composer keeps none of the place's measures beside the sheet's", () => {
-        expect(rule(composerPath, /^\.chat-composer(\.is-thread|\.is-phone)?$/)).not.toMatch(/padding|gap|flex/);
-        expect(rule(composerPath, /^\.chat-composer-box$/)).not.toMatch(/min-height|padding|border:|border-radius|background|box-shadow/);
-        expect(rule(composerPath, /^\.chat-composer-foot$/)).not.toMatch(/min-height|padding|font-size/);
+        const sets = (properties: string): RegExp => new RegExp(`(^|[;{\\s])(${properties})\\s*:`);
+        expect(rule(composerPath, /^\.chat-composer(\.is-thread|\.is-phone)?$/)).not.toMatch(sets("padding|gap|display|flex|flex-direction"));
+        expect(rule(composerPath, /^\.chat-composer-box$/)).not.toMatch(sets("min-height|padding|border|border-radius|background|box-shadow"));
+        expect(rule(composerPath, /^\.chat-composer-foot$/)).not.toMatch(sets("min-height|padding|font-size"));
     });
 
     /** The value the sheet's one unconditioned rule for a selector gives a property. */
