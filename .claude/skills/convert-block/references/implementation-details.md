@@ -73,7 +73,8 @@ Use this to verify completeness before running the plan's Step 10 validation.
 - [ ] Type mapping follows the table above
 
 ### C# Block (`Rock.Blocks/[Category]/[BlockName].cs`)
-- [ ] New GUIDs generated via `scripts/generate-guids.js` for `EntityTypeGuid` and `BlockTypeGuid`
+- [ ] `BlockTypeGuid` is the WebForms block's GUID, copied verbatim (uppercase)
+- [ ] `EntityTypeGuid` is new, generated via `scripts/generate-guids.js`
 - [ ] Correct base class used
 - [ ] Only used nested key classes declared (`AttributeKey`, `NavigationUrlKey`, etc.)
 - [ ] All methods have `<summary>` doc comments
