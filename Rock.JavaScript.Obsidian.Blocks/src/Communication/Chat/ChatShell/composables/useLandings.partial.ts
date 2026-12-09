@@ -57,6 +57,12 @@ export type LandingDependencies = {
 
     closeThreadDrawer: () => void;
 
+    /**
+     * Puts away a panel laid over the conversation as a sheet, without moving focus, which the
+     * landing takes: what a landing in the conversation lands on would be beneath it.
+     */
+    uncoverConversation: () => void;
+
     /** Counts every thread opened or left, so a landing can tell the drawer it started in is gone. */
     threadOpenCount: () => number;
 
@@ -144,7 +150,7 @@ export const messageMissingNotice: ToastNotice = { code: "message-missing", text
  * @returns The landings and what each view lands on.
  */
 export function useLandings(dependencies: LandingDependencies): Landings {
-    const { shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, threadOpenCount, showNotice } = dependencies;
+    const { shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, uncoverConversation, threadOpenCount, showNotice } = dependencies;
 
     const landingReplyId = ref<number | null>(null);
     const landingMessageId = ref<number | null>(null);
@@ -186,7 +192,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     /**
      * A quote asked to jump to the message it quotes. In a thread, a reply the drawer holds is
      * landed on there; anything else is in the conversation, which a phone brings back to the
-     * front, opened in a window around it when the timeline does not hold it.
+     * front and a tablet uncovers, opened in a window around it when the timeline does not hold it.
      */
     async function onJump(messageId: number, isFromThread: boolean): Promise<void> {
         const thisLanding = beginLanding(activeChannelId.value);
@@ -209,6 +215,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         if (isFromThread && isPhone.value) {
             closeThreadDrawer();
         }
+        uncoverConversation();
 
         await landInFeed(channelId, messageId, thisLanding);
     }
@@ -308,9 +315,12 @@ export function useLandings(dependencies: LandingDependencies): Landings {
      * one asked for later is never overtaken by this one's open finishing after it. The message
      * is named before the open, so the conversation's feed keeps its skeleton until it is held
      * rather than painting the newest page first; a landing that does not land lets it go, and
-     * the feed paints the newest page.
+     * the feed paints the newest page. Every landing here, a pin's, a result's, a mention's or a
+     * link's, uncovers the conversation at once, before its open, so its focus never goes beneath
+     * a sheet.
      */
     async function landInConversation(channelId: string, messageId: number): Promise<LandingCheck> {
+        uncoverConversation();
         const thisLanding = beginLanding(channelId);
         // The feed sees the message let go first, so a landing on the message it last landed on
         // lands again.

@@ -812,8 +812,8 @@
 }
 
 /*
-    A tablet's block has no room for a panel beside the conversation at its least width, so the
-    panel is laid over the conversation as the sidebar is a step wider, mirrored: the conversation
+    A tablet's block too narrow for the conversation beside a panel, even with the sidebar folded,
+    lays the panel over the conversation as the sidebar is a step wider, mirrored: the conversation
     keeps its column beside the sidebar, and the panel waits off the right edge, faded, coming in
     over the shade with the sheet's shadow. Placed against its own closed column, the frame's
     right edge. It slides by the sheet's whole-size distance, which reduced motion takes to
