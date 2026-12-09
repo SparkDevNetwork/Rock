@@ -19,10 +19,13 @@
 // each row's time. Each state says its own words. Opened from a conversation's header it searches
 // that conversation and ends with a way to every conversation; in Activity it is Activity's
 // results, under the field the column draws.
+import { nextTick } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
-import { SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
-import { SearchResult, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
+import { FilesState, SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
+import { AttachmentItem, FileRow, SearchResult, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { AttachmentViews, attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { providedSession } from "../sessionShapes";
 
 // #region Fixtures
@@ -54,6 +57,16 @@ function state(extra: Partial<SearchState> = {}): SearchState {
         query: "hike", ranQuery: "hike", scope: "conversation", channelId: channel, from: null, date: "any",
         rows: [], rooms: {}, hasMore: false, isShortPage: false, cursor: null, isLoading: false, isLoadingMore: false,
         error: null, moreError: null, fieldNote: null, currentId: null,
+        subject: "messages",
+        files: filesState(),
+        ...extra
+    };
+}
+
+function filesState(extra: Partial<FilesState> = {}): FilesState {
+    return {
+        query: "", type: "any", rows: [], shownQuery: "", channelId: channel, hasMore: false, cursor: null,
+        isLoading: false, isLoadingMore: false, error: null, moreError: null, currentId: null,
         ...extra
     };
 }
@@ -379,3 +392,280 @@ describe("in the production runtime the block ships with", () => {
         expect(document.querySelectorAll("[data-testid='search-date']")).toHaveLength(1);
     });
 });
+
+// #region Files
+
+// Files, the other side of a conversation's Search: Activity's switch under the field, the field
+// reading "Search file names", the chips From, Date and Type, and each file a list row as Search's
+// and Pinned's are: the file chip's tile or the photo, the name with the words marked, the date at
+// the end, and "4.2 MB · Anna Reyes" under it. A press lands on the message, a photo's lead opens
+// the viewer, and Download takes the date's place on hover and focus, as Pinned's Unpin does, and is
+// always there on a phone, where the date joins the line under the name.
+
+const preview = "data:image/webp;base64,UklGRg==";
+
+function fileRow(id: string, at: Date, extra: Partial<FileRow> = {}): FileRow {
+    return {
+        id, message_id: 40, parent_id: null, key: `t/${channel}/${id}`, kind: "file", name: "Easter stage plot.pdf", size: 4_200_000,
+        type: "application/pdf", width: null, height: null, preview: null,
+        sender: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null },
+        sent_at: at.toISOString(),
+        ...extra
+    } as FileRow;
+}
+
+const photoRow = (id: string, at: Date): FileRow => fileRow(id, at, { kind: "image", name: "IMG_2231.jpg", size: 2_100_000, type: "image/jpeg", width: 1600, height: 1200, preview });
+
+/** The session's links, each file signed as the chat signs one. */
+function views(): AttachmentViews {
+    return {
+        localCopyOf: () => null,
+        links: {
+            subscribe: () => () => undefined,
+            linkOf: (item: AttachmentItem) => ({ url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false }),
+            isFresh: () => true,
+            fresh: async (item: AttachmentItem) => ({ url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false })
+        }
+    };
+}
+
+function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+    wrapper = mount(SearchPanel, {
+        props: { search: state({ query: "", ranQuery: null, subject: "files", files: filesState(files), ...extra }), conversationTitle: "young-adults", searchPeople: async () => [], ...props },
+        attachTo: document.body,
+        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" } }), [attachmentViewsKey as symbol]: views() } }
+    });
+    return wrapper;
+}
+
+/** Whether an icon of the chat's set is drawn inside an element. */
+function hasIcon(w: VueWrapper, inside: { element: Element }, name: string): boolean {
+    return w.findAllComponents(Icon).some(icon => icon.props("name") === name && inside.element.contains(icon.element));
+}
+
+/** Rests the pointer on an element until its tooltip shows, and gives the tip's words. */
+async function tipOn(element: Element): Promise<string> {
+    jest.useFakeTimers();
+    try {
+        element.dispatchEvent(new MouseEvent("mouseenter"));
+        jest.advanceTimersByTime(600);
+        await nextTick();
+        return document.querySelector("[role='tooltip']")?.textContent?.trim() ?? "";
+    }
+    finally {
+        jest.useRealTimers();
+    }
+}
+
+describe("the switch", () => {
+    test("a conversation's Search draws Messages and Files under the field, Messages chosen, and a choice tells the shell", async () => {
+        const w = draw(state());
+
+        const options = w.findAll("[data-testid='search-subject']");
+        expect(options.map(o => o.text())).toEqual(["Messages", "Files"]);
+        expect(options[0].attributes("aria-checked")).toBe("true");
+        const field = w.get("[data-testid='search-field']").element;
+        expect(field.compareDocumentPosition(options[0].element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(options[0].element.compareDocumentPosition(w.get("[data-testid='search-from']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+        await options[1].trigger("click");
+        expect(w.emitted("subject")?.[0]).toEqual(["files"]);
+    });
+
+    test("Activity's search across every conversation draws no switch", () => {
+        expect(draw(state({ scope: "all" })).find("[data-testid='search-subject']").exists()).toBe(false);
+    });
+
+    test("Messages draws no Type chip", () => {
+        expect(draw(state()).find("[data-testid='search-type']").exists()).toBe(false);
+    });
+});
+
+describe("the files list's top", () => {
+    test("the field reads Search file names, holds Files' own words, and tells each keystroke with no Enter needed", async () => {
+        const w = drawFiles({ query: "plan" }, { query: "hike" });
+        const input = w.get("[data-testid='search-field'] input");
+
+        expect(input.attributes("placeholder")).toBe("Search file names");
+        expect((input.element as HTMLInputElement).value).toBe("plan");
+        await input.setValue("plans");
+
+        expect(w.emitted("fileQuery")?.[0]).toEqual(["plans"]);
+        expect(w.emitted("query")).toBeUndefined();
+    });
+
+    test("From and Date stand as in Messages, and Type beside them is a menu of Any type, Photos and Other files", async () => {
+        const w = drawFiles({});
+
+        expect(w.findAll(".chat-sp-chips [data-testid]").map(c => c.attributes("data-testid")).filter(id => !id?.endsWith("-clear"))).toEqual(["search-from", "search-date", "search-type"]);
+        expect(w.get("[data-testid='search-type']").text()).toBe("Type");
+        await w.get("[data-testid='search-type']").trigger("click");
+        await flush();
+
+        const items = Array.from(document.querySelectorAll<HTMLElement>("[role='menuitemradio'], [role='menuitem']"));
+        expect(items.map(i => i.textContent?.trim())).toEqual(["Any type", "Photos", "Other files"]);
+        items[1].click();
+        await flush();
+        expect(w.emitted("type")?.[0]).toEqual(["photo"]);
+    });
+
+    test("a set Type shows its choice, with a clear of its own as Date's", async () => {
+        const w = drawFiles({ type: "file" });
+
+        expect(w.get("[data-testid='search-type']").text()).toBe("Other files");
+        const clear = w.get("[data-testid='search-type-clear']");
+        expect(clear.attributes("aria-label")).toBe("Clear Type");
+        await clear.trigger("click");
+        expect(w.emitted("type")?.[0]).toEqual(["any"]);
+    });
+});
+
+describe("the files list", () => {
+    test("each file is a row: the file chip's tile or the photo, its name with the words marked, its date, and its size and sender under it", () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3, { name: "Easter plan.pdf" }), photoRow("p1", oct3)], shownQuery: "plan" });
+
+        const rows = w.findAll("[data-testid='file-row']");
+        expect(rows).toHaveLength(2);
+        expect(hasIcon(w, rows[0].get("[data-testid='file-row-tile']"), "file")).toBe(true);
+        expect(rows[0].get(".chat-ls-head b").text()).toBe("Easter plan.pdf");
+        expect(rows[0].findAll("mark.chat-hl").map(m => m.text())).toEqual(["plan"]);
+        expect(rows[0].get("time").text()).toBe(today.getMonth() === 9 && today.getDate() === 3 ? rows[0].get("time").text() : "Oct 3");
+        expect(rows[0].get("[data-testid='file-row-foot']").text()).toBe("4.2 MB · Anna Reyes");
+
+        // a photo's lead draws its stored preview first, and the photo over it once signed
+        const images = rows[1].findAll("[data-testid='file-row-photo'] img");
+        expect(images.map(i => i.attributes("src"))).toEqual([preview, "https://files.example/p1"]);
+        expect(rows[1].get("[data-testid='file-row-foot']").text()).toBe("2.1 MB · Anna Reyes");
+    });
+
+    test("a row is named whole, a long name included, and a press lands on its message", async () => {
+        const long = "Fall retreat budget notes and the volunteer roster for every weekend in October.pdf";
+        const w = drawFiles({ rows: [fileRow("f1", oct3, { name: long })] });
+
+        const open = w.get("[data-testid='file-row-open']");
+        expect(open.attributes("aria-label")).toContain(long);
+        expect(open.attributes("aria-label")).toContain("Go to message");
+        await open.trigger("click");
+
+        expect(w.emitted("openFile")?.[0]).toEqual(["f1"]);
+    });
+
+    test("a photo's lead opens the viewer on the photo, not its message", async () => {
+        const w = drawFiles({ rows: [photoRow("p1", oct3)] });
+
+        await w.get("[data-testid='file-row-photo']").trigger("click");
+        await nextTick();
+        await nextTick();
+
+        expect(document.querySelector("[data-testid='attachment-viewer-image']")?.getAttribute("alt")).toBe("IMG_2231.jpg");
+        expect(w.emitted("openFile")).toBeUndefined();
+    });
+
+    test("Download is the file's link under its name in the row's actions, out of the tab order, reached by Right from the row and left by Left", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] });
+
+        const download = w.get("[data-testid='file-download']");
+        expect(download.element.tagName).toBe("A");
+        expect(download.attributes("href")).toBe("https://files.example/f1?download");
+        expect(download.attributes("aria-label")).toBe("Download Easter stage plot.pdf");
+        expect(download.attributes("tabindex")).toBe("-1");
+        expect(download.element.closest(".chat-lrow-actions")).not.toBeNull();
+        expect(await tipOn(download.element)).toBe("Download");
+
+        const open = w.get("[data-testid='file-row-open']");
+        (open.element as HTMLElement).focus();
+        await open.trigger("keydown", { key: "ArrowRight" });
+        expect(document.activeElement).toBe(download.element);
+        await download.trigger("keydown", { key: "ArrowLeft" });
+        expect(document.activeElement).toBe(open.element);
+    });
+
+    test("offline, Download cannot be pressed and its tooltip says why", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { isOffline: true });
+
+        const download = w.get("[data-testid='file-download']");
+        expect(download.attributes("aria-disabled")).toBe("true");
+        expect(download.attributes("href")).toBeUndefined();
+        expect(await tipOn(download.element)).toBe("You're offline");
+    });
+
+    test("on a phone, Download is always drawn and the date joins the line under the name", () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, {}, true);
+
+        const row = w.get("[data-testid='file-row']");
+        expect(row.classes()).toContain("is-phone");
+        expect(row.find("[data-testid='file-download']").exists()).toBe(true);
+        expect(row.find(".chat-lrow-meta").exists()).toBe(false);
+        const day = today.getMonth() === 9 && today.getDate() === 3 ? "" : "Oct 3";
+        expect(row.get("[data-testid='file-row-foot']").text()).toBe(day ? `4.2 MB · Anna Reyes · ${day}` : row.get("[data-testid='file-row-foot']").text());
+    });
+
+    test("ends with every file said for the conversation, and nowhere wider to go", () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] });
+
+        expect(w.get("[data-testid='search-end']").text()).toBe("That's every file in young-adults");
+        expect(w.find("[data-testid='search-widen']").exists()).toBe(false);
+    });
+
+    test("pages with Load more files", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)], hasMore: true, cursor: 40 });
+
+        const more = w.get("[data-testid='search-more']");
+        expect(more.text()).toContain("Load more files");
+        await more.get("button").trigger("click");
+        expect(w.emitted("loadMore")).toHaveLength(1);
+        expect(w.find("[data-testid='search-end']").exists()).toBe(false);
+    });
+});
+
+describe("the files list's states", () => {
+    test("loading: Search's three skeleton rows", () => {
+        const w = drawFiles({ isLoading: true });
+
+        expect(w.findAll("[data-testid='search-skeleton']")).toHaveLength(3);
+    });
+
+    test("a conversation with no files says so, with the file's mark", () => {
+        const w = drawFiles({ rows: [] });
+
+        const empty = w.get("[data-testid='search-empty']");
+        expect(empty.get(".chat-empty-title").text()).toBe("No files in young-adults yet");
+        expect(empty.get(".chat-empty-text").text()).toBe("Photos and files shared here are listed for everyone in the conversation.");
+        expect(hasIcon(w, empty.get(".chat-empty-tile"), "file")).toBe(true);
+        expect(empty.find("button").exists()).toBe(false);
+    });
+
+    test("no file named so: the words, and another word to try, or a filter to clear while a chip is set", () => {
+        const w = drawFiles({ rows: [], query: "budget 2027", shownQuery: "budget 2027" });
+
+        expect(w.get("[data-testid='search-empty'] .chat-empty-title").text()).toBe("No files named “budget 2027”");
+        expect(w.get("[data-testid='search-empty'] .chat-empty-text").text()).toBe("Try another word from the file's name.");
+
+        wrapper?.unmount();
+        const typed = drawFiles({ rows: [], query: "budget 2027", shownQuery: "budget 2027", type: "photo" });
+        expect(typed.get("[data-testid='search-empty'] .chat-empty-text").text()).toBe("Try another word from the file's name, or clear a filter.");
+
+        wrapper?.unmount();
+        const dated = drawFiles({ rows: [], query: "budget 2027", shownQuery: "budget 2027" }, { date: "week" });
+        expect(dated.get("[data-testid='search-empty'] .chat-empty-text").text()).toBe("Try another word from the file's name, or clear a filter.");
+    });
+
+    test("a failure says it over the list, with Try again", async () => {
+        const w = drawFiles({ error: { code: "rpc.transport", severity: "failed" } });
+
+        const failure = w.get("[data-testid='search-error']");
+        expect(failure.text()).toContain("Couldn't load files. You're offline.");
+        await failure.get("button").trigger("click");
+        expect(w.emitted("refresh")).toHaveLength(1);
+    });
+
+    test("says how many files it lists once they land", async () => {
+        const w = drawFiles({ isLoading: true });
+
+        await w.setProps({ search: state({ subject: "files", files: filesState({ rows: [fileRow("f1", oct3), fileRow("f2", oct3)], hasMore: true }) }) });
+
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toBe("2 files, more below");
+    });
+});
+
+// #endregion Files

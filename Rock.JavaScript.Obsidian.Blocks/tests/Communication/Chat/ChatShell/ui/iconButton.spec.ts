@@ -69,6 +69,27 @@ describe("the icon button", () => {
         expect(button.attributes()).toHaveProperty("data-v-holder");
     });
 
+    // A download is a link, so the browser's own gestures (a new tab, the context menu, a middle
+    // click) work on it; drawn as the button beside it, its look and tooltip are the button's.
+    test("with an address is a link drawn as the button, and a link still waiting for its address has none", async () => {
+        wrapper = mount(IconButton, { props: { icon: "download", label: "Download plan.pdf", tooltip: "Download", href: "https://files.example/plan.pdf" }, attachTo: document.body });
+
+        const link = wrapper.get("a");
+        expect(link.classes()).toContain("chat-icon-btn");
+        expect(link.attributes("href")).toBe("https://files.example/plan.pdf");
+        expect(link.attributes("type")).toBeUndefined();
+        expect(link.attributes("aria-label")).toBe("Download plan.pdf");
+        await link.trigger("click");
+        expect(wrapper.emitted("click")).toHaveLength(1);
+
+        await wrapper.setProps({ href: "" });
+        expect(wrapper.get("a").attributes("href")).toBeUndefined();
+
+        await wrapper.setProps({ href: null });
+        expect(wrapper.find("a").exists()).toBe(false);
+        expect(wrapper.get("button").attributes("type")).toBe("button");
+    });
+
     test("cannot be drawn without a label", () => {
         const props = (IconButton as unknown as { props: Record<string, { required?: boolean }> }).props;
 

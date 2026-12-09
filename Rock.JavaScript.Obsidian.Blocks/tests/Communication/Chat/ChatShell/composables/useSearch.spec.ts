@@ -495,3 +495,437 @@ describe("closing and stopping", () => {
         expect(s.calls).toEqual([]);
     });
 });
+
+// #region Files
+
+// Files, the other side of a conversation's Search: every photo and file shared there, newest
+// first, listed at once with no words, its field filtering by name as you type, From and Date shared
+// with Messages and its own Type. Each side keeps its own words and pages; the list follows a room
+// switch as the words do. A new file appears at the top and a deleted, hidden or moderated message's
+// files leave. Fakes take the shape chat_list_files answers.
+
+const tenantPath = "10000000-0000-4000-8000-000000000001";
+
+function file(id: string, messageId: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id,
+        message_id: messageId,
+        parent_id: null,
+        key: `${tenantPath}/${channel}/${id}.pdf`,
+        kind: "file",
+        name: `plan-${id}.pdf`,
+        size: 4_200_000,
+        type: "application/pdf",
+        width: null,
+        height: null,
+        preview: null,
+        sender: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null },
+        sent_at: "2026-11-20T09:00:00Z",
+        ...extra
+    };
+}
+
+function filesPage(rows: Array<Record<string, unknown>>, cursor: number | null = null): CallResult {
+    return { ok: true, data: { files: rows, cursor } };
+}
+
+/** A message as its room's topic carries it the moment it is sent, with its files. */
+function created(id: number, attachments: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id,
+        channel_id: channel,
+        parent_id: null,
+        shown_in_channel: false,
+        person_alias_guid: anna,
+        message_type: "text",
+        body: null,
+        pieces: null,
+        blocks: null,
+        attachments,
+        sender_nick_name: "Anna",
+        sender_last_name: "Reyes",
+        sender_avatar_url: null,
+        created_at: "2026-11-28T14:00:00Z",
+        ...extra
+    };
+}
+
+/** One of a message's files as a message carries it. */
+function carried(id: string, kind: "image" | "file" | "gif", name = `${id}.jpg`): Record<string, unknown> {
+    if (kind === "gif") {
+        return { id, kind, slug: "wave", title: "Wave", url: "https://gif/wave.mp4", still: "https://gif/wave.jpg", width: 200, height: 150 };
+    }
+    return { id, key: `${tenantPath}/${channel}/${id}`, kind, name, size: 2_100_000, type: kind === "image" ? "image/jpeg" : "application/pdf", width: kind === "image" ? 1600 : null, height: kind === "image" ? 1200 : null, preview: null };
+}
+
+function filesSetup(): {
+    search: ReturnType<typeof createSearch>,
+    calls: Array<{ name: string, args: Record<string, unknown> }>,
+    fileCalls: () => Array<Record<string, unknown>>,
+    messageCalls: () => Array<Record<string, unknown>>,
+    files: Array<CallResult | Deferred<CallResult>>,
+    messages: Array<CallResult | Deferred<CallResult>>,
+    blocked: Set<string>
+} {
+    const calls: Array<{ name: string, args: Record<string, unknown> }> = [];
+    const files: Array<CallResult | Deferred<CallResult>> = [];
+    const messages: Array<CallResult | Deferred<CallResult>> = [];
+    const blocked = new Set<string>();
+    const search = createSearch({
+        call: async (name, args) => {
+            calls.push({ name, args });
+            const queue = name === "chat_list_files" ? files : messages;
+            const next = queue.shift() ?? (name === "chat_list_files" ? filesPage([]) : answer([]));
+            return "promise" in next ? next.promise : next;
+        },
+        mask: maskOver(blocked),
+        now: () => Date.parse("2026-11-28T15:00:00Z")
+    });
+    return {
+        search,
+        calls,
+        fileCalls: () => calls.filter(c => c.name === "chat_list_files").map(c => c.args),
+        messageCalls: () => calls.filter(c => c.name === "chat_search_messages").map(c => c.args),
+        files,
+        messages,
+        blocked
+    };
+}
+
+/** Opens a conversation's Search and switches to Files, its first page answered. */
+async function openFiles(s: ReturnType<typeof filesSetup>, first: CallResult = filesPage([file("f2", 20), file("f1", 10)])): Promise<void> {
+    await s.search.begin({ scope: "conversation", channelId: channel });
+    s.files.push(first);
+    await s.search.setSubject("files");
+}
+
+/** Runs the files list's pause after typing out, and what it asked. */
+async function pauseOut(ms = 200): Promise<void> {
+    jest.advanceTimersByTime(ms);
+    await settle();
+}
+
+describe("files", () => {
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("Search opens on Messages; Files lists the conversation's files at once with no words, as the answer orders them", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        expect(s.search.state.subject).toBe("messages");
+        expect(s.calls).toEqual([]);
+
+        s.files.push(filesPage([file("f2", 20), file("f1", 10)]));
+        const opening = s.search.setSubject("files");
+        expect(s.search.state.subject).toBe("files");
+        expect(s.search.state.files.isLoading).toBe(true);
+        await opening;
+
+        expect(s.fileCalls()).toEqual([{ p_channel_id: channel, p_kind: null, p_query: null, p_from: null, p_since: null, p_before: null, p_limit: 30 }]);
+        expect(s.search.state.files.isLoading).toBe(false);
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2", "f1"]);
+        expect(s.search.state.files.rows[0]).toMatchObject({ message_id: 20, name: "plan-f2.pdf", size: 4_200_000, sender: { nick_name: "Anna" } });
+        expect(s.search.state.files.hasMore).toBe(false);
+    });
+
+    test("the field filters by name as you type: one ask a pause, the rows kept meanwhile, and an older answer dropped", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await openFiles(s);
+
+        s.search.setFileQuery("b");
+        await pauseOut(100);
+        s.search.setFileQuery("bu");
+        await pauseOut(100);
+        expect(s.fileCalls()).toHaveLength(1);
+
+        const older = deferred<CallResult>();
+        const newer = deferred<CallResult>();
+        s.files.push(older, newer);
+        await pauseOut(100);
+        expect(s.fileCalls()[1]).toMatchObject({ p_query: "bu" });
+        // typing filters the rows on screen, which stay until the answer replaces them
+        expect(s.search.state.files.isLoading).toBe(false);
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2", "f1"]);
+
+        s.search.setFileQuery("bud");
+        await pauseOut();
+        expect(s.fileCalls()[2]).toMatchObject({ p_query: "bud" });
+
+        newer.resolve(filesPage([file("f9", 90, { name: "budget.pdf" })]));
+        await settle();
+        older.resolve(filesPage([file("f8", 80, { name: "bus times.pdf" })]));
+        await settle();
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9"]);
+        expect(s.search.state.files.query).toBe("bud");
+    });
+
+    test("the name is sent trimmed, and an emptied field lists every file again", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await openFiles(s);
+
+        s.search.setFileQuery("  Budget ");
+        await pauseOut();
+        s.search.setFileQuery("   ");
+        await pauseOut();
+
+        expect(s.fileCalls().map(c => c.p_query)).toEqual([null, "Budget", null]);
+    });
+
+    test("From and Date apply to files as to messages, and Type to files alone, each asked at once as the call names them", async () => {
+        const s = filesSetup();
+        await openFiles(s);
+
+        await s.search.setFrom(annaRow);
+        await s.search.setDate("week");
+        await s.search.setType("photo");
+        await s.search.setType("file");
+        await s.search.setType("any");
+
+        expect(s.fileCalls().slice(1).map(c => [c.p_from, c.p_since, c.p_kind])).toEqual([
+            [anna, null, null],
+            [anna, "2026-11-21T15:00:00.000Z", null],
+            [anna, "2026-11-21T15:00:00.000Z", "photo"],
+            [anna, "2026-11-21T15:00:00.000Z", "file"],
+            [anna, "2026-11-21T15:00:00.000Z", null]
+        ]);
+        expect(s.search.state.files.type).toBe("any");
+        // no words were searched in Messages, so its side asked nothing
+        expect(s.messageCalls()).toEqual([]);
+    });
+
+    test("each side keeps its own words and pages through the switch, and its words across a room switch", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        s.messages.push(answer([row(5)]));
+        s.search.setQuery("hike");
+        await s.search.run();
+
+        s.files.push(filesPage([file("f1", 10)]), filesPage([file("f2", 20, { name: "plan.pdf" })]));
+        await s.search.setSubject("files");
+        s.search.setFileQuery("plan");
+        await pauseOut();
+        expect(s.calls).toHaveLength(3);
+
+        // the switch itself asks nothing: each side is as it was left
+        await s.search.setSubject("messages");
+        expect(s.search.state.query).toBe("hike");
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
+        await s.search.setSubject("files");
+        expect(s.search.state.files.query).toBe("plan");
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2"]);
+        expect(s.calls).toHaveLength(3);
+
+        // a room switch on Files lists the next room's files for the same words, and Messages its search
+        await s.search.channelShown(otherChannel);
+        expect(s.fileCalls()[2]).toMatchObject({ p_channel_id: otherChannel, p_query: "plan", p_before: null });
+        expect(s.messageCalls()[1]).toMatchObject({ p_channel_id: otherChannel, p_query: "hike" });
+
+        // a room switch on Messages leaves Files to read when it is chosen, there, for its words
+        await s.search.setSubject("messages");
+        await s.search.channelShown(channel);
+        expect(s.fileCalls()).toHaveLength(3);
+        await s.search.setSubject("files");
+        expect(s.fileCalls()[3]).toMatchObject({ p_channel_id: channel, p_query: "plan" });
+        expect(s.search.state.query).toBe("hike");
+        expect(s.search.state.files.query).toBe("plan");
+    });
+
+    test("about 30 a page, the next continuing from the cursor the answer gave, until it gives none", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f3", 30), file("f2", 20)], 20));
+        expect(s.search.state.files.hasMore).toBe(true);
+
+        s.files.push(filesPage([file("f1", 10)], null));
+        await s.search.loadMore();
+
+        expect(s.fileCalls()[1]).toEqual({ p_channel_id: channel, p_kind: null, p_query: null, p_from: null, p_since: null, p_before: 20, p_limit: 30 });
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f3", "f2", "f1"]);
+        expect(s.search.state.files.hasMore).toBe(false);
+    });
+
+    test("a page still on its way when the list is asked again is dropped", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f3", 30)], 30));
+        const late = deferred<CallResult>();
+        s.files.push(late);
+        const paging = s.search.loadMore();
+
+        s.files.push(filesPage([file("p1", 25, { kind: "image" })]));
+        await s.search.setType("photo");
+        late.resolve(filesPage([file("f1", 10)]));
+        await paging;
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["p1"]);
+    });
+
+    test("a failed read is the list's own error, and Try again reads the list again", async () => {
+        const s = filesSetup();
+        await openFiles(s, refusal("rpc.transport", 0));
+
+        expect(s.search.state.files.error?.code).toBe("rpc.transport");
+        expect(s.search.state.files.isLoading).toBe(false);
+        expect(s.search.state.error).toBeNull();
+
+        s.files.push(filesPage([file("f1", 10)]));
+        await s.search.refresh();
+
+        expect(s.fileCalls()).toHaveLength(2);
+        expect(s.search.state.files.error).toBeNull();
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f1"]);
+    });
+
+    test("a blocked sender's files are not listed, and a block made while they show takes them out in place", async () => {
+        const s = filesSetup();
+        s.blocked.add(ben);
+        await openFiles(s, filesPage([file("f2", 20), file("f1", 10, { sender: { person_alias_guid: ben, nick_name: "Ben", last_name: "Okafor", avatar_url: null } })]));
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2"]);
+
+        s.blocked.add(anna);
+        s.search.remask();
+
+        expect(s.search.state.files.rows).toEqual([]);
+    });
+
+    test("the file opened is the list's current one", async () => {
+        const s = filesSetup();
+        await openFiles(s);
+
+        s.search.openedFile("f1");
+
+        expect(s.search.state.files.currentId).toBe("f1");
+    });
+
+    test("Activity's search across every conversation has no Files: files are listed per conversation", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "all", channelId: null });
+
+        await s.search.setSubject("files");
+
+        expect(s.search.state.subject).toBe("messages");
+        expect(s.calls).toEqual([]);
+    });
+
+    test("a close drops the files answer still on its way", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        const slow = deferred<CallResult>();
+        s.files.push(slow);
+        const opening = s.search.setSubject("files");
+
+        s.search.close();
+        slow.resolve(filesPage([file("f1", 10)]));
+        await opening;
+
+        expect(s.search.state.files.rows).toEqual([]);
+        expect(s.search.state.files.isLoading).toBe(false);
+    });
+
+    test("a begin starts Files afresh too: Messages chosen, no words, any type", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await openFiles(s);
+        s.search.setFileQuery("plan");
+        await s.search.setType("photo");
+
+        await s.search.begin({ scope: "conversation", channelId: channel });
+
+        expect(s.search.state.subject).toBe("messages");
+        expect(s.search.state.files).toMatchObject({ query: "", type: "any", rows: [] });
+        await pauseOut();
+        // the pause begun before is dropped with the rest
+        expect(s.fileCalls()).toHaveLength(2);
+    });
+});
+
+describe("files, live", () => {
+    test("a new file in the conversation appears at the top, its message's files in the order sent, a GIF left out", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f1", 10)]));
+
+        s.search.applyEvent(channel, "message.created", created(30, [carried("a", "image"), carried("b", "file", "notes.pdf"), carried("g", "gif")]));
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["a", "b", "f1"]);
+        expect(s.search.state.files.rows[0]).toMatchObject({
+            message_id: 30, parent_id: null, kind: "image", name: "a.jpg", size: 2_100_000, sent_at: "2026-11-28T14:00:00Z",
+            sender: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null }
+        });
+
+        // a reply in a thread is listed too, and the same message heard twice is listed once
+        s.search.applyEvent(channel, "message.created", created(31, [carried("c", "file", "reply.pdf")], { parent_id: 30 }));
+        s.search.applyEvent(channel, "message.created", created(31, [carried("c", "file", "reply.pdf")], { parent_id: 30 }));
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["c", "a", "b", "f1"]);
+        expect(s.search.state.files.rows[0].parent_id).toBe(30);
+    });
+
+    test("a file from another room, from someone blocked, or without files is not listed", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f1", 10)]));
+        s.blocked.add(ben);
+
+        s.search.applyEvent(otherChannel, "message.created", { ...created(30, [carried("a", "file")]), channel_id: otherChannel });
+        s.search.applyEvent(channel, "message.created", created(31, [carried("b", "file")], { person_alias_guid: ben }));
+        s.search.applyEvent(channel, "message.created", created(32, []));
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f1"]);
+    });
+
+    test("a new file the list's filters leave out is not listed: another type, a name without the words, another sender", async () => {
+        jest.useFakeTimers();
+        try {
+            const s = filesSetup();
+            await openFiles(s, filesPage([file("f1", 10)]));
+            await s.search.setFrom(annaRow);
+            s.files.push(filesPage([file("f1", 10, { name: "Plan.pdf" })]));
+            s.search.setFileQuery("plan");
+            await pauseOut();
+            s.files.push(filesPage([]));
+            await s.search.setType("photo");
+
+            s.search.applyEvent(channel, "message.created", created(30, [carried("a", "file", "plan B.pdf")]));
+            s.search.applyEvent(channel, "message.created", created(31, [carried("b", "image", "beach.jpg")]));
+            s.search.applyEvent(channel, "message.created", created(32, [carried("c", "image", "PLAN.jpg")], { person_alias_guid: ben }));
+            expect(s.search.state.files.rows).toEqual([]);
+
+            s.search.applyEvent(channel, "message.created", created(33, [carried("d", "image", "the plan.jpg")]));
+            expect(s.search.state.files.rows.map(r => r.id)).toEqual(["d"]);
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("a deleted, hidden or moderated message's files leave the list", async () => {
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f4", 40), file("f3", 30), file("f2", 20), file("f1a", 10), file("f1b", 10)]));
+
+        s.search.applyEvent(channel, "message.deleted", { id: 10, channel_id: channel, deleted_at: "2026-11-28T14:00:00Z" });
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f4", "f3", "f2"]);
+
+        s.search.applyEvent(channel, "message.visibility", { id: 20, channel_id: channel, state: "hidden", notice: null });
+        s.search.applyEvent(channel, "message.visibility", { id: 30, channel_id: channel, state: "removed", notice: "Removed by a moderator." });
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f4"]);
+
+        // an edit changes no file, and another room's delete is another room's
+        s.search.applyEvent(channel, "message.edited", { id: 40, channel_id: channel, body: "new words", edited_at: "2026-11-28T14:01:00Z" });
+        s.search.applyEvent(otherChannel, "message.deleted", { id: 40, channel_id: otherChannel, deleted_at: "2026-11-28T14:00:00Z" });
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f4"]);
+    });
+
+    test("Messages' results never move live", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        s.messages.push(answer([row(5)]));
+        s.search.setQuery("hike");
+        await s.search.run();
+
+        s.search.applyEvent(channel, "message.deleted", { id: 5, channel_id: channel, deleted_at: "2026-11-28T14:00:00Z" });
+
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
+    });
+});
+
+// #endregion Files

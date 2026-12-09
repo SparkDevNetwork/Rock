@@ -8722,6 +8722,55 @@ describe("a Chat Administrator's Read of a private channel", () => {
     });
 });
 
+// Search's files list is held by the shell's search, which hears the room's events beside the
+// Pinned panel: a file sent there joins the list at the top, and a deleted message's files leave.
+describe("Search's files, live", () => {
+    const sam = "a0000005-0000-4000-8000-000000000000";
+    const row = (channelId: string, rev: number): SidebarRow => ({ channel_id: channelId, room_kind: "group", title: "Room", is_member: true, last_message_id: 10, last_message_preview: "m10", is_unread: false, rev } as unknown as SidebarRow);
+
+    /** Answers every history call waiting for channel A with message 10 at this revision. */
+    async function answerAt(h: ReturnType<typeof build>, rev: number): Promise<void> {
+        while (h.history[channelA]?.length) {
+            h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(10), rev }));
+            await settle();
+        }
+    }
+
+    function channelEvent(h: ReturnType<typeof build>, event: string, payload: Record<string, unknown>): void {
+        topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event, payload });
+    }
+
+    test("a file sent in the room joins the list at the top, and a deleted message's files leave it", async () => {
+        const h = build();
+        h.listAnswers.chat_list_threads = { threads: [], has_more: false };
+        h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+        h.listAnswers.chat_list_files = { files: [], cursor: null };
+        h.bootstrap.value = { channels: [row(channelA, 5)], me: { blocked_aliases: [] } };
+        const starting = h.shell.start();
+        await settle();
+        await answerAt(h, 5);
+        await starting;
+        await settle();
+        topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+        await settle();
+        await answerAt(h, 5);
+
+        await h.shell.search.begin({ scope: "conversation", channelId: channelA });
+        await h.shell.search.setSubject("files");
+        expect(h.listCalls.filter(c => c.name === "chat_list_files").map(c => c.body.p_channel_id)).toEqual([channelA]);
+
+        channelEvent(h, "message.created", {
+            id: 11, channel_id: channelA, person_alias_guid: sam, message_type: "text", body: null, parent_id: null, rev: 6,
+            sender_nick_name: "Sam", sender_last_name: "Ortiz", created_at: "2026-09-23T10:01:00Z",
+            attachments: [{ id: "u1", key: `${tenant}/${channelA}/u1.pdf`, kind: "file", name: "plan.pdf", size: 1200, type: "application/pdf", width: null, height: null, preview: null }]
+        });
+        expect(h.shell.search.state.files.rows.map(r => r.id)).toEqual(["u1"]);
+
+        channelEvent(h, "message.deleted", { id: 11, channel_id: channelA, deleted_at: "2026-09-23T10:02:00Z", rev: 7 });
+        expect(h.shell.search.state.files.rows).toEqual([]);
+    });
+});
+
 // supabase-js can send its heartbeat from a worker, so a hidden tab's slowed timers never let the
 // socket time out; on a page that blocks workers it disconnects at the worker's error instead.
 describe("the heartbeat's worker", () => {

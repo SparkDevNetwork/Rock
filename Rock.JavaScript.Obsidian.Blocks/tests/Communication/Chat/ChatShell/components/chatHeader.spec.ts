@@ -530,6 +530,14 @@ describe("the Search button", () => {
         expect(w.emitted("search")).toHaveLength(1);
     });
 
+    test("says in its tooltip that it searches messages and files, its name still the room's", async () => {
+        const w = mountHeader({ kind: "channel", title: "young-adults", isSearchOffered: true, isThreadsOffered: true });
+
+        const search = w.get("[data-testid='header-search']");
+        expect(await tipOn(search.element)).toBe("Search messages and files");
+        expect(search.attributes("aria-label")).toBe("Search in young-adults");
+    });
+
     test("is not offered without a conversation", () => {
         const w = mountHeader({ kind: "channel", isThreadsOffered: true });
 

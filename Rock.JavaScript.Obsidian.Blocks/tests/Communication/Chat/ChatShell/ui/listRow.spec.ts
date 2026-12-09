@@ -144,6 +144,22 @@ describe("the list row", () => {
         expect(wrapper.get(".chat-lrow-actions").attributes("aria-hidden")).toBeUndefined();
     });
 
+    // A photo in a row is pressed on its own to open it, over the row's button, as the files list's photos are.
+    test("a row whose lead is pressed on its own lets a press reach the lead, and keeps the lead read and reached", () => {
+        wrapper = mount(ListRow, { props: { interactive: true, label: "plan.pdf", isLeadPressable: true }, slots: { ...slots, lead: "<button type='button' data-testid='lead'>Open photo</button>" } });
+
+        const lead = wrapper.get(".chat-lrow-lead");
+        expect(wrapper.classes()).toContain("is-lead-pressable");
+        expect(lead.attributes("aria-hidden")).toBeUndefined();
+        expect(lead.attributes("inert")).toBeUndefined();
+        expect(wrapper.get(".chat-lrow-main").attributes("inert")).toBeDefined();
+        expect(ruleOf(styleOf("ui/listRow.partial.obs"), ".chat-lrow.is-lead-pressable > .chat-lrow-lead")).toMatch(/pointer-events:\s*auto/);
+
+        wrapper.unmount();
+        wrapper = mount(ListRow, { props: { interactive: true, label: "plan.pdf" }, slots });
+        expect(wrapper.classes()).not.toContain("is-lead-pressable");
+    });
+
     test("a row named by what it says keeps it readable", () => {
         wrapper = mount(ListRow, { props: { interactive: true }, slots });
 

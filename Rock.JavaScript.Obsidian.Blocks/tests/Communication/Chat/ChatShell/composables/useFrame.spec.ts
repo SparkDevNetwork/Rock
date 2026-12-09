@@ -74,7 +74,9 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
         ranQuery: null as string | null,
         scope: "all",
         rows: [] as Array<{ channel_id: string, parent_id: number | null, message: { id: number } }>,
-        rooms: {} as Record<string, { channel_id: string }>
+        rooms: {} as Record<string, { channel_id: string }>,
+        // Files lists one conversation's files, each naming the message it was sent with.
+        files: { channelId: null as string | null, rows: [] as Array<{ id: string, message_id: number, parent_id: number | null }> }
     });
     const shell = {
         state,
@@ -167,6 +169,9 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
             }),
             opened: jest.fn((messageId: number) => {
                 calls.push(`search.opened:${messageId}`);
+            }),
+            openedFile: jest.fn((fileId: string) => {
+                calls.push(`search.openedFile:${fileId}`);
             }),
             channelShown: jest.fn(async (channelId: string | null) => {
                 calls.push(`search.channelShown:${channelId}`);
@@ -645,6 +650,13 @@ describe("Activity", () => {
     });
 });
 
+/** Puts files on the stand-in's Files list, of one conversation. */
+function filesFound(shell: ChatShell, channelId: string, rows: Array<{ id: string, message_id: number, parent_id: number | null }>): void {
+    const files = (shell as unknown as { search: { state: { files: { channelId: string | null, rows: unknown[] } } } }).search.state.files;
+    files.channelId = channelId;
+    files.rows = rows;
+}
+
 /** Puts results on the stand-in's search: messages and replies, and the rooms the answer named. */
 function searchFinds(shell: ChatShell, rows: Array<{ channel_id: string, parent_id: number | null, message: { id: number } }>, rooms: Record<string, { channel_id: string }> = {}): void {
     const search = (shell as unknown as { search: { state: { rows: unknown[], rooms: Record<string, unknown> } } }).search;
@@ -904,6 +916,40 @@ describe("Search", () => {
         await frame.openSearch();
         expect(frame.panelKind.value).toBeNull();
         expect(frame.pane.value).toBe("conversation");
+    });
+
+    test("a file listed by the header's Files lands on its message, the list beside it marking it", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch();
+        filesFound(shell, team, [{ id: "f1", message_id: 2, parent_id: null }]);
+
+        frame.onFileOpen("f1");
+        await settle();
+
+        expect(calls).toContain("search.openedFile:f1");
+        expect(frame.landingMessageId.value).toBe(2);
+        expect(frame.panelKind.value).toBe("search");
+    });
+
+    test("a file sent in a thread reply opens in its thread with a way back to Search", async () => {
+        mounted = mountFrame();
+        const { frame, calls, shell, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch();
+        filesFound(shell, team, [{ id: "f1", message_id: 9, parent_id: 7 }]);
+
+        frame.onFileOpen("f1");
+        await settle();
+
+        expect(frame.panelKind.value).toBe("thread");
+        expect(frame.threadOrigin.value).toBe("search");
+        expect(calls).toContain("threads.openThread:7");
+        await frame.onThreadBack();
+        expect(frame.panelKind.value).toBe("search");
     });
 
     test("on a phone, a result's conversation left for its newest by Jump to latest still goes Back to the results", async () => {
