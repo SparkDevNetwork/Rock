@@ -1397,9 +1397,11 @@ body:has(#cms-admin-footer) .chat-shell {
     editor as for anyone else. Each kind keeps its own padding, a thread's tighter in the narrower
     panel and a phone's, after it, winning there too; the box holds one line of the editor inside
     its padding and ring, so an empty box stands as tall as a box holding the editor; the foot
-    under it is one line of its words, a desktop's key hint, so the box never moves. A phone draws
-    no hint, only the counter, so its foot keeps the counter's 16px. Each draws only what fills it;
-    the composer keeps its controls and states.
+    under it is one line of its words, a desktop's key hint, so the box never moves; a whole-pixel
+    line stated in pixels, as the list's heading states its own, so nothing sits on a fraction and
+    Safari before 16.4, which drops a 1lh height, draws it too. A phone draws no hint, only the
+    counter, so its foot is the counter's 16px line, the same with the counter shown or not. Each
+    draws only what fills it; the composer keeps its controls and states.
 */
 .chat-shell .chat-composer {
     display: flex;
@@ -1432,14 +1434,16 @@ body:has(#cms-admin-footer) .chat-shell {
     display: flex;
     gap: 10px;
     align-items: center;
-    min-height: 1lh;
+    min-height: 17px;
     padding: 0 14px;
     font-size: var(--chat-fs-small);
+    line-height: 17px;
     color: var(--chat-muted);
 }
 
 .chat-shell .chat-composer.is-phone .chat-composer-foot {
     min-height: 16px;
+    line-height: 16px;
 }
 
 /* A hairline of air between one row's fill and the next. */
