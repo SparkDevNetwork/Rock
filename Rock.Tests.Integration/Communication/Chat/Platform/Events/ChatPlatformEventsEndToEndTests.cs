@@ -67,6 +67,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Events
 
         private const string OrganizationEmail = "info@church.example.org";
 
+        // Lava a member might paste or put in a name: an output tag, commands, a shortcode and a raw block.
+        private const string PastedLava = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
+
         /*
             12/8/26 - CLAUDE
 
@@ -355,6 +358,107 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
 
                 Assert.AreEqual( organizationEmail, email.FromEmail, "from the organization's own address" );
                 Assert.IsTrue( email.ReplyToEmail.IsNullOrWhiteSpace(), "no Reply-To: " + email.ReplyToEmail );
+            }
+        }
+
+        /// <summary>
+        /// Names people choose, a sender's and a group conversation's, reach the email as values the
+        /// template writes, so Lava in them is shown as typed and never run, in the subject and the
+        /// body alike. Run, its first tag would read "LAVA RAN".
+        /// </summary>
+        [TestMethod]
+        public void LavaInASendersNameOrAConversationsNameIsShownAsTypedAndNeverRun()
+        {
+            var ted = Guid.NewGuid();
+            var ann = Guid.NewGuid();
+            var names = new Dictionary<Guid, ChatPlatformEventHelper.ChatName>
+            {
+                [ted] = new ChatPlatformEventHelper.ChatName { NickName = PastedLava, LastName = "Decker" },
+                [ann] = new ChatPlatformEventHelper.ChatName { NickName = "Ann", LastName = "Marble" }
+            };
+            var pair = Guid.NewGuid();
+            var group = Guid.NewGuid();
+            var at = new DateTimeOffset( 2026, 11, 28, 15, 42, 0, TimeSpan.Zero );
+
+            JObject Row( string kind, Guid channel, string[] title ) => new JObject
+            {
+                ["channel"] = channel.ToString(),
+                ["kind"] = kind,
+                ["first"] = 48211,
+                ["root"] = JValue.CreateNull(),
+                ["messages"] = 2,
+                ["mentions"] = 0,
+                ["senders"] = new JArray( ted.ToString() ),
+                ["title_people"] = new JArray( title ),
+                ["others"] = 0,
+                ["last_at"] = at.ToString( "o" )
+            };
+
+            var cases = new Dictionary<string, JObject>
+            {
+                ["a sender's name"] = Payload( 0, Row( "pair", pair, new[] { ted.ToString() } ) ),
+                ["a conversation's name"] = Payload( 0, Row( "group", group, new[] { ted.ToString(), ann.ToString() } ) )
+            };
+            var groupNames = new Dictionary<Guid, string> { [group] = PastedLava };
+
+            using ( var rockContext = new RockContext() )
+            {
+                var template = new SystemCommunicationService( rockContext ).Get( Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid() );
+                var recipient = new Person { NickName = "Cindy", FirstName = "Cindy", LastName = "Decker", Email = "cindy.decker@example.org", IsEmailActive = true };
+
+                foreach ( var entry in cases )
+                {
+                    var composed = ChatPlatformEventHelper.ComposeMissedEmail( ChatPlatformEventHelper.ReadMissedPayload( entry.Value ), names, groupNames, ChatPageUrl, TimeZoneInfo.Utc, at );
+                    Assert.IsTrue( composed.Conversations.Single().Title.Contains( PastedLava ), "the row is titled by the name: " + entry.Key );
+
+                    var created = CommunicationHelper.CreateEmailMessage( recipient, new Dictionary<string, object> { ["MissedChat"] = composed.ToMergeFields() }, template, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance );
+                    var message = ( RockEmailMessage ) created.Message;
+                    ChatPlatformEventHelper.PrepareMissedMessage( message, template, OrganizationEmail, new[] { "church.example.org" } );
+
+                    var sent = new List<RockEmailMessage>();
+                    Assert.IsTrue( Transport( sent ).Send( message, 0, new Dictionary<string, string>(), out var errors ), string.Join( "; ", errors ) );
+                    var email = sent.Single();
+
+                    Assert.AreEqual( composed.Subject, email.Subject, entry.Key );
+                    Assert.IsTrue( email.Message.Contains( System.Net.WebUtility.HtmlEncode( composed.Conversations.Single().Title ) ), "the row's title as typed: " + entry.Key );
+                    Assert.IsFalse( email.Subject.Contains( "LAVA RAN" ) || email.Message.Contains( "LAVA RAN" ), "nothing in the name ran: " + entry.Key );
+                }
+            }
+        }
+
+        /// <summary>
+        /// A channel's name, written by staff, reaches the report alert as a value its template
+        /// escapes, so Lava in it is shown as typed and never run.
+        /// </summary>
+        [TestMethod]
+        public void LavaInAChannelsNameIsShownAsTypedInTheReportAlertAndNeverRun()
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var template = new SystemCommunicationService( rockContext ).Get( Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid() );
+                Assert.IsNotNull( template, "the template is seeded" );
+                var recipient = new Person { NickName = "Cindy", FirstName = "Cindy", LastName = "Decker", Email = "cindy.decker@example.org", IsEmailActive = true };
+                var mergeFields = new Dictionary<string, object>
+                {
+                    ["ChatCase"] = new Dictionary<string, object>
+                    {
+                        ["IsMessage"] = true,
+                        ["Room"] = PastedLava,
+                        ["Reasons"] = "Spam",
+                        ["Link"] = ChatPageUrl
+                    }
+                };
+
+                var created = CommunicationHelper.CreateEmailMessage( recipient, mergeFields, template, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance );
+                var message = ( RockEmailMessage ) created.Message;
+                ChatPlatformEventHelper.PrepareMissedMessage( message, template, OrganizationEmail, new[] { "church.example.org" } );
+
+                var sent = new List<RockEmailMessage>();
+                Assert.IsTrue( Transport( sent ).Send( message, 0, new Dictionary<string, string>(), out var errors ), string.Join( "; ", errors ) );
+                var email = sent.Single();
+
+                Assert.IsTrue( email.Message.Contains( System.Net.WebUtility.HtmlEncode( PastedLava ) ), "the room as typed" );
+                Assert.IsFalse( email.Subject.Contains( "LAVA RAN" ) || email.Message.Contains( "LAVA RAN" ), "nothing in the name ran" );
             }
         }
 
