@@ -51,6 +51,24 @@
                         @click="isBlockedOpen = true" />
         </SettingGroup>
 
+        <!-- How her own list draws, the same on every device of hers; nobody else's list changes. -->
+        <SettingGroup label="Conversation list" data-testid="settings-list">
+            <SettingSwitch name="sidebar_density"
+                           icon="list"
+                           title="Compact"
+                           description="Shows your list as one line for each conversation, without previews"
+                           :isOn="sidebar.sidebar_density === 'compact'"
+                           :note="sidebarNotes.sidebar_density ?? null"
+                           @toggle="emit('sidebar', 'sidebar_density', $event ? 'compact' : 'comfortable')" />
+            <SettingSwitch name="sidebar_unread_first"
+                           icon="message-dot"
+                           title="Unread on top"
+                           description="Puts your conversations with new messages first, with Mark all as read"
+                           :isOn="sidebar.sidebar_unread_first"
+                           :note="sidebarNotes.sidebar_unread_first ?? null"
+                           @toggle="emit('sidebar', 'sidebar_unread_first', $event)" />
+        </SettingGroup>
+
         <SettingGroup ref="notificationsGroup" label="Notifications" data-testid="settings-notifications">
             <SettingRow icon="monitor"
                         title="This browser"
@@ -323,7 +341,7 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
-    import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, notifyIconFor, NotifySettings, StatusChoice } from "../composables/usePrefs.partial";
+    import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, notifyIconFor, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
     import { PushSound } from "../composables/usePush.partial";
     import Field from "../ui/field.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
@@ -431,6 +449,18 @@
             default: () => ({})
         },
 
+        /** Her sidebar choices as they stand: Compact, and Unread on top, both off until she turns one on. */
+        sidebar: {
+            type: Object as PropType<SidebarSettings>,
+            default: () => ({ ...sidebarDefaults })
+        },
+
+        /** The note under each sidebar choice: only a refused save's. */
+        sidebarNotes: {
+            type: Object as PropType<Partial<Record<SidebarKey, Note>>>,
+            default: () => ({})
+        },
+
         /**
          * The most highlight words she may keep and the shortest and longest one, as the platform
          * answers them; a platform that answered none holds the field rather than guess a count.
@@ -488,6 +518,8 @@
         (e: "status", choice: StatusChoice): void;
         /** One of her notification settings changed, for the block to save. */
         (e: "notify", key: NotifyKey, value: NotifySettings[NotifyKey]): void;
+        /** One of her sidebar choices changed, for the block to save. */
+        (e: "sidebar", key: SidebarKey, value: SidebarSettings[SidebarKey]): void;
         /** Play on a sound's volume row, to hear it at that volume. */
         (e: "play", sound: PushSound, volume: number): void;
     }>();
