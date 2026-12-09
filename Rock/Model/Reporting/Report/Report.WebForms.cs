@@ -179,7 +179,13 @@ namespace Rock.Model
                     throw new RockReportFieldExpressionException( reportField, $"Unable to get component for {reportField.DataSelectComponentEntityType.Name} " );
                 }
 
-                var componentExpression = selectComponent.GetExpression( reportDbContext, idExpression, reportField.Selection ?? string.Empty );
+                // Without a viewer, components use the web request's person, or no limit in the background.
+                Expression componentExpression;
+                using ( reportGetQueryableArgs.IsCurrentPersonKnown ? ReportingHelper.UseReportViewer( reportGetQueryableArgs.CurrentPerson ) : null )
+                {
+                    componentExpression = selectComponent.GetExpression( reportDbContext, idExpression, reportField.Selection ?? string.Empty );
+                }
+
                 if ( componentExpression == null )
                 {
                     throw new RockReportFieldExpressionException( reportField, $"Unable to get componentExpression for {reportField.DataSelectComponentEntityType.Name} " );
