@@ -1523,6 +1523,31 @@ describe("the composer's resting place", () => {
         expect(rule(sheetPath, /^\.chat-composer\.is-phone \.chat-composer-foot$/)).toMatch(/min-height:\s*16px;/);
     });
 
+    // The box and the veil's stand-in stand on the editor line the sheet names, so the editor
+    // itself must be that tall: its text size times its leading, in its 7px padding above and
+    // below. A phone writes at the 16px title size, so its line is its own. A line on a fraction
+    // of a pixel taller than the stand-in moves the box as a reload with a draft draws the
+    // editor, and grows it on the first letter typed.
+    test("is as tall as the editor it holds, on a phone a whole-pixel line of its own", () => {
+        const editorPath = resolve(shell, "ui/chipEditor.partial.obs");
+        const valueIn = (body: string, property: string): string => new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;]+);`).exec(body)?.[1].trim() ?? "";
+        const px = (value: string): number => Number(/^(\d+(?:\.\d+)?)px$/.exec(value)?.[1] ?? NaN);
+        const token = (name: string): number => px(declarationOf(".chat-shell", name));
+        const editor = rule(editorPath, /^\.chat-ed$/);
+        const phoneEditor = rule(editorPath, /^\.chat-ed\.is-phone$/);
+        expect(valueIn(editor, "padding")).toBe("7px 4px");
+
+        // the editor's leading as each kind draws it, a phone's own where it states one
+        const desktopLine = token("--chat-fs-body") * Number(valueIn(editor, "line-height"));
+        const phoneLine = token("--chat-fs-title") * Number(valueIn(phoneEditor, "line-height") || valueIn(editor, "line-height"));
+        const phoneToken = px(valueIn(rule(sheetPath, /^\.chat-composer\.is-phone$/), "--chat-editor-line"));
+
+        // a desktop's 14.5px at its leading is 21.025px, a fortieth of a pixel over, which moves nothing
+        expect(phoneLine).toBe(Math.round(phoneLine));
+        expect(phoneToken).toBe(phoneLine + 2 * 7);
+        expect(Math.abs(token("--chat-editor-line") - (desktopLine + 2 * 7))).toBeLessThan(0.05);
+    });
+
     test("the veil's stand-in draws that place, a phone's too, with no copy of its own", () => {
         const text = readFileSync(veilPath, "utf8");
         const standIn = /<div class="chat-composer"[\s\S]*?<\/div>\s*<\/div>/.exec(text)?.[0] ?? "";
