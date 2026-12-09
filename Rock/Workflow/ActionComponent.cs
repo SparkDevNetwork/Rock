@@ -188,7 +188,8 @@ namespace Rock.Workflow
         /// outside the organization, such as a webhook payload or a message someone wrote, and
         /// Lava filters need no enabled command to read records or create login tokens, so that
         /// value is data. Typed text that wants it uses {{ Workflow | Attribute:'Key' }}, which
-        /// writes the value once without running it.
+        /// writes the attribute's formatted value once without running it, except that an attribute
+        /// of a Lava field type renders its Lava when it is formatted.
         /// </remarks>
         internal string GetTextOrAttributeValueWithLavaInTextOnly( WorkflowAction action, string key, Dictionary<string, object> mergeFields )
         {
