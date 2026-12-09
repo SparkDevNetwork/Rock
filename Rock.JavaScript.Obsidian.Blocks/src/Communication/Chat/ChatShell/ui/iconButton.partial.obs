@@ -1,17 +1,19 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <button ref="buttonElement"
-            v-bind="$attrs"
-            type="button"
-            class="chat-icon-btn"
-            :class="[`is-${size}`, { 'is-failure': tone === 'failure', 'is-media': tone === 'media', 'is-open': isOpen, 'is-outlined': isOutlined }]"
-            :aria-label="label"
-            @mouseenter="onPointerEnter"
-            @mouseleave="hideTip"
-            @pointerdown="onPointerDown"
-            @focus="onFocus"
-            @blur="onBlur"
-            @click="onClick">
+    <component :is="href === null ? 'button' : 'a'"
+               ref="buttonElement"
+               v-bind="$attrs"
+               :type="href === null ? 'button' : undefined"
+               :href="href || undefined"
+               class="chat-icon-btn"
+               :class="[`is-${size}`, { 'is-failure': tone === 'failure', 'is-media': tone === 'media', 'is-open': isOpen, 'is-outlined': isOutlined }]"
+               :aria-label="label"
+               @mouseenter="onPointerEnter"
+               @mouseleave="hideTip"
+               @pointerdown="onPointerDown"
+               @focus="onFocus"
+               @blur="onBlur"
+               @click="onClick">
         <!-- A failure's icon is its mark: the glyph on the danger disc. -->
         <span v-if="icon && tone === 'failure'" class="chat-icon-btn-mark"><Icon :name="icon" :size="drawnIconSize" /></span>
         <Icon v-else-if="icon" :name="icon" :size="drawnIconSize" />
@@ -19,7 +21,7 @@
         <slot></slot>
         <!-- The tip is carried out to the chat's overlay layer, so it sits inside the button only in the template: the button stays the part's one root, and the holder's class and scoped rules reach it, as with the status badge. -->
         <Tip :tip="tip">{{ tooltip || label }}</Tip>
-    </button>
+    </component>
 </template>
 
 <style scoped>
@@ -249,6 +251,16 @@
         isOpen: {
             type: Boolean as PropType<boolean>,
             default: false
+        },
+
+        /**
+         * A link drawn as the button, as a file's Download is, so the browser's own gestures (a new
+         * tab, the context menu, a middle click) work on it: the address it opens, or an empty one
+         * for a link still waiting for its address. Null, the default, draws a button.
+         */
+        href: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -258,7 +270,7 @@
 
     // #region Values
 
-    const buttonElement = ref<HTMLButtonElement>();
+    const buttonElement = ref<HTMLButtonElement | HTMLAnchorElement>();
 
     const drawnIconSize = computed((): IconSize => props.iconSize || (props.size === "sm" ? "xs" : "md"));
 

@@ -82,6 +82,7 @@
             <IconButton v-if="isSearchOffered && !isCompact"
                         icon="search"
                         :label="searchWords"
+                        tooltip="Search messages and files"
                         data-testid="header-search"
                         data-focus-stop="search-button"
                         :aria-expanded="isSearchOpen ? 'true' : 'false'"

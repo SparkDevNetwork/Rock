@@ -11,6 +11,7 @@
                    'is-held': actionsShown === true,
                    'is-instant': instant,
                    'is-dimmed': dimmed,
+                   'is-lead-pressable': isLeadPressable,
                    'is-phone': isPhone
                }">
         <button v-if="interactive"
@@ -22,7 +23,7 @@
                 :aria-labelledby="label ? undefined : mainId"
                 :aria-current="selected ? 'true' : undefined"
                 @click="emit('press', $event)"></button>
-        <span v-if="$slots.lead" class="chat-lrow-lead" :aria-hidden="isDrawnOnly ? 'true' : undefined" :inert="isDrawnOnly || undefined"><slot name="lead"></slot></span>
+        <span v-if="$slots.lead" class="chat-lrow-lead" :aria-hidden="isDrawnOnly && !isLeadPressable ? 'true' : undefined" :inert="(isDrawnOnly && !isLeadPressable) || undefined"><slot name="lead"></slot></span>
         <span :id="mainId" class="chat-lrow-main" :aria-hidden="isDrawnOnly ? 'true' : undefined" :inert="isDrawnOnly || undefined"><slot></slot></span>
         <span v-if="$slots.meta" class="chat-lrow-meta" :aria-hidden="isDrawnOnly ? 'true' : undefined" :inert="isDrawnOnly || undefined"><slot name="meta"></slot></span>
         <div v-if="$slots.detail" class="chat-lrow-detail" :aria-hidden="isDrawnOnly ? 'true' : undefined" :inert="isDrawnOnly || undefined"><slot name="detail"></slot></div>
@@ -95,6 +96,11 @@
 .chat-lrow.is-interactive > .chat-lrow-detail {
     position: relative;
     pointer-events: none;
+}
+
+/* A lead pressed on its own, as a photo that opens the viewer, takes the press over the row's button. */
+.chat-lrow.is-lead-pressable > .chat-lrow-lead {
+    pointer-events: auto;
 }
 
 .chat-lrow-lead {
@@ -286,6 +292,16 @@
 
         /** Kept in place while it is off or on its way out: drawn faded. */
         dimmed: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
+         * Whether the lead is pressed on its own, over the row's button, as a photo in the files
+         * list opens the viewer while the rest of the row opens its message: the lead takes the
+         * press, and is read and reached though the row is named by its button.
+         */
+        isLeadPressable: {
             type: Boolean,
             default: false
         },

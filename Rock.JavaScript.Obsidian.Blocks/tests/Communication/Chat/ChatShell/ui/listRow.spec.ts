@@ -153,7 +153,7 @@ describe("the list row", () => {
         expect(lead.attributes("aria-hidden")).toBeUndefined();
         expect(lead.attributes("inert")).toBeUndefined();
         expect(wrapper.get(".chat-lrow-main").attributes("inert")).toBeDefined();
-        expect(ruleOf(styleOf("ui/listRow.partial.obs"), ".chat-lrow.is-lead-pressable > .chat-lrow-lead")).toMatch(/pointer-events:\s*auto/);
+        expect(ruleOf(styleOf("listRow.partial.obs"), ".chat-lrow.is-lead-pressable > .chat-lrow-lead")).toMatch(/pointer-events:\s*auto/);
 
         wrapper.unmount();
         wrapper = mount(ListRow, { props: { interactive: true, label: "plan.pdf" }, slots });
