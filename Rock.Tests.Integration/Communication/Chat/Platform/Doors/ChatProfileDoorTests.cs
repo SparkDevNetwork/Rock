@@ -393,6 +393,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// A person's own fields are values the church's template writes, never a template of their
+        /// own, so Lava a person puts in their name shows as typed even with Sql enabled for the
+        /// card. Run, the first tag would read "LAVA RAN" and the sql block would print a row. The
+        /// template members paste elsewhere is longer than a name column, so it is split across the
+        /// nickname, the first name and the last name.
+        /// </summary>
+        [TestMethod]
+        public void LavaInAPersonsNameShowsAsTypedAndNeverRuns()
+        {
+            const string nickName = "{{ 'Lava ran' | Upcase }} {% raw %}x{% endraw %}";
+            const string firstName = "{[ panel ]}{[ endpanel ]}";
+            const string lastName = "{% sql %}SELECT 1{% endsql %}";
+
+            using ( var scene = new ChatDoorScene() )
+            {
+                var viewer = scene.AddChatPerson( "Viewer" );
+                var target = AddReachablePerson( scene, "Target" );
+                scene.Fixture.SetNickNameDirectly( target, nickName );
+                scene.Fixture.SetLastNameDirectly( target, lastName );
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [FirstName] = @p1 WHERE [Id] = @p0", target, firstName );
+                }
+
+                scene.Configuration.ProfileCardLavaTemplate = "<p>{{ Person.NickName }} {{ Person.FirstName }} {{ Person.LastName }}</p>";
+                scene.Configuration.ProfileCardEnabledLavaCommands = new List<string> { "Sql" };
+
+                var html = Details( scene, viewer, scene.Alias( target ) ).LavaHtml;
+
+                // The card's sanitizer writes a quote as an entity; the text a viewer reads is the name as typed.
+                Assert.AreEqual( "<p>" + nickName + " " + firstName + " " + lastName + "</p>", System.Net.WebUtility.HtmlDecode( html ) );
+                Assert.IsFalse( html.Contains( "LAVA RAN" ), html );
+            }
+        }
+
         #endregion The church's template
 
         #region The person's page in Rock
