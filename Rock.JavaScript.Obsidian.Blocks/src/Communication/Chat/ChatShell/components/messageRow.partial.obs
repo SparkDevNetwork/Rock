@@ -801,10 +801,11 @@ img.chat-sheet-glyph {
             return list;
         }
 
-        // What the finger was on comes first: a link's own choices, or a photo's.
+        // What the finger was on comes first: a link's own choices, or a photo's. The link's copy
+        // names its address, so it never reads as a twin of the menu's Copy link to message.
         if (heldLink.value) {
             list.push({ key: "openLink", label: "Open link", icon: "right" });
-            list.push({ key: "copyLink", label: "Copy link", icon: "copy" });
+            list.push({ key: "copyLink", label: "Copy link address", icon: "copy" });
         }
         else if (heldPhotoId.value) {
             list.push({ key: "savePhoto", label: "Save photo", icon: "download" });
