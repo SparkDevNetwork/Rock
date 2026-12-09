@@ -104,6 +104,8 @@ namespace RockWeb.Blocks.Finance
                 }
             }
 
+            btnDownload.Visible = IsUserAuthorized( Rock.Security.Authorization.EDIT );
+
             base.OnLoad( e );
         }
 
@@ -123,6 +125,12 @@ namespace RockWeb.Blocks.Finance
 
         protected void btnDownload_Click( object sender, EventArgs e )
         {
+            if ( !IsUserAuthorized( Rock.Security.Authorization.EDIT ) )
+            {
+                ShowError( "You are not authorized to download transactions." );
+                return;
+            }
+
             string batchNamePrefix = GetAttributeValue( "BatchNamePrefix" );
             Guid? receiptEmail = GetAttributeValue( "ReceiptEmail" ).AsGuidOrNull();
             Guid? failedPaymentEmail = GetAttributeValue( "FailedPaymentEmail" ).AsGuidOrNull();
