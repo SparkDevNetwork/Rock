@@ -4452,6 +4452,14 @@ namespace Rock.Rest.v2
                     return errorResult;
                 }
 
+                var isSelectionRestricted = options.Selection.IsNotNullOrWhiteSpace()
+                    && !component.IsSelectionAuthorizedForEdit( filteredEntityType, options.Selection, RockRequestContext.CurrentPerson );
+
+                if ( isSelectionRestricted )
+                {
+                    return BadRequest( "You are not authorized to use this filter selection." );
+                }
+
                 var componentData = component.GetObsidianComponentData( filteredEntityType, options.Selection, rockContext, RockRequestContext )
                     ?? new Dictionary<string, string>();
 
@@ -4509,6 +4517,15 @@ namespace Rock.Rest.v2
 
                 var componentData = options.ComponentData ?? new Dictionary<string, string>();
                 var selection = component.GetSelectionFromObsidianComponentData( filteredEntityType, componentData, rockContext, RockRequestContext );
+
+                var isSelectionRestricted = selection.IsNotNullOrWhiteSpace()
+                    && !component.IsSelectionAuthorizedForEdit( filteredEntityType, selection, RockRequestContext.CurrentPerson );
+
+                if ( isSelectionRestricted )
+                {
+                    return BadRequest( "You are not authorized to use this filter selection." );
+                }
+
                 var formattedSelection = selection.IsNotNullOrWhiteSpace()
                     ? component.FormatSelection( filteredEntityType, selection )
                     : null;
@@ -4613,6 +4630,11 @@ namespace Rock.Rest.v2
                 if ( selection.IsNullOrWhiteSpace() )
                 {
                     return Ok( string.Empty );
+                }
+
+                if ( !filterComponent.IsSelectionAuthorizedForEdit( entityType.GetEntityType(), selection, RockRequestContext.CurrentPerson ) )
+                {
+                    return BadRequest( "You are not authorized to use this filter selection." );
                 }
 
                 return Ok( filterComponent.FormatSelection( entityType.GetEntityType(), selection ) );
