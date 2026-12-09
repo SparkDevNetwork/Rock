@@ -249,7 +249,8 @@
         const fields = JSON.parse(JSON.stringify(currentFormFields.value ?? null)) as RegistrationEntryFormFieldBag[];
 
         fields.forEach(value => {
-            if (value.fieldSource !== fieldSources.personField) {
+            // A field with no visibility rules is always shown, so keep its pre/post HTML.
+            if (value.fieldSource !== fieldSources.personField && value.visibilityRules?.length) {
                 let isVisible = true;
                 switch (value.visibilityRuleType) {
                     case FilterExpressionType.GroupAll:
