@@ -866,8 +866,8 @@ namespace Rock.Workflow.Action
 
         /// <summary>
         /// Gets the HTML to display for a read only field. The Html field type
-        /// returns the stored markup as-is, so it is sanitized before the client
-        /// displays it as raw HTML.
+        /// and a Memo that allows HTML return the stored markup as-is, so it is
+        /// sanitized before the client displays it as raw HTML.
         /// </summary>
         /// <param name="field">The field logic for the attribute.</param>
         /// <param name="value">The stored value of the attribute.</param>
@@ -876,8 +876,10 @@ namespace Rock.Workflow.Action
         private static string GetReadOnlyHtmlValue( IFieldType field, string value, Dictionary<string, string> configurationValues )
         {
             var htmlValue = field.GetCondensedHtmlValue( value, configurationValues );
+            var isStoredMarkup = field is Rock.Field.Types.HtmlFieldType
+                || ( field is Rock.Field.Types.MemoFieldType && configurationValues?.TryGetValue( "allowhtml", out var allowHtml ) == true && allowHtml.AsBoolean() );
 
-            if ( field is Rock.Field.Types.HtmlFieldType )
+            if ( isStoredMarkup )
             {
                 htmlValue = htmlValue.SanitizeHtml( ReadOnlyHtmlSanitizeOptions );
             }
