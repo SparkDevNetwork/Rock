@@ -2263,6 +2263,7 @@
     <Compile Include="Model\Finance\FinancialAccount\FinancialAccount.SaveHook.cs" />
     <Compile Include="Model\Finance\FinancialBatch\ControlTotalResult.cs" />
     <Compile Include="Model\Finance\FinancialBatch\FinancialBatch.Logic.cs" />
+    <Compile Include="Model\Finance\FinancialBatch\FinancialBatch.SaveHook.cs" />
     <Compile Include="Model\Finance\FinancialGateway\FinancialGateway.Logic.cs" />
     <Compile Include="Model\Finance\FinancialGateway\FinancialGatewayExtensionMethods.cs" />
     <Compile Include="Model\Finance\FinancialPaymentDetail\FinancialPaymentDetail.Logic.cs" />
