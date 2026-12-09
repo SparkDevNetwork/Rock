@@ -47,7 +47,8 @@
     On a phone the text is the 16px title size: iOS zooms the page into a box whose text is smaller.
     Its leading makes the line a whole 23px, 37px in the padding, the editor line the sheet names
     for a phone's composer, so the box and the veil's stand-in for it stand as tall as the editor.
-    Kept as a ratio, so a larger emoji's line grows with it as on a desktop.
+    Kept as a ratio of the font size, as the desktop line is, so the leading follows the size token
+    and the line keeps its proportion if that size is ever changed.
 */
 .chat-ed.is-phone {
     font-size: var(--chat-fs-title);
