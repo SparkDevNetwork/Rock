@@ -397,6 +397,18 @@ describe("what members wrote, on the case page", () => {
         expect(subject.find(".chat-report-message b").exists()).toBe(false);
     });
 
+    // A channel's name is written by people too, so a template in it is text, never run: run, its
+    // first tag would read "LAVA RAN".
+    test("a room named with Lava shows exactly as written in the facts", async () => {
+        const pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
+        const bag = openCase();
+        bag.room = pasted;
+        const w = await draw(bag);
+
+        expect(facts(w)["Room"]).toBe(pasted);
+        expect(w.text()).not.toContain("LAVA RAN");
+    });
+
     test("a name with markup in the facts shows exactly as written", async () => {
         const bag = openCase();
         bag.subject = { ...cindy, nickName: "<b>Cindy</b>" };
