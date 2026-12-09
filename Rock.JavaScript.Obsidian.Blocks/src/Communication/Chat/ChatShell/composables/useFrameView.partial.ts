@@ -1095,13 +1095,28 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * A room a link names that this person may not read opens nothing of itself, and the link says
-     * its message isn't available, the words a deleted message or a link typed wrong gets, so a link
-     * never tells a room they cannot read from one that is not there.
+     * Waits for the room a link names to open, and answers whether it did. A room this person may
+     * not read opens nothing of itself, and the link says its message isn't available, the words a
+     * deleted message or a link typed wrong gets, so a link never tells a room they cannot read
+     * from one that is not there.
      */
-    async function sayIfUnreadable(channelId: string): Promise<void> {
-        if (await shell.value.selectChannel(channelId) === "refused") {
+    async function isLinkedRoomOpen(channelId: string): Promise<boolean> {
+        const outcome = await shell.value.selectChannel(channelId);
+        if (outcome === "refused") {
             dependencies.showNotice(messageMissingNotice);
+        }
+
+        return outcome === "opened";
+    }
+
+    /**
+     * A link's reply opens its thread once its room has opened, as the room's own open goes first
+     * for a push's link, so a room this person may not read never shows a drawer, not even one that
+     * closes again as the page falls back to another room.
+     */
+    async function landOnLinkedReply(reply: ReplyLanding): Promise<void> {
+        if (await isLinkedRoomOpen(reply.channelId)) {
+            await sayIfTooFarBack(landOnReply(reply));
         }
     }
 
@@ -1601,17 +1616,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         linkedReply = null;
         linkedMessage = null;
         if (reply?.channelId === channelId) {
-            void sayIfTooFarBack(landOnReply(reply));
+            void landOnLinkedReply(reply);
         }
         else if (message?.channelId === channelId) {
-            // The landing says itself when the conversation has no such message.
+            // The landing names its message before the room's history answers, so the feed keeps
+            // its skeleton until it lands; it says itself when the conversation has no such message.
             void landInConversation(channelId, message.messageId);
+            void isLinkedRoomOpen(channelId);
         }
-        else {
-            return;
-        }
-
-        void sayIfUnreadable(channelId);
     });
 
     // A thread belongs to its own conversation, so another conversation closes it. A
