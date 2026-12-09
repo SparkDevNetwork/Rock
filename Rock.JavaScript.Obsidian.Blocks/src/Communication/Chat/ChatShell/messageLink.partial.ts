@@ -21,7 +21,7 @@
 // whoever opens it reads only what the platform lets them.
 //
 // Both directions live here, the menu's copy writing a link and a press inside chat reading one
-// back, so the format has one owner.
+// back, and the page letting go of the link it was opened at, so the format has one owner.
 
 import { TimelineMessage } from "./types.partial";
 
@@ -38,6 +38,9 @@ export type LinkedPlace = {
 
 /** The page parameters the chat reads from its address, which a link it writes replaces. */
 const chatParameters = ["channelguid", "threadroot", "message", "chatsettings"];
+
+/** The parameters that name a place in chat, which a page opened at a link lets go of. */
+const placeParameters = ["channelguid", "threadroot", "message"];
 
 /** A conversation's id as a link spells it: a guid, in any case. */
 const channelPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -116,4 +119,28 @@ export function linkedPlaceOf(href: string, pageHref: string): LinkedPlace | nul
     const idOf = (value: string | null): number | null => value && messagePattern.test(value) && Number(value) > 0 ? Number(value) : null;
 
     return { channelId: channel.toLowerCase(), rootId: idOf(read("threadroot")), messageId: idOf(read("message")) };
+}
+
+/**
+ * Lets go of the place a page was opened at from its address, once the page has read it: the
+ * conversation, the root and the message go, the page's own parameters and its hash stay. A reload,
+ * or a phone's tab the browser discarded and restores, then opens chat as the person left it,
+ * rather than landing on the message again or saying again that it isn't available. The entry is
+ * rewritten in place with its state kept, never added to, so Back still leaves the page in one
+ * step and the chat's own steps of Back keep their marks.
+ *
+ * @param host The page's address and its history.
+ */
+export function forgetLinkedPlace(host: { location: Pick<Location, "href">, history: Pick<History, "state" | "replaceState"> }): void {
+    const url = new URL(host.location.href);
+    const named = Array.from(url.searchParams.keys()).filter(name => placeParameters.includes(name.toLowerCase()));
+    if (named.length === 0) {
+        return;
+    }
+
+    for (const name of named) {
+        url.searchParams.delete(name);
+    }
+
+    host.history.replaceState(host.history.state, "", url.toString());
 }
