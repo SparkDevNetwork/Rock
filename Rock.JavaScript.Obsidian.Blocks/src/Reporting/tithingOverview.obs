@@ -36,6 +36,7 @@
     import { TithingOverviewInitializationBox } from "@Obsidian/ViewModels/Blocks/Reporting/TithingOverview/tithingOverviewInitializationBox";
     import { ChartTypeValue, ChartTypeKey } from "./TithingOverview/types.partial";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
     import { toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
     import { getCssVariableValue } from "@Obsidian/Utility/cssUtils";
 
@@ -314,7 +315,7 @@
             let innerHtml = "";
             if (config.toolTipData) {
                 const toolTipInfo = toolTipData.value[label];
-                innerHtml += `<thead><tr><th>${toolTipInfo.campus}</th></tr></thead><tbody>`;
+                innerHtml += `<thead><tr><th>${escapeHtml(toolTipInfo.campus ?? "")}</th></tr></thead><tbody>`;
 
                 if (chartType.value === ChartTypeKey.BarChart) {
                     const titheMetric = toolTipInfo.titheMetric ? `${toCurrencyOrNull(toolTipInfo.titheMetric, toolTipInfo.currencyInfo)}` : "N/A";
