@@ -53,6 +53,9 @@
                                 :isOver="sidebarFold === 'over'"
                                 :isOffline="shell.state.connection !== null"
                                 :isMarkAllAsked="shell.markAll.state.isAsking"
+                                :isUnreadFirst="shell.channels.isUnreadFirst"
+                                :heldUnreadId="shell.channels.heldUnreadId"
+                                :isCompact="shell.prefs.state.sidebar.sidebar_density === 'compact'"
                                 @activity="onListPanel('activity')"
                                 @hide="onSidebarAway"
                                 @select="onSelect"
@@ -676,6 +679,8 @@
                           :notes="shell.prefs.state.meNotes"
                           :notify="shell.prefs.state.notify"
                           :notifyNotes="shell.prefs.state.notifyNotes"
+                          :sidebar="shell.prefs.state.sidebar"
+                          :sidebarNotes="shell.prefs.state.sidebarNotes"
                           :isChurchEmailOn="shell.state.isChurchEmailOn"
                           :isOnlineStatusOn="shell.state.isStatusShown"
                           :push="shell.state.push"
@@ -686,6 +691,7 @@
                           @retryBlocked="shell.blocks.load"
                           @toggle="shell.prefs.setSwitch"
                           @notify="onNotifySetting"
+                          @sidebar="onSidebarChoice"
                           @play="shell.previewSound"
                           @status="onStatusChoice"
                           @pushOn="onTurnOnPush"
@@ -1035,7 +1041,7 @@
     import MembersPanel from "./ChatShell/components/membersPanel.partial.obs";
     import SearchField from "./ChatShell/components/searchField.partial.obs";
     import SearchPanel from "./ChatShell/components/searchPanel.partial.obs";
-    import { NotifyKey, NotifySettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
+    import { NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./ChatShell/composables/usePrefs.partial";
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
     import RemoveMember from "./ChatShell/components/removeMember.partial.obs";
     import ReportDialog from "./ChatShell/components/reportDialog.partial.obs";
@@ -1497,6 +1503,11 @@
     /** One of her notification settings, from Chat settings, for her settings to save. */
     function onNotifySetting(key: NotifyKey, value: NotifySettings[NotifyKey]): void {
         void shell.value.prefs.setNotify(key, value);
+    }
+
+    /** One of her sidebar choices, from Chat settings, for her settings to save. */
+    function onSidebarChoice(key: SidebarKey, value: SidebarSettings[SidebarKey]): void {
+        void shell.value.prefs.setSidebarChoice(key, value);
     }
 
     /** A choice in her status menu, from the sidebar's foot or the Chat settings group. */

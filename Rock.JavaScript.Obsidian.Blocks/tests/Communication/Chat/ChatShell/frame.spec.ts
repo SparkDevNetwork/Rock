@@ -453,6 +453,9 @@ function fakePrefs(): Record<string, unknown> {
         // her notification settings at their defaults, as a shell's are before a me is read
         notify: { notify_default: "all", highlight_words: [] as string[], message_sound: true, message_volume: 70, mention_sound: true, mention_volume: 70, missed_email: true },
         notifyNotes: {},
+        // her sidebar choices at their defaults, Comfortable with Unread on top off
+        sidebar: { sidebar_density: "comfortable", sidebar_unread_first: false },
+        sidebarNotes: {},
         rooms: {} as Record<string, unknown>,
         announcement: null,
         isStatusRetrying: false
@@ -8160,8 +8163,8 @@ describe("a Chat Administrator reading a private channel", () => {
     });
 
     // The administrators' reads are listed on a Rock page of their own, so Chat settings shows an
-    // administrator the same groups as anyone, Notifications straight under Privacy.
-    test("Chat settings lists no administrators' reads for an administrator, Notifications straight under Privacy", async () => {
+    // administrator the same groups as anyone: Privacy, then the person's own list, then Notifications.
+    test("Chat settings lists no administrators' reads for an administrator, Privacy followed by the person's own list and Notifications", async () => {
         const w = await mountBlock(1200);
         asAdministrator();
         await settle();
@@ -8173,7 +8176,9 @@ describe("a Chat Administrator reading a private channel", () => {
         expect(privacy).not.toBeNull();
         expect(document.querySelector("[data-testid='settings-admin-reads']")).toBeNull();
         expect(document.querySelector("[data-testid='admin-reads-note']")).toBeNull();
-        expect(privacy!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-notifications']"));
+        // her own list's group, then Notifications, with nothing of an administrator's between
+        expect(privacy!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-list']"));
+        expect(privacy!.nextElementSibling!.nextElementSibling).toBe(document.querySelector("[data-testid='settings-notifications']"));
     });
 
     test("a private room open in the conversation, which the person is not in, says it is read as an administrator, with no Join", async () => {
