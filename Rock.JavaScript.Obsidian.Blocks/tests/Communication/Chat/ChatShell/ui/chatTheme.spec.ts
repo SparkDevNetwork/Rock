@@ -1555,6 +1555,19 @@ describe("the composer's resting place", () => {
         expect(Math.abs(token("--chat-editor-line") - (desktopLine + 2 * 7))).toBeLessThan(0.05);
     });
 
+    // The box's height is its editor's, and the editor's width is what its controls leave it, so the
+    // veil's stand-in, which holds a saved draft between places as wide as those controls, wraps
+    // the draft as the editor will only if the row is one rule both read.
+    test("lays out the box's row in the sheet: its controls' size, the gap between them and their foot line", () => {
+        const sets = (properties: string): RegExp => new RegExp(`(^|[;{\\s])(${properties})\\s*:`);
+        const box = rule(sheetPath, /^\.chat-composer-box$/);
+        expect(box).toMatch(/display:\s*flex;/);
+        expect(box).toMatch(/gap:\s*6px;/);
+        expect(box).toMatch(/align-items:\s*flex-end;/);
+        expect(box).toMatch(/--chat-icon-btn-s:\s*34px;/);
+        expect(rule(composerPath, /^\.chat-composer-box$/)).not.toMatch(sets("display|gap|align-items|--chat-icon-btn-s"));
+    });
+
     test("the veil's stand-in draws that place, a phone's too, with no copy of its own", () => {
         const text = readFileSync(veilPath, "utf8");
         const standIn = /<div class="chat-composer"[\s\S]*?<\/div>\s*<\/div>/.exec(text)?.[0] ?? "";

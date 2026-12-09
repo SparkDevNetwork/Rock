@@ -21,14 +21,18 @@
 //
 // The component these tests are written to, components/pageVeil.partial.obs:
 //
-//   props: region: "sidebar" | "main", isRevealed: boolean, isMarksShown: boolean, kind: RoomLook
-//   marks: page-veil, the veil, while it is drawn
+//   props: region: "sidebar" | "main", isRevealed: boolean, isMarksShown: boolean, kind: RoomLook,
+//          draft?: ComposerDraft | null, isAttachOffered?: boolean
+//   marks: page-veil, the veil, while it is drawn; veil-draft, the stand-in box's editor, with
+//          data-part on each of the box's places
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import PageVeil from "../../../../../src/Communication/Chat/ChatShell/components/pageVeil.partial.obs";
+import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
+import { styleRules } from "../statusStore";
 
 let wrapper: VueWrapper | null = null;
 
@@ -155,6 +159,79 @@ describe("the page veil", () => {
 
         expect(rules.length).toBeGreaterThan(0);
         expect(rules.filter(rule => /animation/.test(rule[2])).map(rule => rule[1].trim())).toEqual([]);
+    });
+});
+
+// The box's height is its editor's, which a saved draft makes taller, and the editor's width is
+// what the box's controls leave it. So the column's stand-in holds the draft of the room it opens
+// in the editor that will hold it, unseen, between places as wide as those controls: it stands as
+// tall as the box holding that draft from the first paint, and nothing changes size or shows twice
+// as the veil lifts.
+describe("the column's stand-in box", () => {
+    const shell = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell");
+
+    function drawStandIn(props: Record<string, unknown>): VueWrapper {
+        wrapper = mount(PageVeil, {
+            props: { region: "main", isRevealed: false, isMarksShown: true, kind: "channel", ...props },
+            attachTo: document.body
+        });
+        return wrapper;
+    }
+
+    const mention = { type: "mention", text: "@Ted Decker", person_alias_guid: "5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6" };
+
+    test("holds the draft of the room it opens in the editor that will hold it, taking no typing", () => {
+        const w = drawStandIn({ draft: { text: "The first line\nthe second\n<@5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6> and the third", mentions: [mention], isAlsoSent: false } });
+        const editor = w.get(".chat-veil-composer").getComponent(ChipEditor);
+
+        expect(editor.props("text")).toBe("The first line\nthe second\n<@5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6> and the third");
+        expect(editor.props("pieces")).toEqual([mention]);
+        expect(editor.props("isDisabled")).toBe(true);
+        expect(editor.props("isConversation")).toBe(false);
+        expect(editor.attributes("data-testid")).toBe("veil-draft");
+    });
+
+    test("with no draft, holds the empty editor, so it stands one line tall as the box at rest", () => {
+        const editor = drawStandIn({ draft: null }).get(".chat-veil-composer").getComponent(ChipEditor);
+
+        expect(editor.props("text")).toBe("");
+        expect(editor.props("pieces")).toEqual([]);
+    });
+
+    // A direct message's @all chip says "conversation", a word wider than "channel".
+    test("draws a conversation's chips as the conversation's box will", () => {
+        const editor = drawStandIn({ kind: "direct", draft: { text: "<@all>", mentions: [], isAlsoSent: false } }).get(".chat-veil-composer").getComponent(ChipEditor);
+
+        expect(editor.props("isConversation")).toBe(true);
+    });
+
+    test("sets the editor between places for the box's controls, the files' place only where files can go", async () => {
+        const w = drawStandIn({ draft: null, isAttachOffered: true });
+        const parts = (): (string | undefined)[] => Array.from(w.get(".chat-veil-composer").element.children).map(child => (child as HTMLElement).dataset.part);
+
+        expect(parts()).toEqual(["emoji", "attach", "draft", "format", "send"]);
+
+        await w.setProps({ isAttachOffered: false });
+        expect(parts()).toEqual(["emoji", "draft", "format", "send"]);
+    });
+
+    // A control added to the composer's box takes width from its editor, so the stand-in needs its
+    // place too: this fails until both change together.
+    test("has a place for each of the composer's controls, in their order", () => {
+        const composer = readFileSync(resolve(shell, "components/composer.partial.obs"), "utf8");
+        const form = composer.slice(composer.indexOf("<form ref=\"boxElement\""), composer.indexOf("</form>"));
+        const controls = Array.from(form.matchAll(/data-testid(?:="|': ')composer-([a-z-]+)/g)).map(match => match[1]);
+
+        // the files' control is the GIF and files menu or the paperclip, one place; its file input is never drawn
+        expect(controls).toEqual(["emoji", "add", "attach", "file-input", "input", "format", "send"]);
+    });
+
+    test("draws the draft unseen, the real box's to show, and each place a control's width", () => {
+        const veilPath = resolve(shell, "components/pageVeil.partial.obs");
+
+        expect(styleRules(veilPath, /^\.chat-veil-draft$/).join(";")).toMatch(/visibility:\s*hidden;/);
+        expect(styleRules(veilPath, /^\.chat-veil-place$/).join(";")).toMatch(/width:\s*var\(--chat-icon-btn-s\);/);
+        expect(styleRules(veilPath, /^\.chat-veil-place$/).join(";")).toMatch(/flex:\s*none;/);
     });
 });
 
