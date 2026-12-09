@@ -1491,6 +1491,62 @@ describe("the section label", () => {
 
 // #endregion
 
+// #region The composer's resting place
+
+// The conversation's composer and the loading veil's stand-in for it are one place, so the box
+// stands still when the composer takes over from the veil on a page load, as the list's heading
+// does: each kind of composer's padding and gap, the box's ring around one line of the editor, and
+// the foot's line under it have one home in the sheet. The stand-in draws that place with no copy
+// of its own, and the composer keeps only its states: focus, a channel's corners, its strips.
+describe("the composer's resting place", () => {
+    const shell = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell");
+    const composerPath = resolve(shell, "components/composer.partial.obs");
+    const veilPath = resolve(shell, "components/pageVeil.partial.obs");
+    const rule = (path: string, selector: RegExp): string => styleRules(path, selector).join(";");
+
+    test("is one place in the sheet: each kind's padding, the gap, a box one editor line tall and a foot one line tall", () => {
+        expect(rule(sheetPath, /^\.chat-composer$/)).toMatch(/gap:\s*6px;/);
+        expect(rule(sheetPath, /^\.chat-composer$/)).toMatch(/padding:\s*0 20px 14px;/);
+        expect(rule(sheetPath, /^\.chat-composer\.is-thread$/)).toMatch(/padding:\s*0 14px 12px;/);
+        expect(rule(sheetPath, /^\.chat-composer\.is-phone$/)).toMatch(/padding:\s*0 10px 10px;/);
+
+        // The editor's one line inside the box's 6px padding and 1px ring, so an empty box is as tall as a box holding the editor.
+        const box = rule(sheetPath, /^\.chat-composer-box$/);
+        expect(box).toMatch(/min-height:\s*calc\(var\(--chat-editor-line\) \+ 2 \* 6px \+ 2px\);/);
+        expect(box).toMatch(/padding:\s*6px;/);
+        expect(box).toMatch(/border:\s*1px solid var\(--chat-line-strong\);/);
+        expect(rule(resolve(shell, "ui/chipEditor.partial.obs"), /^\.chat-ed$/)).toMatch(/min-height:\s*var\(--chat-editor-line\);/);
+        expect(declarationOf(".chat-shell", "--chat-editor-line")).toBe("35px");
+
+        // One line of its words, as a desktop's key hint draws; a phone draws no hint, so its foot is the counter's 16px.
+        expect(rule(sheetPath, /^\.chat-composer-foot$/)).toMatch(/min-height:\s*1lh;/);
+        expect(rule(sheetPath, /^\.chat-composer\.is-phone \.chat-composer-foot$/)).toMatch(/min-height:\s*16px;/);
+    });
+
+    test("the veil's stand-in draws that place, a phone's too, with no copy of its own", () => {
+        const text = readFileSync(veilPath, "utf8");
+        const standIn = /<div class="chat-composer"[\s\S]*?<\/div>\s*<\/div>/.exec(text)?.[0] ?? "";
+
+        expect(standIn).toMatch(/:class="\{ 'is-phone': isPhone \}"/);
+        expect(standIn).toMatch(/<div class="chat-composer-box chat-veil-composer"/);
+        expect(standIn).toMatch(/<div class="chat-composer-foot"/);
+        expect(styleRules(veilPath, /chat-composer/)).toEqual([]);
+    });
+
+    test("the composer keeps none of the place's measures beside the sheet's", () => {
+        expect(rule(composerPath, /^\.chat-composer(\.is-thread|\.is-phone)?$/)).not.toMatch(/padding|gap|flex/);
+        expect(rule(composerPath, /^\.chat-composer-box$/)).not.toMatch(/min-height|padding|border:|border-radius|background|box-shadow/);
+        expect(rule(composerPath, /^\.chat-composer-foot$/)).not.toMatch(/min-height|padding|font-size/);
+    });
+
+    /** The value the sheet's one unconditioned rule for a selector gives a property. */
+    function declarationOf(selector: string, property: string): string {
+        return valuesOf(readSheet(), property, r => r.media === "" && r.selector === selector)[0] ?? "";
+    }
+});
+
+// #endregion
+
 // #region Rock's admin footer
 
 // Rock draws its admin footer for a person who can edit the page: fixed to the window's foot, 36px

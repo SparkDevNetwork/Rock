@@ -300,11 +300,15 @@ describe("the composer and someone else typing", () => {
         expect(source).not.toMatch(/chat-composer-typing|typingLine/);
     });
 
+    // Each kind's padding lives in the sheet, the composer's resting place it shares with the
+    // loading veil's stand-in, so the box stands still as the veil lifts.
     test("keeps its own padding in each kind of composer, with no inset shared with a band", () => {
-        expect(rule(".chat-composer")).toMatch(/padding: 0 20px 14px;/);
-        expect(rule(".chat-composer.is-thread")).toMatch(/padding: 0 14px 12px;/);
-        expect(rule(".chat-composer.is-phone")).toMatch(/padding: 0 10px 10px;/);
+        const sheetRule = (selector: RegExp): string => styleRules(chatSheet, selector).join(";");
+        expect(sheetRule(/^\.chat-composer$/)).toMatch(/padding: 0 20px 14px;/);
+        expect(sheetRule(/^\.chat-composer\.is-thread$/)).toMatch(/padding: 0 14px 12px;/);
+        expect(sheetRule(/^\.chat-composer\.is-phone$/)).toMatch(/padding: 0 10px 10px;/);
         expect(style).not.toMatch(/--chat-composer-inset/);
+        expect(readFileSync(chatSheet, "utf8")).not.toMatch(/--chat-composer-inset/);
     });
 });
 
