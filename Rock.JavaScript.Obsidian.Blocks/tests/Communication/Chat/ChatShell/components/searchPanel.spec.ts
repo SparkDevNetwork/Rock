@@ -612,7 +612,7 @@ describe("the files list", () => {
 
         const more = w.get("[data-testid='search-more']");
         expect(more.text()).toContain("Load more files");
-        await more.get("button").trigger("click");
+        await more.trigger("click");
         expect(w.emitted("loadMore")).toHaveLength(1);
         expect(w.find("[data-testid='search-end']").exists()).toBe(false);
     });
