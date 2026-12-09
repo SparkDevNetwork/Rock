@@ -244,6 +244,17 @@ describe("a quote's jump", () => {
         expect(h.timelines.windowOf(channel)?.messages.map(m => m.id)).toContain(50);
     });
 
+    // Only the unread strip takes the next row when its message is gone; a quote that names a
+    // message that is gone says it is unavailable, even with a row after it.
+    test("to a message that is gone, with a row after it, lands nowhere and says it isn't available", async () => {
+        const h = await setup(null, [50]);
+
+        await h.jump.onJump(50, false);
+
+        expect(h.landed).toEqual([]);
+        expect(h.notices.map(n => n.text)).toEqual(["That message isn't available."]);
+    });
+
     test("overtaken by a second jump while it fetches, never lands once the second has", async () => {
         const h = await setup();
         h.holdOlderPages();
