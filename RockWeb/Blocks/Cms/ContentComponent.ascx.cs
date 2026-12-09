@@ -866,11 +866,17 @@ namespace RockWeb.Blocks.Cms
         protected void gContentChannelItems_GridReorder( object sender, Rock.Web.UI.Controls.GridReorderEventArgs e )
         {
             var contentChannel = this.GetContentChannel();
-            if ( contentChannel != null )
+            if ( contentChannel != null && IsUserAuthorized( Rock.Security.Authorization.EDIT ) && contentChannel.IsAuthorized( Rock.Security.Authorization.EDIT, CurrentPerson ) )
             {
                 var rockContext = RockApp.Current.CreateRockContext();
                 ContentChannelItemService contentChannelItemService = new ContentChannelItemService( rockContext );
                 var contentChannelItems = contentChannelItemService.Queryable().Where( a => a.ContentChannelId == contentChannel.Id ).OrderBy( a => a.Order ).ThenBy( a => a.Title ).ToList();
+
+                if ( e.OldIndex < 0 || e.OldIndex >= contentChannelItems.Count || e.NewIndex < 0 || e.NewIndex >= contentChannelItems.Count )
+                {
+                    return;
+                }
+
                 contentChannelItemService.Reorder( contentChannelItems, e.OldIndex, e.NewIndex );
                 rockContext.SaveChanges();
                 BindContentChannelItemsGrid();

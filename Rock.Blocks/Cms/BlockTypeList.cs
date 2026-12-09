@@ -323,6 +323,11 @@ namespace Rock.Blocks.Cms
         [BlockAction( "ReloadAllBlockTypeAttributes" )]
         public BlockActionResult ReloadAllBlockTypeAttributes()
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "Not authorized to reload block type attributes." );
+            }
+
             try
             {
                 // Get the application root path.
