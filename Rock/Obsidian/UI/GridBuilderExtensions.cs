@@ -40,11 +40,11 @@ namespace Rock.Obsidian.UI
     public static class GridBuilderExtensions
     {
         /// <summary>
-        /// The sanitize options for an Html attribute value shown in a grid
-        /// cell: the Rich preset, with every other element unwrapped so its
-        /// text is kept.
+        /// The sanitize options for an HTML attribute value shown in a grid cell:
+        /// the Rich preset without data attributes, with every other element unwrapped so its text is kept.
         /// </summary>
         private static readonly HtmlSanitizeOptions HtmlCellSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Rich )
+            .DisallowDataAttributes()
             .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
             .MakeReadOnly();
 
