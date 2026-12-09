@@ -1484,7 +1484,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         relink: (channelId: string): void => opener.relink(channelId),
         openingRoom: (): string | null => opener.openingRoom(),
 
-        selectChannel: (channelId: string): Promise<void> => opener.select(channelId),
+        selectChannel: (channelId: string): Promise<OpenOutcome> => opener.select(channelId),
 
         readPreview: preview.readPreview,
 
