@@ -43,6 +43,7 @@
                 <div class="actions">
                     <asp:LinkButton ID="lbFinish" runat="server" CssClass="btn btn-default" OnClick="lbFinish_Click">Done</asp:LinkButton>
                 </div>
+                <Rock:NotificationBox ID="nbNotAuthorized" runat="server" NotificationBoxType="Danger" Visible="false" />
                 <asp:Panel ID="pnlEdit" runat="server">
                     <div class="row">
                         <div class="col-md-5 transaction-matching-image">
