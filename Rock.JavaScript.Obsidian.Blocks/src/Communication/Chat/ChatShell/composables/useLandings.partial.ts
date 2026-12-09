@@ -94,8 +94,10 @@ export type Landings = {
      * The unread strip's press, its first unread older than every message the conversation on
      * screen holds: lands on that message, in a window around it, as a hit far back is. The
      * message is named first, so the feed drawn for the window paints there rather than at its
-     * newest. A first unread no longer there leaves the conversation as it is and says nothing,
-     * since the press asked for where reading stopped, not for a message.
+     * newest. A first unread hidden, deleted or from someone blocked since the page was read
+     * lands on the first message after it, which the New divider stands above by the same rule;
+     * with none after it the conversation stays as it is and nothing is said, since the press
+     * asked for where reading stopped, not for a message.
      */
     landOnUnread: (channelId: string, messageId: number) => Promise<LandingCheck>;
 
@@ -272,8 +274,9 @@ export function useLandings(dependencies: LandingDependencies): Landings {
      * has left the conversation or asked for another landing meanwhile.
      *
      * @param thisLanding The landing's number, which must still be the newest at every look.
+     * @param isNextTaken Whether a message no longer there is stood in for by the first row after it, which the window opens at.
      */
-    async function findInFeed(channelId: string, messageId: number, thisLanding: number): Promise<LandingCheck> {
+    async function findInFeed(channelId: string, messageId: number, thisLanding: number, isNextTaken: boolean = false): Promise<LandingCheck> {
         const timelines = shell.value.timelines;
         const isCurrent = (): boolean => thisLanding === landingCount && activeChannelId.value === channelId;
         if (!isCurrent() || !timelines.state(channelId).isLoaded) {
@@ -286,13 +289,16 @@ export function useLandings(dependencies: LandingDependencies): Landings {
             timelines.closeWindow(channelId);
         }
         else if (!isInWindow) {
-            const check = await timelines.openWindow(channelId, messageId);
+            const check = await timelines.openWindow(channelId, messageId, isNextTaken);
             if (check !== "held" || !isCurrent()) {
                 return isCurrent() ? check : "stop";
             }
         }
 
-        landingMessageId.value = messageId;
+        // The message itself once held; a stand-in's window starts its rows from the id up at the
+        // row that followed it, so the first row held from the id is the one the window opened at.
+        const held = timelines.windowOf(channelId)?.messages ?? timelines.state(channelId).messages;
+        landingMessageId.value = held.find(message => message.id >= messageId)?.id ?? messageId;
         return "held";
     }
 
@@ -342,7 +348,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
 
         landingMessageId.value = messageId;
         isLandingUnread.value = true;
-        const check = await findInFeed(channelId, messageId, thisLanding);
+        const check = await findInFeed(channelId, messageId, thisLanding, true);
         if (check !== "held" && thisLanding === landingCount) {
             landingMessageId.value = null;
             isLandingUnread.value = false;

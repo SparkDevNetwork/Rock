@@ -227,9 +227,10 @@ export type Timelines = {
      * Holds a window around a message far back, read both ways from it at once, in place of any
      * window held. Answers "missing", keeping nothing, when the conversation has no such message;
      * "stop" when a fetch failed or a newer open, a close or a leave overtook it. A window that
-     * already reaches the live timeline joins it at once.
+     * already reaches the live timeline joins it at once. With isNextTaken, a message no longer
+     * there opens the window at the first row after it instead, "missing" only when none is.
      */
-    openWindow: (channelId: string, messageId: number) => Promise<WindowCheck>;
+    openWindow: (channelId: string, messageId: number, isNextTaken?: boolean) => Promise<WindowCheck>;
 
     /** Fetches the page after the window's newest message; once a page reaches the live timeline the window joins it. */
     loadNewer: (channelId: string) => Promise<void>;
@@ -1337,9 +1338,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     /**
      * Opens a window around a message: the page that ends at it and the page after it, asked at
      * once, since a message's id is global and the page before the id above it is the only way to
-     * include it. Kept only when the message is that first page's newest row.
+     * include it. Kept only when the message is that first page's newest row, or, with
+     * isNextTaken, when the page after it has a first row to stand in for it: the same two pages
+     * answer both, since the page after a message no longer there starts at the row that follows.
      */
-    async function openWindow(channelId: string, messageId: number): Promise<WindowCheck> {
+    async function openWindow(channelId: string, messageId: number, isNextTaken: boolean = false): Promise<WindowCheck> {
         if (isStopped) {
             return "stop";
         }
@@ -1364,7 +1367,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
 
         const [before, after] = pages;
-        if (bounds(before)?.newest !== messageId) {
+        if (bounds(before)?.newest !== messageId && !(isNextTaken && after.messages.length > 0)) {
             return "missing";
         }
 
