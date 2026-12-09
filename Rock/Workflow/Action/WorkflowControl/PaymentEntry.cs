@@ -752,7 +752,7 @@ namespace Rock.Workflow.Action
                 }
                 else
                 {
-                    throw new Exception( "There was a problem retrieving the saved account" );
+                    throw new PayerMessageException( "There was a problem retrieving the saved account" );
                 }
             }
             else
@@ -792,7 +792,7 @@ namespace Rock.Workflow.Action
 
                 if ( errorMessage.IsNotNullOrWhiteSpace() )
                 {
-                    throw new Exception( errorMessage );
+                    throw new PayerMessageException( errorMessage );
                 }
 
                 paymentInfo.GatewayPersonIdentifier = customerToken;
@@ -811,7 +811,7 @@ namespace Rock.Workflow.Action
 
                 if ( errorMessage.IsNotNullOrWhiteSpace() )
                 {
-                    throw new Exception( errorMessage );
+                    throw new PayerMessageException( errorMessage );
                 }
             }
 
@@ -1113,11 +1113,18 @@ namespace Rock.Workflow.Action
                     }
                 };
             }
-            catch ( Exception ex )
+            catch ( PayerMessageException ex )
             {
                 ExceptionLogService.LogException( ex );
 
                 return CreateExceptionResult( ex.Message );
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+
+                // The charge may have gone through before this failed, so don't invite a retry.
+                return CreateExceptionResult( "We were unable to process your request. Please contact us before trying again." );
             }
         }
 
@@ -1189,6 +1196,17 @@ namespace Rock.Workflow.Action
             public Guid? SavedAccountGuid { get; set; }
 
             public string TransactionSummary { get; set; }
+        }
+
+        /// <summary>
+        /// An error whose message is safe to show the payer, such as a declined card or a missing saved account.
+        /// </summary>
+        private class PayerMessageException : Exception
+        {
+            public PayerMessageException( string message )
+                : base( message )
+            {
+            }
         }
 
         #endregion
