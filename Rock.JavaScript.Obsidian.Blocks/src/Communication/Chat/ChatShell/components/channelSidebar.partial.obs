@@ -219,20 +219,18 @@
         <!--
             Mark all as read's confirm, asked by the Unread heading's button or Shift+Esc. Drawn over
             the whole chat, as the delete confirm is, so it is carried to the chat's root: the
-            sidebar may be folded away or out of reach when the key asks.
+            sidebar may be folded away or out of reach when the key asks. The dialog's own actions:
+            brand, not danger, as nothing is destroyed; Cancel, its first control, takes focus, as the
+            delete confirm's does, so Enter right after the key never marks by accident.
         -->
         <Teleport :to="dialogHost ?? 'body'" :disabled="!dialogHost">
             <div data-testid="mark-all-dialog">
                 <Dialog :isOpen="isMarkAllAsked"
                         title="Mark all as read?"
                         :body="markAllBody"
-                        @close="emit('markAllCancel')">
-                    <!-- Enter marks, so Shift+Esc then Enter is the whole act; brand, not danger, as nothing is destroyed. -->
-                    <template #actions>
-                        <Button kind="line" size="lg" data-testid="dialog-cancel" @click="emit('markAllCancel')">Cancel</Button>
-                        <Button kind="brand" size="lg" data-autofocus data-testid="mark-all-confirm" @click="emit('markAllConfirm')">Mark all as read</Button>
-                    </template>
-                </Dialog>
+                        confirmLabel="Mark all as read"
+                        @close="emit('markAllCancel')"
+                        @confirm="emit('markAllConfirm')" />
             </div>
         </Teleport>
 
