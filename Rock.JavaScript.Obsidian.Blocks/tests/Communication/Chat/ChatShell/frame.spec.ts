@@ -4892,6 +4892,29 @@ describe("a link to a message", () => {
         expect(w.find("[data-testid='error-toast']").exists() && toastText(w).includes("isn't available")).toBe(false);
     });
 
+    // The address lets the link go as the page takes it in, before a phone's first step back is
+    // written over the page's own entry, so a reload opens chat as the person left it, and Back
+    // still leaves the page: the entry is rewritten in place, never added to.
+    test("a page opened at a message's link lets the link go from its address, keeping the page's own parameters and its place in history", async () => {
+        const before = window.location.href;
+        window.history.replaceState({ kept: true }, "", `${window.location.pathname}?person=ada&ChannelGuid=${team.channel_id.toUpperCase()}&Message=30`);
+        const entries = window.history.length;
+        try {
+            timelineOf(team.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
+            Object.assign(mockConfig, { channelGuid: team.channel_id.toUpperCase(), messageId: 30 });
+            const w = await mountBlock(1200);
+            await settle();
+
+            expect(window.location.search).toBe("?person=ada");
+            expect(window.history.length).toBe(entries);
+            expect((window.history.state as { kept?: boolean } | null)?.kept).toBe(true);
+            expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
+        }
+        finally {
+            window.history.replaceState(null, "", before);
+        }
+    });
+
     test("pressed in chat, a link to a message in a room on the sidebar lands on it in place", async () => {
         timelineOf(dmAnna.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
         const w = await mountBlock(1200);

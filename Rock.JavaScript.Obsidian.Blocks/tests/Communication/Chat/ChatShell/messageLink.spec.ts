@@ -19,7 +19,7 @@
 // push's tap and a missed-message email's button already use. It carries ids only, never the
 // message's words or its room's name. The same format is read back when such a link is pressed
 // inside chat, so it can open in place.
-import { linkedPlaceOf, messageLinkOf } from "../../../../src/Communication/Chat/ChatShell/messageLink.partial";
+import { forgetLinkedPlace, linkedPlaceOf, messageLinkOf } from "../../../../src/Communication/Chat/ChatShell/messageLink.partial";
 
 const channel = "c0000001-0000-4000-8000-000000000000";
 const page = "https://church.example.org/chat";
@@ -79,5 +79,33 @@ describe("reading a link pressed in chat", () => {
         expect(linkedPlaceOf(`${page}?ChannelGuid=not-a-guid&Message=42`, page)).toBeNull();
         expect(linkedPlaceOf(`${page}?ChannelGuid=${channel}&ThreadRoot=x&Message=-4`, page)).toEqual({ channelId: channel, rootId: null, messageId: null });
         expect(linkedPlaceOf(`${page}?ChannelGuid=${channel}&Message=1.5`, page)).toEqual({ channelId: channel, rootId: null, messageId: null });
+    });
+});
+
+// A page opened at a link has read it into the block; the address then lets it go, so a reload,
+// or a phone's tab the browser discarded and restores, opens chat as the person left it rather
+// than landing on the message again or saying again that it isn't available. The entry is
+// rewritten in place, its state kept, so Back still leaves the page as it did.
+describe("letting go of the link a page opened at", () => {
+    function host(href: string): { location: { href: string }, history: { state: unknown, replaceState: jest.Mock } } {
+        const state = { rockChat: { depth: 0 } };
+        return { location: { href }, history: { state, replaceState: jest.fn() } };
+    }
+
+    test("drops the conversation, the root and the message, whatever their case, keeping the page's own parameters, its hash and its entry's state", () => {
+        const opened = host("https://church.example.org/Default.aspx?PageId=412&channelguid=c0000009-0000-4000-8000-000000000000&ThreadRoot=7&MESSAGE=8&ChatSettings=notifications#top");
+
+        forgetLinkedPlace(opened);
+
+        expect(opened.history.replaceState).toHaveBeenCalledTimes(1);
+        expect(opened.history.replaceState).toHaveBeenCalledWith(opened.history.state, "", "https://church.example.org/Default.aspx?PageId=412&ChatSettings=notifications#top");
+    });
+
+    test("leaves an address that names no link as it is", () => {
+        const plain = host(`${page}?PageId=412`);
+
+        forgetLinkedPlace(plain);
+
+        expect(plain.history.replaceState).not.toHaveBeenCalled();
     });
 });
