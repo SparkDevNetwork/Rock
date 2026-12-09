@@ -144,13 +144,20 @@ namespace RockWeb.Blocks.Cms
         /// <param name="e">The <see cref="RowEventArgs" /> instance containing the event data.</param>
         protected void gContentList_CheckedChanged( object sender, RowEventArgs e )
         {
+            if ( !_canApprove )
+            {
+                mdGridWarning.Show( "Not authorized to approve HTML Content", ModalAlertType.Warning );
+                return;
+            }
+
             bool cannotApprove = true;
 
             if ( e.RowKeyValue != null )
             {
                 var rockContext = new RockContext();
                 var htmlContentService = new HtmlContentService( rockContext );
-                var htmlContent = htmlContentService.Get( e.RowKeyId );
+                var requireApprovalBlockIds = GetRequireApprovalBlockIdQuery( rockContext );
+                var htmlContent = htmlContentService.Queryable().FirstOrDefault( a => a.Id == e.RowKeyId && requireApprovalBlockIds.Contains( a.BlockId ) );
 
                 if ( htmlContent != null )
                 {
@@ -255,14 +262,8 @@ namespace RockWeb.Blocks.Cms
         {
             var rockContext = new RockContext();
 
-            int entityTypeIdBlock = EntityTypeCache.Get( typeof( Rock.Model.Block ), true, rockContext ).Id;
-            string entityTypeQualifier = BlockTypeCache.Get( Rock.SystemGuid.BlockType.HTML_CONTENT.AsGuid(), rockContext ).Id.ToString();
             var htmlContentService = new HtmlContentService( rockContext );
-            var attributeValueQry = new AttributeValueService( rockContext ).Queryable()
-                .Where( a => a.Attribute.Key == "RequireApproval" && a.Attribute.EntityTypeId == entityTypeIdBlock )
-                .Where( a => a.Attribute.EntityTypeQualifierColumn == "BlockTypeId" && a.Attribute.EntityTypeQualifierValue == entityTypeQualifier )
-                .Where( a => a.Value == "True" )
-                .Select( a => a.EntityId );
+            var attributeValueQry = GetRequireApprovalBlockIdQuery( rockContext );
 
             var qry = htmlContentService.Queryable().Where( a => attributeValueQry.Contains( a.BlockId ) );
 
@@ -326,6 +327,23 @@ namespace RockWeb.Blocks.Cms
 
             gContentList.DataSource = selectQry.ToList();
             gContentList.DataBind();
+        }
+
+        /// <summary>
+        /// Gets a query of the identifiers of the HTML Content blocks that require approval.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>A query of block identifiers.</returns>
+        private IQueryable<int?> GetRequireApprovalBlockIdQuery( RockContext rockContext )
+        {
+            int entityTypeIdBlock = EntityTypeCache.Get( typeof( Rock.Model.Block ), true, rockContext ).Id;
+            string entityTypeQualifier = BlockTypeCache.Get( Rock.SystemGuid.BlockType.HTML_CONTENT.AsGuid(), rockContext ).Id.ToString();
+
+            return new AttributeValueService( rockContext ).Queryable()
+                .Where( a => a.Attribute.Key == "RequireApproval" && a.Attribute.EntityTypeId == entityTypeIdBlock )
+                .Where( a => a.Attribute.EntityTypeQualifierColumn == "BlockTypeId" && a.Attribute.EntityTypeQualifierValue == entityTypeQualifier )
+                .Where( a => a.Value == "True" )
+                .Select( a => a.EntityId );
         }
 
         #endregion

@@ -72,14 +72,16 @@
                        itemClass="justify-content-center text-center"
                        width="2%" />
 
-        <ButtonColumn name="refresh"
+        <ButtonColumn v-if="config.isAddEnabled"
+                      name="refresh"
                       tooltip="Refresh"
                       iconClass="fa fa-sync-alt"
                       :excludeFromExport="true"
                       :disabled="row => !row.allowManualRefresh"
                       @click="onRefreshClick" />
 
-        <ButtonColumn name="preview"
+        <ButtonColumn v-if="config.isAddEnabled"
+                      name="preview"
                       tooltip="Preview (does not save results)"
                       iconClass="fa fa-search"
                       :excludeFromExport="true"
