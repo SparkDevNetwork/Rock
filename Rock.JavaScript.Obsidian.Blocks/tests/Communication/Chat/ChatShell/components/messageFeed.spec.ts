@@ -2497,8 +2497,10 @@ describe("a feed holding its reader at the newest message", () => {
         // back towards where it set out from is theirs, and at the newest end it counts.
         test("the person scrolling back down mid-glide ends it, and back at the newest end they are at the newest message, and what arrives is followed", async () => {
             const { wrapper, sizes, asked } = await pressAndJoin();
+            // the glide's frames with nothing settling, so only the scrolls say how far it got
             for (const top of [2498, 2400]) {
-                await frameAt(wrapper, sizes, top);
+                sizes.scrollTop = top;
+                echoScroll(wrapper);
             }
             expect(afterGlide(asked)).toEqual([]);
 
