@@ -4023,7 +4023,52 @@ describe("a push about a thread reply", () => {
     let scrolledTo: Element[] = [];
     const scrollIntoViewBefore = Element.prototype.scrollIntoView;
 
+    /** Every scroll top the drawer's scroller was given, in order. */
+    let drawerWrites: number[] = [];
+
+    /** The scroll tops each scroller holds, as jsdom keeps none. */
+    let scrollTops = new WeakMap<Element, number>();
+
+    /** The layout spies this describe sets, restored after each test. */
+    let layoutSpies: jest.SpyInstance[] = [];
+
+    /**
+     * The replies the drawer landed on, read from its writes: each reply is laid out 1000px per
+     * id down the body and 0px tall in a 0px drawer, so the write that puts reply 42 in the
+     * middle is 42000. The drawer opening at its newest end writes 1000000, which lands on no reply.
+     */
+    const landedOn = (): number[] => drawerWrites.filter(top => top !== 1000000).map(top => top / 1000);
+
+    /** The person scrolling the drawer away from where it was put, which ends a hold. */
+    function scrollDrawerAway(w: VueWrapper): void {
+        const drawer = w.get(".chat-panel-body").element;
+        scrollTops.set(drawer, 0);
+        drawer.dispatchEvent(new Event("scroll"));
+    }
+
     beforeEach(() => {
+        drawerWrites = [];
+        scrollTops = new WeakMap();
+        // jsdom lays nothing out: each reply stands 1000px per id down, and what holds replies
+        // is tall enough that none of them is within reach of the end
+        layoutSpies = [
+            jest.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+                return this.dataset.replyId ? 1000 * Number(this.dataset.replyId) : 0;
+            }),
+            jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+                return !this.dataset.replyId && this.querySelector("[data-reply-id]") ? 1000000 : 0;
+            }),
+            jest.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+                return scrollTops.get(this) ?? 0;
+            }),
+            jest.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, value: number) {
+                if (this.classList.contains("chat-panel-body")) {
+                    drawerWrites.push(value);
+                }
+                scrollTops.set(this, value);
+            })
+        ];
+
         workerListeners = [];
         Object.defineProperty(navigator, "serviceWorker", {
             configurable: true,
@@ -4049,6 +4094,7 @@ describe("a push about a thread reply", () => {
     afterEach(() => {
         delete (navigator as unknown as Record<string, unknown>).serviceWorker;
         Element.prototype.scrollIntoView = scrollIntoViewBefore;
+        layoutSpies.forEach(spy => spy.mockRestore());
     });
 
     /** Posts a message from the worker, with a port for an ask's answer. */
@@ -4103,7 +4149,7 @@ describe("a push about a thread reply", () => {
         expect(w.get("[data-testid='frame-panel'] [data-testid='panel-title']").text()).toBe("Thread");
         expect(isFlashing(w, 42)).toBe(true);
         expect(flashingRows(w)).toHaveLength(1);
-        expect(scrolledTo).toContain(replyRow(w, 42));
+        expect(landedOn()).toEqual([42]);
         expect(threadsOf().loadOlderReplies).not.toHaveBeenCalled();
     });
 
@@ -4172,7 +4218,7 @@ describe("a push about a thread reply", () => {
 
         expect(threadsOf().loadOlderReplies).toHaveBeenCalledTimes(2);
         expect(isFlashing(w, 42)).toBe(true);
-        expect(scrolledTo).toContain(replyRow(w, 42));
+        expect(landedOn()).toEqual([42]);
     });
 
     test("a reply not found in two older pages leaves the drawer at its newest, flashing nothing", async () => {
@@ -4192,6 +4238,7 @@ describe("a push about a thread reply", () => {
         expect(mockOlderAnswers).toHaveLength(0);
         expect(flashingRows(w)).toHaveLength(0);
         expect(scrolledTo.filter(e => e.hasAttribute("data-reply-id"))).toEqual([]);
+        expect(landedOn()).toEqual([]);
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
     });
 
@@ -4213,7 +4260,7 @@ describe("a push about a thread reply", () => {
         expect(flashingRows(w)).toHaveLength(0);
     });
 
-    test("a second tap on the same reply while its thread is open scrolls to it and flashes it again", async () => {
+    test("a second tap on the same reply while its thread is open, after the person scrolled away from it, puts it back and flashes it again", async () => {
         mockThreadPages = { newest: [41, 42, 43], older: [] };
         const w = await mountBlock(1200);
 
@@ -4226,13 +4273,18 @@ describe("a push about a thread reply", () => {
         replyRow(w, 42)!.dispatchEvent(Object.assign(new Event("animationend", { bubbles: true }), { animationName: "chat-cm-flash" }));
         await settle();
         expect(flashingRows(w)).toHaveLength(0);
+        expect(landedOn()).toEqual([42]);
+
+        // a reply still held where it was put needs no second write, so the person moves first
+        scrollDrawerAway(w);
+        await settle();
 
         fromWorker({ type: "chat.push.open", channel_id: team.channel_id, root_id: "40", message_id: "42" });
         await settle();
         await settle();
 
         expect(isFlashing(w, 42)).toBe(true);
-        expect(scrolledTo.filter(e => e === replyRow(w, 42))).toHaveLength(2);
+        expect(landedOn()).toEqual([42, 42]);
     });
 
     test("a tap on another thread while an older page is on its way lands the new one, and the first asks for no more and flashes nothing", async () => {
@@ -4250,7 +4302,7 @@ describe("a push about a thread reply", () => {
 
         expect(threadsOf().openThread).toHaveBeenLastCalledWith(team.channel_id, 60);
         expect(isFlashing(w, 62)).toBe(true);
-        expect(scrolledTo).toContain(replyRow(w, 62));
+        expect(landedOn()).toEqual([62]);
 
         await answerOlder();
         await settle();
@@ -4434,7 +4486,7 @@ describe("a push about a thread reply", () => {
         expect(threadsOf().openThread).toHaveBeenCalledWith(team.channel_id, 40);
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
         expect(isFlashing(w, 42)).toBe(true);
-        expect(scrolledTo).toContain(replyRow(w, 42));
+        expect(landedOn()).toEqual([42]);
     });
 
     test("the ask with a root answers open only while that thread's drawer is shown", async () => {
