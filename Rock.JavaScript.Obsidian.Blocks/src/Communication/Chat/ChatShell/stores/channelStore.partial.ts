@@ -42,6 +42,10 @@
 // The person's own star, hide and notify mode show on the row the moment they are chosen. A room
 // hidden from the conversation on screen stays while it is open, since the person is still in it,
 // and leaves once another opens, as the platform's sidebar leaves it out from then on.
+//
+// With Unread on top, the person's own choice, the rows unread come first, the sidebar drawing
+// them as a section of their own. The room open never changes place while it is open, so nothing
+// moves under the pointer: one opened while unread is held among them, read, until another opens.
 import { computed, reactive } from "vue";
 import { personName } from "../ui/face.partial";
 import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, SidebarRow } from "../types.partial";
@@ -96,6 +100,18 @@ export type ChannelStore = {
 
     /** The church's chat badges, in the order the bootstrap lists them. */
     badges: ChatBadge[];
+
+    /** Whether the person keeps the rows unread first, Unread on top; off until their settings say so. */
+    isUnreadFirst: boolean;
+
+    /**
+     * The room open that was unread as it opened, held among the unread rows while it stays open
+     * and is read; null for none. It goes back to its place once another room opens.
+     */
+    heldUnreadId: string | null;
+
+    /** Turns Unread on top on or off, the rows ordered by it at once. */
+    setUnreadFirst: (isOn: boolean) => void;
 
     /**
      * The room on screen without a sidebar row of its own, whose stand-in row the rows hold; or
@@ -230,6 +246,22 @@ export function isUnreadAfterSave(result: MarkReadResult): boolean {
     return result.read_cursor === null || result.last_message_id > result.read_cursor;
 }
 
+/**
+ * Whether a row is placed among the unread ones under Unread on top: the order the store keeps and
+ * the section the sidebar draws, by one rule. A row not open is there while it is unread, a mark of
+ * it unread included; the room open is there only when it was unread as it opened, so a message it
+ * shows as it comes, or a mark of it unread, waits for the next room switch.
+ *
+ * @param row The row.
+ * @param activeChannelId The room open, or null.
+ * @param heldUnreadId The room open that was unread as it opened, or null.
+ *
+ * @returns True when the row is placed among the unread.
+ */
+export function isUnreadPlaced(row: SidebarRow, activeChannelId: string | null, heldUnreadId: string | null): boolean {
+    return row.is_member && (row.channel_id === activeChannelId ? row.channel_id === heldUnreadId : row.is_unread);
+}
+
 /** What the person's own settings change on a row. */
 export type RowPrefs = Partial<Pick<SidebarRow, "is_favorite" | "hidden" | "notify_mode">>;
 
@@ -274,7 +306,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         loadState: "loading" as SidebarLoadState,
         activeChannelId: null as string | null,
         previewChannelId: null as string | null,
-        badges: [] as ChatBadge[]
+        badges: [] as ChatBadge[],
+        isUnreadFirst: false,
+        heldUnreadId: null as string | null
     });
 
     /**
@@ -378,6 +412,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             row.last_message_is_own = false;
             row.last_message_posted_by_rock = false;
         }
+        sortUnreadFirst();
     }
 
     /** A message named the person, by name or with @all; replayed, only one the answer missed counts. */
@@ -477,13 +512,22 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
     /**
      * Puts the rows back in the order the platform's sidebar call sorts them by: starred first,
-     * then the newest last message (none last), then the room's id. Only a direct message's time
-     * moves live, so this is the one place the client reorders.
+     * then the newest last message (none last), then the room's id; with Unread on top, the rows
+     * placed among the unread come before all of those. A direct message's time and, with Unread
+     * on top, a room's unread are what move live, so this is the one place the client reorders.
      */
     function sortRows(): void {
         const at = (row: SidebarRow): number => row.last_message_at ? Date.parse(row.last_message_at) : Number.NEGATIVE_INFINITY;
         const byId = (a: SidebarRow, b: SidebarRow): number => a.channel_id < b.channel_id ? -1 : a.channel_id > b.channel_id ? 1 : 0;
-        store.rows = [...store.rows].sort((a, b) => Number(b.is_favorite) - Number(a.is_favorite) || at(b) - at(a) || byId(a, b));
+        const placed = (row: SidebarRow): number => store.isUnreadFirst && isUnreadPlaced(row, store.activeChannelId, store.heldUnreadId) ? 1 : 0;
+        store.rows = [...store.rows].sort((a, b) => placed(b) - placed(a) || Number(b.is_favorite) - Number(a.is_favorite) || at(b) - at(a) || byId(a, b));
+    }
+
+    /** Sorts again where a room's unread changed, which moves a row only under Unread on top. */
+    function sortUnreadFirst(): void {
+        if (store.isUnreadFirst) {
+            sortRows();
+        }
     }
 
     /**
@@ -552,6 +596,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         if (isMark && channelId !== store.activeChannelId && typeof result.first_unread_id === "number" && result.read_cursor !== null) {
             dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0);
         }
+        sortUnreadFirst();
     }
 
     /**
@@ -593,6 +638,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 store.previewChannelId = null;
             }
             store.rows = [...rows, ...kept];
+            sortUnreadFirst();
             store.loadState = "loaded";
             answerPointers = new Map(rows.map(row => [row.channel_id, row.last_message_id]));
             // the fresh counts are the platform's, which name no message
@@ -622,10 +668,22 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         saveSent: (): number => moves,
 
         setActive: (channelId: string | null): void => {
+            // The room held among the unread goes back to its place now, and the one opening is
+            // held there if it is unread as it opens; its read, which follows, moves nothing.
+            const opening = channelId ? find(channelId) : undefined;
+            store.heldUnreadId = opening && isUnreadPlaced(opening, null, null) ? opening.channel_id : null;
             store.activeChannelId = channelId;
             // a room hidden while it was open leaves once another opens
             if (store.rows.some(row => row.hidden && row.channel_id !== channelId)) {
                 store.rows = store.rows.filter(row => !row.hidden || row.channel_id === channelId);
+            }
+            sortUnreadFirst();
+        },
+
+        setUnreadFirst: (isOn: boolean): void => {
+            if (store.isUnreadFirst !== isOn) {
+                store.isUnreadFirst = isOn;
+                sortRows();
             }
         },
 
@@ -681,6 +739,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             for (const save of saves) {
                 applyMarkRead(save.channelId, save.result, sentAt);
             }
+            sortUnreadFirst();
         }
     });
 }
