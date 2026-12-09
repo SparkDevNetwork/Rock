@@ -14,12 +14,9 @@
                @focus="onFocus"
                @blur="onBlur"
                @click="onClick">
-        <!-- A failure's icon is its mark: the glyph on the danger disc. -->
         <span v-if="icon && tone === 'failure'" class="chat-icon-btn-mark"><Icon :name="icon" :size="drawnIconSize" /></span>
         <Icon v-else-if="icon" :name="icon" :size="drawnIconSize" />
-        <!-- A mark over the icon, such as a header button's dot, placed by the part that draws it; a failure's words. -->
         <slot></slot>
-        <!-- The tip is carried out to the chat's overlay layer, so it sits inside the button only in the template: the button stays the part's one root, and the holder's class and scoped rules reach it, as with the status badge. -->
         <Tip :tip="tip">{{ tooltip || label }}</Tip>
     </component>
 </template>
@@ -184,6 +181,13 @@
     import Tip from "./tip.partial.obs";
     import { ControlSize, IconSize } from "../types.partial";
     import { useTooltip } from "./tooltip.partial";
+
+    // What the button holds, said here since a button drawn as a link takes its children as slot
+    // content, where the production runtime cannot keep a comment: a failure's icon is its mark,
+    // the glyph on the danger disc; the slot holds a mark over the icon, as a header button's dot,
+    // placed by the part that draws it, or a failure's words; the tip is carried out to the chat's
+    // overlay layer, so it sits inside the button only in the template: the button stays the part's
+    // one root, and the holder's class and scoped rules reach it, as with the status badge.
 
     defineOptions({ inheritAttrs: false });
 
