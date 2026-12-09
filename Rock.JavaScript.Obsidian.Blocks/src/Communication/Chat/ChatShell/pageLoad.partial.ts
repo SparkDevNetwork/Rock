@@ -29,7 +29,7 @@ import { classifyPlatformError } from "./errors.partial";
 import type { ReadTracker } from "./composables/useMarkRead.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
 import { SidebarRow } from "./types.partial";
-import type { StatusChoice } from "./composables/usePrefs.partial";
+import type { SidebarDensity, StatusChoice } from "./composables/usePrefs.partial";
 
 /** The part of browser storage the shell uses. */
 export type StorageLike = {
@@ -286,6 +286,60 @@ export function readRememberedStatus(storage: StorageLike | null, channelKey: st
 export function writeRememberedStatus(storage: StorageLike | null, channelKey: string, choice: StatusChoice): void {
     try {
         storage?.setItem(rememberedStatusKey(channelKey), JSON.stringify({ busy_until: choice.busy_until, appear_offline: choice.appear_offline }));
+    }
+    catch {
+        // Intentionally ignored: storage blocked or full only loses the memory.
+    }
+}
+
+/**
+ * The key beside the remembered channel that holds her sidebar's density as her last load showed
+ * it, so the first load's loading rows are drawn at it before her settings are read again.
+ *
+ * @param channelKey The remembered channel's key.
+ *
+ * @returns The key.
+ */
+function rememberedDensityKey(channelKey: string): string {
+    return `${channelKey}:density`;
+}
+
+/**
+ * Reads her sidebar's density as her last load showed it. A sign-out since deleted it with the
+ * remembered rooms; a first visit, blocked storage or a value this reader does not know reads
+ * comfortable, the density of anyone who never chose.
+ *
+ * @param storage The browser storage, or null when there is none.
+ * @param channelKey The remembered channel's key.
+ *
+ * @returns The density.
+ */
+export function readRememberedDensity(storage: StorageLike | null, channelKey: string): SidebarDensity {
+    try {
+        return storage?.getItem(rememberedDensityKey(channelKey)) === "compact" ? "compact" : "comfortable";
+    }
+    catch {
+        // Intentionally ignored: storage blocked by the browser only loses the memory.
+        return "comfortable";
+    }
+}
+
+/**
+ * Remembers her sidebar's density. Written only when it differs from what the device reads, so a
+ * person who never chose leaves nothing behind. Storage that is blocked or missing only loses the
+ * memory.
+ *
+ * @param storage The browser storage, or null when there is none.
+ * @param channelKey The remembered channel's key.
+ * @param density Her density as it shows.
+ */
+export function writeRememberedDensity(storage: StorageLike | null, channelKey: string, density: SidebarDensity): void {
+    if (readRememberedDensity(storage, channelKey) === density) {
+        return;
+    }
+
+    try {
+        storage?.setItem(rememberedDensityKey(channelKey), density);
     }
     catch {
         // Intentionally ignored: storage blocked or full only loses the memory.

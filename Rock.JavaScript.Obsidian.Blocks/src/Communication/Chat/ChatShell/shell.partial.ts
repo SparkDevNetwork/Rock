@@ -52,7 +52,7 @@ import { createPins, Pins } from "./composables/usePins.partial";
 import { AttachmentTray, Attachments, createAttachments } from "./composables/useAttachments.partial";
 import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
-import { createPageReveal, createRoomOpener, forgetRememberedRooms, PageReveal, readRememberedChannel, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
+import { createPageReveal, createRoomOpener, forgetRememberedRooms, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
@@ -1007,6 +1007,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const prefs = createPrefs({
         // a saved default reads the sidebar again, as resync does, so each row shows its new level
         reloadSidebar: () => live.reloadSidebar(),
+        // her density for the first paint's loading rows, kept and forgotten with the foot's shape
+        rememberedDensity: readRememberedDensity(footStorage, storageKey),
+        rememberDensity: density => writeRememberedDensity(footStorage, storageKey, density),
         setPrefs: async (channelId, changes) => {
             const result = await call("chat_set_prefs", { p_channel_id: channelId, p_changes: changes });
             return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };

@@ -218,6 +218,14 @@ export type PrefsDependencies = {
     status?: StatusDependencies;
     /** Reads the sidebar again, as resync does, once a saved default changes every channel row's level. */
     reloadSidebar?: () => void;
+
+    /**
+     * Her density as this device kept it at her last load, drawn until a me is read, so the first
+     * load's loading rows are already at it; comfortable when the device kept none.
+     */
+    rememberedDensity?: SidebarDensity;
+    /** Keeps her density on this device as it shows, for the next load's first paint. */
+    rememberDensity?: (density: SidebarDensity) => void;
 };
 
 /** The settings a shell holds. */
@@ -426,7 +434,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         me: { show_profile_details: false, is_open_dm_allowed: false, reaction_push: true, busy_until: null, appear_offline: false },
         notify: { ...notifyDefaults, highlight_words: [] },
         notifyNotes: {},
-        sidebar: { ...sidebarDefaults },
+        sidebar: { ...sidebarDefaults, sidebar_density: dependencies.rememberedDensity ?? sidebarDefaults.sidebar_density },
         sidebarNotes: {},
         isMeRead: false,
         meNotes: {},
@@ -435,6 +443,15 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
     }) as PrefsState;
 
     let isStopped = false;
+
+    /**
+     * Her sidebar choices as they now show, told to their two readers: the store, whose order Unread
+     * on top is, and this device, which keeps her density for the next load's first paint.
+     */
+    function sidebarShown(): void {
+        dependencies.channels.setUnreadFirst(state.sidebar.sidebar_unread_first);
+        dependencies.rememberDensity?.(state.sidebar.sidebar_density);
+    }
     const rule = createSaveRule(() => isStopped);
 
     const status = createStatusTabs(state, rule, dependencies, () => isStopped, (text, isAssertive) => dependencies.announce(text, isAssertive ? "assertive" : "polite"));
@@ -517,14 +534,14 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     (state.notify as Record<NotifyKey, unknown>)[key] = notify[key];
                 }
             }
-            // Her sidebar choices, the same way; the store draws by Unread on top as it now stands.
+            // Her sidebar choices, the same way, told to the store and the device as they now stand.
             const sidebar = readSidebar(me as Record<string, unknown>);
             for (const key of Object.keys(sidebar) as SidebarKey[]) {
                 if (!rule.isOut(`sidebar:${key}`)) {
                     (state.sidebar as Record<SidebarKey, unknown>)[key] = sidebar[key];
                 }
             }
-            dependencies.channels.setUnreadFirst(state.sidebar.sidebar_unread_first);
+            sidebarShown();
 
             // Every load states her status as the platform holds it, a choice pending or not, since
             // what her faces show is the pending choice until it settles; a save landing later replaces it.
@@ -762,8 +779,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 value,
                 show: shown => {
                     state.sidebar[key] = shown;
-                    // the order is the store's: it changes with the choice shown, put back included
-                    dependencies.channels.setUnreadFirst(state.sidebar.sidebar_unread_first);
+                    // the order is the store's and the kept density the device's: each follows the choice shown, put back included
+                    sidebarShown();
                 },
                 ask: async (): Promise<SaveOutcome> => {
                     const result = await dependencies.setPrefs(null, { [key]: value });
