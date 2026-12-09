@@ -769,8 +769,11 @@ export type RoomOpener = {
     /** Opens a channel, kept as the last open asked for. */
     open: (channelId: string, isPageLoad?: boolean) => Promise<OpenOutcome>;
 
-    /** Opens a channel the person chose, or waits for the open of it already under way. */
-    select: (channelId: string) => Promise<void>;
+    /**
+     * Opens a channel the person chose, or waits for the open of it already under way, and answers
+     * how that open went; a room already open and settled answers opened.
+     */
+    select: (channelId: string) => Promise<OpenOutcome>;
 
     /** Takes the open channel off the screen. */
     closeActive: () => void;
@@ -959,14 +962,13 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
     }
 
     /** Opens a channel the person chose, or waits for the open of it already under way. */
-    async function select(channelId: string): Promise<void> {
+    async function select(channelId: string): Promise<OpenOutcome> {
         directMessages.close();
         if (channelId !== state.activeChannelId) {
-            await open(channelId);
+            return open(channelId);
         }
-        else if (lastOpen?.channelId === channelId) {
-            await lastOpen.outcome;
-        }
+
+        return lastOpen?.channelId === channelId ? lastOpen.outcome : "opened";
     }
 
     return {

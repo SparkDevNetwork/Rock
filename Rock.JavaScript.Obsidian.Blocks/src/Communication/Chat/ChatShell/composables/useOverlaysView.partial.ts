@@ -406,6 +406,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 void actions.copy(request.message, request.text);
                 break;
 
+            // the conversation's link, or for a reply in the drawer its thread's
+            case "link":
+                void actions.copyLink(channelId, request.message);
+                break;
+
             case "delete":
                 actions.askDelete(channelId, request.message);
                 break;

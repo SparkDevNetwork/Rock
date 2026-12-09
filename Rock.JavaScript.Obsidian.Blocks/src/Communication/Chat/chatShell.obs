@@ -26,7 +26,8 @@
              :data-sidebar="sidebarFold ?? undefined"
              :data-panel-over="isPanelOver ? 'true' : undefined"
              @focusin="onFrameFocusIn"
-             @focusout="onFrameFocusOut">
+             @focusout="onFrameFocusOut"
+             @click="onFrameClick">
             <div ref="sidebarElement"
                  class="chat-frame-side"
                  data-testid="frame-sidebar"
@@ -1258,7 +1259,7 @@
         isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
-        openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
+        openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
         openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline, fromPeople,
@@ -1673,7 +1674,7 @@
 
     // The push worker's asks and taps, a press that lets a chime play, and the app icon's count,
     // made here so the count's watch keeps its place among the block's.
-    const pushPage = usePushPage({ shell, openFromTap });
+    const pushPage = usePushPage({ shell, openPlace });
 
     // A conversation that opens in place of what had focus, New message after its first message
     // or the details of a room just left, would leave focus on the page as those go: it moves to

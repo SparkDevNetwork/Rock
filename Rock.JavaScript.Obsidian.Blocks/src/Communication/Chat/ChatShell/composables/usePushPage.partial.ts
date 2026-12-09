@@ -35,7 +35,7 @@ export type PushPageDependencies = {
     shell: Readonly<Ref<ChatShell>>;
 
     /** A push's tap brings what it was for to the front. */
-    openFromTap: Frame["openFromTap"];
+    openPlace: Frame["openPlace"];
 };
 
 /** The page's side of push, as the block mounts it. */
@@ -57,7 +57,7 @@ export type PushPage = {
  * @returns How the block attaches and lets go of its listeners.
  */
 export function usePushPage(dependencies: PushPageDependencies): PushPage {
-    const { shell, openFromTap } = dependencies;
+    const { shell, openPlace } = dependencies;
 
     /** The count on the app icon, from the sidebar, so reading what it counts clears it. */
     const appBadge = computed((): number => shell.value.appBadge());
@@ -89,7 +89,7 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
             event.ports[0]?.postMessage({ played: shell.value.playPushSound(message.sound) });
         }
         else if (message.type === "chat.push.open" && message.channel_id) {
-            openFromTap(message.channel_id.toLowerCase(), rootId, messageIdOf(message.message_id));
+            openPlace(message.channel_id.toLowerCase(), rootId, messageIdOf(message.message_id));
         }
     }
 

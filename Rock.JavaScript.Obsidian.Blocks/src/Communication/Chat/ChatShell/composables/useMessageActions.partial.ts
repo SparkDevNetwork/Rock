@@ -41,9 +41,19 @@ import { CallResult } from "../platformCall.partial";
 import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
+import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 
 export type { MessageAction } from "../types.partial";
+
+/** What a copy says once the clipboard holds a message's words. */
+const copiedNotice: ActionNotice = { code: "copied", text: "Copied to clipboard", icon: "copy" };
+
+/** What a copy says once the clipboard holds a message's link: a copy, so the same glyph. */
+const linkCopiedNotice: ActionNotice = { code: "link-copied", text: "Link copied", icon: "copy" };
+
+/** What a copy says where there is no clipboard, or the browser refuses it. */
+const copyUnavailableNotice: ActionNotice = { code: "copy-unavailable", text: "Copy isn't available here", icon: "alert" };
 
 /** What a removed message says in its place, for everyone in the room, as the platform writes it. */
 export const removedNotice = "Removed by a moderator.";
@@ -64,7 +74,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -94,6 +104,9 @@ export type MessageActionsDependencies = {
 
     /** Writes to the clipboard; absent where there is none. */
     writeText?: (text: string) => Promise<void>;
+
+    /** The chat page's address as the browser shows it, which a message's link is written on; absent where there is none. */
+    pageHref?: () => string;
 
     /**
      * The open thread. A reply shown only in its thread is on no timeline, so an answer is laid
@@ -201,6 +214,9 @@ export type MessageActions = {
 
     /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
+
+    /** Copies the link to a message in a conversation, which opens the chat page landed on it. */
+    copyLink: (channelId: string, message: TimelineMessage) => Promise<void>;
 
     /** Quotes a message into the next send of a conversation or thread. */
     startQuote: (key: string, message: TimelineMessage) => void;
@@ -388,7 +404,7 @@ export function canRemoveIn(kind: RoomKind | null | undefined, isChatAdministrat
  * The menu's keys, one per action: a server action by its place in the message's list, since its
  * id is the server's and may be anything.
  */
-export type MessageMenuKey = "edit" | "copy" | "markUnread" | "pin" | "unpin" | "delete" | "block" | "report" | "remove" | `action ${number}`;
+export type MessageMenuKey = "edit" | "copy" | "link" | "markUnread" | "pin" | "unpin" | "delete" | "block" | "report" | "remove" | `action ${number}`;
 
 /**
  * The menu's groups, in order, split by a separator: the message itself, its place in the room,
@@ -428,7 +444,7 @@ export type MessageMenuContext = {
 
 /**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
- * the reader's own and Copy; Mark unread on another's message in the feed, and Pin or Unpin for
+ * the reader's own, Copy text and Copy link to message; Mark unread on another's message in the feed, and Pin or Unpin for
  * one who may pin there; the server's actions,
  * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own,
  * and for another person's Block, Report, and Remove message for one who moderates the room. Each
@@ -450,6 +466,7 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
     }
 
     entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
+    entries.push({ key: "link", label: "Copy link to message", icon: "link", group: "message" });
 
     // The reader's own messages are read already, and a thread keeps a place of its own; the
     // messages that may be marked are those that may be pinned, a person's live words in the feed.
@@ -562,7 +579,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
             choose: (key: MessageMenuKey, message: TimelineMessage): void => {
-                if (key === "edit" || key === "copy" || key === "delete" || key === "block" || key === "report" || key === "remove" || key === "pin" || key === "unpin" || key === "markUnread") {
+                if (key === "edit" || key === "copy" || key === "link" || key === "delete" || key === "block" || key === "report" || key === "remove" || key === "pin" || key === "unpin" || key === "markUnread") {
                     place.request({ kind: key, message });
                     return;
                 }
@@ -641,6 +658,36 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         }
 
         return isRefusedForGood(error) ? messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))) : failedWords("Couldn't mark unread.").alone;
+    }
+
+    /**
+     * Writes to the clipboard and says it was done, or that copy isn't available where there is
+     * no clipboard, no text to write, or the browser refuses one.
+     */
+    async function writeToClipboard(text: (() => string) | null, done: ActionNotice): Promise<void> {
+        if (isStopped) {
+            return;
+        }
+
+        if (!dependencies.writeText || !text) {
+            dependencies.notify(copyUnavailableNotice);
+            return;
+        }
+
+        try {
+            await dependencies.writeText(text());
+        }
+        catch {
+            // The browser refused the clipboard, as it does outside a secure page or without focus.
+            if (!isStopped) {
+                dependencies.notify(copyUnavailableNotice);
+            }
+            return;
+        }
+
+        if (!isStopped) {
+            dependencies.notify(done);
+        }
     }
 
     /** Lays an answer over every copy the client holds: the timeline's, and the open thread's. */
@@ -926,31 +973,13 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: async (message: TimelineMessage, text: string = copyText(message)): Promise<void> => {
-            if (isStopped) {
-                return;
-            }
+        copy: (message: TimelineMessage, text: string = copyText(message)): Promise<void> => writeToClipboard(() => text, copiedNotice),
 
-            const unavailable: ActionNotice = { code: "copy-unavailable", text: "Copy isn't available here", icon: "alert" };
-            if (!dependencies.writeText) {
-                dependencies.notify(unavailable);
-                return;
-            }
-
-            try {
-                await dependencies.writeText(text);
-            }
-            catch {
-                // The browser refused the clipboard, as it does outside a secure page or without focus.
-                if (!isStopped) {
-                    dependencies.notify(unavailable);
-                }
-                return;
-            }
-
-            if (!isStopped) {
-                dependencies.notify({ code: "copied", text: "Copied to clipboard", icon: "copy" });
-            }
+        // The page's address is read as the link is asked for, so a page reached by another
+        // address since still writes its own.
+        copyLink: (channelId: string, message: TimelineMessage): Promise<void> => {
+            const pageHref = dependencies.pageHref;
+            return writeToClipboard(pageHref ? () => messageLinkOf(pageHref(), channelId, message) : null, linkCopiedNotice);
         },
 
         startQuote: (key: string, message: TimelineMessage): void => {

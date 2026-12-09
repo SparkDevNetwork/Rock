@@ -37,6 +37,7 @@
 
 import { computed, ComputedRef, nextTick, onBeforeUnmount, ref, Ref, shallowRef, ShallowRef, StyleValue, watch, watchEffect } from "vue";
 import { ToastNotice } from "../components/errorToast.partial.obs";
+import { linkedPlaceOf } from "../messageLink.partial";
 import { ChatShell } from "../shell.partial";
 import { FocusStop, PersonRow } from "../types.partial";
 import { tokenDuration, tokenLength } from "../ui/brand.partial";
@@ -44,7 +45,7 @@ import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.p
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
-import { Landings, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
+import { Landings, messageMissingNotice, ReplyCheck, ReplyLanding, useLandings } from "./useLandings.partial";
 import { tooFarBackNotice } from "./useMentions.partial";
 import { ActivityTab, ColumnList, isConversationList, isListPanel, ListPanelKind, MembersPanelViews, membersPanelViews, PanelKind, panelLists, PersonOrigin, PinsPanelWiring, pinsPanelWiring, SearchPanelWiring, searchPanelWiring, ShownList, tabList, ThreadOrigin, ThreadsPanelWiring, threadsPanelWiring } from "./usePanelsView.partial";
 import { useRoomsView } from "./useRoomsView.partial";
@@ -273,7 +274,14 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     openThreadFromMentions: (channelId: string, rootId: number, messageId: number) => Promise<void>;
 
-    openFromTap: (channelId: string, rootId: number | null, messageId: number | null) => void;
+    /**
+     * Brings what a push's tap or a link pressed in chat names to the front: a thread at a reply,
+     * or a conversation, landed on its message when one is named.
+     */
+    openPlace: (channelId: string, rootId: number | null, messageId: number | null) => void;
+
+    /** A press anywhere in the frame: a link to a room this person holds opens in place. */
+    onFrameClick: (event: MouseEvent) => void;
 
     openThreadDrawer: (channelId: string, rootId: number, origin: ThreadOrigin) => Promise<void>;
 
@@ -1019,23 +1027,31 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * A push's tap brings what it was for to the front, even when its conversation is already the
-     * one open behind a phone's list: the thread for a reply, else the conversation, which a
-     * phone's panel or a tablet's sheet would cover. A desktop shows a panel beside it, so keeps it.
+     * A push's tap, or a link pressed inside chat, brings what it names to the front, even when its
+     * conversation is already the one open behind a phone's list: the thread for a reply, else the
+     * conversation, landed on its message when one is named, which a phone's panel or a tablet's
+     * sheet would cover. A desktop shows a panel beside it, so keeps it.
      */
-    function openFromTap(channelId: string, rootId: number | null, messageId: number | null): void {
+    function openPlace(channelId: string, rootId: number | null, messageId: number | null): void {
         // Before chat has signed in nothing can be read, so the tap is a link that arrived late: its
-        // room is the one the page load opens, and its reply, or none for a room's tap, the reply
-        // that opens over it, where a link's own are held. The last tap wins.
+        // room is the one the page load opens, and its reply or message, or none for a room's tap,
+        // what lands in it, where a link's own are held. The last tap wins.
         if (shell.value.state.phase === "starting") {
             shell.value.relink(channelId);
             linkedReply = rootId !== null ? { channelId, rootId, messageId } : null;
-            linkedMessage = null;
+            linkedMessage = rootId === null && messageId !== null ? { channelId, messageId } : null;
             return;
         }
 
         const isOpenConversation = channelId === activeChannelId.value;
-        void shell.value.selectChannel(channelId);
+        // A landing opens its conversation itself, naming the message first, so the feed waits for
+        // it rather than painting the newest page and then jumping.
+        if (rootId === null && messageId !== null) {
+            void landInConversation(channelId, messageId);
+        }
+        else {
+            void shell.value.selectChannel(channelId);
+        }
         // The conversation open behind the list changes no room, so it comes forward here.
         if (rootId === null && isOpenConversation) {
             showConversation();
@@ -1053,6 +1069,39 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
         else if (isPhone.value || isPanelSheetOpen.value) {
             closePanel();
+        }
+    }
+
+    /**
+     * A link to this chat page pressed inside chat, in a message, a preview's card or the sheet's
+     * Open link, opens in place as a tap does, rather than loading chat again in another tab. Only
+     * a plain press: one with a modifier key or another button asks the browser for a new tab or
+     * window. Only a room on the sidebar, which this person holds: any other is the browser's to
+     * open on a fresh page, which answers for a room they may not read the way every link does.
+     */
+    function onFrameClick(event: MouseEvent): void {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+            return;
+        }
+
+        const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+        const place = link instanceof HTMLAnchorElement ? linkedPlaceOf(link.href, globalThis.location.href) : null;
+        if (!place || !shell.value.channels.rowOf(place.channelId)) {
+            return;
+        }
+
+        event.preventDefault();
+        openPlace(place.channelId, place.rootId, place.messageId);
+    }
+
+    /**
+     * A room a link names that this person may not read opens nothing of itself, and the link says
+     * its message isn't available, the words a deleted message or a link typed wrong gets, so a link
+     * never tells a room they cannot read from one that is not there.
+     */
+    async function sayIfUnreadable(channelId: string): Promise<void> {
+        if (await shell.value.selectChannel(channelId) === "refused") {
+            dependencies.showNotice(messageMissingNotice);
         }
     }
 
@@ -1537,10 +1586,11 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     });
 
     // A link to a reply opens its thread, and a link to a message lands on it in its conversation,
-    // once the conversation it names is the first to open; a page load that fell back to another
-    // conversation, or a person who chose one first, drops it. Past the pages a reply's landing
-    // fetches the link says the reply is too far back. Made before
-    // the watch below, which would otherwise close the thread this opens.
+    // once the conversation it names is the first to open, as the page load puts it on screen
+    // before its history answers; a person who chose another first drops it. Past the pages a
+    // reply's landing fetches the link says the reply is too far back, and a room the person may
+    // not read says the message isn't available. Made before the watch below, which would
+    // otherwise close the thread this opens.
     watch(activeChannelId, channelId => {
         const reply = linkedReply;
         const message = linkedMessage;
@@ -1554,9 +1604,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             void sayIfTooFarBack(landOnReply(reply));
         }
         else if (message?.channelId === channelId) {
-            // The landing says itself when the message is not there.
+            // The landing says itself when the conversation has no such message.
             void landInConversation(channelId, message.messageId);
         }
+        else {
+            return;
+        }
+
+        void sayIfUnreadable(channelId);
     });
 
     // A thread belongs to its own conversation, so another conversation closes it. A
@@ -1694,7 +1749,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         onThreadBack,
         onMentionOpen,
         openThreadFromMentions,
-        openFromTap,
+        openPlace,
+        onFrameClick,
         openThreadDrawer,
         closeThreadDrawer,
         closePanel,

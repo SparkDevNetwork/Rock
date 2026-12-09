@@ -52,7 +52,7 @@ import { createPins, Pins } from "./composables/usePins.partial";
 import { AttachmentTray, Attachments, createAttachments } from "./composables/useAttachments.partial";
 import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
-import { createPageReveal, createRoomOpener, forgetRememberedRooms, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
+import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
@@ -348,8 +348,11 @@ export type ChatShell = {
      */
     openingRoom: () => string | null;
 
-    /** Opens a channel the person chose. */
-    selectChannel: (channelId: string) => Promise<void>;
+    /**
+     * Opens a channel the person chose, or waits for the open of it already under way, and answers
+     * how it went: refused for a room this person may not read.
+     */
+    selectChannel: (channelId: string) => Promise<OpenOutcome>;
 
     /**
      * Reads the newest page of the room Browse previews beside the conversation on screen, which
@@ -829,6 +832,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         notify: notice => options.notify?.(notice),
         // the clipboard is only there on a secure page; without it copy says it isn't available
         writeText: globalThis.navigator?.clipboard ? text => globalThis.navigator.clipboard.writeText(text) : undefined,
+        // a message's link is written on the page the person is on, the chat's own
+        pageHref: globalThis.location ? () => globalThis.location.href : undefined,
         mask: message => blocks.mask(message),
         isOffline: () => state.connection !== null,
         // Mark unread moves the visit's place back to just before the message: the line at once,

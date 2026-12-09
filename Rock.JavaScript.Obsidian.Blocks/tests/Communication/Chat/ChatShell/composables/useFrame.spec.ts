@@ -1240,12 +1240,12 @@ describe("the narrow fold", () => {
 
         resize(frame, 812);
         await frame.onListPanel("threads");
-        frame.openFromTap(team, null, null);
+        frame.openPlace(team, null, null);
         await settle();
         expect(frame.panelKind.value).toBe("threads");
 
         resize(frame, 712);
-        frame.openFromTap(team, null, null);
+        frame.openPlace(team, null, null);
         await settle();
         expect(frame.panelKind.value).toBeNull();
     });
