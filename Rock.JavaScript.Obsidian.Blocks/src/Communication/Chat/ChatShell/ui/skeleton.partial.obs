@@ -251,10 +251,10 @@
         return `${props.widths[index] ?? fallback}%`;
     }
 
-    /** The bones of each shape, measured from the real rows. */
-    /** A compact row's tile or face. */
+    /** A compact row's tile or face: the mention chip's 20px, 22px on a phone. */
     const compactLead = computed((): number => isPhone.value ? 22 : 20);
 
+    /** The bones of each shape, measured from the real rows. */
     const plan = computed((): Plan => {
         switch (props.shape) {
             case "channel":
