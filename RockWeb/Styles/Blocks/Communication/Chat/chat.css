@@ -1413,7 +1413,9 @@ body:has(#cms-admin-footer) .chat-shell {
     padding: 0 14px 12px;
 }
 
+/* A phone writes at the 16px title size, so its editor line is its own: a whole 23px line in the editor's 7px padding. */
 .chat-shell .chat-composer.is-phone {
+    --chat-editor-line: 37px;
     padding: 0 10px 10px;
 }
 
