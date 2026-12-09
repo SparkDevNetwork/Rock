@@ -280,6 +280,20 @@ describe("the highlighter's markup", () => {
         expect(wrapper.findAll("code span").some(span => span.text().includes("${name}"))).toBe(false);
     });
 
+    // Members share Rock's Lava in code blocks; coloured or not, the template is its text, and
+    // nothing in it runs ("LAVA RAN" is what its first tag would print if it did).
+    test("Lava a person pasted, coloured by Rock's real highlighter, is drawn as typed", async () => {
+        const pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
+        mockHighlighter.current = realHighlighter();
+        const plain = draw({ text: pasted });
+        const coloured = draw({ text: pasted, lang: "html" });
+        await runIdle();
+
+        expect(plain.get("code").element.textContent).toBe(pasted);
+        expect(coloured.get("code").element.textContent).toBe(pasted);
+        expect(coloured.get("code").element.textContent).not.toContain("LAVA RAN");
+    });
+
     test("takes class names from spans only, never from another element", async () => {
         mockHighlighter.current = answering(() => "<b class=\"hljs-keyword\">bold</b> <a class=\"hljs-string\" href=\"https://x.org\">link</a>");
         const wrapper = draw({ text: "bold link", lang: "js" });

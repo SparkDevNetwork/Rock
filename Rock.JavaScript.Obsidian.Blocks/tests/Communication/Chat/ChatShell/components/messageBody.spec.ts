@@ -1211,3 +1211,42 @@ describe("the window before the first mark", () => {
 });
 
 // #endregion Words handed in to mark
+
+// #region Lava a person pasted
+
+// Members share Rock's Lava with each other, often in code formatting. A message is only ever text
+// here, so the template a person pasted is drawn exactly as typed and nothing in it runs: run, the
+// first tag would read "LAVA RAN" and the execute block would print "ran".
+describe("Lava a person pasted", () => {
+    const pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
+
+    test("with no pieces, is drawn as typed", () => {
+        const body = draw({ text: pasted, pieces: null });
+
+        expect(body.text()).toBe(pasted);
+        expect(body.text()).not.toContain("LAVA RAN");
+    });
+
+    test("in a text piece, is drawn as typed", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "text", text: pasted }] });
+
+        expect(body.text()).toBe(pasted);
+        expect(body.text()).not.toContain("LAVA RAN");
+    });
+
+    test("in inline code, is the code's text as typed", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "text", text: pasted, marks: ["code"] }] });
+
+        expect(body.get("code").text()).toBe(pasted);
+        expect(body.text()).not.toContain("LAVA RAN");
+    });
+
+    test("in a code block, is the block's text as typed", () => {
+        const body = draw({ text: "raw", pieces: [{ type: "code_block", text: pasted }] });
+
+        expect(body.get("[data-testid='code-block']").element.textContent).toBe(pasted);
+        expect(body.text()).not.toContain("LAVA RAN");
+    });
+});
+
+// #endregion Lava a person pasted
