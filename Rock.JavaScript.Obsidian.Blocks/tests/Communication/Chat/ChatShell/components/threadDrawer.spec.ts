@@ -328,70 +328,95 @@ describe("a reader at the newest reply", () => {
         expect(sizes.scrollTop).toBe(700);
     });
 
-    // A push or a link lands the reader on a reply far up with a smooth scroll, whose first scroll
-    // event comes a frame or more later. A reply's photo decoding before it must not read them as
-    // still at the newest reply and pull them back there.
-    test("landed on a reply far up, a size change before the scroll's first frame leaves them going to it", async () => {
-        const w = draw({ isChannel: false, replies: replies(20) });
-        await afterOpen();
-        const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
-        layOut(w, sizes);
-        const scroller = w.get(".chat-panel-body").element as HTMLElement;
-        const landed = w.get("[data-reply-id='42']").element as HTMLElement;
-        // the reply stands 320 px above the scroller's top, so centring it scrolls to 100
-        landed.getBoundingClientRect = () => ({ top: -320, height: 40, bottom: -280, left: 0, right: 300, width: 300, x: 0, y: -320, toJSON: () => ({}) }) as DOMRect;
-        scroller.getBoundingClientRect = () => ({ top: 0, height: 400, bottom: 400, left: 0, right: 300, width: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-        const centred = jest.fn();
-        landed.scrollIntoView = centred;
+    // A push, a link or a quote in the thread lands the reader on a reply: it is put in the middle
+    // of the drawer with one write, no smooth scroll, and held there while replies above or below
+    // settle, until the person scrolls. The reply is laid out by its place in the thread's body,
+    // which no transform moves; a reply settling above moves it down.
+    describe("landed on a reply far up", () => {
+        /** How far what settled above the landed reply has moved it down. */
+        let above = 0;
 
-        await w.setProps({ landOnId: 42 });
-        await nextTick();
-        await nextTick();
-        expect(centred).toHaveBeenCalledTimes(1);
-
-        // a photo decodes in a reply, before the smooth scroll has moved
-        sizes.scrollHeight = 1100;
-        for (const observer of observers.filter(o => o.targets.includes(scroller))) {
-            observer.callback([], observer as unknown as ResizeObserver);
+        /** Lays reply 42 out 300px down the body, 40px tall, and records every scroll the drawer asks for. */
+        function landing(w: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }): { asked: string[], reply: HTMLElement } {
+            above = 0;
+            const scroller = w.get(".chat-panel-body").element as HTMLElement;
+            const reply = w.get("[data-reply-id='42']").element as HTMLElement;
+            Object.defineProperty(reply, "offsetTop", { configurable: true, get: () => 300 + above });
+            Object.defineProperty(reply, "offsetHeight", { configurable: true, get: () => 40 });
+            // a painted box that a transform moved, which the landing never reads
+            reply.getBoundingClientRect = () => ({ top: -500, height: 40, bottom: -460, left: 0, right: 300, width: 300, x: 0, y: -500, toJSON: () => ({}) }) as DOMRect;
+            const asked: string[] = [];
+            Object.defineProperty(scroller, "scrollTop", {
+                configurable: true,
+                get: () => sizes.scrollTop,
+                set: (value: number) => {
+                    asked.push(`set ${value}`);
+                    sizes.scrollTop = Math.max(0, Math.min(value, sizes.scrollHeight - sizes.clientHeight));
+                }
+            });
+            reply.scrollIntoView = (options?: boolean | ScrollIntoViewOptions) => {
+                asked.push(`into view ${typeof options === "object" ? options.behavior : options}`);
+            };
+            return { asked, reply };
         }
-        await nextTick();
 
-        expect(sizes.scrollTop).toBe(600);
-    });
-
-    // The smooth scroll eases in: its first frames move a pixel or two and are still within the
-    // newest reply's reach. They are the landing on its way, not the reader arriving at the newest
-    // reply, so a reply settling then does not take them back there and stop the landing.
-    test("landed on a reply far up, the scroll's first eased frames near the bottom leave them going to it as replies settle", async () => {
-        const w = draw({ isChannel: false, replies: replies(20) });
-        await afterOpen();
-        const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
-        layOut(w, sizes);
-        const scroller = w.get(".chat-panel-body").element as HTMLElement;
-        const landed = w.get("[data-reply-id='42']").element as HTMLElement;
-        landed.getBoundingClientRect = () => ({ top: -320, height: 40, bottom: -280, left: 0, right: 300, width: 300, x: 0, y: -320, toJSON: () => ({}) }) as DOMRect;
-        scroller.getBoundingClientRect = () => ({ top: 0, height: 400, bottom: 400, left: 0, right: 300, width: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-        landed.scrollIntoView = jest.fn();
-
-        await w.setProps({ landOnId: 42 });
-        await nextTick();
-        await nextTick();
-
-        // each frame the browser reports, then a reply below growing as its photo decodes
-        const after: number[] = [];
-        for (const top of [598, 590]) {
-            sizes.scrollTop = top;
-            scroller.dispatchEvent(new Event("scroll"));
-            sizes.scrollHeight += 100;
+        /** A reply above the landed one settling taller, and the size watchers after. */
+        async function settleAbove(w: VueWrapper, sizes: { scrollHeight: number }, by: number): Promise<void> {
+            above += by;
+            sizes.scrollHeight += by;
+            const scroller = w.get(".chat-panel-body").element;
             for (const observer of observers.filter(o => o.targets.includes(scroller))) {
                 observer.callback([], observer as unknown as ResizeObserver);
             }
             await nextTick();
-            after.push(sizes.scrollTop);
         }
 
-        expect(landed.scrollIntoView).toHaveBeenCalledTimes(1);
-        expect(after).toEqual([598, 590]);
+        /** Where reply 42 stands once landed: in the middle of the 400px drawer. */
+        const centred = 300 - (400 - 40) / 2;
+
+        test("is put in the middle with one write and no smooth scroll, flashed and given focus", async () => {
+            const w = draw({ isChannel: false, replies: replies(20) });
+            await afterOpen();
+            const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+            layOut(w, sizes);
+            const { asked, reply } = landing(w, sizes);
+            const focus = jest.spyOn(reply, "focus");
+
+            await w.setProps({ landOnId: 42 });
+            await nextTick();
+            await nextTick();
+
+            expect(asked).toEqual([`set ${centred}`]);
+            expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+            expect(w.findAll("[data-reply-id='42']").length).toBe(1);
+        });
+
+        test("is held there as replies above and below settle, and the person's own scroll ends the hold", async () => {
+            const w = draw({ isChannel: false, replies: replies(20) });
+            await afterOpen();
+            const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+            layOut(w, sizes);
+            landing(w, sizes);
+            const scroller = w.get(".chat-panel-body").element as HTMLElement;
+
+            await w.setProps({ landOnId: 42 });
+            await nextTick();
+            await nextTick();
+            scroller.dispatchEvent(new Event("scroll"));
+            await settleAbove(w, sizes, 100);
+            expect(sizes.scrollTop).toBe(centred + 100);
+            sizes.scrollHeight += 100;
+            await settleAbove(w, sizes, 0);
+            expect(sizes.scrollTop).toBe(centred + 100);
+            expect(scroller.style.overflowAnchor).toBe("none");
+
+            sizes.scrollTop = centred + 60;
+            scroller.dispatchEvent(new Event("scroll"));
+            await settleAbove(w, sizes, 100);
+
+            expect(sizes.scrollTop).toBe(centred + 60);
+            expect(scroller.style.overflowAnchor).toBe("");
+        });
     });
 });
 

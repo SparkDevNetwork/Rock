@@ -130,6 +130,29 @@ function layContent(wrapper: VueWrapper, height: () => number): void {
     Object.defineProperty(content, "offsetHeight", { configurable: true, get: height });
 }
 
+/**
+ * Lays rows out in the feed's content as a browser would, by their place from the content's top,
+ * which no transform moves: each message row named by its id, and the New divider as "divider",
+ * at its top plus what `shift` reads, which a row settling above them moves. Rows not named stand
+ * at the content's top with no height.
+ */
+function layOutRows(rows: Record<string, { top: number, height: number }>, shift: () => number = () => 0): { mockRestore: () => void } {
+    const find = (element: HTMLElement): { top: number, height: number } | undefined => rows[element.dataset.testid === "unread-divider" ? "divider" : element.dataset.messageId ?? ""];
+    const top = jest.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+        const row = find(this);
+        return row ? row.top + shift() : 0;
+    });
+    const height = jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return find(this)?.height ?? 0;
+    });
+    return {
+        mockRestore: () => {
+            top.mockRestore();
+            height.mockRestore();
+        }
+    };
+}
+
 function placeScroll(wrapper: VueWrapper, scrollTop: number, scrollHeight = 2000, clientHeight = 500): void {
     const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
     const isFirstLayout = !Object.getOwnPropertyDescriptor(scroller, "scrollHeight");
@@ -2061,44 +2084,16 @@ describe("a feed holding its reader at the newest message", () => {
         expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(false);
     });
 
-    // A jump is the feed taking the reader somewhere: they are where it goes from the moment it
-    // starts, so neither its smooth scroll's first frames, still near the bottom, nor rows settling
-    // on the way pull them back to the newest message.
-    test("a jump to an older message is not pulled back to the newest message as rows settle on the way", async () => {
-        const wrapper = draw({ timeline: timeline([1, 2, 3, 4, 5].map(id => message(id, anna, at(14, id)))) });
-        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
-        layOut(wrapper, sizes);
-        const requested = holdSmoothScrolls(wrapper);
-        const row = wrapper.get("[data-message-id='2']").element;
-        row.getBoundingClientRect = () => ({ top: -700, bottom: -660, height: 40, left: 0, right: 100, width: 100, x: 0, y: -700, toJSON: () => ({}) });
-
-        await wrapper.setProps({ landOnId: 2 });
-        await nextTick();
-        await nextTick();
-        await nextTick();
-
-        // the scroll has moved a few pixels, and a photo in the rows above decodes
-        sizes.scrollTop = 1495;
-        echoScroll(wrapper);
-        sizes.scrollHeight = 2300;
-        await resize();
-
-        expect(sizes.scrollTop).toBe(1495);
-        // the row is brought to the middle of the feed
-        expect(requested).toEqual([1500 - 700 - (500 - 40) / 2]);
-    });
-
     // A row in Mentions or Threads opens its conversation at the message. Until the timeline holds
     // it the room keeps its skeleton, so the newest page is never painted first and then left.
     describe("a landing named as the room opens", () => {
-        /** Lays message 1's row out 700px above the feed's top once it is drawn, 40px tall. */
-        function placeLanding(): jest.SpyInstance {
-            const real = HTMLElement.prototype.getBoundingClientRect;
-            return jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-                return this.dataset.messageId === "1"
-                    ? { top: -700, bottom: -660, height: 40, left: 0, right: 100, width: 100, x: 0, y: -700, toJSON: () => ({}) }
-                    : real.call(this);
-            });
+        /**
+         * Lays message 1's row out 800px down the feed's content once it is drawn, 40px tall: 700px
+         * above the feed's top at its newest end. A landing reads where the row is laid out, which
+         * no transform moves, so that is what is laid out here.
+         */
+        function placeLanding(): { mockRestore: () => void } {
+            return layOutRows({ "1": { top: 800, height: 40 } });
         }
 
         function isFlashing(wrapper: VueWrapper, id: number): boolean {
@@ -2213,12 +2208,8 @@ describe("a feed holding its reader at the newest message", () => {
         // paints with the New divider just under the band the day label keeps, where the strip's
         // own jump puts it, and flashes nothing, since it is where reading stopped, not a find.
         test("opened at the first unread by the unread strip, paints the New divider under the top band with no glide and no flash", async () => {
-            const real = HTMLElement.prototype.getBoundingClientRect;
-            const spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-                return this.dataset.testid === "unread-divider"
-                    ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
-                    : real.call(this);
-            });
+            // the divider 600px above the feed's top at its newest end, the first unread under it
+            const spy = layOutRows({ divider: { top: 900, height: 20 }, "10": { top: 920, height: 40 } });
             try {
                 const state = timeline([40, 41, 42].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 9, unreadCount: 30, firstUnreadId: 10 });
                 const window = reactive({ messages: [8, 9, 10, 11, 12].map(id => message(id, anna, at(13, id))), hasMore: true, hasNewer: true, isLoaded: true }) as FeedWindow;
@@ -2277,29 +2268,6 @@ describe("a feed holding its reader at the newest message", () => {
         });
     });
 
-    test("the unread strip's jump up to the New divider is not pulled back to the newest message as rows settle on the way", async () => {
-        const wrapper = draw({
-            timeline: timeline([1, 2, 3, 4, 5].map(id => message(id, anna, at(14, id))), { readCursor: 1, unreadCount: 4, firstUnreadId: 2 })
-        });
-        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
-        layOut(wrapper, sizes);
-        const requested = holdSmoothScrolls(wrapper);
-        const divider = wrapper.get("[data-testid='unread-divider']").element;
-        divider.getBoundingClientRect = () => ({ top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) });
-        FakeIntersectionObserver.report(divider, false);
-        await nextTick();
-
-        await wrapper.get(".chat-strip-jump").trigger("click");
-        sizes.scrollTop = 1496;
-        echoScroll(wrapper);
-        sizes.scrollHeight = 2300;
-        await resize();
-
-        expect(sizes.scrollTop).toBe(1496);
-        expect(requested).toEqual([1500 - 600 - 52]);
-        expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
-    });
-
     // While the first unread is older than every row held, the divider stands at the page's top.
     // Scrolling there only paged older messages in above, a page or two a press, the divider
     // moving up with them; the press asks for the conversation opened at the first unread instead,
@@ -2326,60 +2294,467 @@ describe("a feed holding its reader at the newest message", () => {
         expect(loadOlder).not.toHaveBeenCalled();
     });
 
-    // A first unread inside the rows held but no longer among them, as one deleted since the page
-    // was read, has nothing further back to open: the divider stands above the next row, and the
-    // press scrolls to it.
-    test("the unread strip's press with the first unread inside the rows held but gone from them scrolls to the divider", async () => {
-        const wrapper = draw({
-            timeline: timeline([1, 3, 4, 5].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 1, unreadCount: 3, firstUnreadId: 2 })
-        });
-        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
-        layOut(wrapper, sizes);
-        const requested = holdSmoothScrolls(wrapper);
-        const divider = wrapper.get("[data-testid='unread-divider']").element;
-        divider.getBoundingClientRect = () => ({ top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) });
-        FakeIntersectionObserver.report(divider, false);
-        await nextTick();
+    // Every landing in an open feed, the unread strip's press and a find alike, puts its message in
+    // place with one write and holds that row still while photos, link cards and reactions settle
+    // above or below it, until the person scrolls. Each cell lays its rows out by their place in the
+    // content, which no transform moves; a row settling above moves every row under it down.
+    describe("a landing placed once and held", () => {
+        /** How far what settled above the laid-out rows has moved them down. */
+        let above = 0;
+        let rows: { mockRestore: () => void } | null = null;
 
-        await wrapper.get(".chat-strip-jump").trigger("click");
-
-        expect(requested).toEqual([1500 - 600 - 52]);
-        expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
-    });
-
-    // The first unread a page or so back: the conversation opened around it reaches the rows held, so
-    // its rows join them above, with no feed drawn afresh, and the reader glides up from the newest
-    // end to the New divider. The browser reports the frame that drew those rows before the glide
-    // has moved, at the very end where the glide sets out from; read as the reader arriving at the
-    // newest message, the size watcher would take them back there, a scroll that stops the glide
-    // where it stands, so the press did nothing and only a second press, the divider now held,
-    // moved the feed.
-    describe("the unread strip's press whose first unread joins the rows held", () => {
-        let spy: jest.SpyInstance;
-
-        // the New divider stands 600 px above the top of the feed, scrolled to its newest end at 2500
         beforeEach(() => {
-            const real = HTMLElement.prototype.getBoundingClientRect;
-            spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-                return this.dataset.testid === "unread-divider"
-                    ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
-                    : real.call(this);
-            });
+            above = 0;
         });
 
         afterEach(() => {
-            spy.mockRestore();
+            rows?.mockRestore();
+            rows = null;
         });
 
-        /** Where the glide goes: the New divider 52 px below the feed's top. */
-        const toDivider = 2500 - 600 - 52;
+        /** Lays the rows named out, each moved down by what settled above it. */
+        function layRows(laid: Record<string, { top: number, height: number }>): void {
+            rows?.mockRestore();
+            rows = layOutRows(laid, () => above);
+        }
+
+        /**
+         * Every scroll the feed asks for from here, in order: a place set at once, or a glide or a
+         * jump asked of the browser, which leaves the scroller where it is, as on the frames after
+         * one is asked for.
+         */
+        function recordScrolls(wrapper: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }): string[] {
+            const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
+            const asked: string[] = [];
+            Object.defineProperty(scroller, "scrollTop", {
+                configurable: true,
+                get: () => sizes.scrollTop,
+                set: (value: number) => {
+                    asked.push(`set ${value}`);
+                    sizes.scrollTop = Math.max(0, Math.min(value, sizes.scrollHeight - sizes.clientHeight));
+                }
+            });
+            scroller.scrollTo = ((options: ScrollToOptions) => {
+                asked.push(`${options.behavior === "smooth" ? "glide" : "jump"} ${options.top}`);
+            }) as typeof scroller.scrollTo;
+            return asked;
+        }
+
+        /** The feed's entrance, by its class coming and going from here, which is what plays it. */
+        function recordEntrances(wrapper: VueWrapper): boolean[] {
+            const element = wrapper.get("[data-testid='message-feed']").element;
+            const seen: boolean[] = [];
+            new MutationObserver(() => seen.push(element.classList.contains("is-entering"))).observe(element, { attributes: true, attributeFilter: ["class"] });
+            return seen;
+        }
+
+        function scrollerOf(wrapper: VueWrapper): HTMLElement {
+            return wrapper.get("[data-testid='message-feed']").element as HTMLElement;
+        }
+
+        /** A row above the landing settling taller, as a photo or a link card does, and the size watchers after. */
+        async function settleAbove(sizes: { scrollHeight: number }, by: number): Promise<void> {
+            above += by;
+            sizes.scrollHeight += by;
+            await resize();
+        }
+
+        /** A row below the landing settling taller, or a message arriving there, and the size watchers after. */
+        async function settleBelow(sizes: { scrollHeight: number }, by: number): Promise<void> {
+            sizes.scrollHeight += by;
+            await resize();
+        }
+
+        async function ticks(): Promise<void> {
+            for (let i = 0; i < 4; i++) {
+                await nextTick();
+            }
+        }
+
+        function isFlashing(wrapper: VueWrapper, id: number): boolean {
+            return wrapper.findAllComponents(MessageRow).some(row => row.props("message")?.id === id && row.props("isFlashing"));
+        }
+
+        /** Where the first unread stands once the press lands: its divider 52px under the feed's top, where reading starts. */
+        const atReadingTop = 900 - 52 - 20;
+
+        /**
+         * A room with four unread from message 2, at its newest end (1500 of 2000) with the New
+         * divider off screen: the divider 880px down the content and 20px tall, message 2 under it,
+         * message 4 at 1000 for a find.
+         */
+        async function unreadRoom(ids = [1, 2, 3, 4, 5]): Promise<{ state: TimelineState, wrapper: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }, asked: string[] }> {
+            const state = timeline(ids.map(id => message(id, anna, at(14, id))), { readCursor: 1, unreadCount: 4, firstUnreadId: 2 });
+            const wrapper = draw({ timeline: state });
+            const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+            layOut(wrapper, sizes);
+            const first = String(ids.find(id => id >= 2));
+            layRows({ divider: { top: 880, height: 20 }, [first]: { top: 900, height: 40 }, "4": { top: 1000, height: 40 } });
+            FakeIntersectionObserver.report(wrapper.get("[data-testid='unread-divider']").element, false);
+            await nextTick();
+            return { state, wrapper, sizes, asked: recordScrolls(wrapper, sizes) };
+        }
+
+        async function press(wrapper: VueWrapper): Promise<void> {
+            await wrapper.get(".chat-strip-jump").trigger("click");
+            await ticks();
+        }
+
+        /** Where a find on a row 800px down the content lands: in the middle of the feed. */
+        const centred = 800 - (500 - 40) / 2;
+
+        /** A room of five at its newest end (1500 of 2000), message 13 laid out where given and message 14 at 1000, which finds land on. */
+        function findRoom(top = 800, extra: Partial<FeedProps> = {}): { state: TimelineState, wrapper: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }, asked: string[] } {
+            const state = timeline([11, 12, 13, 14, 15].map(id => message(id, anna, at(14, id))));
+            const wrapper = draw({ timeline: state, ...extra });
+            const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+            layOut(wrapper, sizes);
+            layRows({ "13": { top, height: 40 }, "14": { top: 1000, height: 40 } });
+            return { state, wrapper, sizes, asked: recordScrolls(wrapper, sizes) };
+        }
+
+        async function find(wrapper: VueWrapper, id = 13): Promise<void> {
+            await wrapper.setProps({ landOnId: id });
+            await ticks();
+        }
+
+        test("the unread strip's press puts the first unread where reading starts, its divider above it, with one write and no glide", async () => {
+            const { wrapper, sizes, asked } = await unreadRoom();
+
+            await press(wrapper);
+            echoScroll(wrapper);
+            await resize();
+
+            expect(asked).toEqual([`set ${atReadingTop}`]);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+            expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
+        });
+
+        // A first unread inside the rows held but no longer among them, as one deleted since the
+        // page was read, has nothing further back to open: the divider stands above the next row,
+        // and the press puts that row where reading starts.
+        test("the unread strip's press with the first unread gone from the rows held puts the next row where reading starts", async () => {
+            const { wrapper, sizes, asked } = await unreadRoom([1, 3, 4, 5]);
+
+            await press(wrapper);
+
+            expect(asked).toEqual([`set ${atReadingTop}`]);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+            expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
+        });
+
+        test("held there, a row above settling puts the first unread back, and the browser's report of that write decides nothing", async () => {
+            const { wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+
+            echoScroll(wrapper);
+            await settleAbove(sizes, 100);
+            echoScroll(wrapper);
+            await settleAbove(sizes, 60);
+
+            expect(sizes.scrollTop).toBe(atReadingTop + 160);
+        });
+
+        test("held there, rows below settling and arriving move nothing", async () => {
+            const { wrapper, sizes, asked } = await unreadRoom();
+            await press(wrapper);
+
+            await settleBelow(sizes, 100);
+            echoScroll(wrapper);
+            await settleBelow(sizes, 200);
+
+            expect(sizes.scrollTop).toBe(atReadingTop);
+            expect(asked).toEqual([`set ${atReadingTop}`]);
+        });
+
+        test("the person's own scroll ends the hold: what settles above after moves nothing, and back at the newest end they follow what arrives", async () => {
+            const { wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+
+            scrollReader(wrapper, atReadingTop - 30);
+            await settleAbove(sizes, 100);
+            expect(sizes.scrollTop).toBe(atReadingTop - 30);
+
+            scrollReader(wrapper, sizes.scrollHeight - sizes.clientHeight);
+            await settleBelow(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(sizes.scrollHeight - sizes.clientHeight);
+            expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(false);
+        });
+
+        // The person takes the scroller with a wheel, a finger, a press on the scrollbar or a key
+        // before the browser has reported any scroll of theirs: the hold is over at once, so a row
+        // settling in that frame is not put back against them.
+        test.each(["wheel", "touchstart", "pointerdown", "keydown"])("a %s on the feed ends the hold before any scroll", async type => {
+            const { wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+
+            scrollerOf(wrapper).dispatchEvent(new Event(type));
+            await settleAbove(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(atReadingTop);
+        });
+
+        // The browser keeps the first row it sees still as rows above it settle, and reports that as
+        // a scroll the feed did not ask for. While the feed holds a row itself it turns that off.
+        test("while it holds, the feed's scroll anchoring is off, and on again once the hold ends and once the feed is gone", async () => {
+            const { wrapper } = await unreadRoom();
+            const scroller = scrollerOf(wrapper);
+            expect(scroller.style.overflowAnchor).toBe("");
+
+            await press(wrapper);
+            expect(scroller.style.overflowAnchor).toBe("none");
+
+            scrollReader(wrapper, atReadingTop - 30);
+            expect(scroller.style.overflowAnchor).toBe("");
+
+            await press(wrapper);
+            expect(scroller.style.overflowAnchor).toBe("none");
+            wrapper.unmount();
+
+            expect(scroller.style.overflowAnchor).toBe("");
+        });
+
+        test("a landing whose place is within the newest message's reach is at the newest message, and follows what arrives", async () => {
+            const { wrapper, sizes, asked } = findRoom(1700);
+
+            await find(wrapper);
+            expect(asked).toEqual([`set ${1700 - (500 - 40) / 2}`]);
+            await settleBelow(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(1600);
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("");
+        });
+
+        test("an older page going in above a held find leaves the find where it stands", async () => {
+            const { state, wrapper, sizes } = findRoom(800, { loadOlder: async () => undefined });
+            await find(wrapper);
+            expect(sizes.scrollTop).toBe(centred);
+
+            state.messages.unshift(...[7, 8, 9, 10].map(id => message(id, anna, at(13, id))));
+            above += 600;
+            sizes.scrollHeight += 600;
+            await ticks();
+            await resize();
+
+            expect(sizes.scrollTop).toBe(centred + 600);
+        });
+
+        // Reading with no landing, the row at the top of the view is the one the reader is on: an
+        // older page going in above it leaves it where it stands, and so do rows above settling
+        // after, until the person scrolls again.
+        test("an older page going in above a reader with no landing keeps the row at the top where it stands, through what settles after", async () => {
+            const state = timeline([10, 11, 12, 13, 14].map(id => message(id, anna, at(14, id))), { hasMore: true });
+            const wrapper = draw({ timeline: state, loadOlder: async () => undefined });
+            const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+            layOut(wrapper, sizes);
+            layRows({ "10": { top: 400, height: 300 }, "11": { top: 700, height: 300 }, "12": { top: 1000, height: 300 }, "13": { top: 1300, height: 300 }, "14": { top: 1600, height: 300 } });
+            scrollReader(wrapper, 800);
+
+            // the page is laid out once it is drawn, after the feed read where the reader stood
+            state.messages.unshift(...[6, 7, 8, 9].map(id => message(id, anna, at(13, id))));
+            await nextTick();
+            above += 600;
+            sizes.scrollHeight += 600;
+            await ticks();
+            expect(sizes.scrollTop).toBe(1400);
+
+            await settleAbove(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(1500);
+        });
+
+        test("a find in the open feed, off screen, is put in the middle with one write, enters, flashes and takes focus, and stays there as a card settles above", async () => {
+            const { wrapper, sizes, asked } = findRoom();
+            const entrances = recordEntrances(wrapper);
+            const focus = jest.spyOn(wrapper.get("[data-message-id='13']").element as HTMLElement, "focus");
+
+            await find(wrapper);
+
+            expect(asked).toEqual([`set ${centred}`]);
+            expect(entrances).toContain(true);
+            expect(wrapper.get("[data-testid='message-feed']").classes()).toContain("is-entering");
+            expect(isFlashing(wrapper, 13)).toBe(true);
+            expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+
+            await settleAbove(sizes, 100);
+            expect(sizes.scrollTop).toBe(centred + 100);
+        });
+
+        test("a find already on screen moves to the middle at once with no entrance", async () => {
+            const { wrapper, sizes, asked } = findRoom(1600);
+            const entrances = recordEntrances(wrapper);
+
+            await find(wrapper);
+
+            expect(asked).toEqual([`set ${1600 - (500 - 40) / 2}`]);
+            expect(sizes.scrollTop).toBe(1600 - (500 - 40) / 2);
+            expect(entrances).toEqual([]);
+            expect(isFlashing(wrapper, 13)).toBe(true);
+        });
+
+        test("with less motion asked for, a find is placed by the same one write and does not enter", async () => {
+            const previous = window.matchMedia;
+            window.matchMedia = ((query: string) => ({ matches: query.includes("reduced-motion"), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+            try {
+                const { wrapper, asked } = findRoom();
+                const entrances = recordEntrances(wrapper);
+
+                await find(wrapper);
+
+                expect(asked).toEqual([`set ${centred}`]);
+                expect(entrances).toEqual([]);
+            }
+            finally {
+                window.matchMedia = previous;
+            }
+        });
+
+        test("a feed drawn afresh at a landing keeps it there as rows settle above after its paint", async () => {
+            const state = timeline([1, 2, 3, 4, 5].map(id => message(id, anna, at(14, id))));
+            layRows({ "3": { top: 800, height: 40 } });
+            const wrapper = draw({ timeline: state, landOnId: 3 });
+            const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+            layOut(wrapper, sizes);
+            await ticks();
+            expect(sizes.scrollTop).toBe(centred);
+
+            await settleAbove(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(centred + 100);
+        });
+
+        test("a held row taken away ends the hold with no write", async () => {
+            const { state, wrapper, sizes, asked } = findRoom();
+            await find(wrapper);
+
+            state.messages.splice(2, 1);
+            await ticks();
+            await settleAbove(sizes, 100);
+
+            expect(asked).toEqual([`set ${centred}`]);
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("");
+        });
+
+        // Mark as read takes the strip's room from the top of the feed's clip: neither the content
+        // nor the scroller changes size, so only the clip's own box says the rows moved up.
+        test("Mark as read while a find is held keeps the found row where it stands as the strip's room goes", async () => {
+            const { wrapper, sizes } = await unreadRoom();
+            await find(wrapper, 4);
+            expect(sizes.scrollTop).toBe(1000 - (500 - 40) / 2);
+
+            await wrapper.get("[data-testid='mark-read']").trigger("click");
+            above -= 38;
+            const clip = wrapper.get("[data-testid='feed-clip']").element;
+            for (const observer of observers.filter(o => o.targets.includes(clip))) {
+                observer.callback([], observer as unknown as ResizeObserver);
+            }
+            await nextTick();
+
+            expect(sizes.scrollTop).toBe(1000 - (500 - 40) / 2 - 38);
+        });
+
+        // What is held is the first unread message, not the divider over it: a reread that finds
+        // everything read takes the divider and the strip's room away, and the message stays.
+        test("a held unread landing whose divider goes keeps the first unread where it stands", async () => {
+            const { state, wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+
+            (state as { firstUnreadId: number | null }).firstUnreadId = null;
+            await ticks();
+            expect(wrapper.find("[data-testid='unread-divider']").exists()).toBe(false);
+            above -= 20 + 38;
+            sizes.scrollHeight -= 20 + 38;
+            await resize();
+
+            expect(sizes.scrollTop).toBe(atReadingTop - 58);
+        });
+
+        test("a send while held takes the reader to the newest message and ends the hold, so a row settling after does not pull them back", async () => {
+            const { wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+
+            await wrapper.setProps({ pending: [pendingRow("k1")] });
+            await ticks();
+            expect(sizes.scrollTop).toBe(1500);
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("");
+
+            await settleAbove(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(1600);
+        });
+
+        test("Jump to latest while held ends the hold at once and glides to the newest message, so a row settling on the way does not pull the reader back", async () => {
+            const { wrapper, sizes, asked } = await unreadRoom();
+            await press(wrapper);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+
+            await wrapper.get("[data-testid='jump-latest']").trigger("click");
+            expect(asked).toContain("glide 1500");
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("");
+
+            await settleAbove(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(1600);
+        });
+
+        test("a message arriving while held far up is not followed, is counted on Jump, and leaves the held row where it stands", async () => {
+            const { state, wrapper, sizes } = await unreadRoom();
+            await press(wrapper);
+            expect(sizes.scrollTop).toBe(atReadingTop);
+
+            state.messages.push(message(6, anna, at(14, 6)));
+            sizes.scrollHeight += 100;
+            await ticks();
+            await resize();
+
+            expect(sizes.scrollTop).toBe(atReadingTop);
+            expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("1 new message");
+        });
+
+        test("a second landing while held is one write to the new message, which is then the one held", async () => {
+            const { wrapper, sizes, asked } = findRoom();
+            await find(wrapper, 13);
+
+            await find(wrapper, 14);
+            await settleAbove(sizes, 100);
+
+            expect(asked).toEqual([`set ${centred}`, `set ${1000 - (500 - 40) / 2}`, `set ${1100 - (500 - 40) / 2}`]);
+            expect(sizes.scrollTop).toBe(1100 - (500 - 40) / 2);
+        });
+    });
+
+    // The first unread a page or so back: the conversation opened around it reaches the rows held,
+    // so its rows join them above, with no feed drawn afresh, and the press lands at the New divider
+    // in that one step. The browser reports the frame that drew those rows after the feed placed the
+    // reader, and photos, link cards and reactions in the rows just joined settle in the frames
+    // after; none of it moves the first unread from where reading starts until the person scrolls.
+    describe("the unread strip's press whose first unread joins the rows held", () => {
+        /** How far what settled above the first unread has moved it down. */
+        let above = 0;
+        let laid: { mockRestore: () => void };
+
+        // once joined, the New divider stands 1900px down the content and the first unread under it
+        beforeEach(() => {
+            above = 0;
+            laid = layOutRows({ divider: { top: 1900, height: 20 }, "5": { top: 1920, height: 40 } }, () => above);
+        });
+
+        afterEach(() => {
+            laid.mockRestore();
+        });
+
+        /** Where the first unread stands once placed: the divider 52px under the feed's top. */
+        const toPlace = 1920 - 52 - 20;
 
         /**
          * Presses the strip and, as the shell names the landing, joins the window's rows above the
-         * rows held, up to the frame that drew them: the browser's report of that frame, still at
-         * the newest end, and the size watchers after it. Every scroll the feed asks for from the
-         * press on is recorded in order: a glide, or a scroll set at once, which in a browser stops
-         * a glide in flight where it stands.
+         * rows held, up to the frame that drew them: the browser's report of that frame and the
+         * size watchers after it. Every scroll the feed asks for from the press on is recorded in
+         * order: a place set at once, or a glide or a jump asked of the browser.
          */
         async function pressAndJoin(): Promise<{ wrapper: VueWrapper, sizes: { scrollHeight: number, clientHeight: number, scrollTop: number }, asked: string[] }> {
             const state = timeline([20, 21, 22].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 4, unreadCount: 18, firstUnreadId: 5 });
@@ -2417,73 +2792,53 @@ describe("a feed holding its reader at the newest message", () => {
             return { wrapper, sizes, asked };
         }
 
-        /** What the feed asked for after its glide to the divider, or its move at once with less motion. */
-        function afterGlide(asked: string[], how: "glide" | "jump" = "glide"): string[] {
-            const glide = asked.indexOf(`${how} ${toDivider}`);
-            expect(glide).toBeGreaterThanOrEqual(0);
-            return asked.slice(glide + 1);
-        }
-
         /** Grows the rows below the reader by the height given, as an arrival or a settling row does, and lets the size watchers run. */
         async function growBelow(sizes: { scrollHeight: number }, by: number): Promise<void> {
             sizes.scrollHeight += by;
             await resize();
         }
 
-        /** A frame of the glide, or of the person's own scroll, as the browser reports it, then a row settling. */
-        async function frameAt(wrapper: VueWrapper, sizes: { scrollTop: number }, top: number): Promise<void> {
-            sizes.scrollTop = top;
-            echoScroll(wrapper);
+        /** A row above the first unread settling taller, and the size watchers after. */
+        async function growAbove(sizes: { scrollHeight: number }, by: number): Promise<void> {
+            above += by;
+            sizes.scrollHeight += by;
             await resize();
         }
 
-        test("glides to the New divider, and the frame that drew the rows above, reported before the glide moves, does not take the reader back to the newest message", async () => {
-            const { asked } = await pressAndJoin();
+        test("puts the first unread where reading starts with one write, the last before any frame, and the frame that drew the rows above decides nothing", async () => {
+            const { sizes, asked } = await pressAndJoin();
 
-            expect(afterGlide(asked)).toEqual([]);
+            expect(asked.filter(ask => !ask.startsWith("set"))).toEqual([]);
+            expect(asked[asked.length - 1]).toBe(`set ${toPlace}`);
+            expect(sizes.scrollTop).toBe(toPlace);
         });
 
-        // A smooth scroll eases in: its first frames move a pixel or two, then a few more, still
-        // within the newest message's reach for about 70 ms. Read as the reader arriving there, a
-        // photo, a link preview or reactions settling in the rows just joined took them back to the
-        // newest message and stopped the glide, the same press that did nothing.
-        test("its first eased frames, still within the newest message's reach, are not the reader arriving there, so rows settling on the way do not take them back", async () => {
-            const { wrapper, sizes, asked } = await pressAndJoin();
+        test("rows below settling after the place move nothing", async () => {
+            const { wrapper, sizes } = await pressAndJoin();
 
-            for (const top of [2498, 2490, 2475, 2449]) {
-                await frameAt(wrapper, sizes, top);
+            for (const by of [40, 100, 60]) {
+                await growBelow(sizes, by);
+                echoScroll(wrapper);
             }
 
-            expect(afterGlide(asked)).toEqual([]);
-            expect(sizes.scrollTop).toBe(2449);
+            expect(sizes.scrollTop).toBe(toPlace);
         });
 
-        // A row above the reader that grows is kept where it was on screen by the browser, which
-        // scrolls down as far as the row grew (scroll anchoring), the glide's destination with it.
-        // That scroll down is the content's, not the person turning back.
-        test("a row above settling as the glide sets out, which the browser keeps in view by scrolling down as far as it grew, does not end the glide", async () => {
-            const { wrapper, sizes, asked } = await pressAndJoin();
-            await frameAt(wrapper, sizes, 2498);
+        test("a row above settling after the place puts the first unread back where reading starts", async () => {
+            const { wrapper, sizes } = await pressAndJoin();
 
-            sizes.scrollHeight += 200;
-            sizes.scrollTop += 200;
-            await resize();
-            for (const top of [2690, 2670, 2640]) {
-                await frameAt(wrapper, sizes, top);
-            }
+            await growAbove(sizes, 200);
+            echoScroll(wrapper);
+            await growAbove(sizes, 100);
 
-            expect(afterGlide(asked)).toEqual([]);
-            expect(sizes.scrollTop).toBe(2640);
+            expect(sizes.scrollTop).toBe(toPlace + 300);
         });
 
-        test("arrived at the New divider, the person's own scroll counts again: back down at the newest end they are at the newest message, and what arrives is followed", async () => {
-            const { wrapper, sizes, asked } = await pressAndJoin();
-            for (const top of [2498, 2300, 2000, toDivider]) {
-                await frameAt(wrapper, sizes, top);
-            }
-            expect(afterGlide(asked)).toEqual([]);
+        test("the person's own scroll ends the hold, and back down at the newest end they are at the newest message, and what arrives is followed", async () => {
+            const { wrapper, sizes } = await pressAndJoin();
+            expect(sizes.scrollTop).toBe(toPlace);
 
-            for (const top of [2100, 2400, 2500]) {
+            for (const top of [toPlace + 100, 2100, 2400, 2500]) {
                 sizes.scrollTop = top;
                 echoScroll(wrapper);
             }
@@ -2492,70 +2847,66 @@ describe("a feed holding its reader at the newest message", () => {
             expect(sizes.scrollTop).toBe(2600);
         });
 
-        // The person can take the scroller while the glide runs, a wheel or a finger stopping it
-        // and scrolling back down. The glide only ever goes on towards the divider, so a scroll
-        // back towards where it set out from is theirs, and at the newest end it counts.
-        test("the person scrolling back down mid-glide ends it, and back at the newest end they are at the newest message, and what arrives is followed", async () => {
-            const { wrapper, sizes, asked } = await pressAndJoin();
-            // the glide's frames with nothing settling, so only the scrolls say how far it got
-            for (const top of [2498, 2400]) {
-                sizes.scrollTop = top;
-                echoScroll(wrapper);
-            }
-            expect(afterGlide(asked)).toEqual([]);
+        test("a wheel ends the hold, so a row above settling then is not put back against the person, and their scroll back down follows what arrives", async () => {
+            const { wrapper, sizes } = await pressAndJoin();
+            expect(sizes.scrollTop).toBe(toPlace);
 
-            for (const top of [2450, 2500]) {
+            wrapper.get("[data-testid='message-feed']").element.dispatchEvent(new Event("wheel"));
+            await growAbove(sizes, 100);
+            expect(sizes.scrollTop).toBe(toPlace);
+
+            for (const top of [2300, 2600]) {
                 sizes.scrollTop = top;
                 echoScroll(wrapper);
             }
             await growBelow(sizes, 100);
 
-            expect(sizes.scrollTop).toBe(2600);
+            expect(sizes.scrollTop).toBe(2700);
         });
 
-        test("with less motion asked for, the move to the divider is made at once and rows settling after do not take the reader back", async () => {
+        test("with less motion asked for, the place is the same one write, and rows settling after do not take the reader back", async () => {
             const previous = window.matchMedia;
             window.matchMedia = ((query: string) => ({ matches: query.includes("reduced-motion"), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
             try {
-                const { wrapper, sizes, asked } = await pressAndJoin();
+                const { sizes, asked } = await pressAndJoin();
 
-                await frameAt(wrapper, sizes, toDivider);
                 await growBelow(sizes, 100);
 
-                expect(afterGlide(asked, "jump")).toEqual([]);
-                expect(sizes.scrollTop).toBe(toDivider);
+                expect(asked.filter(ask => !ask.startsWith("set"))).toEqual([]);
+                expect(sizes.scrollTop).toBe(toPlace);
             }
             finally {
                 window.matchMedia = previous;
             }
         });
 
-        // A send that fails mid-glide brings the reader to the newest end at once, where the
-        // failure shows. The glide is over then, so the person's scroll up from there takes them
+        // A send that fails while held brings the reader to the newest end at once, where the
+        // failure shows. The hold is over then, so the person's scroll up from there takes them
         // from the newest message as any scroll up does.
-        test("a send failing before the glide moves takes the reader to the newest end, and their own scroll up from there leaves the newest message", async () => {
+        test("a send failing while held takes the reader to the newest end, and their own scroll up from there leaves the newest message", async () => {
             const { wrapper, sizes, asked } = await pressAndJoin();
+            expect(sizes.scrollTop).toBe(toPlace);
 
             await wrapper.setProps({ pending: [{ localId: "local-1", channelId: "c1", body: "Still here", status: "failed", errorCode: null }] });
             await nextTick();
             await nextTick();
-            expect(afterGlide(asked)).toContain("set 2500");
+            expect(asked[asked.length - 1]).toBe("set 2500");
             expect(sizes.scrollTop).toBe(2500);
 
             for (const top of [2450, 2300]) {
                 sizes.scrollTop = top;
                 echoScroll(wrapper);
             }
-            await growBelow(sizes, 100);
+            await growAbove(sizes, 100);
 
             expect(sizes.scrollTop).toBe(2300);
         });
 
-        // The shell keys the feed by its room, so a room opened mid-glide is a new feed: the
-        // glide in the old one is nothing to it.
-        test("a room opened mid-glide is a feed of its own, at its newest message, and rows settling keep it there", async () => {
+        // The shell keys the feed by its room, so a room opened while one is held is a new feed:
+        // the hold in the old one is nothing to it.
+        test("a room opened while held is a feed of its own, at its newest message, and rows settling keep it there", async () => {
             const { wrapper, sizes } = await pressAndJoin();
-            await frameAt(wrapper, sizes, 2498);
+            expect(sizes.scrollTop).toBe(toPlace);
             wrapper.unmount();
 
             const next = draw({ timeline: timeline([1, 2, 3].map(id => message(id, anna, at(15, id)))) });
@@ -2996,12 +3347,25 @@ describe("loading older messages", () => {
         const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
         Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: height });
         layContent(wrapper, height);
+        // each row under the ones before it, so rows going in above move it down
+        const rows = jest.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+            const drawn = wrapper.findAll("[data-message-id]").map(row => row.element);
+            return drawn.includes(this) ? 1400 + 300 * drawn.indexOf(this) : 0;
+        });
+        const heights = jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.dataset.messageId ? 300 : 0;
+        });
+        try {
+            state.messages.unshift(message(3, anna, at(14, 40)), message(4, anna, at(14, 45)));
+            await nextTick();
+            await nextTick();
 
-        state.messages.unshift(message(3, anna, at(14, 40)), message(4, anna, at(14, 45)));
-        await nextTick();
-        await nextTick();
-
-        expect(scroller.scrollTop).toBe(600);
+            expect(scroller.scrollTop).toBe(600);
+        }
+        finally {
+            rows.mockRestore();
+            heights.mockRestore();
+        }
     });
 });
 
