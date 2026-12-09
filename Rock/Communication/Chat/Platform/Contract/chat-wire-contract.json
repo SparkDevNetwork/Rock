@@ -460,7 +460,10 @@
       "video/mp4",
       "video/quicktime",
       "audio/mpeg",
-      "audio/mp4"
+      "audio/mp4",
+      "application/zip",
+      "video/webm",
+      "application/vnd.ms-excel"
     ],
     "member_page_size": 50,
     "search_page_size": 20,
