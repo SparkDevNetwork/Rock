@@ -136,16 +136,6 @@ namespace Rock.Rest
                     postedAuditModel.ModifiedAuditValuesAlreadyUpdated = false;
                 }
 
-                // A new record starts unapproved unless the caller may approve it.
-                if ( !IsSecurityIgnored )
-                {
-                    var approvalError = ApprovalFieldGuard.ApplyToNew( entity, _controller.RockRequestContext.CurrentPerson );
-                    if ( approvalError != null )
-                    {
-                        return BadRequest( approvalError );
-                    }
-                }
-
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
                     var service = ( Service<TEntity> ) Activator.CreateInstance( typeof( TService ), rockContext );
@@ -239,6 +229,24 @@ namespace Rock.Rest
                         var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                         return BadRequest( errorMessage );
+                    }
+
+                    /*
+                        12/09/26 - JMH
+
+                        A new record starts unapproved unless the caller may approve it. This check
+                        runs after authorization so a caller who may not edit the record gets 401
+                        rather than the approval check's answer.
+
+                        Reason: Authorize before checking approval values on a new record.
+                    */
+                    if ( !IsSecurityIgnored )
+                    {
+                        var approvalError = ApprovalFieldGuard.ApplyToNew( entity, _controller.RockRequestContext.CurrentPerson );
+                        if ( approvalError != null )
+                        {
+                            return BadRequest( approvalError );
+                        }
                     }
 
                     // Run the service's own add rules (such as the StepService
