@@ -89,6 +89,12 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
     const isAtNewest = ref(true);
     // where the last read found the scroller, so a read can tell a move down from a move up
     let readerTop = 0;
+    // Where a move the view asked for sets out from, until the scroller leaves it. The browser
+    // reports the frame the move was asked in before the move has gone anywhere, as it does when
+    // rows drawn above in the same step scrolled the view: that scroll, still where the move
+    // starts, is not the reader arriving there, so a move up from the very end is never read as
+    // the reader at the newest message, which a size change would then take them back to.
+    let setOutFrom: number | null = null;
     let sizeObserver: ResizeObserver | null = null;
 
     function endOfScroller(element: HTMLElement): number {
@@ -101,6 +107,7 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
             element.scrollTop = endOfScroller(element);
             isAtNewest.value = true;
             readerTop = element.scrollTop;
+            setOutFrom = null;
         }
     }
 
@@ -108,8 +115,10 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         const element = scroller();
         if (element) {
             const end = endOfScroller(element);
-            isAtNewest.value = end - Math.min(Math.max(0, top), end) < nearBottomPx;
+            const target = Math.min(Math.max(0, top), end);
+            isAtNewest.value = end - target < nearBottomPx;
             readerTop = element.scrollTop;
+            setOutFrom = Math.abs(target - readerTop) > endSlackPx ? readerTop : null;
         }
     }
 
@@ -144,13 +153,20 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         // moved it (the browser clamps a reader to the end when content shrinks), puts them at it,
         // and only a move up out of the reach takes them from it. With no move, nothing changes,
         // whatever the content did meanwhile. The first frames of a smooth scroll up are still in
-        // reach but not at the end, so they stay a move up.
+        // reach but not at the end, so they stay a move up, and a frame reported before the move
+        // has left the place it set out from is no move at all.
         read: () => {
             const element = scroller();
             if (!element) {
                 return;
             }
             const top = element.scrollTop;
+            if (setOutFrom !== null) {
+                if (top === setOutFrom) {
+                    return;
+                }
+                setOutFrom = null;
+            }
             const fromEnd = endOfScroller(element) - top;
             const isNear = fromEnd < nearBottomPx;
             if (isNear && (top > readerTop || fromEnd <= endSlackPx)) {
