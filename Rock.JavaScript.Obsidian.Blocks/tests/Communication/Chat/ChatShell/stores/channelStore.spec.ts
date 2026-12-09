@@ -218,6 +218,16 @@ describe("createChannelStore", () => {
         expect(reloads()).toBe(1);
     });
 
+    // Another device marked every conversation read: the signal names no room, so the sidebar is
+    // read again, as after a resync, rather than a signal for each room.
+    test("every conversation marked read on another device reloads the sidebar", () => {
+        const { store: s, reloads } = store();
+
+        s.applyPersonalEvent("channel.read_all", { id: "x" });
+
+        expect(reloads()).toBe(1);
+    });
+
     test("a room's name, description or kind changed reloads the sidebar", () => {
         const { store: s, reloads } = store();
 

@@ -1713,3 +1713,72 @@ describe("the open room's unread row", () => {
         expect(rowOf(w, youth.channel_id).find("[data-testid='row-mention-badge']").exists()).toBe(false);
     });
 });
+
+// Unread on top draws a first section of the rows shown unread, whose heading holds Mark all as
+// read; the confirm asks once, counting the rows drawn bold and those with a mention badge.
+describe("the Unread section and Mark all as read", () => {
+    test("is not drawn while Unread on top is off, and has no button anywhere", () => {
+        const w = mountSidebar();
+
+        expect(w.find("[data-testid='sidebar-section'][data-section='unread']").exists()).toBe(false);
+        expect(w.find("[data-testid='section-mark-all-read']").exists()).toBe(false);
+    });
+
+    test("comes first with Unread on top, holding the rows shown unread, which leave their own sections", () => {
+        const w = mountSidebar({ isUnreadFirst: true });
+
+        const sections = w.findAll("[data-testid='sidebar-section']");
+        expect(sections.map(s => s.attributes("data-section"))).toEqual(["unread", "favorites", "channels", "dms"]);
+        expect(sections[0].get("[data-testid='section-heading']").text()).toBe("Unread");
+        expect(rowIdsIn(w, "unread")).toEqual([youth.channel_id, muted.channel_id, dmAnna.channel_id]);
+        expect(rowIdsIn(w, "channels")).toEqual([team.channel_id]);
+        expect(rowIdsIn(w, "dms")).toEqual([dmGroup.channel_id, dmBig.channel_id, dmRead.channel_id]);
+    });
+
+    test("is not drawn when nothing is unread", () => {
+        const w = mountSidebar({ isUnreadFirst: true, rows: [team, starred, dmRead] });
+
+        expect(w.find("[data-testid='sidebar-section'][data-section='unread']").exists()).toBe(false);
+        expect(w.find("[data-testid='section-mark-all-read']").exists()).toBe(false);
+    });
+
+    test("holds the heading's 26px checks button, named with its key, which asks to mark all read", async () => {
+        const w = mountSidebar({ isUnreadFirst: true });
+        const button = w.get("[data-testid='sidebar-section'][data-section='unread'] [data-testid='section-mark-all-read']");
+
+        expect(button.classes()).toEqual(expect.arrayContaining(["chat-sec-btn", "chat-icon-btn"]));
+        expect(button.attributes("aria-label")).toBe("Mark all as read");
+        expect(button.find("use, svg").exists()).toBe(true);
+        expect(button.html()).toContain("Mark all as read (Shift+Esc)");
+        await button.trigger("click");
+        expect(w.emitted("markAll")).toHaveLength(1);
+    });
+
+    test("is out of reach offline, saying why", async () => {
+        const w = mountSidebar({ isUnreadFirst: true, isOffline: true });
+        const button = w.get("[data-testid='section-mark-all-read']");
+
+        expect(button.attributes("aria-disabled")).toBe("true");
+        expect(button.html()).toContain("You're offline");
+        await button.trigger("click");
+        expect(w.emitted("markAll")).toBeUndefined();
+    });
+
+    test("confirms with the count of bold rows and of those with a mention, Mark all as read focused", async () => {
+        const w = mountSidebar({ isMarkAllAsked: true });
+        await nextTick();
+        const dialog = w.get("[data-testid='mark-all-dialog'] [data-testid='dialog']");
+
+        expect(dialog.get(".chat-dialog-title").text()).toBe("Mark all as read?");
+        expect(dialog.get(".chat-dialog-body").text()).toBe("3 conversations have new messages, 2 with a mention of you. This clears them on every device.");
+        const confirm = dialog.get("[data-testid='mark-all-confirm']");
+        expect(confirm.text()).toBe("Mark all as read");
+        expect(confirm.classes()).toContain("is-brand");
+        expect(document.activeElement).toBe(confirm.element);
+
+        await confirm.trigger("click");
+        expect(w.emitted("markAllConfirm")).toHaveLength(1);
+        await dialog.get("[data-testid='dialog-cancel']").trigger("click");
+        expect(w.emitted("markAllCancel")).toHaveLength(1);
+    });
+});

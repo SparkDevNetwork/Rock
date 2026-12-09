@@ -19,14 +19,20 @@
 import { computed } from "vue";
 import {
     createKeepaliveSave,
+    createMarkAll,
     createReadTracker,
     createTabReads,
     isUnreadAfterSave,
+    MarkAll,
+    markAllSentence,
     PageEventTargets,
     TabReads
 } from "../../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
+import type { ActionNotice } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import type { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
+import { ChannelStore, createChannelStore, RowView } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import type { StatusChannel } from "../../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
-import { MarkReadResult } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChatError, MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const channel = "c0000001-0000-4000-8000-000000000000";
 const other = "c0000002-0000-4000-8000-000000000000";
@@ -748,3 +754,233 @@ describe("isUnreadAfterSave", () => {
         expect(isUnreadAfterSave(result)).toBe(expected);
     });
 });
+
+// #region Mark all read
+
+// One press reads every conversation the sidebar shows unread, each to the newest message this
+// client holds for it, by one call; the rows clear at once, the answer settles them and its toast
+// says how many moved, and a failure puts them back.
+describe("mark all read", () => {
+    const youth = "c0000011-0000-4000-8000-000000000000";
+    const anna = "c0000012-0000-4000-8000-000000000000";
+    const quiet = "c0000013-0000-4000-8000-000000000000";
+    const out = "c0000014-0000-4000-8000-000000000000";
+    const gone = "c0000015-0000-4000-8000-000000000000";
+    const open = "c0000016-0000-4000-8000-000000000000";
+
+    function sidebarRow(channelId: string, extra: Partial<SidebarRow> = {}): SidebarRow {
+        return {
+            channel_id: channelId, name: channelId, icon_url: null, channel_type: "shared", is_public: false,
+            always_shown: false, is_member: true, is_favorite: false, notify_mode: "all", is_leader: false,
+            can_mention_all: false, last_message_id: 10, last_message_at: "2026-12-09T10:00:00Z", last_message_type: "text",
+            last_sender_nick_name: "Ada", last_sender_last_name: "Lovelace", last_sender_avatar_url: null,
+            last_sender_listed: true, last_message_preview: "hi", last_message_is_own: false,
+            last_message_posted_by_rock: false, read_cursor: 10, is_unread: false, mention_count: 0,
+            all_mention_count: 0, can_mention: true, dm_people: null, dm_other_count: null, room_kind: "channel",
+            title: channelId, preview_line: "", ...extra
+        };
+    }
+
+    type Harness = {
+        markAll: MarkAll;
+        channels: ChannelStore;
+        calls: Array<{ name: string, args: Record<string, unknown> }>;
+        notices: ActionNotice[];
+        saved: string[];
+        released: () => number;
+        answer: (result: CallResult) => void;
+        view: RowView;
+        offline: { value: boolean };
+    };
+
+    function harness(rows: SidebarRow[] = [
+        sidebarRow(youth, { last_message_id: 30, read_cursor: 20, is_unread: true, mention_count: 2 }),
+        sidebarRow(anna, { room_kind: "person", channel_type: "dm", last_message_id: 41, read_cursor: 40, is_unread: true }),
+        sidebarRow(quiet),
+        sidebarRow(out, { is_member: false, last_message_id: 55, read_cursor: null, is_unread: true }),
+        sidebarRow(gone, { hidden: true, last_message_id: 66, read_cursor: 60, is_unread: true } as Partial<SidebarRow>)
+    ]): Harness {
+        const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        channels.setSidebar(rows);
+        const calls: Harness["calls"] = [];
+        const notices: ActionNotice[] = [];
+        const saved: string[] = [];
+        let releases = 0;
+        let settle: (result: CallResult) => void = () => undefined;
+        const view: RowView = { activeChannelId: null, isActiveHidden: false, isActiveHeld: false };
+        const offline = { value: false };
+        const markAll = createMarkAll({
+            channels,
+            view: () => view,
+            isOffline: () => offline.value,
+            max: () => 2000,
+            call: (name, args) => {
+                calls.push({ name, args });
+                return new Promise<CallResult>(resolve => settle = resolve);
+            },
+            saved: (channelId, result) => {
+                saved.push(`${channelId}:${result.read_cursor}`);
+                channels.applyMarkRead(channelId, result);
+            },
+            release: () => releases++,
+            notify: notice => notices.push(notice)
+        });
+        return { markAll, channels, calls, notices, saved, released: () => releases, answer: result => settle(result), view, offline };
+    }
+
+    const answered = (...rows: Array<[string, number, number]>): CallResult => ({
+        ok: true,
+        data: { rows: rows.map(([channelId, cursor, last]) => ({ channel_id: channelId, read_cursor: cursor, last_message_id: last, is_marked_unread: false })) }
+    });
+
+    test("sends the newest id held for each row shown unread, and nothing for a read, hidden or unjoined room", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+
+        expect(h.calls).toEqual([{ name: "chat_mark_all_read", args: { p_reads: [{ channel_id: youth, message_id: 30 }, { channel_id: anna, message_id: 41 }] } }]);
+        h.answer(answered([youth, 30, 30], [anna, 41, 41]));
+        await done;
+    });
+
+    test("clears the rows at once, settles them from the answer, and only then toasts the rooms it moved", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+
+        expect(h.channels.rowOf(youth)?.is_unread).toBe(false);
+        expect(h.channels.rowOf(youth)?.mention_count).toBe(0);
+        expect(h.channels.rowOf(anna)?.is_unread).toBe(false);
+        expect(h.notices).toEqual([]);
+
+        // the direct message was read on another device meanwhile, so only the channel moved
+        h.answer(answered([youth, 30, 30]));
+        await done;
+
+        expect(h.saved).toEqual([`${youth}:30`]);
+        expect(h.notices).toEqual([{ code: "mark-all-read", text: "Marked 1 conversation as read", icon: "checks" }]);
+    });
+
+    test("puts the rows back, counts and all, and says so when the call fails", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+        h.answer({ ok: false, status: 503, error: { code: "rpc.unavailable", message: "down" } as ChatError, retryAfterSeconds: null });
+        await done;
+
+        expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: true, read_cursor: 20, mention_count: 2 });
+        expect(h.channels.rowOf(anna)).toMatchObject({ is_unread: true, read_cursor: 40 });
+        expect(h.notices).toEqual([{ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" }]);
+    });
+
+    test("keeps a message that arrived during the save unread", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        h.channels.applyPersonalEvent("channel.unread", { channel_id: youth, message_id: 31 });
+        h.answer(answered([youth, 30, 30], [anna, 41, 41]));
+        await done;
+
+        expect(h.channels.rowOf(youth)?.is_unread).toBe(true);
+        expect(h.channels.rowOf(anna)?.is_unread).toBe(false);
+    });
+
+    test("ends a Mark unread's hold on the open room it reads, and leaves the room being read out", async () => {
+        const h = harness([
+            sidebarRow(open, { last_message_id: 70, read_cursor: 69, is_unread: true, is_marked_unread: true }),
+            sidebarRow(youth, { last_message_id: 30, read_cursor: 20, is_unread: true })
+        ]);
+        h.view.activeChannelId = open;
+        h.markAll.ask();
+        void h.markAll.confirm();
+        expect((h.calls[0].args.p_reads as unknown[]).length).toBe(1);
+        expect(h.released()).toBe(0);
+
+        const held = harness([
+            sidebarRow(open, { last_message_id: 70, read_cursor: 69, is_unread: true, is_marked_unread: true }),
+            sidebarRow(youth, { last_message_id: 30, read_cursor: 20, is_unread: true })
+        ]);
+        held.view.activeChannelId = open;
+        held.view.isActiveHeld = true;
+        held.markAll.ask();
+        void held.markAll.confirm();
+        expect(held.calls[0].args.p_reads).toEqual([{ channel_id: open, message_id: 70 }, { channel_id: youth, message_id: 30 }]);
+        expect(held.released()).toBe(1);
+    });
+
+    test("asks only when something shows unread; otherwise says everything is read, or that the person is offline", () => {
+        const h = harness();
+        h.markAll.ask();
+        expect(h.markAll.state.isAsking).toBe(true);
+        h.markAll.cancel();
+        expect(h.markAll.state.isAsking).toBe(false);
+
+        const read = harness([sidebarRow(quiet)]);
+        read.markAll.ask();
+        expect(read.markAll.state.isAsking).toBe(false);
+        expect(read.notices).toEqual([{ code: "mark-all-read", text: "Everything is read", icon: "checks" }]);
+
+        h.offline.value = true;
+        h.markAll.ask();
+        expect(h.markAll.state.isAsking).toBe(false);
+        expect(h.notices).toEqual([{ code: "mark-all-offline", text: "You're offline", icon: "alert" }]);
+    });
+
+    test("does nothing before the first sidebar has arrived", () => {
+        const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        const notices: ActionNotice[] = [];
+        const markAll = createMarkAll({
+            channels, view: () => ({ activeChannelId: null, isActiveHidden: false, isActiveHeld: false }), isOffline: () => false,
+            max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, release: () => undefined,
+            notify: notice => notices.push(notice)
+        });
+        markAll.ask();
+
+        expect(markAll.state.isAsking).toBe(false);
+        expect(notices).toEqual([]);
+    });
+
+    test("is asked by Shift+Esc outside a text box, never inside one, and never by Escape alone", () => {
+        const h = harness();
+        const listeners: Array<(event: unknown) => void> = [];
+        const targets: PageEventTargets = {
+            document: { visibilityState: "visible", addEventListener: () => undefined, removeEventListener: () => undefined },
+            window: { addEventListener: (_type, listener) => listeners.push(listener), removeEventListener: () => undefined }
+        };
+        const detach = h.markAll.attach(targets);
+        const press = (key: string, shiftKey: boolean, target: unknown): boolean => {
+            let isPrevented = false;
+            listeners.forEach(listener => listener({ key, shiftKey, ctrlKey: false, altKey: false, metaKey: false, target, preventDefault: () => isPrevented = true }));
+            return isPrevented;
+        };
+        const box = document.createElement("textarea");
+        const editable = document.createElement("div");
+        editable.contentEditable = "true";
+
+        press("Escape", false, document.body);
+        expect(h.markAll.state.isAsking).toBe(false);
+        press("Escape", true, box);
+        press("Escape", true, editable);
+        expect(h.markAll.state.isAsking).toBe(false);
+        expect(press("Escape", true, document.body)).toBe(true);
+        expect(h.markAll.state.isAsking).toBe(true);
+        expect(typeof detach).toBe("function");
+    });
+
+    test.each<[number, number, string]>([
+        [3, 1, "3 conversations have new messages, 1 with a mention of you. This clears them on every device."],
+        [2, 0, "2 conversations have new messages. This clears them on every device."],
+        [1, 1, "1 conversation has new messages, 1 with a mention of you. This clears it on every device."],
+        [4, 2, "4 conversations have new messages, 2 with a mention of you. This clears them on every device."]
+    ])("words %p rooms, %p mentioned", (count, mentioned, sentence) => {
+        expect(markAllSentence(count, mentioned)).toBe(sentence);
+    });
+
+    test("counts the rows the sidebar draws bold, and those with a mention badge", () => {
+        const h = harness();
+        expect(h.markAll.shown()).toEqual({ count: 2, mentioned: 1 });
+    });
+});
+
+// #endregion Mark all read

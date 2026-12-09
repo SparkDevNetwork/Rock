@@ -526,6 +526,8 @@ describe("settings from the token exchange", () => {
             highlight_word_max_length: 0,
             // no note limit, so a report takes no note rather than guess a length
             report_note_max_length: 0,
+            // no mark all limit, so Mark all as read sends nothing rather than guess a count
+            mark_all_max: 0,
             // no list takes no files
             attachment_types: [],
             // no reasons, so no report can be sent rather than guess the platform's reasons
