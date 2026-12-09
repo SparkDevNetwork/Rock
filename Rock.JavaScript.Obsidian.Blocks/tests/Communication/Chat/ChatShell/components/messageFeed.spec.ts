@@ -2502,7 +2502,8 @@ describe("a feed holding its reader at the newest message", () => {
         test("while it holds, the feed's scroll anchoring is off, and on again once the hold ends and once the feed is gone", async () => {
             const { wrapper } = await unreadRoom();
             const scroller = scrollerOf(wrapper);
-            expect(scroller.style.overflowAnchor).toBe("");
+            // a browser without scroll anchoring knows no such style until one is set
+            expect(scroller.style.overflowAnchor ?? "").toBe("");
 
             await press(wrapper);
             expect(scroller.style.overflowAnchor).toBe("none");
