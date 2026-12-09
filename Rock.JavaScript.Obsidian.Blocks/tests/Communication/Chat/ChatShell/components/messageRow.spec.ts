@@ -1605,7 +1605,7 @@ describe("the phone's action sheet", () => {
 
             expect(release.defaultPrevented).toBe(true);
             expect(followed).not.toHaveBeenCalled();
-            expect(labels().slice(0, 3)).toEqual(["Open link", "Copy link", "Reply in thread"]);
+            expect(labels().slice(0, 3)).toEqual(["Open link", "Copy link address", "Reply in thread"]);
         });
 
         // The browser can end a hold with no click; the swallow then waits for the next press,
@@ -1627,7 +1627,7 @@ describe("the phone's action sheet", () => {
             const w = onPhone({ message: target });
             await hold(w.get("a.chat-lnk").element);
 
-            sheetItem("Copy link").click();
+            sheetItem("Copy link address").click();
             await nextTick();
 
             expect(w.emitted("messageAction")).toEqual([[{ kind: "copy", message: target, text: "https://example.org/a" }]]);
