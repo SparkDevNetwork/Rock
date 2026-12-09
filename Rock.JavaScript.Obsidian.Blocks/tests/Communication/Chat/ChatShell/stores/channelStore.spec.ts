@@ -16,7 +16,7 @@
 //
 // The sidebar: bold on the person's own signal, reloaded for a channel it does not hold, and
 // kept in step with the platform after each save of the read position.
-import { createChannelStore, isUnreadAfterSave } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
+import { createChannelStore, isUnreadAfterSave, isUnreadPlaced } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const one = "c0000001-0000-4000-8000-000000000000";
@@ -1141,5 +1141,117 @@ describe("isUnreadAfterSave", () => {
         [{ read_cursor: null, last_message_id: 3 }, true]
     ])("%p is unread: %p", (result, expected) => {
         expect(isUnreadAfterSave(result)).toBe(expected);
+    });
+});
+
+// Unread on top: the person's own order, the one the store keeps while it is on. Every row unread
+// or marked unread comes first, in the platform's order among them, then the rest in theirs. A
+// channel turning unread is the second reason a row moves live, beside a direct message's time,
+// and moves in the same sort, by the list's one move with no flash of its own. The room open stays
+// where it stood as it opened, read or not, so nothing moves under the pointer: one opened from
+// Unread is held there until another opens, and one read as it opened stays in its section.
+describe("Unread on top", () => {
+    const three = "c0000003-0000-4000-8000-000000000000";
+    const dmOne = "d0000001-0000-4000-8000-000000000000";
+
+    /** The rows in the store's order, by id. */
+    function order(s: ReturnType<typeof createChannelStore>): string[] {
+        return s.listed.map(r => r.channel_id);
+    }
+
+    function threeRooms(): ReturnType<typeof createChannelStore> {
+        const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        // the platform's order: the newest last message first
+        s.setSidebar([
+            row(one, { last_message_at: "2026-12-09T10:03:00Z" }),
+            row(two, { last_message_at: "2026-12-09T10:02:00Z" }),
+            row(three, { last_message_at: "2026-12-09T10:01:00Z", last_message_id: 12, read_cursor: 10, is_unread: true })
+        ]);
+        return s;
+    }
+
+    test("is off until the person turns it on, and the rows keep the platform's order", () => {
+        const s = threeRooms();
+
+        expect(s.isUnreadFirst).toBe(false);
+        expect(order(s)).toEqual([one, two, three]);
+    });
+
+    test("puts the unread rows first, in the platform's order among them, and gives the order back when off", () => {
+        const s = threeRooms();
+
+        s.setUnreadFirst(true);
+        expect(order(s)).toEqual([three, one, two]);
+
+        s.setUnreadFirst(false);
+        expect(order(s)).toEqual([one, two, three]);
+    });
+
+    test("holds a row marked unread first, from this device's mark or another's", () => {
+        const s = threeRooms();
+        s.setUnreadFirst(true);
+
+        s.applyMarkRead(two, { read_cursor: 8, last_message_id: 10, is_marked_unread: true, first_unread_id: 9, unread_count: 2, mention_count: 0, all_mention_count: 0 });
+
+        expect(order(s)).toEqual([two, three, one]);
+        expect(isUnreadPlaced(s.rowOf(two)!, s.activeChannelId, s.heldUnreadId)).toBe(true);
+    });
+
+    test("moves a channel turning unread first at once, by its signal, and puts it back when it is read on another device", () => {
+        const s = threeRooms();
+        s.setUnreadFirst(true);
+
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 });
+        expect(order(s)).toEqual([two, three, one]);
+
+        s.applyPersonalEvent("channel.read", { channel_id: two, read_cursor: 11, last_message_id: 11, id: "5e0000a1-0000-4000-8000-000000000000" });
+        expect(order(s)).toEqual([three, one, two]);
+    });
+
+    test("a channel's signal moves nothing while Unread on top is off: only a direct message's time reorders", () => {
+        const s = threeRooms();
+
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 11 });
+
+        expect(order(s)).toEqual([one, two, three]);
+    });
+
+    test("holds the room opened from Unread there while it is open and read, and puts it back once another opens", () => {
+        const s = threeRooms();
+        s.setUnreadFirst(true);
+
+        s.setActive(three);
+        expect(s.heldUnreadId).toBe(three);
+        s.applyMarkRead(three, { read_cursor: 12, last_message_id: 12 });
+        expect(s.rowOf(three)?.is_unread).toBe(false);
+        expect(order(s)).toEqual([three, one, two]);
+
+        s.setActive(one);
+        expect(s.heldUnreadId).toBeNull();
+        expect(order(s)).toEqual([one, two, three]);
+    });
+
+    test("never moves the room open into Unread: a message it shows as it comes, or a mark of it unread, waits for the next switch", () => {
+        const s = threeRooms();
+        s.setUnreadFirst(true);
+        s.setActive(one);
+
+        s.applyPersonalEvent("channel.unread", { channel_id: one, message_id: 11 });
+        expect(order(s)).toEqual([three, one, two]);
+        s.applyMarkRead(one, { read_cursor: 8, last_message_id: 11, is_marked_unread: true, first_unread_id: 9, unread_count: 3, mention_count: 0, all_mention_count: 0 });
+        expect(order(s)).toEqual([three, one, two]);
+
+        s.setActive(two);
+        expect(order(s)).toEqual([one, three, two]);
+    });
+
+    test("a direct message's live time still orders the rows under Unread and under the rest", () => {
+        const s = threeRooms();
+        s.setSidebar([...s.rows, row(dmOne, { channel_type: "dm", room_kind: "person", last_message_at: "2026-12-09T09:00:00Z" })]);
+        s.setUnreadFirst(true);
+
+        s.applyPersonalEvent("dm.preview", { channel_id: dmOne, message_id: 20, preview: "on my way", sent_at: "2026-12-09T10:05:00Z", sender: { nick_name: "Ada", last_name: "Lovelace" } });
+
+        expect(order(s)).toEqual([dmOne, three, one, two]);
     });
 });

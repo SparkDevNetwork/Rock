@@ -174,6 +174,9 @@ describe("the dialog", () => {
         expect(help).toEqual([
             "Shows your email, mobile phone and badges on your card",
             "When off, only people in a private channel with you",
+            // each list choice says it is the person's own list and what it changes
+            "Shows your list as one line for each conversation, without previews",
+            "Puts your conversations with new messages first, with Mark all as read",
             "Allow it in browser settings, then reload",
             // the email switch says what is emailed, since "away" alone does not
             "Mentions and direct messages you missed"
@@ -261,6 +264,69 @@ describe("Privacy", () => {
         // Try again is not a press on the row, which would toggle the switch too.
         expect(w.emitted("toggle")).toBeUndefined();
         expect(document.activeElement).toBe(switchOf(w, "open_dm").element);
+    });
+});
+
+// The person's own list: Compact, one line for each conversation, and Unread on top, the
+// conversations with news in a first section with Mark all as read. Each is off until she turns it
+// on, and each is hers alone, saved for every device of hers; nobody else's list changes.
+describe("Conversation list", () => {
+    function listGroup(w: VueWrapper): ReturnType<VueWrapper["get"]> {
+        return w.get("[data-testid='settings-list']");
+    }
+
+    test("is a group of two switches right after Privacy, before Notifications", () => {
+        const w = mountSettings();
+
+        const order = w.findAll("[data-testid^='settings-']").map(group => group.attributes("data-testid") ?? "")
+            .filter(id => ["settings-privacy", "settings-list", "settings-notifications"].includes(id));
+        expect(order).toEqual(["settings-privacy", "settings-list", "settings-notifications"]);
+        const group = listGroup(w).get("[role='group']");
+        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Conversation list");
+        expect(listGroup(w).findAll("[data-testid^='switch-']").map(row => row.attributes("data-testid"))).toEqual(["switch-sidebar_density", "switch-sidebar_unread_first"]);
+    });
+
+    test("words each switch as the person's own, with the sprite's list and message-dot glyphs", () => {
+        const w = mountSettings();
+
+        expect(plain(w.get("[data-testid='switch-sidebar_density']").text())).toBe("Compact Shows your list as one line for each conversation, without previews");
+        expect(plain(w.get("[data-testid='switch-sidebar_unread_first']").text())).toBe("Unread on top Puts your conversations with new messages first, with Mark all as read");
+        expect(hasIcon(w, w.get("[data-testid='switch-sidebar_density']"), "list")).toBe(true);
+        expect(hasIcon(w, w.get("[data-testid='switch-sidebar_unread_first']"), "message-dot")).toBe(true);
+    });
+
+    test("draws both off for a person with no stored choice", () => {
+        const w = mountSettings();
+
+        expect(switchOf(w, "sidebar_density").attributes("aria-checked")).toBe("false");
+        expect(switchOf(w, "sidebar_unread_first").attributes("aria-checked")).toBe("false");
+    });
+
+    test("draws each as her settings stand", () => {
+        const w = mountSettings({ sidebar: { sidebar_density: "compact", sidebar_unread_first: true } });
+
+        expect(switchOf(w, "sidebar_density").attributes("aria-checked")).toBe("true");
+        expect(switchOf(w, "sidebar_unread_first").attributes("aria-checked")).toBe("true");
+    });
+
+    test("tells the block the choice: Compact by its density, Unread on top as a switch", async () => {
+        const w = mountSettings();
+
+        await switchOf(w, "sidebar_density").trigger("click");
+        await switchOf(w, "sidebar_unread_first").trigger("click");
+        await w.setProps({ sidebar: { sidebar_density: "compact", sidebar_unread_first: true } });
+        await switchOf(w, "sidebar_density").trigger("click");
+
+        expect(w.emitted("sidebar")).toEqual([["sidebar_density", "compact"], ["sidebar_unread_first", true], ["sidebar_density", "comfortable"]]);
+    });
+
+    test("a refused save's note stands under its switch, as every settings row shows one", () => {
+        const retry = jest.fn();
+        const w = mountSettings({ sidebarNotes: { sidebar_unread_first: { kind: "error", text: "Chat is not available to you right now.", retry } } });
+
+        const refused = w.get("[data-testid='switch-sidebar_unread_first'] [data-testid='switch-note']");
+        expect(plain(refused.text())).toBe("Chat is not available to you right now. Try again");
+        expect(w.find("[data-testid='switch-sidebar_density'] [data-testid='switch-note']").exists()).toBe(false);
     });
 });
 

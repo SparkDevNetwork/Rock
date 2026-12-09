@@ -1839,3 +1839,105 @@ describe("the Unread section and Mark all as read", () => {
         expect(w.emitted("markAllCancel")).toHaveLength(1);
     });
 });
+
+// The room open stays where it stood as it opened, so nothing moves under the pointer: one opened
+// from Unread is held there, read, until another opens, which the store says by its held room;
+// one read as it opened stays in its own section though it turns bold while covered.
+describe("the Unread section and the room open", () => {
+    test("holds the room opened from Unread there while it is being read", () => {
+        const w = mountSidebar({ isUnreadFirst: true, activeChannelId: youth.channel_id, heldUnreadId: youth.channel_id });
+
+        expect(rowIdsIn(w, "unread")).toEqual([youth.channel_id, muted.channel_id, dmAnna.channel_id]);
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("false");
+    });
+
+    test("keeps a room open that was read as it opened in its own section, bold while covered", () => {
+        const w = mountSidebar({ isUnreadFirst: true, activeChannelId: youth.channel_id, heldUnreadId: null, isActiveHidden: true });
+
+        expect(rowIdsIn(w, "unread")).toEqual([muted.channel_id, dmAnna.channel_id]);
+        expect(rowIdsIn(w, "channels")).toContain(youth.channel_id);
+        expect(rowOf(w, youth.channel_id).attributes("data-unread")).toBe("true");
+    });
+});
+
+// Compact tightens the whole list as one rhythm: every row one line, its name, mute glyph and
+// badge or dot, with no preview or time; faces and tiles at the mention chip's 20px (22px on a
+// phone); the section headings and the list's foot shrink with the rows. The head and the foot
+// keep their size, and every target stays at least 32px on a desktop and 44px on a phone.
+describe("Compact", () => {
+    const sidebar = (): string => join(shellFolder, "components/channelSidebar.partial.obs");
+    const rule = (selector: RegExp): string => styleRules(sidebar(), selector).join(";");
+
+    test("is off until the person turns it on: the list draws two-line conversations", () => {
+        const w = mountSidebar();
+
+        expect(w.get(".chat-side-list").classes()).not.toContain("is-compact");
+        expect(rowOf(w, dmAnna.channel_id).find("[data-testid='row-preview']").exists()).toBe(true);
+    });
+
+    test("draws every row as one line, its name and its mark, with no preview or time", () => {
+        const w = mountSidebar({ isCompact: true });
+
+        expect(w.get(".chat-side-list").classes()).toContain("is-compact");
+        for (const id of [team.channel_id, dmAnna.channel_id, dmGroup.channel_id]) {
+            expect(rowOf(w, id).classes()).toContain("is-cs");
+            expect(rowOf(w, id).find("[data-testid='row-preview']").exists()).toBe(false);
+            expect(rowOf(w, id).find("[data-testid='row-time']").exists()).toBe(false);
+        }
+        expect(rowOf(w, dmAnna.channel_id).get("[data-testid='row-name']").text()).toBe("Anna Kim");
+        expect(rowOf(w, dmAnna.channel_id).find("[data-testid='row-dot']").exists()).toBe(true);
+        expect(rowOf(w, youth.channel_id).get("[data-testid='row-mention-badge']").text()).toContain("2");
+        expect(rowOf(w, muted.channel_id).find("[data-testid='row-muted-icon']").exists()).toBe(true);
+        // a screen reader still hears what the row's marks show
+        expect(rowOf(w, dmAnna.channel_id).get("[data-testid='row-label-suffix']").text()).toBe(", unread");
+        expect(w.find("[data-testid='sidebar-browse']").exists()).toBe(true);
+    });
+
+    test.each([[false, 20], [true, 22]])("draws a person's face and a group's faces in a %s phone's %ipx column", (isPhone, size) => {
+        const w = mountSidebar({ isCompact: true, isPhone });
+
+        const faces = w.findAll("[data-testid='channel-row'] .chat-row-face").map(face => face.element);
+        const person = w.findAllComponents(Avatar).filter(avatar => rowOf(w, dmAnna.channel_id).element.contains(avatar.element));
+        expect(person.map(avatar => avatar.props("size"))).toEqual([size]);
+        expect(rowOf(w, dmGroup.channel_id).get(".chat-gf").attributes("style")).toMatch(new RegExp(`--chat-gf-s:\\s*${size}px`));
+        expect(faces.length).toBe(allRows.length);
+    });
+
+    test("sets the table's sizes under one class on the list: rows, faces, tiles, headings and the list's foot", () => {
+        expect(rule(/^\.chat-side-list\.is-compact$/)).toMatch(/padding:\s*4px 8px 8px/);
+        // rows: 32px, 44px on a phone, a gap of 8px and the inset radius
+        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*32px/);
+        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/gap:\s*8px/);
+        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/border-radius:\s*var\(--chat-r-inset\)/);
+        expect(rule(/^\.is-phone \.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*44px/);
+        // the face column and a channel's tile: 20px, 22px on a phone, the tile at the inline radius
+        expect(rule(/^\.is-compact \.chat-row-face$/)).toMatch(/width:\s*20px/);
+        expect(rule(/^\.is-phone \.is-compact \.chat-row-face$/)).toMatch(/width:\s*22px/);
+        expect(rule(/^\.is-compact \.chat-ch-tile$/)).toMatch(/width:\s*20px[\s\S]*height:\s*20px/);
+        expect(rule(/^\.is-compact \.chat-ch-tile$/)).toMatch(/border-radius:\s*var\(--chat-r-inline\)/);
+        expect(rule(/^\.is-phone \.is-compact \.chat-ch-tile$/)).toMatch(/width:\s*22px[\s\S]*height:\s*22px/);
+        // the heading with its 26px button: 34px, 40px on a phone
+        expect(rule(/^\.is-compact \.chat-sec$/)).toMatch(/padding:\s*6px 8px 2px 10px/);
+        expect(rule(/^\.is-phone \.is-compact \.chat-sec$/)).toMatch(/padding:\s*10px 8px 4px 10px/);
+    });
+
+    test("draws its loading rows one line at the chosen density, with 20px leads", () => {
+        const w = mountSidebar({ rows: [], loadState: "loading", isCompact: true });
+
+        const skeletons = w.findAll("[data-testid='sidebar-skeleton']");
+        expect(skeletons.length).toBeGreaterThan(0);
+        for (const skeleton of skeletons) {
+            const bones = skeleton.findAll(".chat-skel-bone");
+            expect(bones[0].attributes("style")).toMatch(/width:\s*20px/);
+            expect(skeleton.findAll(".chat-skel-lines .chat-skel-bone")).toHaveLength(1);
+        }
+        expect(rule(/^\.is-compact \.chat-side-skel-dm$/)).toMatch(/height:\s*32px/);
+        expect(rule(/^\.is-phone \.is-compact \.chat-side-skel-dm$/)).toMatch(/height:\s*44px/);
+    });
+
+    // A heading's button is drawn 26px and reaches 44px around its middle on a phone, under a
+    // finger or not, so Compact's 40px heading keeps a finger's target.
+    test("gives a phone's heading buttons a 44px reach whatever the pointer", () => {
+        expect(rule(/^\.is-phone \.chat-sec-btn::before$/)).toMatch(/min-width:\s*44px[\s\S]*min-height:\s*44px/);
+    });
+});

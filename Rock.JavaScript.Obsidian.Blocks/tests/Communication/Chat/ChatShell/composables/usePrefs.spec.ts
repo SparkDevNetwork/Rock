@@ -2990,3 +2990,79 @@ describe("the notify modes' words, with highlight words", () => {
 });
 
 // #endregion Her notification settings
+
+// #region Her sidebar choices
+
+// Compact and Unread on top are one person's own, the same on every device: each goes to
+// chat_set_prefs with no room under its own key, by the same save rule as her switches, and both
+// are off until she turns one on. Unread on top is the sidebar store's to draw by, so the store
+// is told at once, and told back on a refusal.
+describe("her sidebar choices", () => {
+    test("before a me is read they are Comfortable and Unread on top off, and the sidebar keeps its own order", () => {
+        const s = setup();
+
+        expect(s.prefs.state.sidebar).toEqual({ sidebar_density: "comfortable", sidebar_unread_first: false });
+        expect(s.channels.isUnreadFirst).toBe(false);
+    });
+
+    test("a me is read whole, a value this client does not know keeping its default, and Unread on top reaches the sidebar", () => {
+        const s = setup();
+
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, sidebar_density: "compact", sidebar_unread_first: true } as never);
+        expect(s.prefs.state.sidebar).toEqual({ sidebar_density: "compact", sidebar_unread_first: true });
+        expect(s.channels.isUnreadFirst).toBe(true);
+
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, sidebar_density: "dense", sidebar_unread_first: "yes" } as never);
+        expect(s.prefs.state.sidebar).toEqual({ sidebar_density: "comfortable", sidebar_unread_first: false });
+        expect(s.channels.isUnreadFirst).toBe(false);
+    });
+
+    test("each shows at once and writes its own key of chat_set_prefs with no room; one that lands shows nothing more", async () => {
+        const s = setup();
+
+        void s.prefs.setSidebarChoice("sidebar_density", "compact");
+        expect(s.prefs.state.sidebar.sidebar_density).toBe("compact");
+        void s.prefs.setSidebarChoice("sidebar_unread_first", true);
+        expect(s.prefs.state.sidebar.sidebar_unread_first).toBe(true);
+        expect(s.channels.isUnreadFirst).toBe(true);
+
+        expect(s.prefCalls.map(call => [call.channelId, call.changes])).toEqual([[null, { sidebar_density: "compact" }], [null, { sidebar_unread_first: true }]]);
+
+        s.prefCalls.forEach(call => call.answer.resolve(writtenMe({})));
+        await settle();
+
+        expect(s.prefs.state.sidebarNotes).toEqual({});
+        expect(s.lastSaid()).toBeNull();
+        expect(s.reloads.count).toBe(0);
+    });
+
+    test("a refused save is put back, the sidebar's order with it, with the server's sentence and Try again under it, said aloud", async () => {
+        const s = setup();
+
+        void s.prefs.setSidebarChoice("sidebar_unread_first", true);
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(s.prefs.state.sidebar.sidebar_unread_first).toBe(false);
+        expect(s.channels.isUnreadFirst).toBe(false);
+        expect(s.prefs.state.sidebarNotes.sidebar_unread_first).toEqual(expect.objectContaining({ kind: "error", text: expect.stringContaining(readOnlySentence) }));
+        expect(s.lastSaid()).toEqual(expect.objectContaining({ isAssertive: true, text: expect.stringContaining("Not saved.") }));
+
+        // Try again asks the same choice once more, shown at once, and clears the note
+        s.prefs.state.sidebarNotes.sidebar_unread_first?.retry?.();
+        expect(s.prefs.state.sidebar.sidebar_unread_first).toBe(true);
+        expect(s.prefs.state.sidebarNotes.sidebar_unread_first).toBeUndefined();
+        expect(s.prefCalls[1]).toEqual(expect.objectContaining({ channelId: null, changes: { sidebar_unread_first: true } }));
+    });
+
+    test("a me read while a save is out keeps what she chose; its own answer settles it", () => {
+        const s = setup();
+
+        void s.prefs.setSidebarChoice("sidebar_density", "compact");
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, sidebar_density: "comfortable", sidebar_unread_first: true } as never);
+
+        expect(s.prefs.state.sidebar).toEqual({ sidebar_density: "compact", sidebar_unread_first: true });
+    });
+});
+
+// #endregion Her sidebar choices
