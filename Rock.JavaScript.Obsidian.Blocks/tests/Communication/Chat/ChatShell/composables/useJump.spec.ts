@@ -98,8 +98,11 @@ afterEach(() => {
  * conversation is still to open: the test opens it with openByLoad, as the load does, putting it on
  * screen before its newest page has come. A thread whose replies have more before them fetches
  * nothing older, so a reply it does not hold stays out of reach.
+ *
+ * The ids in gone are messages the person no longer sees, hidden, deleted or from someone they
+ * blocked since the page was read, which no page gives back.
  */
-async function setup(link: { linkedMessage?: { channelId: string, messageId: number }, linkedReply?: { channelId: string, rootId: number, messageId: number | null }, isThreadLong?: boolean } | null = null): Promise<{
+async function setup(link: { linkedMessage?: { channelId: string, messageId: number }, linkedReply?: { channelId: string, rootId: number, messageId: number | null }, isThreadLong?: boolean } | null = null, gone: number[] = []): Promise<{
     jump: Frame,
     timelines: ReturnType<typeof createTimelines>,
     active: { value: string | null },
@@ -123,7 +126,8 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
                 olderPages.push(gate);
                 await gate.promise;
             }
-            return fetchPage(channelId, options);
+            const page = await fetchPage(channelId, options);
+            return { ...page, messages: page.messages.filter(message => !gone.includes(message.id)) };
         }
     });
     const active = ref<string | null>(link ? null : channel);
@@ -492,9 +496,27 @@ describe("the unread strip's landing on the first unread", () => {
         expect(h.jump.isLandingUnread.value).toBe(false);
     });
 
-    // A first unread gone since the page was read leaves the conversation as it is: the person
+    // A first unread hidden, deleted or from someone blocked since the page was read is no row to
+    // land on, but reading still stopped there: the landing is the first row after it, the row the
+    // New divider stands above by the same rule, so one press still lands.
+    test("on a first unread gone since the page was read, lands on the first row after it as the strip's, saying nothing", async () => {
+        const h = await setup(null, [50]);
+
+        const check = await h.jump.landOnUnread(channel, 50);
+
+        expect(check).toBe("held");
+        expect(h.landed).toEqual([51]);
+        expect(h.jump.landingMessageId.value).toBe(51);
+        expect(h.jump.isLandingUnread.value).toBe(true);
+        const windowIds = h.timelines.windowOf(channel)?.messages.map(m => m.id) ?? [];
+        expect(windowIds).toEqual(expect.arrayContaining([49, 51]));
+        expect(windowIds).not.toContain(50);
+        expect(h.notices).toEqual([]);
+    });
+
+    // A first unread gone with nothing after it leaves the conversation as it is: the person
     // pressed for where reading stopped, not for a message, so nothing is said.
-    test("on a first unread no longer there, lets it go and says nothing", async () => {
+    test("on a first unread no longer there with no row after it, lets it go and says nothing", async () => {
         const h = await setup();
 
         const check = await h.jump.landOnUnread(channel, 150);
