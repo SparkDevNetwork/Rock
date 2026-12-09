@@ -358,6 +358,41 @@ describe("a reader at the newest reply", () => {
 
         expect(sizes.scrollTop).toBe(600);
     });
+
+    // The smooth scroll eases in: its first frames move a pixel or two and are still within the
+    // newest reply's reach. They are the landing on its way, not the reader arriving at the newest
+    // reply, so a reply settling then does not take them back there and stop the landing.
+    test("landed on a reply far up, the scroll's first eased frames near the bottom leave them going to it as replies settle", async () => {
+        const w = draw({ isChannel: false, replies: replies(20) });
+        await afterOpen();
+        const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+        layOut(w, sizes);
+        const scroller = w.get(".chat-panel-body").element as HTMLElement;
+        const landed = w.get("[data-reply-id='42']").element as HTMLElement;
+        landed.getBoundingClientRect = () => ({ top: -320, height: 40, bottom: -280, left: 0, right: 300, width: 300, x: 0, y: -320, toJSON: () => ({}) }) as DOMRect;
+        scroller.getBoundingClientRect = () => ({ top: 0, height: 400, bottom: 400, left: 0, right: 300, width: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+        landed.scrollIntoView = jest.fn();
+
+        await w.setProps({ landOnId: 42 });
+        await nextTick();
+        await nextTick();
+
+        // each frame the browser reports, then a reply below growing as its photo decodes
+        const after: number[] = [];
+        for (const top of [598, 590]) {
+            sizes.scrollTop = top;
+            scroller.dispatchEvent(new Event("scroll"));
+            sizes.scrollHeight += 100;
+            for (const observer of observers.filter(o => o.targets.includes(scroller))) {
+                observer.callback([], observer as unknown as ResizeObserver);
+            }
+            await nextTick();
+            after.push(sizes.scrollTop);
+        }
+
+        expect(landed.scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(after).toEqual([598, 590]);
+    });
 });
 
 // A link's preview lands on a reply after it was drawn. On the newest reply it changes the tail's
