@@ -1256,6 +1256,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// A member's name for a conversation is their text: saved and announced as typed, with
+        /// any Lava in it left as characters. Run, its first tag would read "LAVA RAN" and the
+        /// execute block would print "ran". The whole template members paste elsewhere is longer
+        /// than a name may be, so this is its output tag, a command and a raw block.
+        /// </summary>
+        [TestMethod]
+        public void ANameHoldingLavaIsSavedAndAnnouncedAsTyped()
+        {
+            const string pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% raw %}x{% endraw %}";
+
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+
+                Assert.AreEqual( "ok", scene.Rename( cy, group, pasted ).Code );
+                Assert.AreEqual( pasted, scene.Group( group ).Name );
+                Assert.AreEqual( scene.Name( cy ) + " named the conversation " + pasted + ".", scene.Platform.Lines.Single( l => l.ChannelGuid == group ).Body );
+            }
+        }
+
         [TestMethod]
         public void ABlankNameGivesTheConversationBackItsMembersNames()
         {
