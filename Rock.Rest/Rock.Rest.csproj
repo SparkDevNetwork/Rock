@@ -217,6 +217,7 @@
     <Compile Include="Handler\RockHttpControllerSelector.cs" />
     <Compile Include="Handler\ServiceScopeHandler.cs" />
     <Compile Include="HttpRequestMessageWrapper.cs" />
+    <Compile Include="ApprovalFieldGuard.cs" />
     <Compile Include="CrudEndpointHelper.cs" />
     <Compile Include="Swagger\RockV2DocumentFilter.cs" />
     <Compile Include="Swagger\RockV2OperationFilter.cs" />

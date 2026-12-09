@@ -372,6 +372,13 @@ namespace Rock.Rest
 
             CheckCanEdit( value );
 
+            // A new record starts unapproved unless the caller may approve it.
+            var approvalError = ApprovalFieldGuard.ApplyToNew( value, GetPerson() );
+            if ( approvalError != null )
+            {
+                return ControllerContext.Request.CreateErrorResponse( HttpStatusCode.BadRequest, approvalError );
+            }
+
             Service.Add( value );
 
             /*
@@ -492,6 +499,10 @@ namespace Rock.Rest
                 Reason: Clients must not choose where a stored file lives.
             */
             NotClientWritableAttribute.RestoreOriginalValues( Service.Context, targetModel, typeof( T ) );
+
+            // Keep the stored approval values unless the caller may approve the record. We restore
+            // instead of rejecting so clients that echo the whole record keep working.
+            ApprovalFieldGuard.ApplyToUpdate( Service.Context, targetModel, GetPerson(), true );
 
             // The check above authorized the record as it is stored. Authorize it again with the
             // posted values applied, since they may change who is allowed to edit it.
@@ -696,6 +707,15 @@ namespace Rock.Rest
                         string.Format( "{0} does not have attribute {1}", type.BaseType.Name, key ) );
                     throw new HttpResponseException( response );
                 }
+            }
+
+            var changedApprovalProperty = ApprovalFieldGuard.ApplyToUpdate( Service.Context, targetModel, GetPerson(), false );
+            if ( changedApprovalProperty != null )
+            {
+                var response = ControllerContext.Request.CreateErrorResponse(
+                    HttpStatusCode.BadRequest,
+                    string.Format( "Modifying property '{0}' is not permitted.", changedApprovalProperty ) );
+                throw new HttpResponseException( response );
             }
 
             // The check above authorized the record as it is stored. Authorize it again with the
@@ -1099,7 +1119,16 @@ namespace Rock.Rest
                             throw new HttpResponseException( new HttpResponseMessage( HttpStatusCode.Forbidden ) { ReasonPhrase = string.Format( "Not authorized to edit {0} on {1}", modelWithAttributes.GetType().GetFriendlyTypeName(), attributeKey ) } );
                         }
 
+                        var isValueChanged = ( modelWithAttributes.GetAttributeValue( attributeKey ) ?? string.Empty ) != ( attributeValue ?? string.Empty );
+
                         Rock.Attribute.Helper.SaveAttributeValue( modelWithAttributes, attributeCache, attributeValue, rockContext );
+
+                        // A changed value sends the record back for approval unless the caller may approve it.
+                        if ( isValueChanged && ApprovalFieldGuard.ApplyToAttributeEdit( model, GetPerson(), Service.Context ) )
+                        {
+                            Service.Context.SaveChanges();
+                        }
+
                         var response = ControllerContext.Request.CreateResponse( HttpStatusCode.Accepted, modelWithAttributes.Id );
                         return response;
                     }
