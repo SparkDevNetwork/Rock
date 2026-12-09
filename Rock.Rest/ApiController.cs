@@ -856,11 +856,21 @@ namespace Rock.Rest
         /// <param name="dataView">The data view.</param>
         /// <exception cref="HttpResponseException">
         /// </exception>
-        private void ValidateDataView( DataViewCache dataView )
+        protected void ValidateDataView( DataViewCache dataView )
         {
             if ( dataView == null )
             {
                 throw new HttpResponseException( HttpStatusCode.NotFound );
+            }
+
+            // since DataViews can be secured at the DataView or Category level, specifically check for CanView
+            // Note: We can't use CheckCanView because that will end up loading
+            // an instance of T with the Id of the DataView. Meaning, it might load
+            // a Group with the same Id number and then check security on that.
+            // This runs before the entity type check so its message can't name a data view the person can't view.
+            if ( !dataView.IsAuthorized( Rock.Security.Authorization.VIEW, GetPerson() ) )
+            {
+                throw new HttpResponseException( HttpStatusCode.Unauthorized );
             }
 
             var controllerEntityType = EntityTypeCache.Get<T>();
@@ -868,15 +878,6 @@ namespace Rock.Rest
             {
                 HttpResponseMessage errorResponse = ControllerContext.Request.CreateErrorResponse( HttpStatusCode.BadRequest, $"{dataView.Name} is not a {controllerEntityType?.Name} dataview" );
                 throw new HttpResponseException( errorResponse );
-            }
-
-            // since DataViews can be secured at the DataView or Category level, specifically check for CanView
-            // Note: We can't use CheckCanView because that will end up loading
-            // an instance of T with the Id of the DataView. Meaning, it might load
-            // a Group with the same Id number and then check security on that.
-            if ( !dataView.IsAuthorized( Rock.Security.Authorization.VIEW, GetPerson() ) )
-            {
-                throw new HttpResponseException( HttpStatusCode.Unauthorized );
             }
         }
 

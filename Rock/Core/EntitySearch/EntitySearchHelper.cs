@@ -124,7 +124,7 @@ namespace Rock.Core.EntitySearch
 
             // Create the expression visitors that we will be using later.
             var idKeyExpressionVisitor = new IdKeyExpressionVisitor( idKeyPrefix );
-            var customExtensionMethodsExpressionVisitor = new CustomExtensionMethodsExpressionVisitor( rockContext, systemQuery?.CurrentPerson?.Id );
+            var customExtensionMethodsExpressionVisitor = new CustomExtensionMethodsExpressionVisitor( rockContext, systemQuery?.CurrentPerson );
 
             // Perform the system query elements.
             if ( systemQuery != null )
@@ -150,6 +150,8 @@ namespace Rock.Core.EntitySearch
                             queryable = queryable.Include( path.Trim() );
                         }
                     }
+
+                    customExtensionMethodsExpressionVisitor.TrustDataViewsIn( queryable.Expression );
 
                     // Create a new expression that has all our custom conversion logic
                     // translated into SQL friendly expressions.
@@ -184,6 +186,19 @@ namespace Rock.Core.EntitySearch
                 {
                     resultQry = resultQry.OrderBy( config, systemQuery.SortExpression, queryParameters );
                 }
+
+                /*
+                    12/09/26 - JMH
+
+                    Data views named in the system query were chosen by the
+                    administrator who built the search, so they run even when
+                    the person searching cannot view them. Only data views a
+                    user refinement adds after this point need that person to
+                    have VIEW on them.
+
+                    Reason: Block refinements from running data views the person cannot view.
+                */
+                customExtensionMethodsExpressionVisitor.TrustDataViewsIn( resultQry.Expression );
             }
             else
             {
