@@ -1920,7 +1920,8 @@ $(document).ready(function() {
 
             using ( var rockContext = new RockContext() )
             {
-                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, RequestContext );
+                // Block actions set the request context through IRockBlockType, not the WebForms property.
+                var result = component?.ExecuteComponentRequest( request, securityGrant, rockContext, ( ( IRockBlockType ) this ).RequestContext );
 
                 return new BlockActionResult( System.Net.HttpStatusCode.OK, result );
             }
