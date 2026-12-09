@@ -132,9 +132,12 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     isSidebarHidden: ComputedRef<boolean>;
 
+    /** Whether the sidebar is out of reach: hidden, or still in its column under the panel laid over the conversation. */
+    isSidebarInert: ComputedRef<boolean>;
+
     /**
      * Whether the conversation's column is out of reach: off a phone's screen, or under the
-     * sidebar laid over it, where it stays in view, so push still counts it seen.
+     * sidebar or the panel laid over it, where it stays in view, so push still counts it seen.
      */
     isMainInert: ComputedRef<boolean>;
 
@@ -180,6 +183,19 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /** Where the sidebar is while a narrow window holds a panel, or null while it has its column. */
     sidebarFold: ComputedRef<SidebarFold | null>;
+
+    /**
+     * Whether the panel, open or closed, is laid over the conversation as a sheet rather than
+     * given a column: a tablet's block, too narrow for a panel beside the conversation, short of a
+     * phone's panes.
+     */
+    isPanelOver: ComputedRef<boolean>;
+
+    /** Whether the shade is drawn: under the sidebar or the panel while either is laid over the conversation. */
+    isShadeShown: ComputedRef<boolean>;
+
+    /** A press on the shade: it puts away the sheet it lies under, the sidebar's or the panel's. */
+    onShade: () => void;
 
     /** Whether the open conversation has Members to offer: a channel or a group, never a conversation of two. */
     isMembersOffered: ComputedRef<boolean>;
@@ -471,18 +487,42 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const pane = computed((): FramePane => paneOrder.value[paneOrder.value.length - 1]);
 
     /**
+     * The panel sits beside the conversation only where both fit at their least widths. Below
+     * that, a tablet's block, it is laid over the conversation as a sheet, the shape the sidebar
+     * takes a step wider: a column with no room comes over the conversation, under the shade,
+     * and the conversation keeps its own column beside the sidebar underneath. A phone, narrower
+     * still, shows one pane at a time instead.
+     *
+     * The other way would open the panel across the whole conversation, as a phone's pane does.
+     * The sheet is chosen since the block at this width is still a two-column desktop layout: the
+     * sidebar keeps its place, the conversation does not jump as the panel comes and goes, the
+     * person sees what the panel is about beside it, and the sheet's shape, motion and shade are
+     * the ones the sidebar already uses, mirrored.
+     */
+    const isPanelOver = computed((): boolean => isCompact.value && !isPhone.value);
+
+    /**
      * A panel open in a window too narrow for three columns folds the sidebar away, and the header
-     * offers it back over the conversation; a phone has panes instead, and a full view no panel.
+     * offers it back over the conversation; a phone has panes instead, a tablet lays the panel over
+     * the conversation, which folding the sidebar would gain nothing, and a full view has no panel.
      */
     const sidebarFold = computed((): SidebarFold | null => {
-        if (isPhone.value || !isNarrow.value || !panelKind.value || mainView.value) {
+        if (isPhone.value || isPanelOver.value || !isNarrow.value || !panelKind.value || mainView.value) {
             return null;
         }
 
         return isSidebarOver.value ? "over" : "folded";
     });
 
+    /** The panel laid over the conversation, open: modal, as the sidebar laid over it is. */
+    const isPanelSheetOpen = computed((): boolean => isPanelOver.value && !!panelKind.value && !mainView.value);
+
+    const isShadeShown = computed((): boolean => sidebarFold.value === "over" || isPanelSheetOpen.value);
+
     const isSidebarHidden = computed((): boolean => (isPhone.value && pane.value !== "list") || sidebarFold.value === "folded");
+
+    // Under the panel's sheet the sidebar stays drawn in its column, in view and out of reach.
+    const isSidebarInert = computed((): boolean => isSidebarHidden.value || isPanelSheetOpen.value);
 
     /**
      * Members is offered where the header draws the room's faces: a channel the reader is in and
@@ -526,8 +566,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** A closed panel is out of reach everywhere; an open one only while a phone shows another pane. */
     const isPanelHidden = computed((): boolean => !panelKind.value || (isPhone.value && pane.value !== "panel"));
 
-    // The sidebar laid over the conversation is modal, as a sheet is: what it covers is out of reach.
-    const isMainInert = computed((): boolean => isConversationHidden.value || sidebarFold.value === "over");
+    // The sidebar or the panel laid over the conversation is modal, as a sheet is: what it covers is out of reach.
+    const isMainInert = computed((): boolean => isConversationHidden.value || sidebarFold.value === "over" || isPanelSheetOpen.value);
     const isPanelInert = computed((): boolean => isPanelHidden.value || sidebarFold.value === "over");
 
     // #endregion Computed Values
@@ -732,6 +772,15 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     function onSidebarAway(): void {
         isSidebarOver.value = false;
         void askFocus(["sidebar-button", "header"]);
+    }
+
+    function onShade(): void {
+        if (sidebarFold.value === "over") {
+            onSidebarAway();
+        }
+        else if (isPanelSheetOpen.value) {
+            closePanel();
+        }
     }
 
     /**
@@ -1029,7 +1078,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
      * the sheet names them. The header's full row needs the conversation's least width, and from
      * this width up the block keeps it in every layout: beside the sidebar alone, beside a panel
      * with the sidebar folded, and with all three columns, which the fold width guards. Narrower,
-     * a tablet held upright or a phone, the title would be squeezed out by the buttons.
+     * a tablet held upright or a phone, the title would be squeezed out by the buttons, and a
+     * panel beside the conversation would squeeze the conversation itself, so a tablet lays the
+     * panel over it instead.
      */
     function compactWidth(): number {
         const root = rootElement.value;
@@ -1570,6 +1621,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         stepBack,
         askFocus,
         isSidebarHidden,
+        isSidebarInert,
         isMainInert,
         isPanelHidden,
         isPanelInert,
@@ -1585,6 +1637,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shownList,
         isActivitySearch,
         sidebarFold,
+        isPanelOver,
+        isShadeShown,
+        onShade,
         isMembersOffered,
         panelElement,
         sidebarElement,
@@ -1631,7 +1686,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         ...landings,
         ...membersPanelViews(shell, rooms, dependencies.campuses),
         ...threadsPanelWiring(shell, activeChannelId, drawnThread, dependencies.showNotice),
-        ...pinsPanelWiring(shell, isPhone, landings.landInConversation, endPanel),
+        ...pinsPanelWiring(shell, computed(() => isPhone.value || isPanelOver.value), landings.landInConversation, endPanel),
         ...searchPanelWiring(shell, activeChannelId, {
             isHeld: () => panelKind.value === "search" || (panelKind.value === "thread" && threadOrigin.value === "search"),
             origin: () => panelKind.value === "activity" ? "activity" : "search",

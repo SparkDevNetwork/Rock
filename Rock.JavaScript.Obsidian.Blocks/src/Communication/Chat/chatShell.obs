@@ -24,13 +24,14 @@
              :data-main-over="isMainOverPanel ? 'true' : undefined"
              :data-panel-open="panelKind ? 'true' : 'false'"
              :data-sidebar="sidebarFold ?? undefined"
+             :data-panel-over="isPanelOver ? 'true' : undefined"
              @focusin="onFrameFocusIn"
              @focusout="onFrameFocusOut">
             <div ref="sidebarElement"
                  class="chat-frame-side"
                  data-testid="frame-sidebar"
-                 :aria-hidden="isSidebarHidden ? 'true' : undefined"
-                 :inert="isSidebarHidden || undefined"
+                 :aria-hidden="isSidebarInert ? 'true' : undefined"
+                 :inert="isSidebarInert || undefined"
                  :style="isSidebarGone ? goneStyle : undefined">
                 <ChannelSidebar :rows="shell.channels.listed"
                                 :activeChannelId="shell.state.activeChannelId"
@@ -338,8 +339,8 @@
                 <ErrorToast v-if="!isPhone && mainView" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
             </section>
 
-            <!-- Under the sidebar laid over the conversation, the shade that puts it away, as a sheet's does. -->
-            <Scrim :isShown="sidebarFold === 'over'" @dismiss="onSidebarAway" />
+            <!-- Under the sidebar or the panel laid over the conversation, the shade that puts it away, as a sheet's does. -->
+            <Scrim :isShown="isShadeShown" @dismiss="onShade" />
 
             <!--
                 The panel column, closed until a thread or a list opens in it. It holds one panel
@@ -811,6 +812,36 @@
 }
 
 /*
+    A tablet's block has no room for a panel beside the conversation at its least width, so the
+    panel is laid over the conversation as the sidebar is a step wider, mirrored: the conversation
+    keeps its column beside the sidebar, and the panel waits off the right edge, faded, coming in
+    over the shade with the sheet's shadow. Placed against its own closed column, the frame's
+    right edge. It slides by the sheet's whole-size distance, which reduced motion takes to
+    nothing, so there it only fades.
+*/
+.chat-frame[data-panel-over="true"][data-panel-open="true"] {
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) 0px;
+}
+
+.chat-frame[data-panel-over="true"] .chat-frame-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--chat-z-sheet);
+    width: var(--chat-w-panel);
+    opacity: 0;
+    transform: translateX(var(--chat-rise-sheet));
+    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-base) var(--chat-ease-state);
+}
+
+.chat-frame[data-panel-over="true"][data-panel-open="true"] .chat-frame-panel {
+    box-shadow: var(--chat-shadow-pop);
+    opacity: 1;
+    transform: none;
+}
+
+/*
     Activity's head under its lists' title, its field over its tabs: laid over the place each list
     keeps for it, under the panel's 64px header, and over the crossfade, so it stays put as the
     list under it changes.
@@ -1224,8 +1255,8 @@
     });
 
     const {
-        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarHidden, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
-        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle,
+        panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,

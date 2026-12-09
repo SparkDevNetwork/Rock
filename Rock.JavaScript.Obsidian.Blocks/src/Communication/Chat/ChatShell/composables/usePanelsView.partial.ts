@@ -366,24 +366,24 @@ export function threadsPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChanne
 /**
  * The pinned list's rows: a press lands on the message in the conversation, scrolled to, flashed
  * and focused, as a Mentions row does; the panel stays beside it on a wide screen and gives way to
- * it on a phone. A message further back than a landing fetches is said by the landing itself.
- * Unpin asks the list.
+ * it where it covers the conversation, a phone's pane or a tablet's sheet. A message further back
+ * than a landing fetches is said by the landing itself. Unpin asks the list.
  *
  * @param shell The block's shell, read on every use since a birthdate replaces it.
- * @param isPhone Whether the chat shows one pane at a time.
+ * @param isCovering Whether the panel covers the conversation, as a phone's pane or a sheet laid over it.
  * @param landInConversation Opens the conversation and lands on a message in it.
  * @param endPanel Closes the column without moving focus, which the landing takes.
  *
  * @returns The rows' handlers.
  */
-export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readonly<Ref<boolean>>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, endPanel: () => void) {
+export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isCovering: Readonly<Ref<boolean>>, landInConversation: (channelId: string, messageId: number) => Promise<LandingCheck>, endPanel: () => void) {
     async function onPinOpen(messageId: number): Promise<void> {
         const channelId = shell.value.pins.state.channelId;
         if (!channelId) {
             return;
         }
 
-        if (isPhone.value) {
+        if (isCovering.value) {
             endPanel();
         }
 
