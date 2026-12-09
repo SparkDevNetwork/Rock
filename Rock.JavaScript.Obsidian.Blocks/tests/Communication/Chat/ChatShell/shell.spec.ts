@@ -2357,6 +2357,35 @@ describe("an outage", () => {
         expect(h.shell.state.errors).toEqual([]);
     });
 
+    // The header says the outage is over only once the open room is no longer behind, so a room
+    // whose first join was still on its way when the line dropped is behind from the join that
+    // ends the outage until its catch-up is in: what was sent meanwhile is missing until then.
+    test("a drop before the open room's first join is confirmed leaves the room behind once back, until its catch-up is in", async () => {
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        const open = topicOf(h, channelTopic(tenant, channelA));
+
+        open.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        await settle();
+        expect(h.shell.state.connection).not.toBeNull();
+
+        open.status?.("SUBSCRIBED");
+        await settle();
+
+        expect(h.shell.state.connection).toBeNull();
+        expect(h.shell.timelines.state(channelA).isBehind).toBe(true);
+
+        answerHistory(h, channelA, 11);
+        await settle();
+
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10, 11]);
+        expect(h.shell.timelines.state(channelA).isBehind).toBe(false);
+    });
+
     test("one that failed just before the drop was noticed is taken back once the banner explains it", async () => {
         const h = await started();
         h.bootstrap.value = new TypeError("Failed to fetch");

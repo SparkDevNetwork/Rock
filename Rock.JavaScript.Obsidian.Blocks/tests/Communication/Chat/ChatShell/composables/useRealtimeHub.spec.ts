@@ -285,6 +285,32 @@ describe("createRealtimeHub", () => {
         expect(joins).toEqual([`${channelOne} joined`, `${channelOne} joined`, `${channelOne} rejoined`, `${channelTwo} joined`]);
     });
 
+    // The connection can fail while the open channel's first join is still on its way. The person
+    // is told it is lost, and the room heard nothing meanwhile, so the join that ends the outage
+    // is a rejoin as much as one after a confirmed join: its catch-up is what ends the outage.
+    test.each(["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"])("the open channel's join after %s before its first join was confirmed is told as a rejoin", async drop => {
+        const f = fakeClient();
+        const joins: string[] = [];
+        const hub = createRealtimeHub({
+            client: f.client,
+            tenantId: tenant,
+            personAliasGuid: alias,
+            onChannelEvent: () => undefined,
+            onPersonalEvent: () => undefined,
+            onJoined: (channelId, isRejoin) => joins.push(`${channelId} ${isRejoin ? "rejoined" : "joined"}`),
+            onStatus: () => undefined
+        });
+        await hub.start();
+        hub.openChannel(channelOne);
+        const topic = f.channels[1];
+
+        topic.status?.(drop);
+        topic.status?.("SUBSCRIBED");
+        topic.status?.("SUBSCRIBED");
+
+        expect(joins).toEqual([`${channelOne} rejoined`, `${channelOne} joined`]);
+    });
+
     // A socket that drops drops both topics, which come back in either order; until the last is
     // joined again something is still missed, so the connection is not yet well.
     test("the connection is well again only once every topic that dropped is joined again", async () => {

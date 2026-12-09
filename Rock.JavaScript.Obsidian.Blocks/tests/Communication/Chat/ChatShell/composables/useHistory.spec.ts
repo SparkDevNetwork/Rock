@@ -1194,6 +1194,33 @@ describe("catching up when fetches fail or are overtaken", () => {
         expectCaughtUp(timelines.state(channel), platform.ids());
     });
 
+    // A rejoin's catch-up that waits for a newest page still on its way is the same catch-up, so
+    // the room is behind from the join, not only once the page lets the catch-up begin.
+    test("a rejoin after a drop confirmed while a newest page is read says the room is behind until the catch-up after it is in", async () => {
+        const platform = server([1, 2, 3]);
+        let holdNewest = false;
+        const fetches = controlled(platform, options => holdNewest && options.afterId === undefined && options.beforeId === undefined);
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: fetches.fetchPage, sleep: waits().sleep });
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+
+        holdNewest = true;
+        const reloading = timelines.loadNewest(channel);
+        await settle();
+        platform.add(4);
+        const joining = timelines.onJoined(channel, true);
+
+        expect(timelines.state(channel).isBehind).toBe(true);
+        holdNewest = false;
+        fetches.pending.shift()?.answer();
+        await reloading;
+        await joining;
+        await settle();
+
+        expect(timelines.state(channel).isBehind).toBe(false);
+        expectCaughtUp(timelines.state(channel), platform.ids());
+    });
+
     test("a channel opened again re-reads what it holds on the next join, so a removal well back is shown", async () => {
         const platform = server(Array.from({ length: 130 }, (_, i) => i + 1));
         const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: async (_c, options) => platform.read(options as Fetch) });
