@@ -406,7 +406,7 @@ const preview = "data:image/webp;base64,UklGRg==";
 
 function fileRow(id: string, at: Date, extra: Partial<FileRow> = {}): FileRow {
     return {
-        id, message_id: 40, parent_id: null, key: `t/${channel}/${id}`, kind: "file", name: "Easter stage plot.pdf", size: 4_200_000,
+        id, message_id: 40, parent_id: null, key: `t/${channel}/${id}`, kind: "file", name: "Easter stage plot.pdf", size: 4_404_019,
         type: "application/pdf", width: null, height: null, preview: null,
         sender: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null },
         sent_at: at.toISOString(),
@@ -414,7 +414,7 @@ function fileRow(id: string, at: Date, extra: Partial<FileRow> = {}): FileRow {
     } as FileRow;
 }
 
-const photoRow = (id: string, at: Date): FileRow => fileRow(id, at, { kind: "image", name: "IMG_2231.jpg", size: 2_100_000, type: "image/jpeg", width: 1600, height: 1200, preview });
+const photoRow = (id: string, at: Date): FileRow => fileRow(id, at, { kind: "image", name: "IMG_2231.jpg", size: 2_202_010, type: "image/jpeg", width: 1600, height: 1200, preview });
 
 /** The session's links, each file signed as the chat signs one. */
 function views(): AttachmentViews {
