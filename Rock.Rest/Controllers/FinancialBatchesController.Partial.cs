@@ -80,6 +80,78 @@ namespace Rock.Rest.Controllers
         }
 
         /// <summary>
+        /// Updates the specified financial batch after checking that the person
+        /// may reopen it when the update moves it out of the Closed status.
+        /// </summary>
+        /// <param name="id">The identifier.</param>
+        /// <param name="value">The value.</param>
+        [Authenticate, Secured]
+        public override void Put( int id, [System.Web.Http.FromBody] FinancialBatch value )
+        {
+            if ( value != null )
+            {
+                CheckCanChangeStatus( id, value.Status );
+            }
+
+            base.Put( id, value );
+        }
+
+        /// <summary>
+        /// Patches the specified financial batch after checking that the person
+        /// may reopen it when the patch moves it out of the Closed status.
+        /// </summary>
+        /// <param name="id">The identifier.</param>
+        /// <param name="values">The values.</param>
+        [Authenticate, Secured]
+        public override void Patch( int id, [System.Web.Http.FromBody] Dictionary<string, object> values )
+        {
+            if ( values != null && values.TryGetValue( nameof( FinancialBatch.Status ), out var statusValue ) )
+            {
+                var newStatus = statusValue.ToStringSafe().ConvertToEnumOrNull<BatchStatus>();
+
+                // A value that isn't a defined status is checked as a reopen, since the base PATCH may still store it.
+                CheckCanChangeStatus( id, newStatus ?? BatchStatus.Open );
+            }
+
+            base.Patch( id, values );
+        }
+
+        /// <summary>
+        /// Throws an Unauthorized response when the person may not move the stored
+        /// batch to the new status.
+        /// </summary>
+        /// <param name="id">The batch identifier.</param>
+        /// <param name="newStatus">The status the request would set.</param>
+        private void CheckCanChangeStatus( int id, BatchStatus newStatus )
+        {
+            /*
+                12/9/2026 - JPH
+
+                The base PUT and PATCH only require EDIT on the batch, but the batch blocks
+                require the ReopenBatch permission to move a closed batch to another status.
+                Check the same rule here so the caller gets an Unauthorized response. The
+                FinancialBatch save hook enforces it for every other writer. These overrides
+                keep the base signatures so the ApiId and any custom REST security do not
+                change.
+
+                Reason: Reopening a closed batch over REST must require ReopenBatch.
+            */
+            SetProxyCreation( true );
+
+            var batch = Service.Get( id );
+
+            if ( batch == null )
+            {
+                return;
+            }
+
+            if ( !batch.IsValidBatchStatusChange( batch.Status, newStatus, GetPerson(), out _ ) )
+            {
+                throw new System.Web.Http.HttpResponseException( System.Net.HttpStatusCode.Unauthorized );
+            }
+        }
+
+        /// <summary>
         /// Gets the control totals.
         /// </summary>
         /// <param name="queryOptions">The query options.</param>
