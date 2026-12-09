@@ -178,12 +178,12 @@ describe("a tray's files", () => {
         const big = picked("big.pdf", "application/pdf");
         Object.defineProperty(big, "size", { value: limits.attachment_max_bytes + 1 });
 
-        tray.add([picked("site.zip", "application/zip"), picked("page.svg", "image/svg+xml"), big]);
+        tray.add([picked("site.rar", "application/vnd.rar"), picked("page.svg", "image/svg+xml"), big]);
         await settle();
 
         expect(h.begins).toEqual([]);
         expect(tray.files.map(f => [f.name, f.status, f.failure?.alone, f.failure?.canRetry])).toEqual([
-            ["site.zip", "failed", "This type of file can't be sent.", false],
+            ["site.rar", "failed", "This type of file can't be sent.", false],
             ["page.svg", "failed", "This type of file can't be sent.", false],
             ["big.pdf", "failed", "Files can be up to 25 MB.", false]
         ]);

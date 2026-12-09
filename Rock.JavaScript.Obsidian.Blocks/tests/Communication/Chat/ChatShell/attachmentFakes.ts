@@ -35,7 +35,8 @@ export const limits: AttachmentLimits = {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "video/mp4", "video/quicktime", "audio/mpeg", "audio/mp4"
+        "video/mp4", "video/quicktime", "audio/mpeg", "audio/mp4",
+        "application/zip", "video/webm", "application/vnd.ms-excel"
     ]
 };
 
