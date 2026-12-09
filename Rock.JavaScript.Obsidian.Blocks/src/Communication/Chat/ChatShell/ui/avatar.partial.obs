@@ -92,11 +92,11 @@
      */
     const smallestInitialsSize = 9;
 
-    /** Below this a status badge would cover too much of the face to read either. */
-    const smallestStatusSize = 32;
+    /** Below this a status badge would cover too much of the face to read either; a Compact row's 20px face is the smallest. */
+    const smallestStatusSize = 20;
 
     /**
-     * The status drawn: one face of 32px or more, never a pile, and Appear offline only on the
+     * The status drawn: one face of 20px or more, never a pile, and Appear offline only on the
      * person's own face, since everyone else sees nothing of her. Decided here, so a host's slip
      * cannot draw one where none belongs.
      */

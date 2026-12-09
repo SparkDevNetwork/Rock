@@ -154,13 +154,17 @@
     /**
      * Sized with the face: 12px on a 44px face, never under 12px, so it reads as one mark on a
      * sidebar row and on a profile's large face. Its ring is 2px, and 3px from a 64px face up,
-     * where 2px reads as a hairline. Centred on the rim at 45 degrees: the circle's edge sits
-     * 0.146 of the face in from its corner, less half the badge.
+     * where 2px reads as a hairline. A face under 32px, a Compact row's 20px, takes the small
+     * badge: a third of the face with a 1px ring, the 36px face's 12px badge and 2px ring scaled
+     * down, since 12px would cover most of it. Centred on the rim at 45 degrees: the circle's edge
+     * sits 0.146 of the face in from its corner, less half the badge.
      */
     const place = computed(() => {
-        const size = Math.max(12, Math.round(props.faceSize * 12 / 44));
+        const isSmall = props.faceSize < 32;
+        const size = isSmall ? Math.round(props.faceSize / 3) : Math.max(12, Math.round(props.faceSize * 12 / 44));
+        const ring = isSmall ? "1px" : props.faceSize >= 64 ? "3px" : "2px";
         const offset = `${Math.round((props.faceSize * 0.146 - size / 2) * 10) / 10}px`;
-        return { right: offset, bottom: offset, "--chat-status-s": `${size}px`, "--chat-status-ring": props.faceSize >= 64 ? "3px" : "2px" };
+        return { right: offset, bottom: offset, "--chat-status-s": `${size}px`, "--chat-status-ring": ring };
     });
 
     // #endregion Values
