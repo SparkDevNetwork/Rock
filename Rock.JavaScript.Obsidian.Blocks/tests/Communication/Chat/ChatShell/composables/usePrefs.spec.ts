@@ -3048,11 +3048,17 @@ describe("her sidebar choices", () => {
         expect(s.prefs.state.sidebarNotes.sidebar_unread_first).toEqual(expect.objectContaining({ kind: "error", text: expect.stringContaining(readOnlySentence) }));
         expect(s.lastSaid()).toEqual(expect.objectContaining({ isAssertive: true, text: expect.stringContaining("Not saved.") }));
 
-        // Try again asks the same choice once more, shown at once, and clears the note
+        // A refusal another try can pass offers Try again, which asks the same choice once more,
+        // shown at once, and clears the note; read only is the platform's final word, with none.
+        expect(s.prefs.state.sidebarNotes.sidebar_unread_first?.retry).toBeUndefined();
+        void s.prefs.setSidebarChoice("sidebar_unread_first", true);
+        s.prefCalls[1].answer.resolve(refused("rpc.busy", "Chat is busy."));
+        await settle();
         s.prefs.state.sidebarNotes.sidebar_unread_first?.retry?.();
         expect(s.prefs.state.sidebar.sidebar_unread_first).toBe(true);
+        expect(s.channels.isUnreadFirst).toBe(true);
         expect(s.prefs.state.sidebarNotes.sidebar_unread_first).toBeUndefined();
-        expect(s.prefCalls[1]).toEqual(expect.objectContaining({ channelId: null, changes: { sidebar_unread_first: true } }));
+        expect(s.prefCalls[2]).toEqual(expect.objectContaining({ channelId: null, changes: { sidebar_unread_first: true } }));
     });
 
     test("a me read while a save is out keeps what she chose; its own answer settles it", () => {
