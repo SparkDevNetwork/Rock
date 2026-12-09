@@ -2422,20 +2422,22 @@ describe("the panel column", () => {
         return width - (isSidebarBeside ? 296 : 0) - (isPanelBeside ? 392 : 0);
     }
 
-    // A tablet's block, from 660px to under 872px (a window of about 750 to 960px), has no room
-    // for a panel beside the conversation at the conversation's least width, 480px, even with the
-    // sidebar folded: the panel is laid over the conversation as a sheet, the conversation keeping
-    // its column beside the sidebar under the shade. From 872px the panel sits beside it, the
-    // sidebar folding below 1168px, and the conversation never goes under its least width.
-    test("in windows of about 800 and 900px, an open panel is laid over the conversation, which never goes under its least width", async () => {
+    // A tablet's block, from 660px to under the panel and the conversation's least width beside a
+    // column together, 392px and 364px (a window of about 750 to 845px), has no room for the
+    // conversation beside a panel even with the sidebar folded: the panel is laid over the
+    // conversation as a sheet, the conversation keeping its column beside the sidebar under the
+    // shade. From 756px the panel sits beside the conversation as a laptop's does, the sidebar
+    // folded, so a window of about 900px keeps a conversation to read; from 872px the
+    // conversation has its full least width, 480px, the sidebar folding below 1168px.
+    test("in a window of about 800px an open panel is laid over the conversation, and from about 850px it sits beside it, never squeezing it under its least width", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
         await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-activity']").trigger("click");
         await settle();
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
 
-        // 712px and 812px are the blocks of windows about 800px and 900px wide
-        for (const width of [660, 712, 812, 871]) {
+        // 712px is the block of a window about 800px wide
+        for (const width of [660, 712, 755]) {
             FakeResizeObserver.resize(width);
             await settle();
             const frame = w.get("[data-testid='chat-frame']");
@@ -2446,6 +2448,20 @@ describe("the panel column", () => {
             expect(frame.find("[data-testid='scrim']").exists()).toBe(true);
             expect(isPaneHidden(w, "frame-main")).toBe(true);
             expect(isPaneHidden(w, "frame-sidebar")).toBe(true);
+            expect(isPaneHidden(w, "frame-panel")).toBe(false);
+        }
+
+        // 812px is the block of a window about 900px wide: the sidebar folds and the conversation
+        // keeps at least its least width beside a column, readable beside the panel
+        for (const width of [756, 812, 871]) {
+            FakeResizeObserver.resize(width);
+            await settle();
+            const frame = w.get("[data-testid='chat-frame']");
+
+            expect({ width, over: frame.attributes("data-panel-over"), sidebar: frame.attributes("data-sidebar") }).toEqual({ width, over: undefined, sidebar: "folded" });
+            expect({ width, conversation: conversationWidth(w, width) >= 364 }).toEqual({ width, conversation: true });
+            expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
+            expect(isPaneHidden(w, "frame-main")).toBe(false);
             expect(isPaneHidden(w, "frame-panel")).toBe(false);
         }
 
@@ -2471,7 +2487,7 @@ describe("the panel column", () => {
     // The panel laid over the conversation is put away as the sidebar's sheet is: a press on the
     // shade closes it, focus going back to what opened it.
     test("on a tablet, a press on the shade beside the panel closes it, focus back on what opened it", async () => {
-        const w = await mountBlock(768);
+        const w = await mountBlock(712);
         await openRow(w, team.channel_id);
         await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-activity']").trigger("click");
         await settle();
@@ -3842,6 +3858,25 @@ describe("mentions", () => {
         await settle();
 
         expect(w.get("[data-testid='chat-frame']").attributes("data-pane")).toBe("conversation");
+        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
+    });
+
+    // On a tablet the inbox is laid over the conversation as a sheet, so the message the row
+    // lands on would be beneath it, out of sight: the sheet gives way to the landing.
+    test("on a tablet, a channel mention's row closes the inbox laid over the conversation and shows the conversation", async () => {
+        const w = await mountBlock(712);
+        await openRow(w, team.channel_id);
+        timelineOf(dmAnna.channel_id).messages.push(storedMessage(30));
+        await openInbox(w, [mention(dmAnna.channel_id, 30)]);
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-over")).toBe("true");
+
+        await w.get("[data-testid='mention-row-open']").trigger("click");
+        await settle();
+
+        const frame = w.get("[data-testid='chat-frame']");
+        expect(frame.attributes("data-panel-open")).toBe("false");
+        expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
+        expect(isPaneHidden(w, "frame-main")).toBe(false);
         expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
     });
 
@@ -6180,6 +6215,38 @@ describe("message search", () => {
         const main = w.get("[data-testid='frame-main']");
         expect(main.get("[data-testid='join-bar-title']").text()).toBe("You're previewing Hikers");
         expect(main.find("[data-testid='composer-input']").exists()).toBe(false);
+        expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
+    });
+
+    // In a window of about 800px the results are laid over the conversation as a sheet, so the
+    // message a result lands on would be beneath it, out of sight: the sheet gives way to the
+    // landing. In one of about 900px the results sit beside the conversation and stay.
+    test("on a tablet, a result closes the results laid over the conversation to show its landing, and beside the conversation they stay", async () => {
+        const w = await mountBlock(712);
+        await openRow(w, team.channel_id);
+        await searchFromActivity(w, "hike");
+        Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(team.channel_id, 2)] });
+        await settle();
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-over")).toBe("true");
+
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        const frame = w.get("[data-testid='chat-frame']");
+        expect(searchOf().opened).toHaveBeenCalledWith(2);
+        expect(frame.attributes("data-panel-open")).toBe("false");
+        expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
+        expect(isPaneHidden(w, "frame-main")).toBe(false);
+
+        FakeResizeObserver.resize(812);
+        await searchFromActivity(w, "hike");
+        Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(team.channel_id, 2)] });
+        await settle();
+        await w.get("[data-testid='search-row-open']").trigger("click");
+        await settle();
+
+        expect(frame.attributes("data-panel-over")).toBeUndefined();
+        expect(frame.attributes("data-panel-open")).toBe("true");
         expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
     });
 

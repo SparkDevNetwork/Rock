@@ -1136,6 +1136,120 @@ describe("the narrow fold", () => {
         expect(frame.panelKind.value).toBeNull();
     });
 
+    // The panel is laid over the conversation only where, beside it, the conversation would fall
+    // under its least width beside a column. From the panel and that width together the sidebar
+    // folds instead, as a laptop's does, and the conversation keeps that width beside the panel,
+    // so a window of about 900px keeps a conversation to read. Both widths are the sheet's own.
+    test("lays the panel over the conversation only below the panel and the conversation's least width beside a column, as the sheet names them, and folds the sidebar from there", async () => {
+        mounted = mountFrame();
+        const { frame, state, wrapper } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.onListPanel("members");
+
+        resize(frame, 755);
+        expect(frame.isPanelOver.value).toBe(true);
+        expect(frame.sidebarFold.value).toBeNull();
+
+        resize(frame, 756);
+        expect(frame.isPanelOver.value).toBe(false);
+        expect(frame.sidebarFold.value).toBe("folded");
+        expect(frame.isShadeShown.value).toBe(false);
+        expect(frame.isMainInert.value).toBe(false);
+        expect(frame.isSidebarInert.value).toBe(true);
+
+        // still a compact header, which needs the conversation's full least width
+        resize(frame, 871);
+        expect(frame.isPanelOver.value).toBe(false);
+        expect(frame.isCompact.value).toBe(true);
+
+        // the line moves with the sheet's widths: a 400px panel beside a 400px conversation
+        const root = wrapper.element as HTMLElement;
+        root.style.setProperty("--chat-w-panel", "400px");
+        root.style.setProperty("--chat-w-conversation-min", "400px");
+        resize(frame, 799);
+        expect(frame.isPanelOver.value).toBe(true);
+        resize(frame, 800);
+        expect(frame.isPanelOver.value).toBe(false);
+    });
+
+    // Every landing in the conversation, a result's, a mention's, a link's, is made in the column
+    // the sheet covers, so the sheet gives way to it, as a pin's does; beside the conversation
+    // the panel stays to choose the next.
+    test("a landing in the conversation closes the panel laid over it, and keeps it beside the conversation", async () => {
+        mounted = mountFrame();
+        const { frame, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+
+        resize(frame, 812);
+        await frame.onListPanel("threads");
+        await frame.landInConversation(team, 2);
+        expect(frame.panelKind.value).toBe("threads");
+
+        resize(frame, 712);
+        // put away at once, before the landing's open, so focus never lands under the sheet
+        const landing = frame.landInConversation(team, 3);
+        expect(frame.panelKind.value).toBeNull();
+        expect(frame.isMainInert.value).toBe(false);
+        await landing;
+    });
+
+    test("a result opened from the search laid over the conversation closes it, and beside the conversation the results stay", async () => {
+        mounted = mountFrame();
+        const { frame, shell, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+
+        resize(frame, 812);
+        await frame.openSearch();
+        searchFinds(shell, [{ channel_id: team, parent_id: null, message: { id: 2 } }]);
+        frame.onSearchOpen(2);
+        await settle();
+        expect(frame.panelKind.value).toBe("search");
+
+        resize(frame, 712);
+        frame.onSearchOpen(2);
+        await settle();
+        expect(frame.panelKind.value).toBeNull();
+    });
+
+    // A quote in a reply that jumps to a message in the conversation lands beneath the sheet, so
+    // the sheet gives way, as a phone's thread pane does.
+    test("a quote in the thread laid over the conversation jumping to a message in the conversation closes the panel", async () => {
+        mounted = mountFrame();
+        const { frame, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        resize(frame, 712);
+
+        await frame.landOnReply({ channelId: team, rootId: 7, messageId: null });
+        expect(frame.panelKind.value).toBe("thread");
+
+        await frame.onJump(2, true);
+        expect(frame.panelKind.value).toBeNull();
+    });
+
+    // A push's tap for a conversation brings it to the front: the sheet over it gives way, as a
+    // phone's panel does; beside the conversation the panel stays.
+    test("a push's tap for the open conversation closes the panel laid over it, and keeps it beside the conversation", async () => {
+        mounted = mountFrame();
+        const { frame, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+
+        resize(frame, 812);
+        await frame.onListPanel("threads");
+        frame.openFromTap(team, null, null);
+        await settle();
+        expect(frame.panelKind.value).toBe("threads");
+
+        resize(frame, 712);
+        frame.openFromTap(team, null, null);
+        await settle();
+        expect(frame.panelKind.value).toBeNull();
+    });
+
     // The row chosen folds away with the sidebar and out of reach, so focus goes to the
     // conversation it opened, at its title, as a phone's row hands it over.
     test("a conversation chosen from the sidebar over the conversation gives focus to its title as the sidebar folds", async () => {
