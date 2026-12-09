@@ -698,7 +698,8 @@
     Compact: the whole list as one tighter rhythm, every size scaled from the rows' 44px to 32px
     (48px to 44px on a phone, a finger's target). Each row is one line in a face column of the
     mention chip's 20px (22px on a phone); a heading shrinks by the rows' ratio, keeping 2px more
-    so its 26px button stays clear of the row under it; the list's foot with them. The head and the
+    so its 26px button stays clear of the row under it; the list's foot with them. A row keeps the
+    comfortable row's corner, so the two densities are one row drawn tighter. The head and the
     foot of the sidebar keep their sizes.
 */
 .chat-side-list.is-compact {
@@ -716,7 +717,6 @@
 .is-compact .chat-row.is-cs {
     gap: 8px;
     height: 32px;
-    border-radius: var(--chat-r-inset);
 }
 
 .is-phone .is-compact .chat-row.is-cs {
