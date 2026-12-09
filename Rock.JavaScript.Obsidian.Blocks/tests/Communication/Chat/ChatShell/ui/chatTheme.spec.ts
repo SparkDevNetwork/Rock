@@ -1518,9 +1518,16 @@ describe("the composer's resting place", () => {
         expect(rule(resolve(shell, "ui/chipEditor.partial.obs"), /^\.chat-ed$/)).toMatch(/min-height:\s*var\(--chat-editor-line\);/);
         expect(declarationOf(".chat-shell", "--chat-editor-line")).toBe("35px");
 
-        // One line of its words, as a desktop's key hint draws; a phone draws no hint, so its foot is the counter's 16px.
-        expect(rule(sheetPath, /^\.chat-composer-foot$/)).toMatch(/min-height:\s*1lh;/);
-        expect(rule(sheetPath, /^\.chat-composer\.is-phone \.chat-composer-foot$/)).toMatch(/min-height:\s*16px;/);
+        // One whole-pixel line of its words, as a desktop's key hint draws, stated in pixels since
+        // Safari before 16.4 drops a 1lh height; a phone draws no hint, so its foot is the
+        // counter's 16px line, which the counter showing then leaves as it is.
+        const foot = rule(sheetPath, /^\.chat-composer-foot$/);
+        const phoneFoot = rule(sheetPath, /^\.chat-composer\.is-phone \.chat-composer-foot$/);
+        expect(foot).toMatch(/line-height:\s*17px;/);
+        expect(foot).toMatch(/min-height:\s*17px;/);
+        expect(phoneFoot).toMatch(/line-height:\s*16px;/);
+        expect(phoneFoot).toMatch(/min-height:\s*16px;/);
+        expect(styleRules(sheetPath, /chat-composer/).join(";")).not.toMatch(/\d\s*lh\b/);
     });
 
     // The box and the veil's stand-in stand on the editor line the sheet names, so the editor
