@@ -27,6 +27,7 @@ import type { ChatShell } from "../shell.partial";
 import { ColumnKind, DisplayPiece, PendingMessage, SidebarRow } from "../types.partial";
 import { AttachmentTray, canAttach } from "./useAttachments.partial";
 import { ComposerDraft } from "./useDrafts.partial";
+import { quoteKey } from "./useMessageActions.partial";
 import { PanelKind } from "./usePanelsView.partial";
 import { Typing } from "./usePresence.partial";
 import { isOwnedByConversation, lockedReason, retryableSends, sendFailure, SendFailure } from "./useSend.partial";
@@ -86,6 +87,19 @@ export function useComposers(dependencies: ComposersDependencies) {
     /** Each box's text, kept by the shell for its place, so text typed in one never shows in another. */
     const conversationDraft = computed((): ComposerDraft | null => conversationQuoteKey.value ? shell.value.drafts.of(conversationQuoteKey.value) : null);
     const threadDraft = computed((): ComposerDraft | null => threadQuoteKey.value ? shell.value.drafts.of(threadQuoteKey.value) : null);
+
+    /**
+     * The draft the loading veil's stand-in for the conversation's box holds: the open room's, and
+     * before the page load has put one on screen, the room it opens first, read from the device, so
+     * the stand-in stands as tall as the box will from the first paint.
+     */
+    const openingDraft = computed((): ComposerDraft | null => {
+        const room = activeChannelId.value ?? shell.value.openingRoom();
+        return room ? shell.value.drafts.of(quoteKey(room)) : null;
+    });
+
+    /** Whether the conversation's box draws the control for files, which takes its place from the editor. */
+    const isAttachOffered = computed((): boolean => canAttach(shell.value.state.limits));
 
     /** The box focus is in, if either. */
     const focusedComposer = ref<ColumnKind | null>(null);
@@ -267,7 +281,7 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     return {
-        conversationTray, threadTray, conversationDraft, threadDraft, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onComposerBlur, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     };

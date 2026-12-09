@@ -372,15 +372,10 @@
 
 /*
     The box draws the focus for the text inside it, a ring and a soft glow in the church color. Its
-    row has one control height, the icon buttons' and Send's, so every control centres on the others.
-    Its padding, ring and resting height are the sheet's.
+    row, one control height so every control centres on the others, and its padding, ring and
+    resting height are the sheet's, shared with the loading veil's stand-in for it.
 */
 .chat-composer-box {
-    --chat-icon-btn-s: 34px;
-
-    display: flex;
-    gap: 6px;
-    align-items: flex-end;
     margin: 0;
     transition: border-color var(--chat-t-fast) var(--chat-ease-state), box-shadow var(--chat-t-base) var(--chat-ease-state);
 }

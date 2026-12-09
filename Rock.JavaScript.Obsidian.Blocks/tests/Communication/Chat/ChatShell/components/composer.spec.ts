@@ -150,11 +150,12 @@ describe("the composer's box", () => {
 
     // One control height for the row: the box sets the icon button's size and Send reads the same
     // value, so emoji, add and Send are one square beside the text, each centred on the others,
-    // where a 32px emoji beside a 34px Send sat a pixel low on the box's bottom edge.
+    // where a 32px emoji beside a 34px Send sat a pixel low on the box's bottom edge. The box's row
+    // is the sheet's, shared with the loading veil's stand-in for it.
     test("gives its icon buttons and Send one control height", () => {
         const file = join(shellFolder, "components/composer.partial.obs");
 
-        expect(styleRules(file, /^\.chat-composer-box$/).join(";")).toMatch(/--chat-icon-btn-s:\s*34px/);
+        expect(styleRules(chatSheet, /^\.chat-composer-box$/).join(";")).toMatch(/--chat-icon-btn-s:\s*34px/);
         const send = styleRules(file, /^\.chat-composer-send$/).join(";");
         expect(send).toMatch(/(^|;|\s)width:\s*var\(--chat-icon-btn-s\)/);
         expect(send).toMatch(/(^|;|\s)height:\s*var\(--chat-icon-btn-s\)/);

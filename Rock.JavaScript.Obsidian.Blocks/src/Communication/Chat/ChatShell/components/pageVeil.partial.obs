@@ -59,9 +59,26 @@
                     </template>
                 </div>
 
-                <!-- The composer's resting place from the sheet, its box empty, so the real box takes over where it stands. -->
+                <!--
+                    The composer's resting place from the sheet, so the real box takes over where it
+                    stands. Its box holds the opening room's draft in the editor that will hold it,
+                    unseen, between a place for each of the box's controls, so the editor wraps it
+                    as the real one will and the box stands as tall as the box holding it.
+                -->
                 <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
-                    <div class="chat-composer-box chat-veil-composer"></div>
+                    <div class="chat-composer-box chat-veil-composer">
+                        <span class="chat-veil-place" data-part="emoji"></span>
+                        <span v-if="isAttachOffered" class="chat-veil-place" data-part="attach"></span>
+                        <ChipEditor class="chat-veil-draft"
+                                    :text="draft?.text ?? ''"
+                                    :pieces="draft?.mentions ?? []"
+                                    :isConversation="kind !== 'channel'"
+                                    isDisabled
+                                    data-part="draft"
+                                    data-testid="veil-draft" />
+                        <span class="chat-veil-place" data-part="format"></span>
+                        <span class="chat-veil-place" data-part="send"></span>
+                    </div>
                     <div class="chat-composer-foot"></div>
                 </div>
             </template>
@@ -148,6 +165,20 @@
     overflow: hidden;
 }
 
+/* A control's place in the stand-in box, as wide as the control the real box draws there. */
+.chat-veil-place {
+    flex: none;
+    width: var(--chat-icon-btn-s);
+}
+
+/*
+    The draft gives the stand-in box its height and is the real box's to show: the reveal fades it
+    in with the controls, as it fades in the empty box's placeholder.
+*/
+.chat-veil-draft {
+    visibility: hidden;
+}
+
 /* The veil goes as the content under it comes in. */
 .chat-veil-leave-active {
     transition: opacity var(--chat-d-skel-out) var(--chat-ease-out);
@@ -160,7 +191,9 @@
 
 <script setup lang="ts">
     import { useChatSession } from "../chatSession.partial";
+    import { ComposerDraft } from "../composables/useDrafts.partial";
     import { RoomLook } from "../pageLoad.partial";
+    import ChipEditor from "../ui/chipEditor.partial.obs";
     import Dot from "../ui/dot.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
 
@@ -182,6 +215,18 @@
          * frame gives it to the one veil in view and says it to a screen reader itself.
          */
         statusLine?: string | null;
+
+        /**
+         * What the box of the room the column opens holds, or null for nothing: the stand-in box
+         * holds it, so it stands as tall as that box. Kept on the device, so known at the first paint.
+         */
+        draft?: ComposerDraft | null;
+
+        /**
+         * Whether the box draws the control for files, which takes a place from its editor. Known
+         * once chat has signed in; before that the draft is laid out without that place.
+         */
+        isAttachOffered?: boolean;
     }>();
 
     /** The widths of the list's rows, varied so a column of them reads as names rather than stripes. */

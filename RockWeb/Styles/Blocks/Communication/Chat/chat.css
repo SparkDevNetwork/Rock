@@ -1400,8 +1400,11 @@ body:has(#cms-admin-footer) .chat-shell {
     under it is one line of its words, a desktop's key hint, so the box never moves; a whole-pixel
     line stated in pixels, as the list's heading states its own, so nothing sits on a fraction and
     Safari before 16.4, which drops a 1lh height, draws it too. A phone draws no hint, only the
-    counter, so its foot is the counter's 16px line, the same with the counter shown or not. Each
-    draws only what fills it; the composer keeps its controls and states.
+    counter, so its foot is the counter's 16px line, the same with the counter shown or not. The
+    box's row is here too, one control height for the icon buttons and Send and the gap between
+    them, since the editor's width is what they leave it: the stand-in holds a saved draft between
+    places as wide as the controls, so it wraps the draft as the editor will and stands as tall as
+    the box holding it. Each draws only what fills it; the composer keeps its controls and states.
 */
 .chat-shell .chat-composer {
     display: flex;
@@ -1422,6 +1425,11 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 .chat-shell .chat-composer-box {
+    --chat-icon-btn-s: 34px;
+
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
     min-height: calc(var(--chat-editor-line) + 2 * 6px + 2px);
     padding: 6px;
     background: var(--chat-surface);
