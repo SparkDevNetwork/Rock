@@ -40,11 +40,11 @@ namespace Rock.Obsidian.UI
     public static class GridBuilderExtensions
     {
         /// <summary>
-        /// The sanitize options for an Html attribute value shown in a grid
-        /// cell: the Rich preset, with every other element unwrapped so its
-        /// text is kept.
+        /// The sanitize options for an HTML attribute value shown in a grid cell:
+        /// the Rich preset without data attributes, with every other element unwrapped so its text is kept.
         /// </summary>
         private static readonly HtmlSanitizeOptions HtmlCellSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Rich )
+            .DisallowDataAttributes()
             .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
             .MakeReadOnly();
 
@@ -162,13 +162,17 @@ namespace Rock.Obsidian.UI
                 var key = attribute.Key;
                 var fieldKey = $"attr_{key}";
 
+                // The HTML field type and a Memo that allows HTML return the stored markup as-is, and the cell displays it as raw HTML.
+                // Every Memo is included, since its persisted value isn't rebuilt when Allow HTML is turned off.
+                var isStoredMarkup = attribute.FieldType?.Field is Rock.Field.Types.HtmlFieldType
+                    || attribute.FieldType?.Field is Rock.Field.Types.MemoFieldType;
+
                 builder.AddField( fieldKey, item =>
                 {
                     var attributesItem = selector( item );
                     var htmlValue = attributesItem.GetAttributeCondensedHtmlValue( key );
 
-                    // The Html field type returns the stored markup as-is, and the cell displays it as raw HTML.
-                    if ( attribute.FieldType?.Field is Rock.Field.Types.HtmlFieldType )
+                    if ( isStoredMarkup )
                     {
                         htmlValue = htmlValue.SanitizeHtml( HtmlCellSanitizeOptions );
                     }
