@@ -23,4 +23,9 @@
 
 /** The initial configuration sent to the Scheduled Payment Download block. */
 export type ScheduledPaymentDownloadInitializationBag = {
+    /**
+     * Gets or sets a value indicating whether the current person may download transactions, which requires Edit on
+     * the block.
+     */
+    canDownload: boolean;
 };

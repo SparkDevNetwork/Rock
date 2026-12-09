@@ -16,7 +16,8 @@
                                     :rules="['required', validateDateRange]" />
 
             <div class="actions">
-                <RockButton btnType="primary"
+                <RockButton v-if="config.canDownload"
+                            btnType="primary"
                             type="submit"
                             autoLoading
                             :isLoading="isDownloading"
@@ -47,7 +48,7 @@
 
 <script setup lang="ts">
     import { ref } from "vue";
-    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockForm from "@Obsidian/Controls/rockForm.obs";
     import FinancialGatewayPicker from "@Obsidian/Controls/financialGatewayPicker.obs";
@@ -59,7 +60,9 @@
     import { ValidationResult, ValidationRuleFunction } from "@Obsidian/Types/validationRules";
     import { DownloadTransactionsRequestBag } from "@Obsidian/ViewModels/Blocks/Finance/ScheduledPaymentDownload/downloadTransactionsRequestBag";
     import { DownloadTransactionsResultBag } from "@Obsidian/ViewModels/Blocks/Finance/ScheduledPaymentDownload/downloadTransactionsResultBag";
+    import { ScheduledPaymentDownloadInitializationBag } from "@Obsidian/ViewModels/Blocks/Finance/ScheduledPaymentDownload/scheduledPaymentDownloadInitializationBag";
 
+    const config = useConfigurationValues<ScheduledPaymentDownloadInitializationBag>();
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values
