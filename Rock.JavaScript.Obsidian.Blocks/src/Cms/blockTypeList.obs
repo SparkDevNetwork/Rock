@@ -140,6 +140,10 @@
     * The custom actions supported by this grid.
     */
     const customActions = computed((): GridAction[] => {
+        if (!config.isAddEnabled) {
+            return [];
+        }
+
         return [
             {
                 title: "Reload All Block Type Attributes",
