@@ -400,7 +400,7 @@ We have unsubscribed you from the following lists:
             box.NoMassEmailsText = availableOptions.Contains( NO_MASS_EMAILS ) ? GetAttributeValue( AttributeKey.NoMassEmailsText ).ResolveMergeFields( mergeFields ) : null;
             box.NoEmailsText = availableOptions.Contains( NO_EMAILS ) ? GetAttributeValue( AttributeKey.NoEmailsText ).ResolveMergeFields( mergeFields ) : null;
             box.NotInvolvedText = availableOptions.Contains( NOT_INVOLVED ) ? GetAttributeValue( AttributeKey.NotInvolvedText ).ResolveMergeFields( mergeFields ) : null;
-            box.UpdateEmailAddressText = availableOptions.Contains( UPDATE_EMAIL_ADDRESS ) ? GetAttributeValue( AttributeKey.UpdateEmailAddressText ).ResolveMergeFields( mergeFields ) : null;
+            box.UpdateEmailAddressText = availableOptions.Contains( UPDATE_EMAIL_ADDRESS ) && IsSignedInAs( person ) ? GetAttributeValue( AttributeKey.UpdateEmailAddressText ).ResolveMergeFields( mergeFields ) : null;
 
             var excludeReasons = GetAttributeValue( AttributeKey.ReasonstoExclude ).SplitDelimitedValues( false ).ToList();
             box.InActiveReasons = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.PERSON_RECORD_STATUS_REASON.AsGuid() ).DefinedValues
@@ -721,6 +721,19 @@ We have unsubscribed you from the following lists:
         }
 
         /// <summary>
+        /// Determines whether the current request is signed in as the specified person. A link from an email identifies
+        /// the person but does not sign them in, so it is not enough to change their email address.
+        /// </summary>
+        /// <param name="person">The person whose preferences are being managed.</param>
+        /// <returns><see langword="true"/> if the signed-in person is <paramref name="person"/>; otherwise, <see langword="false"/>.</returns>
+        private bool IsSignedInAs( Person person )
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return person != null && currentPerson != null && currentPerson.Id == person.Id;
+        }
+
+        /// <summary>
         /// Gets the communcation passed as a query param.
         /// </summary>
         /// <param name="rockContext"></param>
@@ -812,9 +825,14 @@ We have unsubscribed you from the following lists:
 
                 if ( bag.EmailPreference == UPDATE_EMAIL_ADDRESS )
                 {
-                    // Though the chance for empty email address is very minimal as client side validation is in place.
-                    if ( string.IsNullOrEmpty( bag.Email ) )
+                    if ( !IsSignedInAs( person ) )
                     {
+                        responseBag.AlertType = nameof( NotificationBoxType.Danger ).ToLower();
+                        responseBag.ErrorMessage = "Please sign in to update your email address.";
+                    }
+                    else if ( string.IsNullOrEmpty( bag.Email ) )
+                    {
+                        // Though the chance for empty email address is very minimal as client side validation is in place.
                         responseBag.AlertType = nameof( NotificationBoxType.Danger ).ToLower();
                         responseBag.ErrorMessage = "Email is required.";
                     }
