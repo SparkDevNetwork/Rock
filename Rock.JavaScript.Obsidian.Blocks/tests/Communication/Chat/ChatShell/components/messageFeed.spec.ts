@@ -2402,7 +2402,7 @@ describe("a feed holding its reader at the newest message", () => {
                 }
             });
             scroller.scrollTo = ((options: ScrollToOptions) => {
-                asked.push(`glide ${options.top}`);
+                asked.push(`${options.behavior === "smooth" ? "glide" : "jump"} ${options.top}`);
             }) as typeof scroller.scrollTo;
 
             await wrapper.setProps({ landOnId: 5, isLandingUnread: true });
@@ -2417,11 +2417,17 @@ describe("a feed holding its reader at the newest message", () => {
             return { wrapper, sizes, asked };
         }
 
-        /** What the feed asked for after its glide to the divider. */
-        function afterGlide(asked: string[]): string[] {
-            const glide = asked.indexOf(`glide ${toDivider}`);
+        /** What the feed asked for after its glide to the divider, or its move at once with less motion. */
+        function afterGlide(asked: string[], how: "glide" | "jump" = "glide"): string[] {
+            const glide = asked.indexOf(`${how} ${toDivider}`);
             expect(glide).toBeGreaterThanOrEqual(0);
             return asked.slice(glide + 1);
+        }
+
+        /** Grows the rows below the reader by the height given, as an arrival or a settling row does, and lets the size watchers run. */
+        async function growBelow(sizes: { scrollHeight: number }, by: number): Promise<void> {
+            sizes.scrollHeight += by;
+            await resize();
         }
 
         /** A frame of the glide, or of the person's own scroll, as the browser reports it, then a row settling. */
@@ -2451,6 +2457,133 @@ describe("a feed holding its reader at the newest message", () => {
             expect(afterGlide(asked)).toEqual([]);
             expect(sizes.scrollTop).toBe(2449);
         });
+
+        // A row above the reader that grows is kept where it was on screen by the browser, which
+        // scrolls down as far as the row grew (scroll anchoring), the glide's destination with it.
+        // That scroll down is the content's, not the person turning back.
+        test("a row above settling as the glide sets out, which the browser keeps in view by scrolling down as far as it grew, does not end the glide", async () => {
+            const { wrapper, sizes, asked } = await pressAndJoin();
+            await frameAt(wrapper, sizes, 2498);
+
+            sizes.scrollHeight += 200;
+            sizes.scrollTop += 200;
+            await resize();
+            for (const top of [2690, 2670, 2640]) {
+                await frameAt(wrapper, sizes, top);
+            }
+
+            expect(afterGlide(asked)).toEqual([]);
+            expect(sizes.scrollTop).toBe(2640);
+        });
+
+        test("arrived at the New divider, the person's own scroll counts again: back down at the newest end they are at the newest message, and what arrives is followed", async () => {
+            const { wrapper, sizes, asked } = await pressAndJoin();
+            for (const top of [2498, 2300, 2000, toDivider]) {
+                await frameAt(wrapper, sizes, top);
+            }
+            expect(afterGlide(asked)).toEqual([]);
+
+            for (const top of [2100, 2400, 2500]) {
+                sizes.scrollTop = top;
+                echoScroll(wrapper);
+            }
+            await growBelow(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(2600);
+        });
+
+        // The person can take the scroller while the glide runs, a wheel or a finger stopping it
+        // and scrolling back down. The glide only ever goes on towards the divider, so a scroll
+        // back towards where it set out from is theirs, and at the newest end it counts.
+        test("the person scrolling back down mid-glide ends it, and back at the newest end they are at the newest message, and what arrives is followed", async () => {
+            const { wrapper, sizes, asked } = await pressAndJoin();
+            for (const top of [2498, 2400]) {
+                await frameAt(wrapper, sizes, top);
+            }
+            expect(afterGlide(asked)).toEqual([]);
+
+            for (const top of [2450, 2500]) {
+                sizes.scrollTop = top;
+                echoScroll(wrapper);
+            }
+            await growBelow(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(2600);
+        });
+
+        test("with less motion asked for, the move to the divider is made at once and rows settling after do not take the reader back", async () => {
+            const previous = window.matchMedia;
+            window.matchMedia = ((query: string) => ({ matches: query.includes("reduced-motion"), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+            try {
+                const { wrapper, sizes, asked } = await pressAndJoin();
+
+                await frameAt(wrapper, sizes, toDivider);
+                await growBelow(sizes, 100);
+
+                expect(afterGlide(asked, "jump")).toEqual([]);
+                expect(sizes.scrollTop).toBe(toDivider);
+            }
+            finally {
+                window.matchMedia = previous;
+            }
+        });
+
+        // A send that fails mid-glide brings the reader to the newest end at once, where the
+        // failure shows. The glide is over then, so the person's scroll up from there takes them
+        // from the newest message as any scroll up does.
+        test("a send failing before the glide moves takes the reader to the newest end, and their own scroll up from there leaves the newest message", async () => {
+            const { wrapper, sizes, asked } = await pressAndJoin();
+
+            await wrapper.setProps({ pending: [{ localId: "local-1", channelId: "c1", body: "Still here", status: "failed", errorCode: null }] });
+            await nextTick();
+            await nextTick();
+            expect(afterGlide(asked)).toContain("set 2500");
+            expect(sizes.scrollTop).toBe(2500);
+
+            for (const top of [2450, 2300]) {
+                sizes.scrollTop = top;
+                echoScroll(wrapper);
+            }
+            await growBelow(sizes, 100);
+
+            expect(sizes.scrollTop).toBe(2300);
+        });
+
+        // The shell keys the feed by its room, so a room opened mid-glide is a new feed: the
+        // glide in the old one is nothing to it.
+        test("a room opened mid-glide is a feed of its own, at its newest message, and rows settling keep it there", async () => {
+            const { wrapper, sizes } = await pressAndJoin();
+            await frameAt(wrapper, sizes, 2498);
+            wrapper.unmount();
+
+            const next = draw({ timeline: timeline([1, 2, 3].map(id => message(id, anna, at(15, id)))) });
+            const nextSizes = { scrollHeight: 2700, clientHeight: 500, scrollTop: 0 };
+            layOut(next, nextSizes);
+            await nextTick();
+            await growBelow(nextSizes, 100);
+
+            expect(nextSizes.scrollTop).toBe(2300);
+        });
+    });
+
+    test("Jump to latest's glide that ends at the newest end leaves the reader at the newest message, so what settles after keeps them there", async () => {
+        const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 0)), message(2, anna, at(14, 1))]) });
+        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+        layOut(wrapper, sizes);
+        scrollReader(wrapper, 1000);
+        await nextTick();
+        holdSmoothScrolls(wrapper);
+
+        await wrapper.get("[data-testid='jump-latest']").trigger("click");
+        for (const top of [1010, 1200, 1450, 1500]) {
+            scrollReader(wrapper, top);
+        }
+        await nextTick();
+        sizes.scrollHeight = 2300;
+        await resize();
+
+        expect(sizes.scrollTop).toBe(1800);
+        expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(false);
     });
 
     test("Jump to latest takes the reader to the newest message, so rows settling on the way keep them going there", async () => {
