@@ -86,7 +86,7 @@
                         :data-unavailable="linkOf(item)?.isUnavailable ? 'true' : undefined"
                         :aria-label="`Open photo ${item.name}`"
                         :style="images.length === 1 ? { aspectRatio: singleStyle.aspectRatio } : undefined"
-                        @click="openViewer(index)">
+                        @click="viewer?.open(index)">
                     <span v-if="linkOf(item)?.isUnavailable && !imageSource(item)" class="chat-attach-unavailable"><Icon name="eye-off" size="sm" />Unavailable</span>
                     <!--
                         The photo's stored preview, blurred, holds its shape and colours from the
@@ -159,11 +159,11 @@
                        :href="isPending ? undefined : linkOf(item)?.downloadUrl ?? undefined"
                        :rel="isPending || !linkOf(item)?.downloadUrl ? undefined : 'noopener'"
                        :aria-label="isPending || !linkOf(item)?.downloadUrl ? undefined : `Download ${item.name}, ${formatFileSize(item.size)}`"
-                       @click="onLinkClick($event, item)"
-                       @auxclick="onLinkClick($event, item)"
-                       @pointerenter="renewLink(item)"
-                       @focus="renewLink(item)"
-                       @touchstart.passive="renewLink(item)">
+                       @click="downloads.follow($event, item)"
+                       @auxclick="downloads.follow($event, item)"
+                       @pointerenter="downloads.renew(item)"
+                       @focus="downloads.renew(item)"
+                       @touchstart.passive="downloads.renew(item)">
                 <span class="chat-attach-file-icon" aria-hidden="true"><Icon name="file" /></span>
                 <span class="chat-attach-file-main">
                     <span class="chat-attach-file-name" data-testid="attachment-file-name">{{ item.name }}</span>
@@ -172,38 +172,7 @@
                 <Icon v-if="!linkOf(item)?.isUnavailable" name="download" size="sm" class="chat-attach-file-get" />
             </component>
 
-            <Teleport v-if="isViewerMounted" :to="viewerHost ?? 'body'" :disabled="!viewerHost">
-                <div class="chat-attach-viewer" @keydown="onViewerKeydown">
-                    <Dialog :isOpen="viewerIndex !== null"
-                            :title="viewed?.name ?? ''"
-                            isPanel
-                            isMedia
-                            @close="viewerIndex = null">
-                        <template #tools>
-                            <span v-if="images.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ (viewerIndex ?? 0) + 1 }} of {{ images.length }}</span>
-                            <IconButton v-if="images.length > 1" icon="left" label="Previous photo" data-testid="attachment-viewer-prev" @click="step(-1)" />
-                            <IconButton v-if="images.length > 1" icon="right" label="Next photo" data-testid="attachment-viewer-next" @click="step(1)" />
-                            <a v-if="viewed && linkOf(viewed)?.downloadUrl"
-                               class="chat-attach-viewer-get"
-                               data-testid="attachment-viewer-download"
-                               :href="linkOf(viewed)?.downloadUrl ?? undefined"
-                               rel="noopener"
-                               :aria-label="`Download ${viewed.name}`"
-                               @click="onLinkClick($event, viewed)"
-                               @auxclick="onLinkClick($event, viewed)"
-                               @pointerenter="renewLink(viewed)"
-                               @focus="renewLink(viewed)"
-                               @touchstart.passive="renewLink(viewed)"><Icon name="download" /></a>
-                            <IconButton icon="x" label="Close" data-testid="attachment-viewer-close" @click="viewerIndex = null" />
-                        </template>
-                        <img v-if="viewed && imageSource(viewed)"
-                             class="chat-attach-viewer-image"
-                             data-testid="attachment-viewer-image"
-                             :src="imageSource(viewed) ?? undefined"
-                             :alt="viewed.name" />
-                    </Dialog>
-                </div>
-            </Teleport>
+            <PhotoViewer ref="viewer" :photos="images" :isPending="isPending" />
         </template>
     </div>
 </template>
@@ -598,53 +567,22 @@ a.chat-attach-file:focus-visible {
     flex: none;
     color: var(--chat-icon);
 }
-
-/* The viewer's photo, whole within the dialog's body at any shape, and never past its own size. */
-.chat-attach-viewer-image {
-    display: block;
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-}
-
-/* The viewer's download, drawn as the head's icon buttons beside it are. */
-.chat-attach-viewer-get {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    color: var(--chat-icon);
-    border-radius: var(--chat-r-full);
-    transition: background-color var(--chat-t-fast) var(--chat-ease-state), color var(--chat-t-fast) var(--chat-ease-state);
-}
-
-.chat-attach-viewer-get:hover {
-    color: var(--chat-text);
-    background: var(--chat-hover);
-}
-
-.chat-attach-viewer-count {
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    font-variant-numeric: tabular-nums;
-}
 </style>
 
 <script setup lang="ts">
     import { computed, inject, nextTick, onBeforeUnmount, PropType, reactive, ref, watch } from "vue";
-    import { AttachmentLink, attachmentViewsKey, AttachmentTray, formatFileSize, isStoredPreview, TrayFile } from "../composables/useAttachments.partial";
+    import { AttachmentLink, attachmentViewsKey, AttachmentTray, formatFileSize, isStoredPreview, photoSource, TrayFile, useFileDownloads } from "../composables/useAttachments.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { AttachmentItem, FileItem, GifItem, isGifItem } from "../types.partial";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
-    import Dialog from "../ui/dialog.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
+    import PhotoViewer from "./photoViewer.partial.obs";
     import Tip from "../ui/tip.partial.obs";
-    import { isCutShort, overlayHostOf, useTooltip } from "../ui/tooltip.partial";
+    import { isCutShort, useTooltip } from "../ui/tooltip.partial";
 
     const props = defineProps({
         /** A message's files, in the order sent: photos drawn in a grid, other files as cards. */
@@ -685,24 +623,17 @@ a.chat-attach-file:focus-visible {
     const reveal = useImageReveal({ isAwaited: false });
     const previewReveal = useImageReveal();
 
-    /** The photo the viewer shows, by its place among the message's photos; null while closed. */
-    const viewerIndex = ref<number | null>(null);
-
-    /** Set at the first opening and kept, so the viewer's closing returns focus as it fades. */
-    const isViewerMounted = ref(false);
-    const viewerHost = ref<HTMLElement | null>(null);
-
     // One tooltip for the strip's words, anchored to the name or failure the pointer rests on and
     // shown only where the chip cut those words short, as the sidebar shows a room's name.
     const wordsAnchor = ref<HTMLElement>();
     const wordsTipText = ref("");
     const wordsTip = useTooltip(wordsAnchor, () => !isCutShort(wordsAnchor.value));
 
-    /** The card being followed by the click the chat made itself, which its handler lets through. */
-    let following: HTMLAnchorElement | null = null;
+    // The cards' download links, renewed as they are reached and held while a link is fresh-signed.
+    const downloads = useFileDownloads(views, () => props.isPending);
 
-    /** The cards waiting on a fresh link, so a second click meanwhile joins the follow already coming. */
-    const waiting = new Set<HTMLAnchorElement>();
+    /** The photo viewer the tiles open. */
+    const viewer = ref<{ open: (index: number) => void }>();
 
     /** The most tiles the grid draws; the last of them counts the rest. */
     const gridTiles = 4;
@@ -776,8 +707,6 @@ a.chat-attach-file:focus-visible {
 
     const gridStyle = computed((): Record<string, string> | undefined => images.value.length === 1 ? { width: singleStyle.value.width } : undefined);
 
-    const viewed = computed((): FileItem | null => viewerIndex.value === null ? null : images.value[viewerIndex.value] ?? null);
-
     // #endregion Computed Values
 
     // #region Event Handlers
@@ -787,84 +716,6 @@ a.chat-attach-file:focus-visible {
         wordsAnchor.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
         wordsTipText.value = words;
         wordsTip.onPointerEnter();
-    }
-
-    function openViewer(index: number): void {
-        viewerHost.value = overlayHostOf(document.activeElement) ?? null;
-        isViewerMounted.value = true;
-        // mounted first, so the dialog sees itself open and takes focus from the tile
-        void nextTick(() => viewerIndex.value = index);
-    }
-
-    /**
-     * A card or download link is given a fresh link as the person's pointer, focus or touch reaches
-     * it, so whatever gesture follows (a click, a new tab, the context menu) opens a link with its
-     * time ahead of it, opened by the browser itself.
-     */
-    function renewLink(item: FileItem): void {
-        if (views && !props.isPending && !views.links.isFresh(item)) {
-            void views.links.fresh(item);
-        }
-    }
-
-    /**
-     * A card's link is the browser's to open, for every gesture, while it lasts: a link in its last
-     * minute, when it is renewed, still opens. Only a link that ended unseen, as in a tab the
-     * browser held back or a computer that slept, is held: the card waits for a fresh link, and a
-     * plain click is then followed from it, in the same tab, which a download needs anyway. A
-     * gesture asking for a new tab or window is not made again for the person, as a click made
-     * after an await is not theirs to the browser, which may block or misread it; the card takes
-     * the fresh link and their next gesture opens it. A card is followed once however often it is
-     * clicked while it waits. The context menu's button is left to the browser.
-     */
-    function onLinkClick(event: MouseEvent, item: FileItem): void {
-        const anchor = event.currentTarget;
-        if (!views || props.isPending || !(anchor instanceof HTMLAnchorElement) || anchor === following
-            || (event.type === "auxclick" && event.button !== 1)) {
-            return;
-        }
-
-        if (waiting.has(anchor)) {
-            event.preventDefault();
-            return;
-        }
-
-        if (views.links.linkOf(item)?.downloadUrl) {
-            return;
-        }
-
-        event.preventDefault();
-        const isPlainClick = event.type === "click" && event.button === 0
-            && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-        waiting.add(anchor);
-        void views.links.fresh(item).then(async fresh => {
-            if (!isPlainClick || !fresh?.downloadUrl) {
-                return;
-            }
-            // the anchor takes the fresh link before it is followed
-            await nextTick();
-            if (!anchor.isConnected) {
-                return;
-            }
-            // followed once, as it now reads, never held back again
-            following = anchor;
-            try {
-                anchor.click();
-            }
-            finally {
-                following = null;
-            }
-        }).finally(() => waiting.delete(anchor));
-    }
-
-    /** Left and right step through the message's photos, round from the last to the first. */
-    function onViewerKeydown(event: KeyboardEvent): void {
-        if (event.key === "ArrowRight") {
-            step(1);
-        }
-        else if (event.key === "ArrowLeft") {
-            step(-1);
-        }
     }
 
     // #endregion Event Handlers
@@ -930,14 +781,6 @@ a.chat-attach-file:focus-visible {
         }
     }
 
-    function step(by: number): void {
-        if (viewerIndex.value === null || images.value.length < 2) {
-            return;
-        }
-
-        viewerIndex.value = (viewerIndex.value + by + images.value.length) % images.value.length;
-    }
-
     function linkOf(item: FileItem): AttachmentLink | null {
         return props.isPending ? null : views?.links.linkOf(item) ?? null;
     }
@@ -952,7 +795,7 @@ a.chat-attach-file:focus-visible {
 
     /** What a photo draws from: the person's own copy where this page sent it, else its link. */
     function imageSource(item: FileItem): string | null {
-        return views?.localCopyOf(item.id) ?? linkOf(item)?.url ?? null;
+        return photoSource(views, item, props.isPending);
     }
 
     /** A failed file's words, the short ones beside its Try again. */

@@ -858,7 +858,7 @@ describe("the viewer's photo", () => {
         expect(body["place-items"]).toBe("center");
         expect(body.overflow).toBe("hidden");
 
-        const photo = ruleOf("components/attachments.partial.obs", ".chat-attach-viewer-image");
+        const photo = ruleOf("components/photoViewer.partial.obs", ".chat-attach-viewer-image");
         expect(photo["max-width"]).toBe("100%");
         expect(photo["max-height"]).toBe("100%");
         expect(photo["object-fit"]).toBe("contain");
