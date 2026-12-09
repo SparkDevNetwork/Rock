@@ -232,6 +232,7 @@ namespace Rock.Blocks.CheckIn.Manager
                 // If the context entities had to be updated based on the query
                 // string, then we need to return early since a redirect has been
                 // triggered and the options will be reloaded on the next request.
+                // Campuses is left null here, so callers must allow for that.
                 _options = options;
 
                 return options;
@@ -371,6 +372,8 @@ namespace Rock.Blocks.CheckIn.Manager
             var location = GetContextLocation( ref redirectRequired );
             var schedule = GetContextSchedule( ref redirectRequired );
 
+            campus = GetCampusFromLocationParameter( campus, location );
+
             if ( redirectRequired )
             {
                 // We also need to redirect back to the current page without
@@ -468,6 +471,48 @@ namespace Rock.Blocks.CheckIn.Manager
             redirectRequired = true;
 
             return location;
+        }
+
+        /// <summary>
+        /// Gets the campus of the location provided in the LocationId query
+        /// string parameter and updates the campus context to match. This
+        /// keeps the campus picker in sync with the location, since the
+        /// location picker only shows locations for the selected campus. A
+        /// CampusId query string parameter always takes priority over the
+        /// campus of the location.
+        /// </summary>
+        /// <param name="campus">The current campus context.</param>
+        /// <param name="location">The current location context.</param>
+        /// <returns>The campus that should be used as the campus context.</returns>
+        private Campus GetCampusFromLocationParameter( Campus campus, Location location )
+        {
+            var hasCampusParameter = RequestContext.GetPageParameter( PageParameterKey.CampusId ).IsNotNullOrWhiteSpace();
+            var hasLocationParameter = RequestContext.GetPageParameter( PageParameterKey.LocationId ).IsNotNullOrWhiteSpace();
+
+            if ( hasCampusParameter || !hasLocationParameter || location == null )
+            {
+                return campus;
+            }
+
+            // CampusId walks up the parent locations until it finds the one
+            // that belongs to a campus.
+            var locationCampusId = NamedLocationCache.Get( location.Id, RockContext )?.CampusId;
+
+            if ( !locationCampusId.HasValue || campus?.Id == locationCampusId.Value )
+            {
+                return campus;
+            }
+
+            var locationCampus = new CampusService( RockContext ).Get( locationCampusId.Value );
+
+            if ( locationCampus == null )
+            {
+                return campus;
+            }
+
+            SetCampusContext( locationCampus );
+
+            return locationCampus;
         }
 
         /// <summary>
