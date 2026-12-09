@@ -142,10 +142,12 @@ namespace Rock.Utility.EntityCoding
             {
                 //
                 // Get all data member mapped properties and filter out any "local only"
-                // properties that should not be exported.
+                // properties that should not be exported. Properties without a setter
+                // are skipped because the import restores values by setting each one.
                 //
                 CachedEntityProperties.AddOrReplace( entityType, entityType.GetProperties()
                     .Where( p => System.Attribute.IsDefined( p, typeof( DataMemberAttribute ) ) )
+                    .Where( p => p.CanWrite )
                     .Where( p => !System.Attribute.IsDefined( p, typeof( NotMappedAttribute ) ) )
                     .Where( p => !System.Attribute.IsDefined( p, typeof( DatabaseGeneratedAttribute ) ) )
                     .Where( p => p.Name != "Id" && p.Name != "Guid" )
