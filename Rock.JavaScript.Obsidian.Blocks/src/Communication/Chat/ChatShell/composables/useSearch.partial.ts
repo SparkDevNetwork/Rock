@@ -508,7 +508,8 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
     /** Whether a person is someone the reader blocked, by the alias a file names them under. */
     function isBlockedSender(aliasGuid: string | null | undefined): boolean {
-        return mask({ person_alias_guid: aliasGuid ?? null, message_type: "text" }).blocked === true;
+        const sender: Partial<TimelineMessage> = { person_alias_guid: aliasGuid ?? null, message_type: "text" };
+        return mask(sender).blocked === true;
     }
 
     /** Writes a page's files, a blocked sender's left out. */
