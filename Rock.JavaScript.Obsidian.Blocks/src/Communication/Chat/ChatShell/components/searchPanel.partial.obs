@@ -5,11 +5,11 @@
                name="search"
                itemName="search"
                :entranceKeys="entranceKeys"
-               :isLoading="search.isLoading"
-               :error="search.error ? messageOrOffline(search.error, offlineSearch) : null"
+               :isLoading="isFiles ? files.isLoading : search.isLoading"
+               :error="failure"
                :skeletonCount="3"
-               :isEmpty="search.rows.length === 0"
-               emptyIcon="search"
+               :isEmpty="isFiles ? files.rows.length === 0 && !files.error : search.rows.length === 0"
+               :emptyIcon="isFiles ? 'file' : 'search'"
                :emptyTitle="empty.title"
                :emptyText="empty.text"
                :emptyActionLabel="empty.action"
@@ -27,13 +27,20 @@
                 -->
                 <slot name="field">
                     <SearchField data-testid="search-field"
-                                 :query="search.query"
-                                 :note="search.fieldNote"
-                                 :label="`Search ${conversationTitle}`"
+                                 :query="isFiles ? files.query : search.query"
+                                 :note="isFiles ? null : search.fieldNote"
+                                 :label="isFiles ? 'Search file names' : `Search ${conversationTitle}`"
                                  isAutofocus
-                                 @query="text => emit('query', text)"
-                                 @run="emit('run')" />
+                                 @query="onFieldQuery"
+                                 @run="onFieldRun" />
                 </slot>
+
+                <Segmented v-if="!isAll"
+                           :options="subjectOptions"
+                           :modelValue="search.subject"
+                           optionTestId="search-subject"
+                           aria-label="Search for"
+                           @update:modelValue="subject => emit('subject', subject as SearchSubject)" />
 
                 <!-- A set chip's clear is a button of its own beside it, since the chip is one button. -->
                 <div class="chat-sp-chips">
@@ -53,6 +60,14 @@
                             </template>
                         </Menu>
                         <IconButton v-if="search.date !== 'any'" icon="x" size="sm" label="Clear Date" data-testid="search-date-clear" @click="emit('date', 'any')" />
+                    </span>
+                    <span v-if="isFiles" class="chat-sp-chipset">
+                        <Menu label="Type" placement="bottom-start" :items="typeItems" @select="key => emit('type', key as FileType)">
+                            <template #trigger="{ attrs }">
+                                <Pill v-bind="attrs" :selected="files.type !== 'any'" data-testid="search-type">{{ typeWords }}<Icon name="down" size="xs" /></Pill>
+                            </template>
+                        </Menu>
+                        <IconButton v-if="files.type !== 'any'" icon="x" size="sm" label="Clear Type" data-testid="search-type-clear" @click="emit('type', 'any')" />
                     </span>
                 </div>
 
@@ -82,63 +97,149 @@
             </div>
         </template>
 
-        <span :id="`${uid}-hint`" class="chat-sr-only">Up and down arrows move between results.</span>
-        <ul class="chat-ls-list" :class="{ 'is-phone': isPhone }">
-            <ListRow v-for="drawn in drawnRows"
-                     :key="drawn.messageId"
-                     as="li"
-                     class="chat-ls-row chat-enter"
-                     :class="{ 'is-current': drawn.isCurrent }"
-                     data-testid="search-row"
-                     interactive
-                     :selected="drawn.isCurrent"
-                     :label="drawn.label"
-                     :hitAttrs="{
-                         'data-testid': 'search-row-open',
-                         'data-focus-stop': 'search-row',
-                         'data-message-id': drawn.messageId,
-                         'aria-describedby': `${uid}-hint`,
-                         'data-autofocus': drawn.isCurrent ? '' : undefined,
-                         ...listKeys.itemAttrs(drawn.messageId)
-                     }"
-                     :hitRef="listKeys.itemRef(drawn.messageId)"
-                     @press="emit('open', drawn.messageId)">
-                <template #lead>
-                    <Avatar :people="[drawn.author]" :size="32" />
-                </template>
-                <div class="chat-ls-head">
-                    <b>{{ drawn.who }}</b>
-                    <span v-if="drawn.room" class="chat-ls-sub" data-testid="search-row-room">
-                        <Icon v-if="drawn.roomIcon" :name="drawn.roomIcon" size="xs" />
-                        <span>{{ drawn.room }}</span>
-                    </span>
-                </div>
-                <template #meta>
-                    <time class="chat-ls-t">{{ drawn.time }}</time>
-                </template>
-                <template #detail>
-                    <div class="chat-ls-text">
-                        <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" :marks="drawn.marks" markWindow />
+        <span :id="`${uid}-hint`" class="chat-sr-only">{{ isFiles ? "Up and down arrows move between files. Right arrow reaches the file's Download button." : "Up and down arrows move between results." }}</span>
+        <template v-if="isFiles">
+            <ul class="chat-ls-list" :class="{ 'is-phone': isPhone }" :aria-label="`Files in ${conversationTitle}`" @keydown="onFilesKeydown">
+                <ListRow v-for="drawn in drawnFiles"
+                         :key="drawn.id"
+                         as="li"
+                         class="chat-ls-row chat-sp-file chat-enter"
+                         :class="{ 'is-current': drawn.isCurrent }"
+                         data-testid="file-row"
+                         interactive
+                         :selected="drawn.isCurrent"
+                         :isLeadPressable="drawn.isPhoto"
+                         :label="drawn.label"
+                         :hitAttrs="{
+                             'data-testid': 'file-row-open',
+                             'data-focus-stop': 'search-row',
+                             'data-file-id': drawn.id,
+                             'aria-describedby': `${uid}-hint`,
+                             'data-autofocus': drawn.isCurrent ? '' : undefined,
+                             ...fileKeys.itemAttrs(drawn.id)
+                         }"
+                         :hitRef="fileKeys.itemRef(drawn.id)"
+                         @press="emit('openFile', drawn.id)">
+                    <template #lead>
+                        <button v-if="drawn.isPhoto"
+                                type="button"
+                                class="chat-sp-thumb"
+                                data-testid="file-row-photo"
+                                tabindex="-1"
+                                :aria-label="`Open photo ${drawn.name}`"
+                                @click="openPhoto(drawn.id)">
+                            <img v-if="drawn.preview" v-reveal="previewReveal" class="chat-sp-thumb-blur" :src="drawn.preview" alt="" aria-hidden="true" />
+                            <img v-if="drawn.photoUrl"
+                                 v-reveal="photoReveal"
+                                 class="chat-sp-thumb-shot"
+                                 :src="drawn.photoUrl"
+                                 alt=""
+                                 :data-broken="brokenPhotos.has(drawn.id) ? 'true' : undefined"
+                                 decoding="async"
+                                 @error="brokenPhotos.add(drawn.id)" />
+                        </button>
+                        <span v-else class="chat-sp-tile" data-testid="file-row-tile"><Icon name="file" /></span>
+                    </template>
+                    <div class="chat-ls-head">
+                        <b><template v-for="(part, index) in drawn.nameParts" :key="index"><mark v-if="part.isMatch" class="chat-hl">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></b>
                     </div>
-                    <span v-if="drawn.rootId !== null" class="chat-ls-inthread" data-testid="search-row-thread"><Icon name="thread" size="xs" />Reply in a thread</span>
-                </template>
-            </ListRow>
-        </ul>
+                    <template v-if="!isPhone" #meta>
+                        <time class="chat-ls-t">{{ drawn.time }}</time>
+                    </template>
+                    <template #detail>
+                        <div class="chat-ls-text">
+                            <span class="chat-sp-file-foot" data-testid="file-row-foot">{{ drawn.foot }}</span>
+                        </div>
+                    </template>
+                    <template #actions>
+                        <IconButton icon="download"
+                                    class="chat-sp-file-get"
+                                    :label="`Download ${drawn.name}`"
+                                    :tooltip="downloadTip"
+                                    :href="drawn.downloadUrl"
+                                    :rel="drawn.downloadUrl ? 'noopener' : undefined"
+                                    :aria-disabled="isOffline ? 'true' : undefined"
+                                    data-testid="file-download"
+                                    :data-download-of="drawn.id"
+                                    tabindex="-1"
+                                    @click="(event: MouseEvent) => onDownload(event, drawn.id)"
+                                    @auxclick="(event: MouseEvent) => onDownload(event, drawn.id)"
+                                    @pointerenter="renewLink(drawn.id)"
+                                    @focus="renewLink(drawn.id)"
+                                    @touchstart.passive="renewLink(drawn.id)" />
+                    </template>
+                </ListRow>
+            </ul>
 
-        <LoadMoreRow v-if="search.hasMore"
-                     name="search"
-                     :label="search.isShortPage ? 'Search older messages' : 'Load more results'"
-                     :load="() => emit('loadMore')"
-                     :isLoading="search.isLoadingMore"
-                     :isFailed="!!search.moreError"
-                     :failure="search.moreError ? messageOrOffline(search.moreError, offlineSearch) : ''" />
-        <div v-else>
-            <p class="chat-sp-end" data-testid="search-end">{{ isAll ? "That's every result" : `That's every result in ${conversationTitle}` }}</p>
-            <!-- A conversation's results end with the same words searched across every conversation, Activity's search. -->
-            <div v-if="!isAll" class="chat-sp-widen">
-                <Button size="sm" data-testid="search-widen" @click="emit('widen')">Search all conversations<Icon name="right" size="xs" /></Button>
+            <LoadMoreRow v-if="files.hasMore"
+                         name="search"
+                         label="Load more files"
+                         :load="() => emit('loadMore')"
+                         :isLoading="files.isLoadingMore"
+                         :isFailed="!!files.moreError"
+                         :failure="files.moreError ? messageOrOffline(files.moreError, offlineFiles) : ''" />
+            <p v-else-if="files.rows.length > 0" class="chat-sp-end" data-testid="search-end">That's every file in {{ conversationTitle }}</p>
+
+            <PhotoViewer ref="viewer" :photos="photos" />
+        </template>
+        <template v-else>
+            <ul class="chat-ls-list" :class="{ 'is-phone': isPhone }">
+                <ListRow v-for="drawn in drawnRows"
+                         :key="drawn.messageId"
+                         as="li"
+                         class="chat-ls-row chat-enter"
+                         :class="{ 'is-current': drawn.isCurrent }"
+                         data-testid="search-row"
+                         interactive
+                         :selected="drawn.isCurrent"
+                         :label="drawn.label"
+                         :hitAttrs="{
+                             'data-testid': 'search-row-open',
+                             'data-focus-stop': 'search-row',
+                             'data-message-id': drawn.messageId,
+                             'aria-describedby': `${uid}-hint`,
+                             'data-autofocus': drawn.isCurrent ? '' : undefined,
+                             ...listKeys.itemAttrs(drawn.messageId)
+                         }"
+                         :hitRef="listKeys.itemRef(drawn.messageId)"
+                         @press="emit('open', drawn.messageId)">
+                    <template #lead>
+                        <Avatar :people="[drawn.author]" :size="32" />
+                    </template>
+                    <div class="chat-ls-head">
+                        <b>{{ drawn.who }}</b>
+                        <span v-if="drawn.room" class="chat-ls-sub" data-testid="search-row-room">
+                            <Icon v-if="drawn.roomIcon" :name="drawn.roomIcon" size="xs" />
+                            <span>{{ drawn.room }}</span>
+                        </span>
+                    </div>
+                    <template #meta>
+                        <time class="chat-ls-t">{{ drawn.time }}</time>
+                    </template>
+                    <template #detail>
+                        <div class="chat-ls-text">
+                            <MessageBody :text="drawn.text" :pieces="drawn.pieces" :blocks="drawn.blocks" :isConversation="drawn.isConversation" :marks="drawn.marks" markWindow />
+                        </div>
+                        <span v-if="drawn.rootId !== null" class="chat-ls-inthread" data-testid="search-row-thread"><Icon name="thread" size="xs" />Reply in a thread</span>
+                    </template>
+                </ListRow>
+            </ul>
+
+            <LoadMoreRow v-if="search.hasMore"
+                         name="search"
+                         :label="search.isShortPage ? 'Search older messages' : 'Load more results'"
+                         :load="() => emit('loadMore')"
+                         :isLoading="search.isLoadingMore"
+                         :isFailed="!!search.moreError"
+                         :failure="search.moreError ? messageOrOffline(search.moreError, offlineSearch) : ''" />
+            <div v-else>
+                <p class="chat-sp-end" data-testid="search-end">{{ isAll ? "That's every result" : `That's every result in ${conversationTitle}` }}</p>
+                <!-- A conversation's results end with the same words searched across every conversation, Activity's search. -->
+                <div v-if="!isAll" class="chat-sp-widen">
+                    <Button size="sm" data-testid="search-widen" @click="emit('widen')">Search all conversations<Icon name="right" size="xs" /></Button>
+                </div>
             </div>
-        </div>
+        </template>
     </ListPanel>
 </template>
 
@@ -217,10 +318,95 @@
     color: var(--chat-muted);
     text-align: center;
 }
+
+/*
+ * A file's row is a result's row: the same lead, head, time and one line under it, so the two
+ * lists stand at one height. The line under it is the file's size and who shared it, in the quiet
+ * type Pinned draws under a pin, set inside the result's line, so the row keeps the result's height.
+ */
+.chat-sp-file .chat-ls-text {
+    -webkit-line-clamp: 1;
+}
+
+.chat-sp-file-foot {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+/* The file chip's tile, at the lead's 32px. */
+.chat-sp-tile {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-control);
+}
+
+/*
+ * A photo's lead, at the control radius, opening the viewer: its stored preview blurred under it
+ * from the first frame, and the photo sharpening over it once decoded, as a message's tile does.
+ * The blur is the tile's scaled to 32px, so the preview reads as colour, not as a smear.
+ */
+.chat-sp-thumb {
+    position: relative;
+    display: block;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    overflow: hidden;
+    cursor: zoom-in;
+    background: var(--chat-bubble);
+    border: 0;
+    border-radius: var(--chat-r-control);
+}
+
+.chat-sp-thumb > img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.chat-sp-thumb-blur {
+    filter: blur(4px);
+    transform: scale(1.2);
+    transition: opacity var(--chat-d-img-in) var(--chat-ease-state) var(--chat-d-img-in);
+}
+
+.chat-sp-thumb:has(> .chat-sp-thumb-shot:not(.chat-img-hold):not([data-broken])) > .chat-sp-thumb-blur {
+    opacity: 0;
+}
+
+/*
+ * Download takes the time's place in the row's actions, as Pinned's Unpin does, at 30px, so it
+ * stands on the time's line and a hovered row keeps its height.
+ */
+.chat-sp-file-get {
+    --chat-icon-btn-s: 30px;
+}
+
+/* Offline there is nothing to download: faded, with no press to give, its tooltip saying why. */
+.chat-sp-file-get[aria-disabled="true"],
+.chat-sp-file-get[aria-disabled="true"]:hover {
+    color: var(--chat-icon);
+    cursor: default;
+    background: transparent;
+    opacity: .5;
+}
+
+/* A phone always draws Download and no time, so the name and its line end short of the button. */
+.chat-sp-file.is-phone .chat-ls-head,
+.chat-sp-file.is-phone .chat-ls-text {
+    padding-right: 30px;
+}
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref } from "vue";
+    import { computed, inject, PropType, reactive, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -233,19 +419,52 @@
     import PeoplePicker from "../ui/peoplePicker.partial.obs";
     import Pill from "../ui/pill.partial.obs";
     import Popover from "../ui/popoverSurface.partial.obs";
+    import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
+    import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import MessageBody from "./messageBody.partial.obs";
+    import PhotoViewer from "./photoViewer.partial.obs";
     import SearchField from "./searchField.partial.obs";
     import { messageOrOffline } from "../errors.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
-    import { DisplayPiece, MessageBlock, PersonRow, RoomKind } from "../types.partial";
-    import { SearchDate, SearchState } from "../composables/useSearch.partial";
+    import { DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
+    import { FilesState, FileType, SearchDate, SearchState, SearchSubject } from "../composables/useSearch.partial";
+    import { attachmentViewsKey, formatFileSize, isStoredPreview, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useChatSession } from "../chatSession.partial";
     import { usePopover } from "../ui/popover.partial";
 
     // #region Types
+
+    /** A run of a file's name, marked where it holds the words the list was read for. */
+    type NamePart = {
+        text: string;
+        isMatch: boolean;
+    };
+
+    /** One file as its row draws and reads it. */
+    type DrawnFile = {
+        id: string;
+        name: string;
+        nameParts: NamePart[];
+        isPhoto: boolean;
+
+        /** A photo's stored preview, drawn blurred until the photo is decoded; null for none. */
+        preview: string | null;
+
+        /** The signed photo, null until signed. */
+        photoUrl: string | null;
+        time: string;
+
+        /** "4.2 MB · Ted Decker", with the date after them on a phone, where no time is drawn. */
+        foot: string;
+
+        /** The link Download opens; empty while offline or waiting for its signed address. */
+        downloadUrl: string;
+        isCurrent: boolean;
+        label: string;
+    };
 
     /** One result as it is drawn and read. */
     type DrawnResult = {
@@ -297,6 +516,12 @@
         searchPeople: {
             type: Function as PropType<(query: string) => Promise<PersonRow[]>>,
             required: true
+        },
+
+        /** Whether the live connection is lost, when nothing can be downloaded. */
+        isOffline: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -310,14 +535,51 @@
         (e: "widen"): void;
         (e: "refresh"): void;
         (e: "close"): void;
+        (e: "subject", subject: SearchSubject): void;
+        (e: "fileQuery", text: string): void;
+        (e: "type", type: FileType): void;
+        (e: "openFile", fileId: string): void;
     }>();
 
     // #region Values
 
     const uid = `chat-sp-${newGuid()}`;
     const offlineSearch = "Couldn't search. You're offline.";
+    const offlineFiles = "Couldn't load files. You're offline.";
     const { isPhone, me } = useChatSession();
     const listKeys = useListKeys(() => props.search.rows.map(row => row.message.id));
+
+    // Files is its own list of rows, one tab stop, with Right and Left between a row and its Download.
+    const fileKeys = useListKeys(() => props.search.files.rows.map(row => row.id));
+
+    /** The session's links, provided once by the chat; none outside it, where nothing is linked. */
+    const views = inject(attachmentViewsKey, null);
+
+    // Download links renewed as they are reached, and held while a link is fresh-signed, as a
+    // message's file card's are.
+    const downloads = useFileDownloads(views);
+
+    // The photos' leads reveal as a message's photos do: the preview, then the photo over it. The
+    // panel opens after the first screen, which never waits for them.
+    const previewReveal = useImageReveal({ isAwaited: false });
+    const photoReveal = useImageReveal({ isAwaited: false });
+
+    /** The photos that failed to load, which keep their tile's fill and drop their previews. */
+    const brokenPhotos = reactive(new Set<string>());
+
+    /** The viewer a photo's lead opens, stepping through the list's photos. */
+    const viewer = ref<{ open: (index: number) => void }>();
+
+    const subjectOptions: SegmentedOption[] = [
+        { value: "messages", label: "Messages" },
+        { value: "files", label: "Files" }
+    ];
+
+    const typeChoices: Array<{ key: FileType, label: string }> = [
+        { key: "any", label: "Any type" },
+        { key: "photo", label: "Photos" },
+        { key: "file", label: "Other files" }
+    ];
 
     /** The From chip with its clear, which From's popover opens under. */
     const fromHost = ref<HTMLElement>();
@@ -362,23 +624,32 @@
         people: [{ person_alias_guid: me.value.personAliasGuid, nick_name: me.value.name, last_name: "", avatar_url: me.value.photoUrl }]
     }));
 
-    /** Each state's words: before a search, a short page with nothing yet, or no results. */
-    const empty = computed((): { title: string, text: string, action: string } => {
-        const search = props.search;
-        if (search.ranQuery === null) {
-            return { title: "Search messages", text: "Every word must appear, unless you put “or” between them. Put a phrase in quotes, or put “-” before a word to leave it out.", action: "" };
+    /** Whether Files is shown: a conversation's Search switched to its photos and files. */
+    const isFiles = computed((): boolean => !isAll.value && props.search.subject === "files");
+
+    const files = computed((): FilesState => props.search.files);
+
+    const typeItems = computed((): MenuItem[] => typeChoices.map(choice => ({ key: choice.key, label: choice.label, isChecked: choice.key === files.value.type })));
+
+    const typeWords = computed((): string => files.value.type === "any" ? "Type" : typeChoices.find(choice => choice.key === files.value.type)?.label ?? "Type");
+
+    /** The failure over the list shown, in its own words, or null. */
+    const failure = computed((): string | null => {
+        if (isFiles.value) {
+            return files.value.error ? messageOrOffline(files.value.error, offlineFiles) : null;
         }
 
-        if (search.hasMore && search.isShortPage) {
-            return { title: "Nothing in recent messages yet", text: "", action: "Search older messages" };
-        }
-
-        return {
-            title: `No results for “${search.ranQuery}”`,
-            text: "Check the spelling, or try fewer or whole words.",
-            action: isAll.value ? "" : "Search all conversations"
-        };
+        return props.search.error ? messageOrOffline(props.search.error, offlineSearch) : null;
     });
+
+    /** Download's tooltip: what it does, or offline why it cannot. */
+    const downloadTip = computed((): string => props.isOffline ? "You're offline" : "Download");
+
+    /** The list's photos, in its order, which the viewer steps through. */
+    const photos = computed((): FileItem[] => files.value.rows.filter(row => row.kind === "image"));
+
+    /** Each state's words: the list shown's. */
+    const empty = computed((): { title: string, text: string, action: string } => isFiles.value ? filesEmpty() : messagesEmpty());
 
     const drawnRows = computed((): DrawnResult[] => {
         const now = new Date();
@@ -412,17 +683,30 @@
         });
     });
 
-    /** What a screen reader hears as a search lands. */
-    const loadedSentence = computed((): string => {
-        const count = props.search.rows.length;
-        if (count === 0) {
-            return "No results";
-        }
-
-        return `${count} ${count === 1 ? "result" : "results"}${props.search.hasMore ? ", more below" : ""}`;
+    const drawnFiles = computed((): DrawnFile[] => {
+        const now = new Date();
+        return files.value.rows.map(row => drawFile(row, now));
     });
 
-    const entranceKeys = computed((): string[] | null => props.search.isLoading ? null : props.search.rows.map(row => String(row.message.id)));
+    /** What a screen reader hears as a search lands. */
+    const loadedSentence = computed((): string => {
+        const count = isFiles.value ? files.value.rows.length : props.search.rows.length;
+        const hasMore = isFiles.value ? files.value.hasMore : props.search.hasMore;
+        const noun = isFiles.value ? (count === 1 ? "file" : "files") : (count === 1 ? "result" : "results");
+        if (count === 0) {
+            return isFiles.value ? "No files" : "No results";
+        }
+
+        return `${count} ${noun}${hasMore ? ", more below" : ""}`;
+    });
+
+    const entranceKeys = computed((): string[] | null => {
+        if (isFiles.value) {
+            return files.value.isLoading ? null : files.value.rows.map(row => row.id);
+        }
+
+        return props.search.isLoading ? null : props.search.rows.map(row => String(row.message.id));
+    });
 
     // #endregion Computed Values
 
@@ -448,9 +732,178 @@
         emit("from", person);
     }
 
+    /** The field's words: a message search's, run on Enter, or Files', which filter as they are typed. */
+    function onFieldQuery(text: string): void {
+        if (isFiles.value) {
+            emit("fileQuery", text);
+        }
+        else {
+            emit("query", text);
+        }
+    }
+
+    /** Enter runs a message search; Files has already asked for the name typed. */
+    function onFieldRun(): void {
+        if (!isFiles.value) {
+            emit("run");
+        }
+    }
+
+    /**
+     * The files list's own keys, beside the list's: Right reaches a row's Download and Left returns,
+     * as Pinned's Unpin is reached. Up, Down, Home and End pressed on Download move between rows as
+     * from the row itself.
+     */
+    function onFilesKeydown(event: KeyboardEvent): void {
+        const target = event.target as HTMLElement | null;
+        const row = target?.closest<HTMLElement>(".chat-ls-row");
+        const hit = row?.querySelector<HTMLElement>("[data-focus-stop='search-row']");
+        if (!row || !hit) {
+            return;
+        }
+
+        const isOnHit = target === hit;
+        if (event.key === "ArrowRight" && isOnHit) {
+            const download = row.querySelector<HTMLElement>("[data-download-of]");
+            if (download) {
+                event.preventDefault();
+                download.focus();
+            }
+        }
+        else if (event.key === "ArrowLeft" && !isOnHit) {
+            event.preventDefault();
+            hit.focus();
+        }
+        else if (!isOnHit) {
+            fileKeys.itemAttrs(hit.dataset.fileId ?? "").onKeydown(event);
+        }
+    }
+
+    /** A photo's lead opens the viewer on it, among the list's photos. */
+    function openPhoto(fileId: string): void {
+        const at = photos.value.findIndex(photo => photo.id === fileId);
+        if (at >= 0) {
+            viewer.value?.open(at);
+        }
+    }
+
+    /** A click or middle click on Download: nothing offline, else followed as a file card's link is. */
+    function onDownload(event: MouseEvent, fileId: string): void {
+        const row = fileOf(fileId);
+        if (props.isOffline || !row) {
+            event.preventDefault();
+            return;
+        }
+
+        downloads.follow(event, row);
+    }
+
+    /** Download is reached by the pointer, focus or a touch: its link is renewed before it is used. */
+    function renewLink(fileId: string): void {
+        const row = fileOf(fileId);
+        if (!props.isOffline && row) {
+            downloads.renew(row);
+        }
+    }
+
     // #endregion Event Handlers
 
     // #region Functions
+
+    /** The words of a message search's states: before a search, a short page with nothing yet, or no results. */
+    function messagesEmpty(): { title: string, text: string, action: string } {
+        const search = props.search;
+        if (search.ranQuery === null) {
+            return { title: "Search messages", text: "Every word must appear, unless you put “or” between them. Put a phrase in quotes, or put “-” before a word to leave it out.", action: "" };
+        }
+
+        if (search.hasMore && search.isShortPage) {
+            return { title: "Nothing in recent messages yet", text: "", action: "Search older messages" };
+        }
+
+        return {
+            title: `No results for “${search.ranQuery}”`,
+            text: "Check the spelling, or try fewer or whole words.",
+            action: isAll.value ? "" : "Search all conversations"
+        };
+    }
+
+    /**
+     * The words of Files' states: a name nothing matches, filters nothing matches, or a
+     * conversation with no files at all. A set chip is offered as a way out beside the words.
+     */
+    function filesEmpty(): { title: string, text: string, action: string } {
+        const isFiltered = !!props.search.from || props.search.date !== "any" || files.value.type !== "any";
+        const named = files.value.shownQuery;
+        if (named) {
+            return { title: `No files named “${named}”`, text: `Try another word from the file's name${isFiltered ? ", or clear a filter." : "."}`, action: "" };
+        }
+
+        if (isFiltered) {
+            return { title: "No files match your filters", text: "Try another sender, date or type, or clear a filter.", action: "" };
+        }
+
+        return { title: `No files in ${props.conversationTitle} yet`, text: "Photos and files shared here are listed for everyone in the conversation.", action: "" };
+    }
+
+    function fileOf(fileId: string): FileRow | null {
+        return files.value.rows.find(row => row.id === fileId) ?? null;
+    }
+
+    function drawFile(row: FileRow, now: Date): DrawnFile {
+        const who = `${row.sender?.nick_name ?? ""} ${row.sender?.last_name ?? ""}`.trim() || "Someone";
+        const date = new Date(row.sent_at);
+        const time = isNaN(date.getTime()) ? "" : whenLabel(date, now);
+        const size = formatFileSize(row.size);
+        const isPhoto = row.kind === "image";
+        const link = views?.links.linkOf(row) ?? null;
+        const isReply = row.parent_id !== null;
+
+        return {
+            id: row.id,
+            name: row.name,
+            nameParts: nameParts(row.name, files.value.shownQuery),
+            isPhoto,
+            preview: isPhoto && isStoredPreview(row.preview) && !brokenPhotos.has(row.id) ? row.preview : null,
+            photoUrl: isPhoto ? photoSource(views, row, false) : null,
+            time,
+            // a phone draws no time beside the name, so the date joins the line under it
+            foot: isPhone.value && time ? `${size} · ${who} · ${time}` : `${size} · ${who}`,
+            downloadUrl: props.isOffline ? "" : link?.downloadUrl ?? "",
+            isCurrent: files.value.currentId === row.id,
+            label: `${row.name}, ${size}, ${who}${isReply ? ", in a thread" : ""}, ${time}. ${isReply ? "Open thread" : "Go to message"}`
+        };
+    }
+
+    /**
+     * A name cut around each place it holds the words the list was read for, matched as the
+     * platform matches them: the letters anywhere, in any case. A name whose letters change
+     * length in lower case is drawn unmarked rather than marked in the wrong place.
+     */
+    function nameParts(name: string, query: string): NamePart[] {
+        const needle = query.trim().toLowerCase();
+        const lower = name.toLowerCase();
+        if (!needle || lower.length !== name.length) {
+            return [{ text: name, isMatch: false }];
+        }
+
+        const parts: NamePart[] = [];
+        let at = 0;
+        for (let found = lower.indexOf(needle); found >= 0; found = lower.indexOf(needle, at)) {
+            if (found > at) {
+                parts.push({ text: name.slice(at, found), isMatch: false });
+            }
+
+            parts.push({ text: name.slice(found, found + needle.length), isMatch: true });
+            at = found + needle.length;
+        }
+
+        if (at < name.length) {
+            parts.push({ text: name.slice(at), isMatch: false });
+        }
+
+        return parts;
+    }
 
     /** The chip's person, "You" for the reader, as the picker names them. */
     function personName(person: PersonRow): string {
@@ -474,4 +927,17 @@
     }
 
     // #endregion Functions
+
+    // #region Watchers
+
+    // The files listed are linked, in one call with every other file drawn in the same moment, and
+    // kept linked while Files is shown; letting go when the list changes, Messages is chosen or
+    // the panel closes.
+    watch(() => [isFiles.value, files.value.rows] as const, ([isShown, rows], _old, onCleanup) => {
+        if (views && isShown && rows.length > 0) {
+            onCleanup(views.links.subscribe(rows));
+        }
+    }, { immediate: true });
+
+    // #endregion Watchers
 </script>

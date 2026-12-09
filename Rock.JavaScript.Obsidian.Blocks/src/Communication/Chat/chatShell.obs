@@ -460,11 +460,16 @@
                                      :roomTitles="roomTitles"
                                      :roomKinds="roomKinds"
                                      :searchPeople="shell.directMessages.search"
+                                     :isOffline="shell.state.connection !== null"
                                      @query="shell.search.setQuery"
                                      @run="shell.search.run"
                                      @from="shell.search.setFrom"
                                      @date="shell.search.setDate"
                                      @open="onSearchOpen"
+                                     @subject="shell.search.setSubject"
+                                     @fileQuery="shell.search.setFileQuery"
+                                     @type="shell.search.setType"
+                                     @openFile="onFileOpen"
                                      @loadMore="shell.search.loadMore"
                                      @widen="openActivitySearch(shell.search.state.ranQuery ?? '')"
                                      @refresh="shell.search.refresh"
@@ -1221,7 +1226,7 @@
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
-        openSearch, openActivitySearch, onSearchOpen, onActivityQuery,
+        openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
