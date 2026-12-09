@@ -66,6 +66,16 @@ describe("declaredType", () => {
         expect(declaredType("song.m4a", "audio/x-m4a")).toBe("audio/mp4");
     });
 
+    test("a zip, a WebM video, an old Excel workbook and a .md or .log text file take the one type the platform lists", () => {
+        // Windows reports a zip as its own type, which the platform does not list
+        expect(declaredType("Photos.zip", "application/x-zip-compressed")).toBe("application/zip");
+        expect(declaredType("Photos.ZIP", "")).toBe("application/zip");
+        expect(declaredType("screen.webm", "")).toBe("video/webm");
+        expect(declaredType("Budget.xls", "")).toBe("application/vnd.ms-excel");
+        expect(declaredType("notes.md", "text/markdown")).toBe("text/plain");
+        expect(declaredType("server.log", "")).toBe("text/plain");
+    });
+
     test("falls back to the browser's type, bare, only for a name with no extension it knows", () => {
         expect(declaredType("pasted", "image/png")).toBe("image/png");
         expect(declaredType("readme", "text/plain;charset=UTF-8")).toBe("text/plain");
