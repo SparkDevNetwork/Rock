@@ -2347,6 +2347,67 @@ describe("a feed holding its reader at the newest message", () => {
         expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
     });
 
+    // The first unread a page or so back: the conversation opened around it reaches the rows held, so
+    // its rows join them above, with no feed drawn afresh, and the reader glides up from the newest
+    // end to the New divider. The browser reports the frame that drew those rows before the glide
+    // has moved, at the very end where the glide sets out from; read as the reader arriving at the
+    // newest message, the size watcher would take them back there, a scroll that stops the glide
+    // where it stands, so the press did nothing and only a second press, the divider now held,
+    // moved the feed.
+    test("the unread strip's press whose first unread joins the rows held glides to the New divider, and the frame that drew the rows above, reported before the glide moves, does not take the reader back to the newest message", async () => {
+        const state = timeline([20, 21, 22].map(id => message(id, anna, at(14, id))), { hasMore: true, readCursor: 4, unreadCount: 18, firstUnreadId: 5 });
+        const wrapper = draw({ timeline: state, readCursor: 4, loadOlder: async () => undefined });
+        const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+        layOut(wrapper, sizes);
+        const real = HTMLElement.prototype.getBoundingClientRect;
+        const spy = jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+            return this.dataset.testid === "unread-divider"
+                ? { top: -600, bottom: -580, height: 20, left: 0, right: 100, width: 100, x: 0, y: -600, toJSON: () => ({}) }
+                : real.call(this);
+        });
+        try {
+            FakeIntersectionObserver.report(wrapper.get("[data-testid='unread-divider']").element, false);
+            await nextTick();
+            await wrapper.get(".chat-strip-jump").trigger("click");
+            expect(wrapper.emitted("jumpToUnread")).toEqual([[5]]);
+
+            // every scroll the feed asks for, in order: a glide, or a scroll set at once, which in
+            // a browser stops a glide in flight where it stands
+            const scroller = wrapper.get("[data-testid='message-feed']").element as HTMLElement;
+            const asked: string[] = [];
+            Object.defineProperty(scroller, "scrollTop", {
+                configurable: true,
+                get: () => sizes.scrollTop,
+                set: (value: number) => {
+                    asked.push(`set ${value}`);
+                    sizes.scrollTop = Math.max(0, Math.min(value, sizes.scrollHeight - sizes.clientHeight));
+                }
+            });
+            scroller.scrollTo = ((options: ScrollToOptions) => {
+                asked.push(`glide ${options.top}`);
+            }) as typeof scroller.scrollTo;
+
+            // the shell names the landing, then the window opened around it joins the rows held
+            await wrapper.setProps({ landOnId: 5, isLandingUnread: true });
+            state.messages.unshift(...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map(id => message(id, anna, at(14, id))));
+            sizes.scrollHeight = 3000;
+            for (let i = 0; i < 4; i++) {
+                await nextTick();
+            }
+
+            // the frame that drew the rows: its scroll, still at the end, then the size watchers
+            echoScroll(wrapper);
+            await resize();
+
+            const glide = asked.indexOf(`glide ${2500 - 600 - 52}`);
+            expect(glide).toBeGreaterThanOrEqual(0);
+            expect(asked.slice(glide + 1)).toEqual([]);
+        }
+        finally {
+            spy.mockRestore();
+        }
+    });
+
     test("Jump to latest takes the reader to the newest message, so rows settling on the way keep them going there", async () => {
         const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 0)), message(2, anna, at(14, 1))]) });
         const sizes = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
