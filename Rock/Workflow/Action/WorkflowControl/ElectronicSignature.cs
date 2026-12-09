@@ -515,7 +515,7 @@ namespace Rock.Workflow.Action
             catch ( PdfGeneratorException pdfGeneratorException )
             {
                 ExceptionLogService.LogException( pdfGeneratorException );
-                errorMessage = pdfGeneratorException.Message;
+                errorMessage = "Unable to generate the signed document. Please try again later.";
                 return null;
             }
 
