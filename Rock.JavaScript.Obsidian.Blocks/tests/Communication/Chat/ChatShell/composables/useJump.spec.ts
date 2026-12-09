@@ -110,7 +110,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     namedAtOpen: Array<number | null>,
     olderPages: Array<Deferred<void>>,
     holdOlderPages: () => void,
-    shell: { selectChannel: (channelId: string) => Promise<void>, pins: { state: { channelId: string | null } }, search: { state: { rows: unknown[] } } },
+    shell: { selectChannel: (channelId: string) => Promise<"opened">, pins: { state: { channelId: string | null } }, search: { state: { rows: unknown[] } } },
     notices: Array<{ code: string, text: string }>,
     openByLoad: (channelId: string) => Promise<void>
 }> {
@@ -145,14 +145,16 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
         timelines,
         // no room known before sign-in, so the frame starts on the list
         openingRoom: () => null,
-        // a second select of the conversation still opening waits for that open, as the shell's does
-        selectChannel: async (channelId: string): Promise<void> => {
+        // a second select of the conversation still opening waits for that open, and answers how it
+        // went, as the shell's does; every conversation here is one the reader may read
+        selectChannel: async (channelId: string): Promise<"opened"> => {
             namedAtOpen.push(jump.landingMessageId.value);
             if (channelId !== active.value) {
                 active.value = channelId;
                 opening = timelines.loadNewest(channelId);
             }
             await opening;
+            return "opened";
         },
         loadOlder: async (): Promise<void> => {
             await timelines.loadOlder(active.value!);
