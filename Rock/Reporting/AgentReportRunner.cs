@@ -50,7 +50,9 @@ namespace Rock.Reporting
 
         /// <summary>
         /// The row's values keyed by column header. Values are the raw query
-        /// values; columns the current person may not view carry the mask instead.
+        /// values. Attribute columns the current person may not view carry the mask
+        /// instead, and data select columns that check the viewer leave out values
+        /// the current person may not view.
         /// </summary>
         internal Dictionary<string, object> Values { get; set; }
     }
@@ -71,7 +73,9 @@ namespace Rock.Reporting
         typed value, and attribute values as their stored form. No display
         formatting (HTML wrapping, lookup name resolution) is applied, which suits an
         LLM consumer far better than grid markup. Field-level view security is
-        enforced here: attribute columns the current person may not view are masked.
+        enforced here: attribute columns the current person may not view are masked,
+        and data select columns that check the viewer get the same person through the
+        report viewer scope.
 
         It is intentionally internal (exposed to Rock.AI.Agent through
         InternalsVisibleTo) so it carries no API-stability promise and can be
@@ -96,7 +100,9 @@ namespace Rock.Reporting
         /// <summary>
         /// Runs a report through <see cref="Report.GetQueryable"/> and projects its
         /// rows into raw, System.Web-free values. The report's own saved sort is
-        /// used. Attribute columns the current person may not view are masked.
+        /// used. Attribute columns the current person may not view are masked, and
+        /// data select columns that check the viewer leave out values the current
+        /// person may not view.
         /// </summary>
         /// <param name="report">The report to run.</param>
         /// <param name="currentPerson">The person the report is run as, for per-field view security.</param>
@@ -111,7 +117,13 @@ namespace Rock.Reporting
             // builder so the two cannot drift. Attribute columns return their persisted
             // display text so lookup field types (e.g. defined value) yield a readable
             // value rather than a raw Guid.
-            var reportQuery = ReportQueryBuilder.Create( report, rockContext, useAttributePersistedTextValues: true, sortByFieldId: sortByFieldId, sortDescending: sortDescending );
+            ReportQueryBuilder.ReportQuery reportQuery;
+
+            // The agent can run outside a web request, so data select columns that check the viewer need it passed in.
+            using ( ReportingHelper.UseReportViewer( currentPerson ) )
+            {
+                reportQuery = ReportQueryBuilder.Create( report, rockContext, useAttributePersistedTextValues: true, sortByFieldId: sortByFieldId, sortDescending: sortDescending );
+            }
 
             // Build a column map (runtime field name, display header, and view
             // authorization) for each selected column, reproducing the column-index
