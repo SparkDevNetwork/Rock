@@ -2410,6 +2410,111 @@ describe("the panel column", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBeUndefined();
     });
 
+    /**
+     * The conversation's width in a block of the width given, from what the frame marks and the
+     * sheet's column widths its styles give, 296px for the sidebar and 392px for the panel, since
+     * jsdom lays nothing out.
+     */
+    function conversationWidth(w: VueWrapper, width: number): number {
+        const frame = w.get("[data-testid='chat-frame']");
+        const isSidebarBeside = frame.attributes("data-sidebar") === undefined;
+        const isPanelBeside = frame.attributes("data-panel-open") === "true" && frame.attributes("data-panel-over") !== "true";
+        return width - (isSidebarBeside ? 296 : 0) - (isPanelBeside ? 392 : 0);
+    }
+
+    // A tablet's block, from 660px to under 872px (a window of about 750 to 960px), has no room
+    // for a panel beside the conversation at the conversation's least width, 480px, even with the
+    // sidebar folded: the panel is laid over the conversation as a sheet, the conversation keeping
+    // its column beside the sidebar under the shade. From 872px the panel sits beside it, the
+    // sidebar folding below 1168px, and the conversation never goes under its least width.
+    test("in windows of about 800 and 900px, an open panel is laid over the conversation, which never goes under its least width", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-activity']").trigger("click");
+        await settle();
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
+
+        // 712px and 812px are the blocks of windows about 800px and 900px wide
+        for (const width of [660, 712, 812, 871]) {
+            FakeResizeObserver.resize(width);
+            await settle();
+            const frame = w.get("[data-testid='chat-frame']");
+
+            expect({ width, conversation: conversationWidth(w, width) >= 364 }).toEqual({ width, conversation: true });
+            expect({ width, over: frame.attributes("data-panel-over"), sidebar: frame.attributes("data-sidebar") }).toEqual({ width, over: "true", sidebar: undefined });
+            // the conversation and the sidebar lie under the shade, as under the sidebar's own sheet
+            expect(frame.find("[data-testid='scrim']").exists()).toBe(true);
+            expect(isPaneHidden(w, "frame-main")).toBe(true);
+            expect(isPaneHidden(w, "frame-sidebar")).toBe(true);
+            expect(isPaneHidden(w, "frame-panel")).toBe(false);
+        }
+
+        // the neighbours hold: beside the conversation from 872px, the sidebar folded until 1168px
+        for (const width of [872, 1100, 1168, 1400]) {
+            FakeResizeObserver.resize(width);
+            await settle();
+            const frame = w.get("[data-testid='chat-frame']");
+
+            expect({ width, over: frame.attributes("data-panel-over") }).toEqual({ width, over: undefined });
+            expect(conversationWidth(w, width)).toBeGreaterThanOrEqual(480);
+            expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
+            expect(isPaneHidden(w, "frame-main")).toBe(false);
+        }
+
+        // and a phone keeps its panes, the panel one of them, not a sheet
+        FakeResizeObserver.resize(390);
+        await settle();
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-over")).toBeUndefined();
+        expect(w.get("[data-testid='chat-frame']").attributes("data-pane")).toBe("panel");
+    });
+
+    // The panel laid over the conversation is put away as the sidebar's sheet is: a press on the
+    // shade closes it, focus going back to what opened it.
+    test("on a tablet, a press on the shade beside the panel closes it, focus back on what opened it", async () => {
+        const w = await mountBlock(768);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-activity']").trigger("click");
+        await settle();
+        const frame = w.get("[data-testid='chat-frame']");
+        expect(frame.attributes("data-panel-over")).toBe("true");
+
+        const shade = frame.get("[data-testid='scrim']");
+        await shade.trigger("pointerdown");
+        await shade.trigger("click");
+        await settle();
+
+        expect(frame.attributes("data-panel-open")).toBe("false");
+        expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
+        expect(isPaneHidden(w, "frame-main")).toBe(false);
+        expect(isPaneHidden(w, "frame-sidebar")).toBe(false);
+        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-activity']").element);
+    });
+
+    // The sheet is the sidebar's own shape mirrored: the conversation keeps its column, and the
+    // panel stands over the shade at the right edge with the sheet's shadow, waiting off to the
+    // right by the sheet's distance, faded, so reduced motion leaves it a fade.
+    test("lays the panel over the conversation in the sidebar sheet's shape, mirrored", () => {
+        const rules = frameRules();
+        const columns = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"]")!;
+        const waiting = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"] .chat-frame-panel")!;
+        const shown = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"] .chat-frame-panel")!;
+        const sidebarOver = rules.find(r => r.selector === ".chat-frame[data-sidebar=\"over\"] .chat-frame-side")!;
+
+        expect(columns.body).toMatch(/grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\) 0px/);
+        expect(waiting.body).toMatch(/position:\s*absolute/);
+        expect(waiting.body).toMatch(/right:\s*0/);
+        expect(waiting.body).toMatch(/width:\s*var\(--chat-w-panel\)/);
+        expect(waiting.body).toMatch(/z-index:\s*var\(--chat-z-sheet\)/);
+        expect(waiting.body).toMatch(/opacity:\s*0;/);
+        expect(waiting.body).toMatch(/transform:\s*translateX\(var\(--chat-rise-sheet\)\)/);
+        expect(waiting.body).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)[^;]*opacity var\(--chat-t-base\)/);
+        expect(shown.body).toMatch(/opacity:\s*1;/);
+        expect(shown.body).toMatch(/transform:\s*none/);
+        // the sidebar's sheet's own shadow, no new one
+        expect(sidebarOver.body).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
+        expect(shown.body).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
+    });
+
     // The fold slides the sidebar away by a distance the sheet takes to nothing under reduced
     // motion, and fades it, so a person who asks for less motion sees it fade and never slide.
     test("folds the sidebar by a slide reduced motion takes to nothing, with a fade that stays", () => {

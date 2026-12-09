@@ -1080,6 +1080,62 @@ describe("the narrow fold", () => {
         expect(frame.isSidebarHidden.value).toBe(true);
     });
 
+    // A tablet's block has no room for a panel beside the conversation even with the sidebar
+    // folded, so the panel is laid over the conversation as a sheet instead, under which the
+    // conversation keeps its column beside the sidebar; folding the sidebar there would gain the
+    // conversation nothing it could use.
+    test("does not fold on a tablet, where the panel is laid over the conversation and the sidebar under the shade", async () => {
+        mounted = mountFrame();
+        const { frame, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        resize(frame, 712);
+
+        expect(frame.isPanelOver.value).toBe(true);
+        expect(frame.isShadeShown.value).toBe(false);
+        expect(frame.isMainInert.value).toBe(false);
+
+        await frame.onListPanel("members");
+        expect(frame.sidebarFold.value).toBeNull();
+        expect(frame.isShadeShown.value).toBe(true);
+        expect(frame.isMainInert.value).toBe(true);
+        expect(frame.isSidebarInert.value).toBe(true);
+        expect(frame.isSidebarHidden.value).toBe(false);
+        expect(frame.isPanelInert.value).toBe(false);
+
+        // the shade closes the panel, as it puts the sidebar's own sheet away
+        frame.onShade();
+        expect(frame.panelKind.value).toBeNull();
+        expect(frame.isShadeShown.value).toBe(false);
+        expect(frame.isMainInert.value).toBe(false);
+        expect(frame.isSidebarInert.value).toBe(false);
+
+        // from a panel and the conversation's least width the panel sits beside it again
+        resize(frame, 872);
+        expect(frame.isPanelOver.value).toBe(false);
+        resize(frame, 390);
+        expect(frame.isPanelOver.value).toBe(false);
+    });
+
+    // A pin's landing is in the conversation the sheet covers, so the sheet gives way to it, as
+    // a phone's pane does; beside the conversation the list stays.
+    test("a pin opened from the panel laid over the conversation closes the panel, and keeps it beside the conversation", async () => {
+        mounted = mountFrame();
+        const { frame, state, shell } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        (shell.pins.state as { channelId: string | null }).channelId = team;
+
+        resize(frame, 1400);
+        await frame.onListPanel("pins");
+        await frame.onPinOpen(2);
+        expect(frame.panelKind.value).toBe("pins");
+
+        resize(frame, 712);
+        await frame.onPinOpen(2);
+        expect(frame.panelKind.value).toBeNull();
+    });
+
     // The row chosen folds away with the sidebar and out of reach, so focus goes to the
     // conversation it opened, at its title, as a phone's row hands it over.
     test("a conversation chosen from the sidebar over the conversation gives focus to its title as the sidebar folds", async () => {
