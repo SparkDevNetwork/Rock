@@ -1621,6 +1621,14 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 void rereadWindow(channelId);
             }
 
+            // What was sent while the topic was down is missing from what is on screen until this
+            // join's catch-up reads it, so the room says so from the join, also when the catch-up
+            // waits for a newest page still on its way; the pass's end, a refusal or a leave says
+            // it no longer. A room with nothing on screen yet has its loading to say so instead.
+            if (isAfterDrop && state(channelId).isLoaded) {
+                state(channelId).isBehind = true;
+            }
+
             // Nothing on screen yet, or a newest page on its way that may replace it: the join is
             // caught up once that page is in, from it.
             if (channelSync.isLoading || !state(channelId).isLoaded) {
@@ -1628,11 +1636,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 return;
             }
 
-            // What was sent while the topic was down is missing until this catch-up reads it, so
-            // the room says so from the join; the pass's end, a refusal or a leave says it no longer.
-            if (isAfterDrop) {
-                state(channelId).isBehind = true;
-            }
             await requestCatchUp(channelId);
         },
 

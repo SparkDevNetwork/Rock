@@ -118,7 +118,7 @@ export type RealtimeHubDependencies = {
 
     /**
      * The open channel's topic has been joined, the first time or again; a rejoin is a join after
-     * a drop, which may have missed messages.
+     * a drop, whether or not a join was confirmed before it, which may have missed messages.
      */
     onJoined: (channelId: string, isRejoin: boolean) => void;
 
@@ -569,9 +569,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     pumpBells();
                 }
                 // A join after a drop may have missed messages, which its catch-up reads; a second
-                // confirmation of the same join has missed nothing.
+                // confirmation of the same join has missed nothing. A failure before the first join
+                // is confirmed is a drop too: the person was told the connection is lost, and the
+                // join that ends it says so, so the room is behind until that catch-up is in.
                 if (status !== "SUBSCRIBED") {
-                    open.isDropped = open.isJoined;
+                    open.isDropped = true;
                     return;
                 }
                 const isRejoin = open.isDropped;
