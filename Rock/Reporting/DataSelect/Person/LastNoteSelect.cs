@@ -102,7 +102,7 @@ namespace Rock.Reporting.DataSelect.Person
                 // Note text can hold the editor's line breaks and mentions, so
                 // it is shown as sanitized HTML rather than encoded. Exports
                 // keep the stored text unchanged.
-                e.FormattedValue = e.Encode ? NoteService.SanitizeNoteText( noteText ) : noteText;
+                e.FormattedValue = e.Encode ? NoteService.SanitizeNoteText( noteText ) ?? string.Empty : noteText;
             };
 
             return callbackField;
@@ -220,6 +220,13 @@ namespace Rock.Reporting.DataSelect.Person
 
             // only get PersonNotes that are not Private
             var qryNotes = new NoteService( context ).Queryable().Where( a => a.NoteType.EntityTypeId == entityTypeIdPerson && a.IsPrivateNote == false );
+
+            // Filter before picking the newest note, so the cell shows the newest note the viewer may see.
+            if ( ReportingHelper.TryGetReportViewer( out var viewer ) )
+            {
+                var viewableNoteTypeIds = ReportingHelper.GetViewableNoteTypeIds( viewer, entityTypeIdPerson );
+                qryNotes = qryNotes.Where( n => viewableNoteTypeIds.Contains( n.NoteTypeId ) ).AreViewableBy( viewer?.Id );
+            }
 
             if ( noteTypeId.HasValue )
             {
