@@ -1430,6 +1430,18 @@ describe("online status", () => {
         expect(rowOf(w, dmOnline.channel_id).get("[data-testid='row-label-suffix']").text()).toBe(", unread");
     });
 
+    // Compact keeps the person's badge on the smaller face, and says it after the name as the
+    // two-line row does, so a choice of density never hides who is around.
+    test.each([false, true])("a two-person row in Compact draws the person's badge on the small face and says it after the name (phone %s)", isPhone => {
+        const w = mountSidebar({ rows: [dmOnline], isCompact: true, isPhone });
+        const copy = rowOf(w, dmOnline.channel_id).element.cloneNode(true) as Element;
+        copy.querySelectorAll("[aria-hidden='true']").forEach(hidden => hidden.remove());
+        const spoken = (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+
+        expect(badgesIn(rowOf(w, dmOnline.channel_id).element)).toEqual([{ state: "online", isMoving: false }]);
+        expect(spoken).toMatch(/^Anna Reyes, online(?![a-z])/);
+    });
+
     test("a group row draws no badge", () => {
         const w = mountSidebar({ rows: [dmPair] });
 
@@ -1905,10 +1917,13 @@ describe("Compact", () => {
 
     test("sets the table's sizes under one class on the list: rows, faces, tiles, headings and the list's foot", () => {
         expect(rule(/^\.chat-side-list\.is-compact$/)).toMatch(/padding:\s*4px 8px 8px/);
-        // rows: 32px, 44px on a phone, a gap of 8px and the inset radius
+        // rows: 32px, 44px on a phone, a gap of 8px, and the comfortable row's own corner kept
         expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*32px/);
         expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/gap:\s*8px/);
-        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/border-radius:\s*var\(--chat-r-inset\)/);
+        expect(rule(/^\.chat-row$/)).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
+        for (const compactRow of [/^\.is-compact \.chat-row\.is-cs$/, /^\.is-phone \.is-compact \.chat-row\.is-cs$/]) {
+            expect(rule(compactRow)).not.toMatch(/border-radius/);
+        }
         expect(rule(/^\.is-phone \.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*44px/);
         // the face column and a channel's tile: 20px, 22px on a phone, the tile at the inline radius
         expect(rule(/^\.is-compact \.chat-row-face$/)).toMatch(/width:\s*20px/);

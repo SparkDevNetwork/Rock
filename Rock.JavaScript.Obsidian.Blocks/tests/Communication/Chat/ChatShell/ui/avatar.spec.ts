@@ -404,7 +404,7 @@ describe("a photo avatar on the first load", () => {
 
 // A face's online status: a small disc at its lower right on the rim, a glyph per state so the
 // shape says it as well as the colour, drawn beside the face inside the avatar's one root so no
-// face without one changes. Only a single face of 32px or more carries it; the person's own face
+// face without one changes. Only a single face of 20px or more carries it; the person's own face
 // alone draws the hollow ring of Appear offline. It draws as state when it mounts and fades only
 // for a change the store made after that.
 describe("a face's status badge", () => {
@@ -490,10 +490,29 @@ describe("a face's status badge", () => {
         expect(wrapper.findComponent({ name: "statusBadge.partial" }).exists()).toBe(false);
     });
 
-    test.each([24, 28, 31])("a face of %ipx draws no status, too small for it to read", size => {
+    test.each([16, 18, 19])("a face of %ipx draws no status, too small for it to read", size => {
         const wrapper = mount(Avatar, { props: { people: anna, size, status: statuses.online }, global });
 
         expect(badgeOf(wrapper)).toBeNull();
+    });
+
+    // A Compact sidebar row's 20px face (22px on a phone) keeps the badge, a third of the face
+    // with a 1px ring, as the 36px face's 12px badge and 2px ring scaled down to it.
+    test.each([[20, 7, -0.6], [22, 7, -0.3], [28, 9, -0.4]])("a small face of %ipx draws a %ipx badge with a 1px ring on its rim, %fpx from its edges", (size, badgeSize, offset) => {
+        const wrapper = mount(Avatar, { props: { people: anna, size, status: statuses.online }, global });
+        const badge = badgeOf(wrapper)!;
+
+        expect(badge.style.getPropertyValue("--chat-status-s")).toBe(`${badgeSize}px`);
+        expect(badge.style.getPropertyValue("--chat-status-ring")).toBe("1px");
+        expect(parseFloat(badge.style.right)).toBeCloseTo(offset, 5);
+        expect(parseFloat(badge.style.bottom)).toBeCloseTo(offset, 5);
+    });
+
+    test.each([[32, 12, "2px"], [44, 12, "2px"], [64, 17, "3px"]])("a face of %ipx keeps its %ipx badge and %s ring", (size, badgeSize, ring) => {
+        const badge = badgeOf(mount(Avatar, { props: { people: anna, size, status: statuses.online }, global }))!;
+
+        expect(badge.style.getPropertyValue("--chat-status-s")).toBe(`${badgeSize}px`);
+        expect(badge.style.getPropertyValue("--chat-status-ring")).toBe(ring);
     });
 
     test("a pile draws no status, whoever it would be for", () => {

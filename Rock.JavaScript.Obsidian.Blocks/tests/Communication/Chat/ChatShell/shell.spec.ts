@@ -4722,6 +4722,35 @@ describe("settings", () => {
         expect(reload.shell.presence.status.statusOf(person)?.state).toBe("online");
     });
 
+    // The first load's loading rows are drawn before the bootstrap's me says her density, so the
+    // device keeps a copy of it beside the foot's: a reload draws them at the density her last
+    // load held, a choice she makes is kept as she makes it, and a sign-out since forgets it.
+    test("a reload draws the list at the density her last load held, before the platform answers, and forgets it after a sign-out", async () => {
+        let isMarkSet = true;
+        const signInMark = { isSet: () => isMarkSet, set: () => void (isMarkSet = true) };
+        const first = build({ signInMark });
+        expect(first.shell.prefs.state.sidebar.sidebar_density).toBe("comfortable");
+        first.bootstrap.value = { channels: [], me: { unread_mentions: [], sidebar_density: "compact" } };
+        const starting = first.shell.start();
+        await settle();
+        answerHistory(first, channelA, 10);
+        await starting;
+        await settle();
+
+        const reload = build({ signInMark, stored: { ...first.stored } });
+        expect(reload.shell.prefs.state.sidebar.sidebar_density).toBe("compact");
+
+        // her own choice is kept as it shows
+        void reload.shell.prefs.setSidebarChoice("sidebar_density", "comfortable");
+        expect(build({ signInMark, stored: { ...reload.stored } }).shell.prefs.state.sidebar.sidebar_density).toBe("comfortable");
+
+        // another person on this browser reads nothing of hers
+        expect(build({ signInMark, stored: { ...first.stored }, personAliasGuid: "b0000002-0000-4000-8000-000000000000" }).shell.prefs.state.sidebar.sidebar_density).toBe("comfortable");
+
+        isMarkSet = false;
+        expect(build({ signInMark, stored: { ...first.stored } }).shell.prefs.state.sidebar.sidebar_density).toBe("comfortable");
+    });
+
     // A shared computer keeps nothing of the last person's rooms: a sign-out since deletes every
     // remembered room on the device, and another person signing in deletes every one not theirs,
     // when the drafts delete theirs and by the same mark.
