@@ -35,7 +35,10 @@
 // default reads this device's sidebar again, since a row carries only the level it resolves to.
 // A sidebar load while a room's save is out leaves that setting as the person chose it, as the
 // person's own switches are left; its own answer settles it. Another device sees a change at its
-// next load. Once stopped, nothing more is asked and no answer
+// next load. Her two sidebar choices, Compact and Unread on top, are hers too, the same on every
+// device and off until she turns one on: each goes to chat_set_prefs with no room under the same
+// save rule, and Unread on top is told to the sidebar store, whose order it is, at once and back
+// on a refusal. Once stopped, nothing more is asked and no answer
 // reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
@@ -127,6 +130,25 @@ export type NotifySettings = {
 /** One of her notification settings, by the key chat_set_prefs takes it under. */
 export type NotifyKey = keyof NotifySettings;
 
+/** How her sidebar draws its rows: two lines with previews, or one line each. */
+export type SidebarDensity = "comfortable" | "compact";
+
+/** Her two sidebar choices, as the bootstrap's me and chat_set_prefs's me answer them, resolved. */
+export type SidebarSettings = {
+    sidebar_density: SidebarDensity;
+    /** Whether her unread conversations come first, in a section of their own with Mark all as read. */
+    sidebar_unread_first: boolean;
+};
+
+/** One of her sidebar choices, by the key chat_set_prefs takes it under. */
+export type SidebarKey = keyof SidebarSettings;
+
+/** Her sidebar choices before a me is read, and for anyone who never chose: Comfortable, Unread on top off. */
+export const sidebarDefaults: Readonly<SidebarSettings> = {
+    sidebar_density: "comfortable",
+    sidebar_unread_first: false
+};
+
 /** Her notification settings before a me is read: what the platform answers for a key she never set. */
 export const notifyDefaults: Readonly<NotifySettings> = {
     notify_default: "all",
@@ -145,6 +167,11 @@ export type PrefsState = {
     notify: NotifySettings;
     /** The note under each notification setting: only a refused save's. */
     notifyNotes: Partial<Record<NotifyKey, Note>>;
+
+    /** Her sidebar choices as they stand, each shown at once as she changes it. */
+    sidebar: SidebarSettings;
+    /** The note under each sidebar choice: only a refused save's. */
+    sidebarNotes: Partial<Record<SidebarKey, Note>>;
 
     /** Whether a me has been read: until then me holds this page's defaults, not what she chose. */
     isMeRead: boolean;
@@ -176,7 +203,7 @@ export type PrefsDependencies = {
     savePersonSetting?: (setting: PersonSettingKey, value: boolean) => Promise<PersonSettingResult>;
 
     /** The sidebar, whose rows show a room's settings. */
-    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar">;
+    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst">;
 
     /** Whether the connection is lost, when the door would not be reached. */
     isOffline: () => boolean;
@@ -228,6 +255,8 @@ export type Prefs = {
     setSwitch: (key: MeKey, value: boolean) => Promise<void>;
     /** Writes one of her notification settings, shown at once and put back with a note if refused. */
     setNotify: <K extends NotifyKey>(key: K, value: NotifySettings[K]) => Promise<void>;
+    /** Writes one of her sidebar choices, shown at once and put back with a note if refused. */
+    setSidebarChoice: <K extends SidebarKey>(key: K, value: SidebarSettings[K]) => Promise<void>;
 
     /**
      * Chooses her status: shown at once in every tab of hers, and saved by whichever tab still
@@ -374,6 +403,14 @@ function readNotify(me: Record<string, unknown>): NotifySettings {
     };
 }
 
+/** Her sidebar choices from a me, each read alone: one missing or unknown keeps its default. */
+function readSidebar(me: Record<string, unknown>): SidebarSettings {
+    return {
+        sidebar_density: me.sidebar_density === "compact" ? "compact" : "comfortable",
+        sidebar_unread_first: me.sidebar_unread_first === true
+    };
+}
+
 const noDoorSentence = "That setting can't be changed right now.";
 const leavesListSentence = "It leaves your list when you open another conversation.";
 
@@ -389,6 +426,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         me: { show_profile_details: false, is_open_dm_allowed: false, reaction_push: true, busy_until: null, appear_offline: false },
         notify: { ...notifyDefaults, highlight_words: [] },
         notifyNotes: {},
+        sidebar: { ...sidebarDefaults },
+        sidebarNotes: {},
         isMeRead: false,
         meNotes: {},
         ownInputAt: 0,
@@ -478,6 +517,14 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     (state.notify as Record<NotifyKey, unknown>)[key] = notify[key];
                 }
             }
+            // Her sidebar choices, the same way; the store draws by Unread on top as it now stands.
+            const sidebar = readSidebar(me as Record<string, unknown>);
+            for (const key of Object.keys(sidebar) as SidebarKey[]) {
+                if (!rule.isOut(`sidebar:${key}`)) {
+                    (state.sidebar as Record<SidebarKey, unknown>)[key] = sidebar[key];
+                }
+            }
+            dependencies.channels.setUnreadFirst(state.sidebar.sidebar_unread_first);
 
             // Every load states her status as the platform holds it, a choice pending or not, since
             // what her faces show is the pending choice until it settles; a save landing later replaces it.
@@ -699,6 +746,31 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 },
                 refused: failure => {
                     state.notifyNotes[key] = refusalNote(failure, () => prefs.setNotify(key, value));
+                }
+            });
+        },
+
+        setSidebarChoice: async <K extends SidebarKey>(key: K, value: SidebarSettings[K]): Promise<void> => {
+            if (isStopped) {
+                return;
+            }
+
+            delete state.sidebarNotes[key];
+
+            await save<SidebarSettings[K]>(`sidebar:${key}`, {
+                was: state.sidebar[key],
+                value,
+                show: shown => {
+                    state.sidebar[key] = shown;
+                    // the order is the store's: it changes with the choice shown, put back included
+                    dependencies.channels.setUnreadFirst(state.sidebar.sidebar_unread_first);
+                },
+                ask: async (): Promise<SaveOutcome> => {
+                    const result = await dependencies.setPrefs(null, { [key]: value });
+                    return result.ok ? { isSaved: true } : { isSaved: false, failure: refusalWords(result.error) };
+                },
+                refused: failure => {
+                    state.sidebarNotes[key] = refusalNote(failure, () => prefs.setSidebarChoice(key, value));
                 }
             });
         },
