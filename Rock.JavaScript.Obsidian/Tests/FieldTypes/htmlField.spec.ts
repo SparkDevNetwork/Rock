@@ -38,6 +38,16 @@ describe("HtmlFieldType Suite", () => {
         assert.ok(html.includes("src=\"https://example.org/a.png\""), html);
     });
 
+    it("Removes data attributes from the HTML and condensed values", () => {
+        const value = "<a href=\"#\" data-toggle=\"modal\" data-target=\"<img src=x onerror=alert(1)>\">Link</a>";
+        const fieldType = new HtmlFieldType();
+
+        for (const html of [fieldType.getHtmlValue(value, {}), fieldType.getCondensedHtmlValue(value, {}), fieldType.getCondensedHtmlValue("", { condensedHtml: value })]) {
+            assert.ok(html.includes("Link"), html);
+            assert.ok(!html.includes("data-"), html);
+        }
+    });
+
     it("Keeps the text of elements outside the allowlist", () => {
         const html = new HtmlFieldType().getHtmlValue("<font color=\"red\">Closes Friday</font>", {});
 
