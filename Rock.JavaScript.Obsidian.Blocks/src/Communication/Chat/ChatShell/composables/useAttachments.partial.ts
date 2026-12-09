@@ -95,7 +95,9 @@ const beginLifetimeMs = 110 * 60 * 1000;
 
 /**
  * The type each extension declares. The browser's own type is not trusted for these: Windows
- * with Excel reports a CSV as Excel's, and a phone's HEIC photo often reports nothing.
+ * with Excel reports a CSV as Excel's, Windows reports a zip under a type of its own that the
+ * platform does not list, and a phone's HEIC photo often reports nothing. A .md or .log file is
+ * plain text, which the platform saves under its own name.
  */
 const extensionTypes: Record<string, string> = {
     jpg: "image/jpeg",
@@ -107,7 +109,12 @@ const extensionTypes: Record<string, string> = {
     heif: "image/heic",
     pdf: "application/pdf",
     txt: "text/plain",
+    md: "text/plain",
+    log: "text/plain",
     csv: "text/csv",
+    xls: "application/vnd.ms-excel",
+    zip: "application/zip",
+    webm: "video/webm",
     docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
