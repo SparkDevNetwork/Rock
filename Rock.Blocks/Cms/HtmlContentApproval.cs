@@ -264,6 +264,14 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( "Not authorized to approve HTML content." );
             }
 
+            var isListedContent = htmlContent.BlockId.HasValue
+                && GetRequireApprovalBlockIdQueryable( RockContext ).Contains( htmlContent.BlockId );
+
+            if ( !isListedContent )
+            {
+                return ActionBadRequest( "Unable to find the specified HTML content." );
+            }
+
             // Toggle the approval state.
             if ( htmlContent.IsApproved )
             {
