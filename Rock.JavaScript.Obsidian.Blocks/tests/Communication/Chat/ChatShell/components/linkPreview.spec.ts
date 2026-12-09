@@ -107,6 +107,18 @@ describe("the card", () => {
         expect(wrapper.get("[data-testid='link-preview-title']").text()).toBe("<img src=x onerror=alert(1)>");
     });
 
+    // A page can say anything about itself, Rock's Lava included; it is text here and never runs
+    // ("LAVA RAN" is what its first tag would print if it did).
+    test("Lava a page wrote stays its text", () => {
+        const pasted = "{{ 'Lava ran' | Upcase }} {% execute %}return \"ran\";{% endexecute %} {% sql %}SELECT 1{% endsql %} {[ panel ]}{[ endpanel ]} {% raw %}x{% endraw %}";
+        const wrapper = draw({ preview: preview({ title: pasted, site: pasted, description: pasted }) });
+
+        expect(wrapper.get("[data-testid='link-preview-title']").text()).toBe(pasted);
+        expect(wrapper.get("[data-testid='link-preview-description']").text()).toBe(pasted);
+        expect(wrapper.get("[data-testid='link-preview-site']").text()).toBe("sunvalley.church · " + pasted);
+        expect(wrapper.text()).not.toContain("LAVA RAN");
+    });
+
     test.each([
         ["a script address", "javascript:alert(1)"],
         ["a data address", "data:text/html,<b>hi</b>"],
