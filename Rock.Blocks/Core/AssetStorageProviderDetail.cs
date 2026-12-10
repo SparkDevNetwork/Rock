@@ -135,10 +135,10 @@ namespace Rock.Blocks.Core
 
             if ( entity.Id != 0 )
             {
-                // Existing entity was found, prepare for view mode by default.
+                // The client opens existing entities in edit mode, so editors need the edit bag's secret settings.
                 if ( isViewable )
                 {
-                    box.Entity = GetEntityBagForView( entity );
+                    box.Entity = box.IsEditable ? GetEntityBagForEdit( entity ) : GetEntityBagForView( entity );
                     box.SecurityGrantToken = GetSecurityGrantToken( entity );
                 }
                 else
