@@ -196,6 +196,22 @@ namespace Rock.Web.Cache
         }
 
         /// <summary>
+        /// Determines whether the key and client IP address have used up all of their allowed actions for the
+        /// current period. Counts are kept per web node.
+        /// </summary>
+        /// <param name="key">The key that identifies the object to be rate limited.</param>
+        /// <param name="clientIpAddress">The client ip address.</param>
+        /// <returns><c>true</c> if no more actions are allowed in the current period; otherwise <c>false</c>.</returns>
+        internal static bool IsActionLimitReached( string key, string clientIpAddress )
+        {
+            lock ( _actionLock )
+            {
+                return TryGet( GetClientRateLimiterCacheKey( key, clientIpAddress ), out var limiter )
+                    && limiter.ActionsPerPeriod >= limiter.MaxActionsPerPeriod;
+            }
+        }
+
+        /// <summary>
         /// Performs the action.
         /// </summary>
         private void UpdateActionsPerPeriod()
