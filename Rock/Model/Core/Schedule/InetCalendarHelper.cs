@@ -348,11 +348,25 @@ namespace Rock.Model
                     ? recurringComponent.GetOccurrences( startDateTime, safeEndDateTime.Value )
                     : recurringComponent.GetOccurrences( startDateTime );
 
+                /*
+                    12/8/26 - CLAUDE
+
+                    Match the two occurrence sets through a set of start times instead of
+                    scanning the second set once per occurrence of the first. An unbounded
+                    weekly schedule is capped at 100 years, about 5,200 occurrences per set,
+                    so the nested scan made 27 million comparisons per uncached call.
+
+                    Reason: Avoid an O(n*m) match between the two occurrence sets.
+                */
+                var recurringStartTimes = new HashSet<DateTime>( recurringOccurrences
+                    .Where( ro => ro.Period?.StartTime != null )
+                    .Select( ro => ro.Period.StartTime.Value ) );
+
                 // Refine the final set of occurrences to only those that appear in both sets.
                 occurrenceSet = occurrenceSet
                     .Where( o =>
                         o.Period?.StartTime?.Value != null
-                        && recurringOccurrences.Any( ro => ro.Period?.StartTime?.Value == o.Period.StartTime.Value )
+                        && recurringStartTimes.Contains( o.Period.StartTime.Value )
                     )
                     .OrderBy( o => o.Period.StartTime.Value )
                     .ToHashSet();
