@@ -381,9 +381,11 @@ namespace RockWeb.Blocks.Groups
                     if ( !this.IsSignUpMode && !groupIdParam.HasValue || groupIdParam.Value != groupMember.GroupId )
                     {
                         // if the GroupMember's Group isn't included in the breadcrumbs, make sure to add the Group to the breadcrumbs so we know which group the group member is in
-                        if ( !currentBreadCrumbs.Exists( bc => bc.Name == groupMember.Group.Name ) )
+                        // Crumb names are rendered as HTML, so the group name is encoded here and in the Group Detail crumb it's compared against.
+                        var groupCrumbName = groupMember.Group.Name.EncodeHtml();
+                        if ( !currentBreadCrumbs.Exists( bc => bc.Name == groupCrumbName ) )
                         {
-                            breadCrumbs.Add( new BreadCrumb( groupMember.Group.Name, true ) );
+                            breadCrumbs.Add( new BreadCrumb( groupCrumbName, true ) );
                         }
                     }
 
