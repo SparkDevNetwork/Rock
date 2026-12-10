@@ -404,10 +404,15 @@
         ? entity.caseWorker!.photoUrl
         : "/Assets/Images/person-no-photo-unknown.svg";
 
+    /** The requester's middle name with a leading space, when the Display Middle Name setting is on and they have one. */
+    const requesterMiddleName = props.options.displayMiddleNameAttribute && entity.requester?.middleName
+        ? ` ${entity.requester.middleName}`
+        : "";
+
     /** The display name of the requester using nickname if available. */
     const requesterDisplayName = entity.requester?.nickName ?
-        `${entity.requester?.nickName} ${entity.requester?.lastName}` :
-        `${entity.requester?.firstName} ${entity.requester?.lastName}`;
+        `${entity.requester?.nickName}${requesterMiddleName} ${entity.requester?.lastName}` :
+        `${entity.requester?.firstName}${requesterMiddleName} ${entity.requester?.lastName}`;
 
     /** The display name of the case worker using nickname if available. */
     const caseWorkerDisplayName = escapeHtml(entity.caseWorker?.nickName ?
