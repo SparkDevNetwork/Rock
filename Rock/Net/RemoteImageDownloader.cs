@@ -99,6 +99,59 @@ namespace Rock.Net
         }
 
         /// <summary>
+        /// Downloads an image in any format Rock recognizes from a public HTTPS URL.
+        /// </summary>
+        /// <remarks>
+        /// Each redirect is validated the same way as the original URL, and
+        /// the same limits as <see cref="TryDownloadImage"/> apply.
+        /// </remarks>
+        /// <param name="url">The URL of the image.</param>
+        /// <param name="bytes">On success, the image content.</param>
+        /// <param name="mimeType">On success, the MIME type detected from the image content.</param>
+        /// <returns><c>true</c> if a recognized image was downloaded; otherwise <c>false</c>.</returns>
+        internal static bool TryDownloadPublicBytes( string url, out byte[] bytes, out string mimeType )
+        {
+            bytes = null;
+            mimeType = null;
+
+            var task = Task.Run( () => DownloadBytesAsync( url ) );
+
+            // This is not ideal, but is a dependable way to wait for the
+            // asynchronous task to complete within this synchronous context.
+            while ( !task.IsCompleted )
+            {
+                Thread.Sleep( 50 );
+            }
+
+            if ( task.IsFaulted )
+            {
+                RockLogger.LoggerFactory.CreateLogger( typeof( RemoteImageDownloader ).FullName )
+                    .LogDebug( task.Exception, "Unable to download remote image." );
+
+                return false;
+            }
+
+            if ( task.IsCanceled || task.Result == null )
+            {
+                return false;
+            }
+
+            using ( var stream = new MemoryStream( task.Result ) )
+            {
+                mimeType = Rock.Utility.FileUtilities.GetImageMimeType( stream );
+            }
+
+            if ( mimeType == null )
+            {
+                return false;
+            }
+
+            bytes = task.Result;
+
+            return true;
+        }
+
+        /// <summary>
         /// Downloads and validates the image for <see cref="TryDownloadImage"/>.
         /// </summary>
         /// <param name="url">The URL of the image.</param>
