@@ -181,7 +181,13 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 
             var lavaTemplate = "{{ Logins | Distinct:'Password' | Size }}";
 
-            TestHelper.AssertTemplateOutput( "1", lavaTemplate, mergeValues );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options );
+
+                Assert.AreEqual( "1", output );
+            } );
         }
 
         /// <summary>
@@ -194,7 +200,13 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 
             var lavaTemplate = "{{ Logins | Distinct:'UserName' | Size }}";
 
-            TestHelper.AssertTemplateOutput( "2", lavaTemplate, mergeValues );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options );
+
+                Assert.AreEqual( "2", output );
+            } );
         }
 
         #endregion
@@ -247,7 +259,13 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 {% endfor %}
 ";
 
-            TestHelper.AssertTemplateOutput( "[]", lavaTemplate, mergeValues, ignoreWhitespace: true );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[]", output );
+            } );
         }
 
         /// <summary>
@@ -266,7 +284,13 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 {% endfor %}
 ";
 
-            TestHelper.AssertTemplateOutput( "[tdecker][cdecker]", lavaTemplate, mergeValues, ignoreWhitespace: true );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[tdecker][cdecker]", output );
+            } );
         }
 
         /// <summary>
@@ -285,7 +309,12 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 Distinct:{{ rows | Distinct:'a' | Size }}
 ";
 
-            TestHelper.AssertTemplateOutput( "[x=2][=1]Distinct:2", lavaTemplate, ignoreWhitespace: true );
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[x=2][=1]Distinct:2", output );
+            } );
         }
 
         /// <summary>
