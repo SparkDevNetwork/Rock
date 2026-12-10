@@ -331,7 +331,7 @@
         gap: var(--spacing-small);
     }
 
-    /* The empty reason sits in the normal metric track, left-aligned at the same inset as a populated value, with no icon or heading. */
+    /* Empty and error messages sit in the normal metric track, left-aligned at the same inset as a populated value, with no icon or heading. */
     &-empty {
         align-items: flex-start;
         justify-content: center;
@@ -448,30 +448,12 @@
     }
 }
 
-.kpi-v2-card-state {
-    grid-row: 2 / span 3;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: var(--spacing-xsmall) var(--spacing-small) var(--spacing-large);
-    text-align: center;
+.kpi-v2-card-state-text {
+    font-size: var(--font-size-xsmall);
+    color: var(--color-interface-medium);
 
-    &-icon-error {
-        margin-bottom: var(--spacing-xsmall);
-        font-size: var(--font-size-h4);
+    &-error {
         color: var(--color-danger-strong);
-    }
-
-    &-title {
-        font-size: var(--font-size-small);
-        line-height: var(--line-height-tight);
-        color: var(--color-interface-strong);
-    }
-
-    &-text {
-        font-size: var(--font-size-xsmall);
-        color: var(--color-interface-medium);
     }
 }
 
