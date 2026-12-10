@@ -185,8 +185,9 @@ namespace Rock.Blocks.Lms
         /// </summary>
         /// <param name="currentPerson">The person the activities belong to.</param>
         /// <param name="classId">The identifier of the <see cref="LearningClass"/> for which to get activities.</param>
+        /// <param name="includeComponentConfiguration">Whether to build the content of available activities; pass false when only availability is needed.</param>
         /// <returns>A <see cref="List{LearningClassActivityCompletionBag}"/> for the student and class.</returns>
-        private List<LearningClassActivityCompletionBag> GetStudentActivities( Person currentPerson, int classId )
+        private List<LearningClassActivityCompletionBag> GetStudentActivities( Person currentPerson, int classId, bool includeComponentConfiguration = true )
         {
             var studentActivities = new List<LearningClassActivityCompletionBag>();
 
@@ -243,11 +244,28 @@ namespace Rock.Blocks.Lms
                 var componentData = activity.LearningClassActivity.LearningActivity.ActivityComponentSettingsJson.FromJsonOrNull<Dictionary<string, string>>()
                     ?? new Dictionary<string, string>();
 
+                var isPreviousMethodCalculation = activity.LearningClassActivity.AvailabilityCriteria == AvailabilityCriteria.AfterPreviousCompleted;
+                var isPreviousActivityCompleted = previousActivityCompletion == null || previousActivityCompletion.IsStudentCompleted | previousActivityCompletion.IsFacilitatorCompleted;
+
+                // If the student has already completed it (and the available date was later changed)
+                // or it's always available
+                // or it's available date is passed.
+                // or the previous activity is completed AND
+                //    this activity is configured to become available after the previous activity is completed.
+                var isActivityAvailable =
+                    activity.IsStudentCompleted ||
+                    activity.LearningClassActivity.AvailabilityCriteria == AvailabilityCriteria.AlwaysAvailable ||
+                    ( activity.AvailableDateTime.HasValue && activity.AvailableDateTime.Value <= now ) ||
+                    ( isPreviousMethodCalculation && isPreviousActivityCompleted );
+
+                // The activity content (lesson text, questions) is only sent once the activity is available.
                 var activityComponentBag = new LearningActivityComponentBag
                 {
                     Name = activityComponent?.Name,
                     ComponentUrl = activityComponent?.ComponentUrl,
-                    ComponentConfiguration = activityComponent.GetActivityConfiguration( activity.LearningClassActivity, componentData, PresentedFor.Student, RockContext, RequestContext ),
+                    ComponentConfiguration = isActivityAvailable && includeComponentConfiguration
+                        ? GetComponentConfiguration( activity.LearningClassActivity, activityComponent )
+                        : new Dictionary<string, string>(),
                     HighlightColor = activityComponent?.HighlightColor,
                     IconCssClass = activityComponent?.IconCssClass,
                     IdKey = activityComponent?.EntityType.IdKey,
@@ -284,20 +302,6 @@ namespace Rock.Blocks.Lms
                     Order = activity.LearningClassActivity.Order,
                     Points = activity.LearningClassActivity.Points
                 };
-
-                var isPreviousMethodCalculation = activityBag.AvailabilityCriteria == AvailabilityCriteria.AfterPreviousCompleted;
-                var isPreviousActivityCompleted = previousActivityCompletion == null || previousActivityCompletion.IsStudentCompleted | previousActivityCompletion.IsFacilitatorCompleted;
-
-                // If the student has already completed it (and the available date was later changed)
-                // or it's always available
-                // or it's available date is passed.
-                // or the previous activity is completed AND
-                //    this activity is configured to become available after the previous activity is completed.
-                var isActivityAvailable =
-                    activity.IsStudentCompleted ||
-                    activityBag.AvailabilityCriteria == AvailabilityCriteria.AlwaysAvailable ||
-                    ( activityBag.AvailableDateCalculated.HasValue && activityBag.AvailableDateCalculated.Value <= DateTime.Now ) ||
-                    ( isPreviousMethodCalculation && isPreviousActivityCompleted );
 
                 var availableDate =
                     isPreviousMethodCalculation && isPreviousActivityCompleted ?
@@ -346,6 +350,33 @@ namespace Rock.Blocks.Lms
         }
 
         /// <summary>
+        /// Gets the activity configuration (the content shown to the student) for the class activity.
+        /// </summary>
+        /// <param name="classActivity">The <see cref="LearningClassActivity"/> to get the configuration for.</param>
+        /// <param name="activityComponent">The activity component used by the <paramref name="classActivity"/>.</param>
+        /// <returns>The component configuration as presented to a student.</returns>
+        private Dictionary<string, string> GetComponentConfiguration( LearningClassActivity classActivity, LearningActivityComponent activityComponent )
+        {
+            var componentData = classActivity.LearningActivity.ActivityComponentSettingsJson.FromJsonOrNull<Dictionary<string, string>>()
+                ?? new Dictionary<string, string>();
+
+            return activityComponent.GetActivityConfiguration( classActivity, componentData, PresentedFor.Student, RockContext, RequestContext );
+        }
+
+        /// <summary>
+        /// Determines whether the person is a participant (student or facilitator) in the class.
+        /// </summary>
+        /// <param name="person">The person to check.</param>
+        /// <param name="classId">The identifier of the <see cref="LearningClass"/>.</param>
+        /// <returns><c>true</c> if the person is enrolled in the class; otherwise <c>false</c>.</returns>
+        private bool IsPersonEnrolled( Person person, int classId )
+        {
+            return new LearningParticipantService( RockContext )
+                .GetParticipants( classId )
+                .Any( s => s.PersonId == person.Id );
+        }
+
+        /// <summary>
         /// Gets a populated <see cref="PublicLearningClassWorkspaceBox"/> for the block.
         /// </summary>
         /// <param name="course">The Course with it's details.</param>
@@ -353,58 +384,56 @@ namespace Rock.Blocks.Lms
         private PublicLearningClassWorkspaceBox GetPublicLearningClassWorkspaceBox( out LearningCourse course )
         {
             var classIdKey = PageParameter( PageParameterKey.LearningClassId );
-            var courseIdKey = PageParameter( PageParameterKey.LearningCourseId );
-            var courseService = new LearningCourseService( RockContext );
-            var courseId = courseService.GetSelect( courseIdKey, c => c.Id, !PageCache.Layout.Site.DisablePredictableIds );
             var classId = new LearningClassService( RockContext ).GetSelect( classIdKey, c => c.Id, !PageCache.Layout.Site.DisablePredictableIds );
-
-            course = courseService.Queryable()
-                .AsNoTracking()
-                .Include( c => c.ImageBinaryFile )
-                .Include( c => c.LearningProgram )
-                .FirstOrDefault( c => c.Id == courseId );
-
-            // Initialize the box with the course properties.
-            var box =
-                course == null ?
-                new PublicLearningClassWorkspaceBox() :
-                new PublicLearningClassWorkspaceBox
-                {
-                    ClassIdKey = classIdKey,
-                    CourseIdKey = courseIdKey,
-                    CourseImageGuid = course.ImageBinaryFile?.Guid,
-                    CourseName = course.PublicName,
-                    CourseSummary = course.Summary,
-                    ProgramConfigurationMode = course.LearningProgram.ConfigurationMode,
-                    NumberOfNotificationsToShow = NumberOfNotificationsToShow,
-                    ShowGrades = AreGradesShown
-                };
-
-            if ( box.CourseName.IsNullOrWhiteSpace() )
-            {
-                box.ErrorMessage = $"The {LearningCourse.FriendlyTypeName} was not found.";
-                return new PublicLearningClassWorkspaceBox();
-            }
 
             if ( classId == 0 )
             {
-                box.ErrorMessage = $"The {LearningClass.FriendlyTypeName} was not found.";
-                return box;
+                course = null;
+                return new PublicLearningClassWorkspaceBox { ErrorMessage = $"The {LearningClass.FriendlyTypeName} was not found." };
             }
 
-            // Get the student and current persons bags.
             var currentPerson = GetCurrentPerson();
-            var mergeFields = RequestContext.GetCommonMergeFields();
 
-            var participantService = new LearningParticipantService( RockContext );
-            var currentPersonIsEnrolled = participantService.GetParticipants( classId ).Any( s => s.PersonId == currentPerson.Id );
+            if ( currentPerson == null )
+            {
+                course = null;
+                return new PublicLearningClassWorkspaceBox { ErrorMessage = "You must be logged in to view the class workspace." };
+            }
 
             // Facilitators are also considered enrolled.
-            if ( !currentPersonIsEnrolled )
+            if ( !IsPersonEnrolled( currentPerson, classId ) )
             {
-                box.ErrorMessage = $"You must be enrolled to view the class workspace.";
-                return box;
+                course = null;
+                return new PublicLearningClassWorkspaceBox { ErrorMessage = "You must be enrolled to view the class workspace." };
             }
+
+            // The course always comes from the class, so only the course of a class the person is in is shown.
+            course = new LearningCourseService( RockContext ).Queryable()
+                .AsNoTracking()
+                .Include( c => c.ImageBinaryFile )
+                .Include( c => c.LearningProgram )
+                .FirstOrDefault( c => c.LearningClasses.Any( lc => lc.Id == classId ) );
+
+            if ( course == null || course.PublicName.IsNullOrWhiteSpace() )
+            {
+                course = null;
+                return new PublicLearningClassWorkspaceBox { ErrorMessage = $"The {LearningCourse.FriendlyTypeName} was not found." };
+            }
+
+            var box = new PublicLearningClassWorkspaceBox
+            {
+                ClassIdKey = classIdKey,
+                CourseIdKey = course.IdKey,
+                CourseImageGuid = course.ImageBinaryFile?.Guid,
+                CourseName = course.PublicName,
+                CourseSummary = course.Summary,
+                ProgramConfigurationMode = course.LearningProgram.ConfigurationMode,
+                NumberOfNotificationsToShow = NumberOfNotificationsToShow,
+                ShowGrades = AreGradesShown
+            };
+
+            var mergeFields = RequestContext.GetCommonMergeFields();
+            var participantService = new LearningParticipantService( RockContext );
 
             box.EnableAnnouncements = course.EnableAnnouncements;
 
@@ -475,6 +504,17 @@ namespace Rock.Blocks.Lms
             {
                 // If the class doesn't allow historical access and the student didn't complete today.
                 box.ErrorMessage = "This class has ended and is no longer available for viewing.";
+
+                // Send no class content, but keep empty lists so the header Lava still resolves.
+                box.Activities = new List<LearningClassActivityCompletionBag>();
+                box.ContentPages = new List<LearningClassContentPageBag>();
+                box.Announcements = new List<LearningClassAnnouncementBag>();
+                box.Facilitators = new List<LearningClassFacilitatorBag>();
+                box.Notifications = new List<PublicLearningClassWorkspaceNotificationBag>();
+                box.CurrentGrade = null;
+                box.ClassCompletionDate = null;
+
+                return box;
             }
 
             if ( box.ShowGrades && participantData?.LearningGradingSystemScale != null )
@@ -631,7 +671,7 @@ namespace Rock.Blocks.Lms
             // available to the student, the same way the workspace shows it.
             var learningClassActivityIdKey = completion.LearningClassActivity?.IdKey;
             var isActivityAvailable = completion.LearningClassActivity?.LearningClassId == classId
-                && GetStudentActivities( currentPerson, classId )
+                && GetStudentActivities( currentPerson, classId, includeComponentConfiguration: false )
                     .Any( a => a.LearningClassActivityIdKey == learningClassActivityIdKey && a.IsAvailable );
 
             if ( !isActivityAvailable )
@@ -807,6 +847,52 @@ namespace Rock.Blocks.Lms
                 RequestContext );
 
             return ActionOk( activityCompletionBag );
+        }
+
+        /// <summary>
+        /// Gets the activity configuration for an activity that has become available to the current person.
+        /// </summary>
+        /// <param name="learningClassActivityIdKey">The hashed identifier of the <see cref="LearningClassActivity"/>.</param>
+        /// <returns>The activity configuration as presented to a student.</returns>
+        [BlockAction]
+        public BlockActionResult GetActivityConfiguration( string learningClassActivityIdKey )
+        {
+            var classId = RequestContext.PageParameterAsId( PageParameterKey.LearningClassId );
+            var currentPerson = GetCurrentPerson();
+
+            if ( currentPerson == null )
+            {
+                return ActionBadRequest( "You must be logged in to view activities." );
+            }
+
+            if ( classId == 0 || !IsPersonEnrolled( currentPerson, classId ) )
+            {
+                return ActionBadRequest( "You must be enrolled to view the class workspace." );
+            }
+
+            var isActivityAvailable = GetStudentActivities( currentPerson, classId, includeComponentConfiguration: false )
+                .Any( a => a.LearningClassActivityIdKey == learningClassActivityIdKey && a.IsAvailable );
+
+            if ( !isActivityAvailable )
+            {
+                return ActionBadRequest( $"No {LearningClassActivity.FriendlyTypeName} was found." );
+            }
+
+            var classActivityId = IdHasher.Instance.GetId( learningClassActivityIdKey ).ToIntSafe();
+            var classActivity = new LearningClassActivityService( RockContext ).Queryable()
+                .Include( a => a.LearningActivity )
+                .FirstOrDefault( a => a.Id == classActivityId && a.LearningClassId == classId );
+
+            if ( classActivity == null )
+            {
+                return ActionBadRequest( $"No {LearningClassActivity.FriendlyTypeName} was found." );
+            }
+
+            var activityComponent = LearningActivityContainer.Instance.Components.Values
+                .FirstOrDefault( c => c.Value.EntityType.Id == classActivity.LearningActivity.ActivityComponentId )
+                .Value;
+
+            return ActionOk( GetComponentConfiguration( classActivity, activityComponent ) );
         }
 
         #endregion
