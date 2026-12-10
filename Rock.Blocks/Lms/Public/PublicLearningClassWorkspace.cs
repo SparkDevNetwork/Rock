@@ -694,6 +694,34 @@ namespace Rock.Blocks.Lms
                 return ActionBadRequest( "Invalid file." );
             }
 
+            /*
+                12/09/26 - JMH
+
+                The completion owns a newly attached file so file delivery applies
+                the completion's view rules. Only a Learning Management file that
+                this student uploaded can be attached. Any other file, including one
+                with no recorded uploader, is refused rather than linked so the
+                student can't take over a file that belongs to something else.
+
+                Reason: Every submitted file must be protected by its completion.
+            */
+            BinaryFile newlyAttachedFile = null;
+
+            if ( binaryFileId.HasValue && binaryFileId != completion.BinaryFileId )
+            {
+                newlyAttachedFile = new BinaryFileService( RockContext ).Get( binaryFileId.Value );
+                var learningFileTypeId = Rock.Web.Cache.BinaryFileTypeCache.GetId( Rock.SystemGuid.BinaryFiletype.LEARNING_MANAGEMENT_SYSTEM.AsGuid() );
+
+                var isStudentsLearningFile = newlyAttachedFile != null
+                    && newlyAttachedFile.BinaryFileTypeId == learningFileTypeId
+                    && newlyAttachedFile.CreatedByPersonAlias?.PersonId == currentPerson.Id;
+
+                if ( !isStudentsLearningFile )
+                {
+                    return ActionBadRequest( "Invalid file." );
+                }
+            }
+
             completion.BinaryFileId = binaryFileId;
             completion.StudentComment = activityCompletionBag.StudentComment;
 
@@ -782,7 +810,18 @@ namespace Rock.Blocks.Lms
                 activityCompletionService.Add( completion );
             }
 
-            RockContext.SaveChanges();
+            RockContext.WrapTransaction( () =>
+            {
+                RockContext.SaveChanges();
+
+                // A new completion only has an Id after the first save.
+                if ( newlyAttachedFile != null )
+                {
+                    newlyAttachedFile.ParentEntityTypeId = completion.TypeId;
+                    newlyAttachedFile.ParentEntityId = completion.Id;
+                    RockContext.SaveChanges();
+                }
+            } );
 
             var scales = new LearningClassService( RockContext )
                 .GetClassScales( classId )
