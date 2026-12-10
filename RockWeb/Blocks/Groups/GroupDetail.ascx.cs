@@ -614,7 +614,7 @@ namespace RockWeb.Blocks.Groups
                 }
                 else if ( IsUserAuthorized( Authorization.EDIT ) || group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 {
-                    breadCrumbs.Add( new BreadCrumb( group.Name, pageReference ) );
+                    breadCrumbs.Add( new BreadCrumb( group.Name.EncodeHtml(), pageReference ) );
                 }
             }
             else
