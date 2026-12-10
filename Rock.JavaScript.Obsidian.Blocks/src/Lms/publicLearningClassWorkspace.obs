@@ -889,8 +889,16 @@
                     const nextActivity = hasNextActivity ? activities.value[nextActivityIndex] : null;
 
                     if (nextActivity != null && nextActivity.classActivityBag?.availabilityCriteria === AvailabilityCriteria.AfterPreviousCompleted) {
-                        nextActivity.availableDate = result.data.completedDate;
-                        nextActivity.isAvailable = true;
+                        // Locked activities arrive without their content, so get it before showing the activity as available.
+                        const configurationResult = await invokeBlockAction<Record<string, string>>("GetActivityConfiguration", {
+                            learningClassActivityIdKey: nextActivity.learningClassActivityIdKey
+                        });
+
+                        if (configurationResult.statusCode === 200 && configurationResult.data && nextActivity.classActivityBag?.activityComponent) {
+                            nextActivity.classActivityBag.activityComponent.componentConfiguration = configurationResult.data;
+                            nextActivity.availableDate = result.data.completedDate;
+                            nextActivity.isAvailable = true;
+                        }
                     }
                 }
 
