@@ -2420,16 +2420,31 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
-        /// Idempotently associates the item with the EventItemOccurrenceId page parameter, when present.
+        /// Idempotently associates the item with the EventItemOccurrenceId page parameter, when present
+        /// and the item's content channel is on one of the occurrence's event calendars.
         /// </summary>
         private void ApplyOccurrenceAssociation( ContentChannelItem entity )
         {
-            var eventItemOccurrenceId = new EventItemOccurrenceService( RockContext )
+            var occurrence = new EventItemOccurrenceService( RockContext )
                 .GetQueryableByKey( PageParameter( PageParameterKey.EventItemOccurrenceId ), !PageCache.Layout.Site.DisablePredictableIds )
-                .Select( io => io.Id )
+                .Select( io => new { io.Id, io.EventItemId } )
                 .FirstOrDefault();
 
-            if ( eventItemOccurrenceId == 0 )
+            if ( occurrence == null )
+            {
+                return;
+            }
+
+            // Link only to events on a calendar this channel is attached to,
+            // matching the channels the calendar's content list offers for the event.
+            var calendarIds = new EventCalendarItemService( RockContext ).Queryable()
+                .Where( i => i.EventItemId == occurrence.EventItemId )
+                .Select( i => i.EventCalendarId );
+
+            var isChannelOnEventCalendar = new EventCalendarContentChannelService( RockContext ).Queryable()
+                .Any( c => c.ContentChannelId == entity.ContentChannelId && calendarIds.Contains( c.EventCalendarId ) );
+
+            if ( !isChannelOnEventCalendar )
             {
                 return;
             }
@@ -2437,7 +2452,7 @@ namespace Rock.Blocks.Cms
             var occurrenceChannelItemService = new EventItemOccurrenceChannelItemService( RockContext );
 
             var hasAssociation = occurrenceChannelItemService.Queryable()
-                .Any( c => c.ContentChannelItemId == entity.Id && c.EventItemOccurrenceId == eventItemOccurrenceId );
+                .Any( c => c.ContentChannelItemId == entity.Id && c.EventItemOccurrenceId == occurrence.Id );
 
             if ( hasAssociation )
             {
@@ -2447,7 +2462,7 @@ namespace Rock.Blocks.Cms
             occurrenceChannelItemService.Add( new EventItemOccurrenceChannelItem
             {
                 ContentChannelItemId = entity.Id,
-                EventItemOccurrenceId = eventItemOccurrenceId
+                EventItemOccurrenceId = occurrence.Id
             } );
 
             RockContext.SaveChanges();
