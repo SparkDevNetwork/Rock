@@ -21,8 +21,8 @@
   // It grows to fill a flex parent, such as a panel stretched to the height of the panel beside it, so the message stays centered there.
   flex:                   1;
   padding:                var(--spacing-xlarge) var(--spacing-large);
-  // The soft background marks the slot the content would fill. It blends in on the softer surfaces, such as the block page.
-  background-color:       var(--color-interface-softer);
+  // The softest background matches the panel surface, so the empty state blends into a panel or KPI container and stands apart from the softer block page.
+  background-color:       var(--color-interface-softest);
   border-radius:          var(--rounded-small);
 
   &-icon {
@@ -70,9 +70,10 @@
 
 
 // ======================= BORDER MODIFIER ====================
-// For an empty state that sits directly on the block surface, where the soft background blends into the page.
+// For an empty state that sits directly on the block surface, giving it a defined edge and panel-matched corners.
 // Leave it off inside a panel, which already has its own border.
 .empty-state-bordered {
   border:                 1px solid var(--color-interface-soft);
+  border-radius:          var(--panel-radius);
 }
 // ===================== END BORDER MODIFIER ==================

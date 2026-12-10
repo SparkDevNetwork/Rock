@@ -55,9 +55,9 @@
         },
 
         /**
-         * When true, the empty state gets a border. Use it when the empty state sits directly on
-         * the block surface, where the soft background blends into the page, and leave it off
-         * inside a panel, which already has its own border.
+         * When true, the empty state gets a border and panel-matched corners. Use it when the
+         * empty state sits directly on the block surface to give it a defined edge, and leave it
+         * off inside a panel, which already has its own border.
          */
         isBordered: {
             type: Boolean as PropType<boolean>,
