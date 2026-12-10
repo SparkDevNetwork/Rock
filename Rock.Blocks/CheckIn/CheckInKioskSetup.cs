@@ -656,6 +656,11 @@ namespace Rock.Blocks.CheckIn
         [BlockAction]
         public BlockActionResult SaveConfiguration( ValidPropertiesBox<SavedCheckInConfigurationBag> box )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "You don't have permission to edit saved configurations." );
+            }
+
             var savedConfigurationDefinedTypeId = DefinedTypeCache.Get( SystemGuid.DefinedType.SAVED_KIOSK_TEMPLATES.AsGuid(), RockContext )?.Id;
             var definedValueService = new DefinedValueService( RockContext );
             DefinedValue definedValue;
@@ -667,11 +672,6 @@ namespace Rock.Blocks.CheckIn
 
             if ( box.Bag.Id.IsNotNullOrWhiteSpace() )
             {
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
-                {
-                    return ActionBadRequest( "You don't have permission to edit saved configurations." );
-                }
-
                 definedValue = definedValueService.Get( box.Bag.Id, false );
 
                 if ( definedValue == null || definedValue.DefinedTypeId != savedConfigurationDefinedTypeId.Value )
