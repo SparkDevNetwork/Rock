@@ -197,9 +197,9 @@ namespace RockWeb.Blocks.Security.Oidc
                 return;
             }
 
-            // Check if this client has already approved the scopes. We'll look for the cookie and check that the scopes have not changed.
+            // Check if the individual has already approved every scope this request would grant.
             var scopesApprovalCookieValue = RockPage.GetCookie( GetScopeCookieName( authClient ) )?.Value;
-            var scopesPreviouslyApproved = Rock.Security.Encryption.DecryptString( scopesApprovalCookieValue ) == authClient.AllowedScopes.ToString();
+            var scopesPreviouslyApproved = IsScopeCookieValueValid( scopesApprovalCookieValue, authClient );
 
             // We have to use querystring, because something in the .net postback chain writes to the Response object which breaks the auth call.
             var action = PageParameter( PageParamKey.Action );
@@ -422,6 +422,59 @@ namespace RockWeb.Blocks.Security.Oidc
         }
 
         /// <summary>
+        /// Determines whether a scope approval cookie value covers every scope the current request would grant.
+        /// </summary>
+        /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
+        /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
+        /// <returns><c>true</c> if the individual already approved every scope in this request; otherwise, <c>false</c>.</returns>
+        private bool IsScopeCookieValueValid( string cookieValue, AuthClient authClient )
+        {
+            var approvedScopes = GetCookieApprovedScopes( cookieValue );
+            if ( approvedScopes == null )
+            {
+                return false;
+            }
+
+            var requestedScopes = Context.GetOwinContext().GetOpenIdConnectRequest()?.GetScopes() ?? Array.Empty<string>();
+
+            using ( var rockContext = new RockContext() )
+            {
+                var clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClient.ClientId, requestedScopes );
+
+                return clientAllowedScopes
+                    .Where( scope => scope != "openid" )
+                    .All( scope => approvedScopes.Contains( scope, StringComparer.Ordinal ) );
+            }
+        }
+
+        /// <summary>
+        /// Gets the scopes recorded in a scope approval cookie value.
+        /// </summary>
+        /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
+        /// <returns>
+        /// The approved scopes, or <c>null</c> if the value is missing, can't be decrypted,
+        /// or holds the client's whole allowed scope list instead of the approved scopes.
+        /// </returns>
+        private static List<string> GetCookieApprovedScopes( string cookieValue )
+        {
+            if ( cookieValue.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            var approvedScopesValue = Rock.Security.Encryption.DecryptString( cookieValue );
+
+            // A JSON array is the client's allowed scope list, which doesn't say what the individual approved.
+            var isAllowedScopeList = approvedScopesValue?.StartsWith( "[" ) == true;
+            if ( approvedScopesValue.IsNullOrWhiteSpace() || isAllowedScopeList )
+            {
+                return null;
+            }
+
+            return approvedScopesValue.Split( new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries ).ToList();
+        }
+
+        /// <summary>
         /// Adds a cookie indicating that the individual has authorized the requested scopes and continues the OIDC
         /// authentication process.
         /// </summary>
@@ -430,18 +483,17 @@ namespace RockWeb.Blocks.Security.Oidc
             var owinContext = Context.GetOwinContext();
             var request = owinContext.GetOpenIdConnectRequest();
 
-            // TODO: only allow valid scopes.
-            var requestedScopes = request.GetScopes();
+            var requestedScopes = request.GetScopes() ?? Array.Empty<string>();
             var authClientId = PageParameter( PageParamKey.ClientId );
             IDictionary<string, string> clientAllowedClaims = null;
 
             AuthClient authClient = null;
-            IEnumerable<string> clientAllowedScopes = null;
+            List<string> clientAllowedScopes = null;
             using ( var rockContext = new RockContext() )
             {
                 var authClientService = new AuthClientService( rockContext );
                 authClient = authClientService.GetByClientId( authClientId );
-                clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClientId, requestedScopes );
+                clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClientId, requestedScopes ).ToList();
                 clientAllowedClaims = RockIdentityHelper.GetAllowedClientClaims( rockContext, authClientId, clientAllowedScopes );
             }
 
@@ -449,6 +501,19 @@ namespace RockWeb.Blocks.Security.Oidc
             {
                 // TODO: Error
                 return;
+            }
+
+            /*
+                12/10/26 - JMH
+
+                The "openid" scope only tells the OpenID Connect provider to issue an id_token, so clients never list it
+                in their allowed scopes and narrowing removes it. Add it back when it was requested so the id_token is still issued.
+
+                Reason: Issue an id_token when openid is requested, since narrowing removes it.
+            */
+            if ( requestedScopes.Contains( "openid" ) && !clientAllowedScopes.Contains( "openid" ) )
+            {
+                clientAllowedScopes.Add( "openid" );
             }
 
             // Create a new ClaimsIdentity containing the claims that
@@ -459,14 +524,18 @@ namespace RockWeb.Blocks.Security.Oidc
             var ticket = new AuthenticationTicket( identity, new AuthenticationProperties() );
 
             // We should set the scopes to the requested valid scopes.
-            ticket.SetScopes( requestedScopes );
+            ticket.SetScopes( clientAllowedScopes );
 
             // Set the resource servers the access token should be issued for.
             ticket.SetResources( "resource_server" );
 
-            // Set cookie to remember the fact that this individual as approved the scopes.
-            var cookieValue = $"{Rock.Security.Encryption.EncryptString( authClient.AllowedScopes.ToString() )}";
-            RockPage.AddOrUpdateCookie( GetScopeCookieName( authClient ), cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
+            // Remember the granted scopes along with earlier approvals, so a narrower request doesn't make the individual approve the wider set again.
+            var scopeCookieName = GetScopeCookieName( authClient );
+            var approvedScopes = ( GetCookieApprovedScopes( RockPage.GetCookie( scopeCookieName )?.Value ) ?? new List<string>() )
+                .Union( clientAllowedScopes, StringComparer.Ordinal )
+                .OrderBy( scope => scope, StringComparer.Ordinal );
+            var cookieValue = Rock.Security.Encryption.EncryptString( string.Join( " ", approvedScopes ) );
+            RockPage.AddOrUpdateCookie( scopeCookieName, cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
 
             // Returning a SignInResult will ask ASOS to serialize the specified identity
             // to build appropriate tokens. You should always make sure the identities
