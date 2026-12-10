@@ -6936,9 +6936,20 @@ namespace Rock.Rest.v2
             }
 
             var list = new List<ListItemBag>();
+            var selectedValues = options.SelectedValues ?? new List<string>();
 
             foreach ( var schoolGrade in schoolGrades.DefinedValues.OrderByDescending( a => a.Value.AsInteger() ) )
             {
+                var value = options.UseGuidAsValue ? schoolGrade.Guid.ToString() : schoolGrade.Value;
+                var isSelected = selectedValues.Contains( value, StringComparer.OrdinalIgnoreCase );
+
+                // Hide inactive grades, but keep one that is already selected so that
+                // editing a person whose grade was made inactive doesn't clear it.
+                if ( !schoolGrade.IsActive && !isSelected )
+                {
+                    continue;
+                }
+
                 ListItemBag listItem = new ListItemBag();
                 if ( options.UseAbbreviation )
                 {
@@ -6950,7 +6961,7 @@ namespace Rock.Rest.v2
                     listItem.Text = schoolGrade.Description;
                 }
 
-                listItem.Value = options.UseGuidAsValue ? schoolGrade.Guid.ToString() : schoolGrade.Value;
+                listItem.Value = value;
 
                 list.Add( listItem );
             }
