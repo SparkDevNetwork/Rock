@@ -58,10 +58,8 @@
         </div>
 
         <!-- Error: checked before data so a failed card never reads as empty. -->
-        <div v-else-if="hasError" class="kpi-v2-card-state">
-            <i class="ti ti-alert-circle kpi-v2-card-state-icon-error"></i>
-            <div class="kpi-v2-card-state-title">Error Loading Data</div>
-            <small class="kpi-v2-card-state-text">Try reloading the page.</small>
+        <div v-else-if="hasError" class="kpi-v2-card-metric kpi-v2-card-metric-empty">
+            <small class="kpi-v2-card-state-text kpi-v2-card-state-text-error">Error loading data. Try reloading.</small>
         </div>
 
         <template v-else-if="hasData">
@@ -266,7 +264,7 @@
             default: "No data available for selected period."
         },
 
-        /** When true the card shows "Error Loading Data" instead of its value, chart and content. */
+        /** When true the card shows an error message instead of its value, chart, content and footer. */
         hasError: {
             type: Boolean,
             default: false
