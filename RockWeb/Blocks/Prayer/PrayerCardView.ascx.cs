@@ -130,7 +130,7 @@ namespace RockWeb.Blocks.Prayer
         "Flagged Workflow",
         AllowMultiple = false,
         Key = AttributeKey.FlaggedWorkflow,
-        Description = "The workflow type to launch when someone presses the Flag button. Prayer Request will be passed to the workflow as a generic \"Entity\" field type. Additionally if the workflow type has any of the following attribute keys defined, those attribute values will also be set: FlaggedByPersonId.",
+        Description = "The workflow type to launch when someone presses the Flag button. Prayer Request will be passed to the workflow as a generic \"Entity\" field type. Additionally if the workflow type has any of the following attribute keys defined, those attribute values will also be set: FlaggedByPersonAliasGuid, FlaggedByPerson.",
         IsRequired = false,
         Order = 12 )]
     [BooleanField(
