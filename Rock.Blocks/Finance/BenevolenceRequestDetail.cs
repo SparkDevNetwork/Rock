@@ -68,23 +68,29 @@ namespace Rock.Blocks.Finance
         DefaultBooleanValue = true,
         Order = 2 )]
 
+    [BooleanField( "Display Middle Name",
+        Key = AttributeKey.DisplayMiddleName,
+        Description = "Display the middle name of the person.",
+        DefaultBooleanValue = false,
+        Order = 3 )]
+
     [LinkedPage( "Benevolence Request Statement Page",
         Description = "The page which summarizes a benevolence request for printing",
         IsRequired = true,
         Key = AttributeKey.BenevolenceRequestStatementPage,
-        Order = 3 )]
+        Order = 4 )]
 
     [LinkedPage(
         "Workflow Detail Page",
         Description = "Page used to display details about a workflow.",
-        Order = 4,
+        Order = 5,
         Key = AttributeKey.WorkflowDetailPage,
         DefaultValue = Rock.SystemGuid.Page.WORKFLOW_DETAIL )]
 
     [LinkedPage(
         "Workflow Entry Page",
         Description = "Page used to launch a new workflow of the selected type.",
-        Order = 5,
+        Order = 6,
         Key = AttributeKey.WorkflowEntryPage,
         DefaultValue = Rock.SystemGuid.Page.WORKFLOW_ENTRY )]
 
@@ -96,7 +102,7 @@ namespace Rock.Blocks.Finance
         IsRequired = false,
         DefaultValue = "Hide",
         Category = "Individual",
-        Order = 6 )]
+        Order = 7 )]
 
     [CustomDropdownListField(
         "Ethnicity",
@@ -106,7 +112,7 @@ namespace Rock.Blocks.Finance
         IsRequired = false,
         DefaultValue = "Hide",
         Category = "Individual",
-        Order = 7 )]
+        Order = 8 )]
 
     [DefinedValueField(
         "Record Source",
@@ -117,7 +123,7 @@ namespace Rock.Blocks.Finance
         AllowMultiple = false,
         DefaultValue = Rock.SystemGuid.DefinedValue.RECORD_SOURCE_TYPE_BENEVOLENCE_REQUEST,
         Category = "Individual",
-        Order = 8 )]
+        Order = 9 )]
 
     #endregion
 
@@ -185,6 +191,7 @@ namespace Rock.Blocks.Finance
         {
             public const string CaseWorkerRole = "CaseWorkerRole";
             public const string DisplayGovernmentId = "DisplayGovernmentId";
+            public const string DisplayMiddleName = "DisplayMiddleName";
             public const string BenevolenceRequestStatementPage = "BenevolenceRequestStatementPage";
             public const string WorkflowDetailPage = "WorkflowDetailPage";
             public const string WorkflowEntryPage = "WorkflowEntryPage";
@@ -273,6 +280,7 @@ namespace Rock.Blocks.Finance
             #region Attribute Options
 
             options.DisplayGovernmentIdAttribute = GetAttributeValue( AttributeKey.DisplayGovernmentId ).AsBoolean();
+            options.DisplayMiddleNameAttribute = GetAttributeValue( AttributeKey.DisplayMiddleName ).AsBoolean();
             options.BenevolenceRequestStatementPageAttribute = GetAttributeValue( AttributeKey.BenevolenceRequestStatementPage ).AsGuid();
             options.WorkflowDetailPageAttribute = GetAttributeValue( AttributeKey.WorkflowDetailPage ).AsGuid();
             options.WorkflowEntryPageAttribute = GetAttributeValue( AttributeKey.WorkflowEntryPage ).AsGuid();
@@ -1075,6 +1083,7 @@ namespace Rock.Blocks.Finance
                         PhotoUrl = person.PhotoUrl ?? "",
                         NickName = person.NickName ?? "",
                         FirstName = !string.IsNullOrEmpty( person.FirstName ) ? person.FirstName : ( isRequester ? entity.FirstName ?? "" : "" ),
+                        MiddleName = person.MiddleName ?? "",
                         LastName = !string.IsNullOrEmpty( person.LastName ) ? person.LastName : ( isRequester ? entity.LastName ?? "" : "" ),
                         Location = GetLocationBag( personLocation, entity.LocationId, entity.Location?.Guid, fallbackAddress ),
                         HomePhoneNumber = GetPhoneNumberBag( phoneNumbers, homePhoneTypeId, isRequester ? entity.HomePhoneNumber : "" ),
@@ -1186,6 +1195,7 @@ namespace Rock.Blocks.Finance
                 PhotoUrl = person.PhotoUrl ?? "",
                 NickName = person.NickName ?? "",
                 FirstName = person.FirstName ?? "",
+                MiddleName = person.MiddleName ?? "",
                 LastName = person.LastName ?? "",
                 Location = GetLocationBag( personLocation ),
                 HomePhoneNumber = GetPhoneNumberBag( phoneNumbers, homePhoneTypeId ),
