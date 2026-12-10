@@ -450,6 +450,8 @@ namespace Rock.Blocks.Cms
                     return actionError;
                 }
 
+                var originalPageId = entity.PageId;
+
                 // Update the entity instance from the information in the bag.
                 if ( !UpdateEntityFromBox( entity, box, rockContext ) )
                 {
@@ -460,6 +462,18 @@ namespace Rock.Blocks.Cms
                 if ( !ValidatePageRoute( entity, rockContext, out var validationMessage ) )
                 {
                     return ActionBadRequest( validationMessage );
+                }
+
+                // Make sure the person can edit the page when adding a new
+                // route or moving the route to a different page.
+                if ( entity.Id == 0 || entity.PageId != originalPageId )
+                {
+                    var targetPageCache = PageCache.Get( entity.PageId );
+
+                    if ( targetPageCache == null || !targetPageCache.IsAuthorized( Rock.Security.Authorization.EDIT, RequestContext.CurrentPerson ) )
+                    {
+                        return ActionBadRequest( "Not authorized to edit the selected page." );
+                    }
                 }
 
                 rockContext.WrapTransaction( () =>
