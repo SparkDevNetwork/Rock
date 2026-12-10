@@ -1947,6 +1947,7 @@
     <Compile Include="Security\Authentication\Credential\CredentialAuthenticationOptions.cs" />
     <Compile Include="Security\Authentication\ExternalRedirect\ExternalRedirectAuthenticationResult.cs" />
     <Compile Include="Security\Authentication\ExternalRedirect\ExternalRedirectAuthenticationOptions.cs" />
+    <Compile Include="Security\Authentication\ExternalRedirect\ExternalRedirectStateCookie.cs" />
     <Compile Include="Security\Authentication\ICredentialAuthentication.cs" />
     <Compile Include="Security\Authentication\IExternalRedirectAuthentication.cs" />
     <Compile Include="Security\Authentication\IOneTimePasscodeAuthentication.cs" />
