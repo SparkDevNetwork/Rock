@@ -258,6 +258,9 @@ namespace Rock.Blocks.Core
                 .ToList()
                 ?? new List<ListItemBag>();
 
+            // The details are Markdown, so send them to the view as sanitized HTML.
+            bag.ConfigurationDetails.ForEach( d => d.Text = d.Text.ConvertMarkdownToSanitizedHtml() );
+
             return bag;
         }
 
