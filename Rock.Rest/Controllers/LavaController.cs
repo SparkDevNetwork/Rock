@@ -93,7 +93,18 @@ namespace Rock.Rest.Controllers
 
             }
 
-            return template.ResolveMergeFields( mergeFields, currentPerson );
+            /*
+                12/10/26 - JMH
+
+                The template comes from the request,
+                so it renders with no Lava commands and with person tokens turned off.
+
+                Reason: The caller controls the template.
+            */
+            using ( Rock.Security.PersonTokenScope.RestrictTo( null ) )
+            {
+                return template.ResolveMergeFields( mergeFields, currentPerson, string.Empty );
+            }
         }
     }
 }

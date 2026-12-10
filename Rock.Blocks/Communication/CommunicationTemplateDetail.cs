@@ -625,7 +625,20 @@ namespace Rock.Blocks.Communication
         public BlockActionResult GetPreviewMessage( CommunicationTemplateDetailGetPreviewMessageRequestBag bag )
         {
             var mergeFields = this.RequestContext.GetCommonMergeFields();
-            var resolvedPreviewHtml = bag.Message.ResolveMergeFields( mergeFields );
+
+            /*
+                12/10/26 - JMH
+
+                The message comes from the request,
+                so it renders with no Lava commands and with person tokens turned off.
+
+                Reason: The caller controls the message.
+            */
+            string resolvedPreviewHtml;
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                resolvedPreviewHtml = bag.Message.ResolveMergeFields( mergeFields, new List<string>() );
+            }
 
             if ( bag.IsCssInlined )
             {
