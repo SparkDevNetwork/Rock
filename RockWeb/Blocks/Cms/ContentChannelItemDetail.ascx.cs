@@ -501,7 +501,7 @@ namespace RockWeb.Blocks.Cms
                     }
 
                     int? eventItemOccurrenceId = PageParameter( PageParameterKey.EventItemOccurrenceId ).AsIntegerOrNull();
-                    if ( eventItemOccurrenceId.HasValue )
+                    if ( eventItemOccurrenceId.HasValue && IsContentChannelOnOccurrenceCalendar( contentItem.ContentChannelId, eventItemOccurrenceId.Value, rockContext ) )
                     {
                         var occurrenceChannelItemService = new EventItemOccurrenceChannelItemService( rockContext );
                         var occurrenceChannelItem = occurrenceChannelItemService
@@ -1452,6 +1452,32 @@ namespace RockWeb.Blocks.Cms
                 pnlStatus.Visible = false;
                 divStatus.Visible = false;
             }
+        }
+
+        /// <summary>
+        /// Determines whether the content channel is attached to a calendar that the event occurrence's event item is on.
+        /// </summary>
+        /// <param name="contentChannelId">The identifier of the content channel the item belongs to.</param>
+        /// <param name="eventItemOccurrenceId">The identifier of the event occurrence the item would be linked to.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if items in the content channel may be linked to the event occurrence; otherwise <c>false</c>.</returns>
+        private bool IsContentChannelOnOccurrenceCalendar( int contentChannelId, int eventItemOccurrenceId, RockContext rockContext )
+        {
+            var occurrence = new EventItemOccurrenceService( rockContext ).Get( eventItemOccurrenceId );
+
+            if ( occurrence == null )
+            {
+                return false;
+            }
+
+            var calendarIds = new EventCalendarItemService( rockContext )
+                .Queryable()
+                .Where( i => i.EventItemId == occurrence.EventItemId )
+                .Select( i => i.EventCalendarId );
+
+            return new EventCalendarContentChannelService( rockContext )
+                .Queryable()
+                .Any( c => c.ContentChannelId == contentChannelId && calendarIds.Contains( c.EventCalendarId ) );
         }
 
         private void NavigateToNewItem( string itemId )
