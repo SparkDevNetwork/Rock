@@ -457,7 +457,7 @@ You may have noticed that distance values are returned in meters. If you're more
             mergeFields.AddInternalFieldsFrom( context );
             mergeFields.AddOrReplace( "MatchedGroups", results );
 
-            result.Write( residualBlockContent.ResolveMergeFields( mergeFields ) );
+            result.Write( residualBlockContent.ResolveMergeFields( mergeFields, context.GetEnabledCommands() ) );
         }
 
 
