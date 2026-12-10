@@ -55,21 +55,9 @@ namespace Rock.Rest.Controllers
             var interactionService = new InteractionService( rockContext );
             int? personAliasId;
 
-            // Get the person alias to associate with the interaction in
-            // order of provided Person.Guid, then PersonAlias.Guid, then
-            // the logged in Person.
-            if ( personGuid.HasValue )
-            {
-                personAliasId = personAliasService.GetPrimaryAliasId( personGuid.Value );
-            }
-            else if ( personAliasGuid.HasValue )
-            {
-                personAliasId = personAliasService.GetId( personAliasGuid.Value );
-            }
-            else
-            {
-                personAliasId = GetPersonAliasId( rockContext );
-            }
+            // A posted Person.Guid or PersonAlias.Guid is honored only when it
+            // belongs to the logged in Person.
+            personAliasId = GetTrustedWatchPersonAliasId( personAliasService, personGuid, personAliasGuid ) ?? GetPersonAliasId( rockContext );
 
             // Verify we have a person alias, otherwise bail out.
             if ( !personAliasId.HasValue )
@@ -154,18 +142,12 @@ namespace Rock.Rest.Controllers
                 throw new HttpResponseException( errorResponse );
             }
 
-            // Get the person alias to associate with the interaction in
-            // order of provided Person.Guid, then PersonAlias.Guid, then
-            // the logged in Person.
-            if ( mediaInteraction.PersonGuid.HasValue )
-            {
-                personAliasId = personAliasService.GetPrimaryAliasId( mediaInteraction.PersonGuid.Value );
-            }
-            else if ( mediaInteraction.PersonAliasGuid.HasValue )
-            {
-                personAliasId = personAliasService.GetId( mediaInteraction.PersonAliasGuid.Value );
-            }
-            else
+            // A posted Person.Guid or PersonAlias.Guid is honored only when it
+            // belongs to the logged in Person. Otherwise use the logged in
+            // Person, then the current visitor.
+            personAliasId = GetTrustedWatchPersonAliasId( personAliasService, mediaInteraction.PersonGuid, mediaInteraction.PersonAliasGuid );
+
+            if ( !personAliasId.HasValue )
             {
                 personAliasId = RockRequestContext.CurrentPerson?.PrimaryAliasId;
 
@@ -319,6 +301,43 @@ namespace Rock.Rest.Controllers
             mediaInteraction.InteractionGuid = interaction.Guid;
 
             return mediaInteraction;
+        }
+
+        /// <summary>
+        /// Gets the alias of the posted person when that person is the logged in Person. A posted value is never
+        /// honored for a visitor, since every visitor alias belongs to the shared anonymous visitor record.
+        /// </summary>
+        /// <param name="personAliasService">The person alias service.</param>
+        /// <param name="personGuid">The posted <see cref="Person"/> unique identifier.</param>
+        /// <param name="personAliasGuid">The posted <see cref="PersonAlias"/> unique identifier.</param>
+        /// <returns>The alias identifier to use, or <c>null</c> if the posted values are not the logged in Person.</returns>
+        private int? GetTrustedWatchPersonAliasId( PersonAliasService personAliasService, Guid? personGuid, Guid? personAliasGuid )
+        {
+            var currentPerson = RockRequestContext.CurrentPerson;
+
+            if ( currentPerson == null )
+            {
+                return null;
+            }
+
+            if ( personGuid.HasValue && personGuid.Value == currentPerson.Guid )
+            {
+                return currentPerson.PrimaryAliasId;
+            }
+
+            if ( !personAliasGuid.HasValue )
+            {
+                return null;
+            }
+
+            var aliasId = personAliasService.GetId( personAliasGuid.Value );
+
+            if ( aliasId.HasValue && personAliasService.GetPersonId( aliasId.Value ) == currentPerson.Id )
+            {
+                return aliasId;
+            }
+
+            return null;
         }
 
         /// <summary>

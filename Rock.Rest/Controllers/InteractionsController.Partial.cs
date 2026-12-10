@@ -130,6 +130,7 @@ namespace Rock.Rest.Controllers
         /// <param name="interactionInfo">A data object containing details about the interaction.</param>
         /// <param name="immediate">A flag indicating if the action should be processed immediately. If false, the action will be added to the transaction queue.</param>
         /// <returns>A status code that indicates if the request was successful.</returns>
+        [Authenticate]
         [System.Web.Http.Route( "api/Interactions/RegisterPageInteraction" )]
         [HttpPost]
         [Rock.SystemGuid.RestActionGuid( "44781195-9125-4B51-9509-94B2F54C0AFE" )]
@@ -137,6 +138,21 @@ namespace Rock.Rest.Controllers
         {
             var httpContext = System.Web.HttpContext.Current;
             var request = httpContext?.Request;
+
+            // The IP address and location always come from this request, never from the posted values.
+            interactionInfo.UserHostAddress = null;
+            interactionInfo.GeolocationIpAddress = null;
+            interactionInfo.GeolocationLookupDateTime = null;
+            interactionInfo.City = null;
+            interactionInfo.RegionName = null;
+            interactionInfo.RegionCode = null;
+            interactionInfo.RegionValueId = null;
+            interactionInfo.CountryCode = null;
+            interactionInfo.CountryValueId = null;
+            interactionInfo.PostalCode = null;
+            interactionInfo.Latitude = null;
+            interactionInfo.Longitude = null;
+
             if ( request != null )
             {
                 // If the client details are not populated, set default values from the current request
@@ -179,6 +195,8 @@ namespace Rock.Rest.Controllers
             }
 
             var rockContext = RockApp.Current.CreateRockContext();
+
+            interactionInfo.UserIdKey = GetTrustedUserIdKey( rockContext, httpContext, interactionInfo.UserIdKey );
 
             if ( string.IsNullOrWhiteSpace( interactionInfo.UserIdKey ) )
             {
@@ -237,6 +255,41 @@ namespace Rock.Rest.Controllers
             }
 
             return Ok();
+        }
+
+        #endregion
+
+        #region Private Methods
+
+        /// <summary>
+        /// Gets the user key to record a page interaction under. The posted key is used only when it belongs to the
+        /// caller: the signed-in person's own alias, or the visitor key cookie Rock gave this browser. A signed-in
+        /// person who posts another key is recorded under their own primary alias.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="httpContext">The HTTP context of the current request.</param>
+        /// <param name="postedKey">The user key sent by the client.</param>
+        /// <returns>The trusted user key, or <c>null</c> if the caller has none yet.</returns>
+        private string GetTrustedUserIdKey( RockContext rockContext, HttpContext httpContext, string postedKey )
+        {
+            var currentPerson = RockRequestContext.CurrentPerson;
+
+            if ( currentPerson != null )
+            {
+                var postedAliasId = postedKey.IsNotNullOrWhiteSpace() ? IdHasher.Instance.GetId( postedKey ) : null;
+                var postedPersonId = postedAliasId.HasValue ? new PersonAliasService( rockContext ).GetPersonId( postedAliasId.Value ) : null;
+
+                return postedPersonId == currentPerson.Id ? postedKey : currentPerson.PrimaryAlias?.IdKey;
+            }
+
+            if ( string.IsNullOrWhiteSpace( postedKey ) )
+            {
+                return null;
+            }
+
+            var visitorKeyCookie = WebRequestHelper.GetCookieFromContext( httpContext, Rock.Personalization.RequestCookieKey.ROCK_VISITOR_KEY );
+
+            return visitorKeyCookie?.Value == postedKey ? postedKey : null;
         }
 
         #endregion
