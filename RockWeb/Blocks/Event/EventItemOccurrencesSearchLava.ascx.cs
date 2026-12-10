@@ -235,7 +235,7 @@ namespace RockWeb.Blocks.Event
 
                 // load and apply the SearchSettings if this user navigates back to this page during the session
                 GetEventCalendar();
-                var searchSettings = this.Session[string.Format( "SearchSettings_Block_{0}_EventCalendarId_", this.BlockId, EventCalendarId )] as SearchSettings;
+                var searchSettings = this.Session[string.Format( "SearchSettings_Block_{0}_EventCalendarId_{1}", this.BlockId, EventCalendarId )] as SearchSettings;
                 if ( searchSettings != null )
                 {
                     cpCampusPicker.SelectedCampusId = searchSettings.CampusId;
@@ -511,7 +511,7 @@ namespace RockWeb.Blocks.Event
             // Use this approach: Do a no-cache so the browser won't cache (see this.OnLoad()), and then reload the page with the same search parameters and reload the results
 
             // Use Session since this is a public facing page and there probably isn't a logged in user
-            this.Session[string.Format( "SearchSettings_Block_{0}_EventCalendarId_", this.BlockId, EventCalendarId )] = new SearchSettings
+            this.Session[string.Format( "SearchSettings_Block_{0}_EventCalendarId_{1}", this.BlockId, EventCalendarId )] = new SearchSettings
             {
                 CampusId = cpCampusPicker.SelectedCampusId,
                 DateRange = new DateRange( pDateRange.LowerValue, pDateRange.UpperValue ),
