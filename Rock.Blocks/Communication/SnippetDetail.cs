@@ -481,6 +481,18 @@ namespace Rock.Blocks.Communication
                 }
             }
 
+            // Block Edit rights don't reach another person's personal snippet, the same owner rule as the view path.
+            var currentPerson = RequestContext.CurrentPerson;
+            var isOtherPersonsSnippet = entity.Id != 0
+                && entity.OwnerPersonAliasId.HasValue
+                && ( currentPerson == null || entity.OwnerPersonAlias?.PersonId != currentPerson.Id );
+
+            if ( isOtherPersonsSnippet )
+            {
+                error = ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
+                return false;
+            }
+
             if ( !IsAuthorizedToEditSnippet( entity ) )
             {
                 error = ActionBadRequest( $"Not authorized to edit {Snippet.FriendlyTypeName}." );

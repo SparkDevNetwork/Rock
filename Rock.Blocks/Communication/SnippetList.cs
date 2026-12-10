@@ -255,6 +255,16 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
             }
 
+            var currentPerson = RequestContext.CurrentPerson;
+            var isOtherPersonsSnippet = entity.OwnerPersonAliasId.HasValue
+                && ( currentPerson == null || entity.OwnerPersonAlias?.PersonId != currentPerson.Id );
+
+            // Apply the same rules as GetListItems, so a posted key can't reach a snippet the grid hides.
+            if ( isOtherPersonsSnippet || !entity.IsAuthorized( Authorization.VIEW, currentPerson ) )
+            {
+                return ActionBadRequest( $"{Snippet.FriendlyTypeName} not found." );
+            }
+
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
                 return ActionBadRequest( $"Not authorized to delete {Snippet.FriendlyTypeName}." );
