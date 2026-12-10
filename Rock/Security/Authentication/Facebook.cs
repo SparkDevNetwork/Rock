@@ -500,12 +500,18 @@ namespace Rock.Security.ExternalAuthentication
         {
             var result = new ExternalRedirectAuthenticationResult
             {
-                UserName = string.Empty,
-                ReturnUrl = options.Parameters.GetValueOrNull( "State" )
+                UserName = string.Empty
             };
 
             try
             {
+                if ( !ExternalRedirectStateCookie.TryValidate( "Facebook", options.Parameters.GetValueOrNull( "state" ), out var returnUrl, out _ ) )
+                {
+                    return result;
+                }
+
+                result.ReturnUrl = returnUrl;
+
                 // Get a new Facebook Access Token for the 'code' that was returned from the Facebook login redirect
                 var restClient = new RestClient( string.Format(
                     "https://graph.facebook.com/oauth/access_token?client_id={0}&redirect_uri={1}&client_secret={2}&code={3}",
@@ -556,7 +562,7 @@ namespace Rock.Security.ExternalAuthentication
                 "https://www.facebook.com/dialog/oauth?client_id={0}&redirect_uri={1}&state={2}&scope=public_profile,email" + scopeUserFriends,
                 GetAttributeValue( "AppID" ),
                 HttpUtility.UrlEncode( externalProviderReturnUrl ),
-                HttpUtility.UrlEncode( successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) );
+                HttpUtility.UrlEncode( ExternalRedirectStateCookie.Start( "Facebook", successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) ) );
         }
 
         /// <inheritdoc/>

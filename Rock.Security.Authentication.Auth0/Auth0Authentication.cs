@@ -454,9 +454,15 @@ namespace Rock.Security.Authentication.Auth0
 
             var result = new ExternalRedirectAuthenticationResult
             {
-                UserName = string.Empty,
-                ReturnUrl = options.Parameters.GetValueOrNull( "state" )
+                UserName = string.Empty
             };
+
+            if ( !ExternalRedirectStateCookie.TryValidate( "Auth0", options.Parameters.GetValueOrNull( "state" ), out var returnUrl, out _ ) )
+            {
+                return result;
+            }
+
+            result.ReturnUrl = returnUrl;
 
             // If there is a custom domain set, use that instead of the
             // tenant domain.
@@ -565,6 +571,7 @@ namespace Rock.Security.Authentication.Auth0
         {
             // see: https://auth0.com/docs/api/authentication#support
             successfulAuthenticationRedirectUrl = successfulAuthenticationRedirectUrl ?? System.Web.Security.FormsAuthentication.DefaultUrl;
+            var state = ExternalRedirectStateCookie.Start( "Auth0", successfulAuthenticationRedirectUrl );
             var authDomain = this.GetAttributeValue( AttributeKey.ClientDomain );
             var customDomain = this.GetAttributeValue( AttributeKey.CustomDomain );
 
@@ -576,7 +583,7 @@ namespace Rock.Security.Authentication.Auth0
             var audience = $"https://{authDomain}/userinfo";
             var clientId = this.GetAttributeValue( AttributeKey.ClientID );
 
-            var authorizeUrl = $"https://{requestDomain}/authorize?response_type=code&scope={scope}&audience={audience}&client_id={clientId}&redirect_uri={externalProviderReturnUrl}&state={HttpUtility.UrlEncode( successfulAuthenticationRedirectUrl )}";
+            var authorizeUrl = $"https://{requestDomain}/authorize?response_type=code&scope={scope}&audience={audience}&client_id={clientId}&redirect_uri={Uri.EscapeDataString( externalProviderReturnUrl )}&state={Uri.EscapeDataString( state )}";
 
             return new Uri( authorizeUrl );
         }

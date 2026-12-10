@@ -56,21 +56,6 @@ namespace Rock.Security.ExternalAuthentication
     public class Twitter : AuthenticationComponent, IExternalRedirectAuthentication
     {
         /// <summary>
-        /// The _oauth token
-        /// </summary>
-        private string _oauthToken = null;
-
-        /// <summary>
-        /// The _oauth token secret
-        /// </summary>
-        private string _oauthTokenSecret = null;
-
-        /// <summary>
-        /// The _return URL
-        /// </summary>
-        private string _returnUrl = null;
-
-        /// <summary>
         /// Gets the type of the service.
         /// </summary>
         /// <value>
@@ -111,22 +96,34 @@ namespace Rock.Security.ExternalAuthentication
         /// <returns></returns>
         public override Uri GenerateLoginUrl( HttpRequest request )
         {
-            _returnUrl = FormsAuthentication.DefaultUrl;
+            string returnUrl = FormsAuthentication.DefaultUrl;
             if ( !string.IsNullOrWhiteSpace( request.QueryString.ToString() ) )
             {
-                _returnUrl = HttpUtility.UrlDecode( request.UrlProxySafe().GetLeftPart( UriPartial.Authority ) + request.QueryString["returnurl"] );
+                returnUrl = HttpUtility.UrlDecode( request.UrlProxySafe().GetLeftPart( UriPartial.Authority ) + request.QueryString["returnurl"] );
             }
 
             string redirectUri = GetRedirectUrl( request );
 
-            return GenerateExternalLoginUrl( redirectUri, _returnUrl );
+            return GenerateExternalLoginUrl( redirectUri, returnUrl );
         }
 
         /// <summary>
-        /// Gets the request token.
+        /// Requests a token from Twitter without keeping it.
         /// </summary>
         /// <param name="redirectUri">The redirect URI.</param>
+        [Obsolete( "This method is no longer used and will be removed in a future release." )]
+        [RockObsolete( "17.14" )]
         public void RequestToken( string redirectUri )
+        {
+            GetRequestToken( redirectUri );
+        }
+
+        /// <summary>
+        /// Gets a request token from Twitter.
+        /// </summary>
+        /// <param name="redirectUri">The redirect URI.</param>
+        /// <returns>The response values, including <c>oauth_token</c> and <c>oauth_token_secret</c>.</returns>
+        private NameValueCollection GetRequestToken( string redirectUri )
         {
             // Obtain request token
             var restClient = new RestClient( "https://api.twitter.com" )
@@ -135,9 +132,7 @@ namespace Rock.Security.ExternalAuthentication
             };
             var restRequest = new RestRequest( "oauth/request_token", Method.POST );
             var response = restClient.Execute( restRequest );
-            NameValueCollection r = HttpUtility.ParseQueryString( response.Content );
-            _oauthToken = r["oauth_token"];
-            _oauthTokenSecret = r["oauth_token_secret"];
+            return HttpUtility.ParseQueryString( response.Content );
         }
 
         /// <inheritdoc/>
@@ -399,16 +394,17 @@ namespace Rock.Security.ExternalAuthentication
         {
             var result = new ExternalRedirectAuthenticationResult
             {
-                UserName = string.Empty,
-                ReturnUrl = _returnUrl
+                UserName = string.Empty
             };
 
             string oauthVerifier = options.Parameters.GetValueOrNull( "oauth_verifier" );
             string callbackOAuthToken = options.Parameters.GetValueOrNull( "oauth_token" );
 
-            // Verify callback oauth token matches previous request token
-            if ( callbackOAuthToken == _oauthToken )
+            // Verify callback oauth token matches the request token issued to this browser.
+            if ( ExternalRedirectStateCookie.TryValidate( "Twitter", callbackOAuthToken, out var returnUrl, out var oauthTokenSecret ) )
             {
+                result.ReturnUrl = returnUrl;
+
                 try
                 {
                     string consumerKey = GetAttributeValue( "ConsumerKey" );
@@ -417,7 +413,7 @@ namespace Rock.Security.ExternalAuthentication
                     // Get an access token for the authenticated request token that was returned in the callback URL
                     var restClient = new RestClient( "https://api.twitter.com" )
                     {
-                        Authenticator = OAuth1Authenticator.ForAccessToken( consumerKey, consumerSecret, _oauthToken, _oauthTokenSecret, oauthVerifier )
+                        Authenticator = OAuth1Authenticator.ForAccessToken( consumerKey, consumerSecret, callbackOAuthToken, oauthTokenSecret, oauthVerifier )
                     };
                     var restRequest = new RestRequest( "oauth/access_token", Method.POST );
                     var restResponse = restClient.Execute( restRequest );
@@ -454,12 +450,22 @@ namespace Rock.Security.ExternalAuthentication
         /// <inheritdoc/>
         public Uri GenerateExternalLoginUrl( string externalProviderReturnUrl, string successfulAuthenticationRedirectUrl )
         {
-            RequestToken( externalProviderReturnUrl );
+            var requestTokenResponse = GetRequestToken( externalProviderReturnUrl );
+            var oauthToken = requestTokenResponse["oauth_token"];
+            var oauthTokenSecret = requestTokenResponse["oauth_token_secret"];
+
+            if ( oauthToken.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            // The request token is unguessable and new for every sign-in, so it serves as the state.
+            ExternalRedirectStateCookie.Start( "Twitter", successfulAuthenticationRedirectUrl, oauthToken, oauthTokenSecret );
 
             // Redirect user to /authenticate
             return new Uri( string.Format(
                 "https://api.twitter.com/oauth/authenticate?oauth_token={0}",
-                _oauthToken ) );
+                Uri.EscapeDataString( oauthToken ) ) );
         }
 
         /// <inheritdoc/>
