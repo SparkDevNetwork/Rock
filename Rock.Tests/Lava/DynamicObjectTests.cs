@@ -153,6 +153,43 @@ namespace Rock.Tests.Lava
             } );
         }
 
+        /// <summary>
+        /// A RockDynamic proxy for an entity should not expose a property that Lava hides on the entity itself.
+        /// </summary>
+        [TestMethod]
+        public void RockDynamicProxyForEntity_PropertyHiddenFromLava_IsNotAvailable()
+        {
+            var proxy = new RockDynamic( new Rock.Model.UserLogin { UserName = "tdecker", Password = "hidden-hash" } );
+
+            Assert.IsNull( proxy["Password"] );
+            Assert.IsFalse( proxy.ContainsKey( "Password" ) );
+            Assert.IsFalse( proxy.AvailableKeys.Contains( "Password" ) );
+        }
+
+        /// <summary>
+        /// A RockDynamic proxy for an entity should still expose the properties Lava can read on the entity.
+        /// </summary>
+        [TestMethod]
+        public void RockDynamicProxyForEntity_PropertyVisibleToLava_ReturnsValue()
+        {
+            var proxy = new RockDynamic( new Rock.Model.UserLogin { UserName = "tdecker", Password = "hidden-hash" } );
+
+            Assert.AreEqual( "tdecker", proxy["UserName"] );
+            Assert.IsTrue( proxy.ContainsKey( "UserName" ) );
+        }
+
+        /// <summary>
+        /// A RockDynamic proxy for an object that is not an entity should still expose all of its public properties.
+        /// </summary>
+        [TestMethod]
+        public void RockDynamicProxyForNonEntity_PublicProperty_ReturnsValue()
+        {
+            var proxy = new RockDynamic( new { Name = "Test", Count = 3 } );
+
+            Assert.AreEqual( "Test", proxy["Name"] );
+            Assert.AreEqual( 3, proxy["Count"] );
+        }
+
         #region LavaDataObject
 
         /// <summary>

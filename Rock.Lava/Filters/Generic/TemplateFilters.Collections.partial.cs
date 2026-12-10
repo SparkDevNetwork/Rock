@@ -88,7 +88,7 @@ namespace Rock.Lava.Filters
             }
             else
             {
-                return e.GroupBy( d => d.GetPropertyValue( property ) ).Select( x => x.FirstOrDefault() );
+                return e.GroupBy( d => GetLavaSafePropertyValue( d, property ) ).Select( x => x.FirstOrDefault() );
             }
         }
 
@@ -127,10 +127,49 @@ namespace Rock.Lava.Filters
             }
 
             var groupedList = e.AsQueryable()
-                .GroupBy( x => x.GetPropertyValue( property ) )
+                .GroupBy( x => GetLavaSafePropertyValue( x, property ) )
                 .ToDictionary( g => g.Key != null ? g.Key.ToString() : string.Empty, g => (object)g.ToList() );
 
             return groupedList;
+        }
+
+        /// <summary>
+        /// Gets the value at the end of a property path, reading entities and other Lava data objects through their own Lava lookup.
+        /// </summary>
+        /// <param name="rootObj">The object the property path starts from.</param>
+        /// <param name="propertyPath">The dot-separated property path, such as "GroupRole.Name".</param>
+        /// <returns>The value at the end of the path, or <c>null</c> if any step is missing or hidden from Lava.</returns>
+        private static object GetLavaSafePropertyValue( object rootObj, string propertyPath )
+        {
+            var obj = rootObj;
+
+            foreach ( var propertyName in propertyPath.Split( new[] { '.' }, StringSplitOptions.RemoveEmptyEntries ) )
+            {
+                if ( obj == null )
+                {
+                    return null;
+                }
+
+                // Entities and Lava proxies decide for themselves which properties Lava may read.
+                if ( obj is ILavaDataDictionary lavaDictionary )
+                {
+                    obj = lavaDictionary.GetValue( propertyName );
+                }
+                else if ( obj is IDictionary dictionary )
+                {
+                    obj = dictionary[propertyName];
+                }
+                else if ( obj is IDictionary<string, object> stringDictionary )
+                {
+                    obj = stringDictionary.TryGetValue( propertyName, out var value ) ? value : null;
+                }
+                else
+                {
+                    obj = obj.GetPropertyValue( propertyName );
+                }
+            }
+
+            return obj;
         }
 
         /// <summary>
