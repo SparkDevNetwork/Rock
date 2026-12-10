@@ -656,6 +656,11 @@ namespace Rock.Blocks.Types.Mobile.Finance
                 return actionError;
             }
 
+            if ( !batch.IsAuthorized( Rock.Security.Authorization.DELETE, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to delete {FinancialBatch.FriendlyTypeName}." );
+            }
+
             if ( !financialBatchService.CanDelete( batch, out var errorMessage ) )
             {
                 return ActionBadRequest( errorMessage );
