@@ -5,77 +5,77 @@
            saveText="Apply"
            @save="onSave">
 
-        <SectionHeader title="Filters" />
+        <ContentSectionContainer :sidebar="false">
+            <ContentSection light disableCollapse>
+                <ContentStack>
+                    <DateRangePicker v-model="dateRange"
+                                     label="Date Range" />
 
-        <DateRangePicker v-model="dateRange"
-                         label="Date Range" />
-
-        <div class="row">
-            <div class="col-md-6">
-                <DropDownList v-model="status"
-                              label="Status"
-                              :items="statusItems"
-                              :showBlankItem="true" />
-            </div>
-        </div>
-
-        <div class="row">
-            <div class="col-md-6">
-                <TextBox v-model="title"
-                         label="Title"
-                         :isClearable="true" />
-            </div>
-        </div>
-
-        <div class="row">
-            <div class="col-md-6">
-                <PersonPicker v-model="createdBy"
-                              label="Created By"
-                              :enableSelfSelection="true" />
-            </div>
-        </div>
-
-        <SectionHeader v-if="hasAttributeFilters"
-                       title="Attribute Filters"
-                       description="Filter items by content channel item attributes."
-                       class="mt-4" />
-
-        <template v-for="(attr, index) in props.attributeFilters" :key="attr.key ?? index">
-            <div v-if="attr.key" class="row">
-                <div class="col-md-6">
-                    <div class="form-group attribute-filter-group">
-                        <RockLabel>{{ attr.name }}</RockLabel>
-                        <RockAttributeFilter v-model="attributeFilterValues[attr.key]"
-                                             :attribute="attr" />
+                    <div class="row">
+                        <div class="col-md-6">
+                            <DropDownList v-model="status"
+                                          label="Status"
+                                          :items="statusItems"
+                                          :showBlankItem="true" />
+                        </div>
                     </div>
-                </div>
-            </div>
-        </template>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <TextBox v-model="title"
+                                     label="Title"
+                                     :isClearable="true" />
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <PersonPicker v-model="createdBy"
+                                          label="Created By"
+                                          :enableSelfSelection="true" />
+                        </div>
+                    </div>
+                </ContentStack>
+            </ContentSection>
+
+            <ContentSection v-if="hasAttributeFilters"
+                            title="Attribute Filters"
+                            icon="ti ti-binary-tree-2"
+                            disableCollapse>
+                <template #description>
+                    Filter items by content channel item attributes.
+                </template>
+
+                <ContentStack>
+                    <template v-for="(attr, index) in props.attributeFilters" :key="attr.key ?? index">
+                        <div v-if="attr.key" class="row">
+                            <div class="col-md-6">
+                                <div class="form-group attribute-filter-group">
+                                    <RockLabel>{{ attr.name }}</RockLabel>
+                                    <RockAttributeFilter v-model="attributeFilterValues[attr.key]"
+                                                         :attribute="attr" />
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </ContentStack>
+            </ContentSection>
+        </ContentSectionContainer>
     </Modal>
 </template>
-
-<style scoped>
-/* Suppress labels rendered by inner filter components since we already display the attribute name via RockLabel. */
-.attribute-filter-group :deep(.field-criteria .form-group > .control-label) {
-    display: none;
-}
-
-.attribute-filter-group :deep(.field-criteria > div) {
-    display: block;
-    float: left;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, PropType, ref, watch } from "vue";
     import { GridSettingsOptions } from "./types.partial";
+    import ContentSection from "@Obsidian/Controls/contentSection.obs";
+    import ContentSectionContainer from "@Obsidian/Controls/contentSectionContainer.obs";
+    import ContentStack from "@Obsidian/Controls/contentStack.obs";
     import DateRangePicker from "@Obsidian/Controls/dateRangePicker.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import Modal from "@Obsidian/Controls/modal.obs";
     import PersonPicker from "@Obsidian/Controls/personPicker.obs";
     import RockAttributeFilter from "@Obsidian/Controls/rockAttributeFilter.obs";
     import RockLabel from "@Obsidian/Controls/rockLabel.obs";
-    import SectionHeader from "@Obsidian/Controls/sectionHeader.obs";
     import TextBox from "@Obsidian/Controls/textBox.obs";
     import { useVModelPassthrough } from "@Obsidian/Utility/component";
     import { enumToListItemBag } from "@Obsidian/Utility/enumUtils";
