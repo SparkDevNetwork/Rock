@@ -217,7 +217,7 @@ namespace Rock.Blocks.Types.Mobile.Communication
                 return ActionBadRequest( "Invalid Rock phone number specified." );
             }
 
-            if ( !phoneNumber.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson ) )
+            if ( !LoadPhoneNumbers().Any( n => n.Guid == phoneNumberGuid ) )
             {
                 return ActionForbidden( "Not authorized to view conversations for this phone number." );
             }
