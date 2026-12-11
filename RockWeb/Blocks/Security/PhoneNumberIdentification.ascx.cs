@@ -495,6 +495,11 @@ namespace RockWeb.Blocks.Security
 
         private void AuthenticatePerson( int personId )
         {
+            using ( var consumeContext = new RockContext() )
+            {
+                new IdentityVerificationService( consumeContext ).ConsumeIdentityVerification( IdentityVerificationId );
+            }
+
             var authenticationLevel = GetAttributeValue( AttributeKey.AuthenticationLevel ).AsInteger();
             var person = new PersonService( new RockContext() ).Get( personId );
             var user = person.Users
