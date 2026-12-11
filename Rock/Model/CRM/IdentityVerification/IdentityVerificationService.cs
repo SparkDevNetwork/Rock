@@ -94,12 +94,14 @@ WHERE [Id] = @id
 
             if ( isMatch )
             {
-                // A correct code does not count against the limit, so give the reserved attempt back.
+                // A correct code does not count against the limit, so give the reserved attempt back,
+                // unless the code was retired in the meantime.
                 Context.Database.ExecuteSqlCommand( @"
 UPDATE [IdentityVerification]
 SET [FailedMatchAttemptCount] = [FailedMatchAttemptCount] - 1
 WHERE [Id] = @id
-    AND [FailedMatchAttemptCount] > 0;",
+    AND [FailedMatchAttemptCount] > 0
+    AND [FailedMatchAttemptCount] < 2147483647;",
                     new SqlParameter( "@id", identityVerificationId ) );
             }
 
@@ -116,13 +118,29 @@ WHERE [Id] = @id
         /// <param name="identityVerificationId">The identity verification identifier.</param>
         public void ConsumeIdentityVerification( int identityVerificationId )
         {
-            Context.Database.ExecuteSqlCommand( @"
+            TryConsumeIdentityVerification( identityVerificationId );
+        }
+
+        /// <summary>
+        /// Retires the identity verification so its code can't be used again, the same way as
+        /// <see cref="ConsumeIdentityVerification(int)"/>, and reports whether this call is the one
+        /// that retired it. Only one of several simultaneous calls for the same record returns
+        /// <c>true</c>, so callers should sign the person in only when it does.
+        /// </summary>
+        /// <param name="identityVerificationId">The identity verification identifier.</param>
+        /// <returns><c>true</c> if this call retired the code; <c>false</c> if it was already used.</returns>
+        public bool TryConsumeIdentityVerification( int identityVerificationId )
+        {
+            var rowsUpdated = Context.Database.ExecuteSqlCommand( @"
 UPDATE [IdentityVerification]
 SET [FailedMatchAttemptCount] = 2147483647
-WHERE [Id] = @id;",
+WHERE [Id] = @id
+    AND ISNULL([FailedMatchAttemptCount], 0) < 2147483647;",
                 new SqlParameter( "@id", identityVerificationId ) );
 
             ReloadTrackedIdentityVerification( identityVerificationId );
+
+            return rowsUpdated == 1;
         }
 
         /// <summary>
