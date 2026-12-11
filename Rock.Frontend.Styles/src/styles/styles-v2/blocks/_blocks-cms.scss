@@ -18,6 +18,7 @@
 //  + Lava Shortcode List
 //  + Content Channel Item Metrics
 //  + Content Channel Item List
+//  + Universal Search
 // =============================================================
 
 
@@ -1240,3 +1241,28 @@ ul.activeusers {
 }
 
 // ================== END CONTENT CHANNEL ITEM LIST ===================
+
+// ==================== UNIVERSAL SEARCH ====================
+.universal-search-results {
+  margin-top: $grid-gutter-width;
+
+  &.universal-search-results-loading {
+    opacity: 0.65;
+    pointer-events: none;
+    transition: opacity 120ms ease-in-out;
+  }
+
+  .model-cannavigate {
+    cursor: pointer;
+  }
+
+  .photo-round {
+    opacity: 0;
+    transition: opacity 200ms ease-in-out;
+
+    &.photo-round-loaded {
+      opacity: 1;
+    }
+  }
+}
+// ==================== END UNIVERSAL SEARCH ====================
