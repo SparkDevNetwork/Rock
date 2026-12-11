@@ -126,7 +126,7 @@ namespace RockWeb.Blocks.Streaks
             var breadCrumbs = new List<BreadCrumb>();
 
             var enrollment = GetStreak();
-            breadCrumbs.Add( new BreadCrumb( IsAddMode() ? "New Enrollment" : enrollment.PersonAlias.Person.FullName, pageReference ) );
+            breadCrumbs.Add( new BreadCrumb( IsAddMode() ? "New Enrollment" : enrollment.PersonAlias.Person.FullName.EncodeHtml(), pageReference ) );
 
             return breadCrumbs;
         }
