@@ -348,6 +348,11 @@ namespace Rock.Blocks.Security
                     return ActionBadRequest( ProtectedAccountMessage );
                 }
 
+                if ( !identityVerificationService.TryConsumeIdentityVerification( identityVerificationId.Value ) )
+                {
+                    return ActionBadRequest( "The verification code information entered is either incorrect or expired." );
+                }
+
                 return ActionOk( new PhoneNumberIdentificationVerifyResponseBag
                 {
                     RedirectUrl = AuthenticatePerson( personIds[0], phoneNumber )
@@ -409,6 +414,11 @@ namespace Rock.Blocks.Security
             if ( !IsSignInAllowed( selectedPerson.Id, phoneNumber ) )
             {
                 return ActionBadRequest( ProtectedAccountMessage );
+            }
+
+            if ( !identityVerificationService.TryConsumeIdentityVerification( identityVerificationId.Value ) )
+            {
+                return ActionBadRequest( "The verification code information entered is either incorrect or expired." );
             }
 
             return ActionOk( AuthenticatePerson( selectedPerson.Id, phoneNumber ) );
