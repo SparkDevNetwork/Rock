@@ -2174,12 +2174,12 @@ namespace Rock.Blocks.Engagement
                 ConnectorOptions = connectorOptionsBag,
                 PlacementGroups = placementGroups,
                 Campuses = campusItems,
-                ConnectionOpportunityRequestAttributes = tempConnectionRequest.GetPublicAttributesForEdit( RequestContext.CurrentPerson ),
+                ConnectionOpportunityRequestAttributes = tempConnectionRequest.GetPublicAttributesForEdit( RequestContext.CurrentPerson, false, a => a.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) ),
 
                 // Also include the pre-rendered edit values so that field types such as Matrix
                 // (whose edit value JSON is derived from their configuration) can render their
                 // inner attributes on a brand-new Connection Request that has no stored values.
-                ConnectionOpportunityRequestAttributeValues = tempConnectionRequest.GetPublicAttributeValuesForEdit( RequestContext.CurrentPerson )
+                ConnectionOpportunityRequestAttributeValues = tempConnectionRequest.GetPublicAttributeValuesForEdit( RequestContext.CurrentPerson, false, a => a.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             };
         }
 
@@ -2417,8 +2417,8 @@ namespace Rock.Blocks.Engagement
 
             entity.LoadAttributes();
 
-            bag.ConnectionRequestAttributes = entity.GetPublicAttributesForEdit( currentPerson );
-            bag.ConnectionRequestAttributeValues = entity.GetPublicAttributeValuesForEdit( currentPerson );
+            bag.ConnectionRequestAttributes = entity.GetPublicAttributesForEdit( currentPerson, false, a => a.IsAuthorized( Authorization.EDIT, currentPerson ) );
+            bag.ConnectionRequestAttributeValues = entity.GetPublicAttributeValuesForEdit( currentPerson, false, a => a.IsAuthorized( Authorization.EDIT, currentPerson ) );
 
             if ( entity.AssignedGroup != null )
             {
@@ -2674,7 +2674,7 @@ namespace Rock.Blocks.Engagement
             box.IfValidProperty( nameof( box.Bag.ConnectionRequestAttributeValues ), () =>
             {
                 entity.LoadAttributes( RockContext );
-                entity.SetPublicAttributeValues( box.Bag.ConnectionRequestAttributeValues, RequestContext.CurrentPerson );
+                entity.SetPublicAttributeValues( box.Bag.ConnectionRequestAttributeValues, RequestContext.CurrentPerson, false, a => a.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
             } );
 
             return true;
