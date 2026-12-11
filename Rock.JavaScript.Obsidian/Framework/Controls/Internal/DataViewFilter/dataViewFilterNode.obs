@@ -1,13 +1,17 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Panel v-if="!isFilter"
-           :modelValue="true"
+           :modelValue="isNodeExpanded"
            class="filter-group"
            :class="{ 'filter-root': isRoot }"
            :hasCollapse="!isRoot"
-           type="widget">
+           type="widget"
+           @update:modelValue="onExpandedUpdate">
         <template #title>
             <div class="filter-header">
+                <span v-if="!isRoot && dragOptions" class="filter-drag-handle" title="Drag to move this group" @click.stop>
+                    <i class="ti ti-grip-vertical" aria-hidden="true"></i>
+                </span>
                 <HighlightLabel class="filter-header-icon" labelType="info"><i class="ti ti-filter-2"></i></HighlightLabel>
 
                 <div class="filter-header-group">
@@ -76,28 +80,43 @@
             </template>
         </template>
 
-        <div v-if="childFilters.length" class="filter-group-list">
+        <p v-if="!childFilters.length" class="text-muted">No filters. Click "Add Filter" or "Add Group" to get started.</p>
+
+        <!--
+            The list is always rendered, even when empty, so that filters and
+            groups can be dragged into an empty group. Each child carries its
+            unique identifier so the editor can tell which node was dropped
+            and which node it was dropped in front of.
+        -->
+        <div class="filter-group-list"
+             :class="{ 'filter-group-list-empty': !childFilters.length }"
+             :data-filter-group-guid="node.guid"
+             v-drag-source="dragOptions"
+             v-drag-target="dragOptions?.id">
             <DataViewFilterNode v-for="(child, index) in childFilters"
                                 :key="child.guid"
+                                :data-filter-guid="child.guid"
                                 :modelValue="child"
                                 :entityTypeGuid="entityTypeGuid"
                                 :availableFilterTypes="availableFilterTypes"
+                                :dragOptions="dragOptions"
                                 :isRoot="false"
                                 :isExpanded="true"
                                 @update:modelValue="onUpdateChild(index, $event)"
                                 @delete="removeChild(index)" />
         </div>
-
-        <p v-else class="text-muted">No filters. Click "Add Filter" or "Add Group" to get started.</p>
     </Panel>
 
     <Panel v-else
            :modelValue="isNodeExpanded"
            class="filter-item"
            hasCollapse
-           @update:modelValue="onFilterExpandedUpdate">
+           @update:modelValue="onExpandedUpdate">
         <template #title>
             <div class="filter-header">
+                <span v-if="dragOptions" class="filter-drag-handle" title="Drag to move this filter" @click.stop>
+                    <i class="ti ti-grip-vertical" aria-hidden="true"></i>
+                </span>
                 <HighlightLabel class="filter-header-icon" labelType="success" iconCssClass="ti ti-filter"></HighlightLabel>
 
                 <div class="filter-header-group">
@@ -166,6 +185,15 @@
     gap: var(--spacing-large);
 }
 
+.filter-group-list-empty {
+    display: none;
+}
+
+.filter-drag-handle {
+    cursor: grab;
+    color: var(--color-interface-medium);
+}
+
 .filter-item-editor:empty {
     display: none;
 }
@@ -206,7 +234,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, PropType, Ref, ref, watch } from "vue";
     import ButtonGroup from "@Obsidian/Controls/buttonGroup.obs";
     import ConditionalWell from "@Obsidian/Controls/conditionalWell.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
@@ -216,6 +244,7 @@
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import { DragSource as vDragSource, DragTarget as vDragTarget, IDragSourceOptions } from "@Obsidian/Directives/dragDrop";
     import { FilterExpressionType } from "@Obsidian/Enums/Reporting/filterExpressionType";
     import { FilterMode } from "@Obsidian/Enums/Reporting/filterMode";
     import type { Guid } from "@Obsidian/Types";
@@ -270,6 +299,14 @@
         isExpanded: {
             type: Boolean as PropType<boolean>,
             default: false
+        },
+        /**
+         * The drag and drop options shared by every group in the editor.
+         * When not provided, filters and groups can't be dragged.
+         */
+        dragOptions: {
+            type: Object as PropType<IDragSourceOptions>,
+            required: false
         }
     });
 
@@ -280,8 +317,11 @@
 
     const http = useHttp();
     const securityGrantToken = useSecurityGrantToken();
+    const pendingRequestCount = inject<Ref<number>>("dataViewFilterPendingRequestCount", () => ref(0), true);
+    const isDragging = inject<Ref<boolean>>("dataViewFilterIsDragging", () => ref(false), true);
     const node = ref<DataViewFilterBag>(cloneFilterNode(props.modelValue));
-    const isNodeExpanded = ref<boolean>(props.isRoot || props.isExpanded);
+    const collapsedNodeGuids = inject<Set<string>>("dataViewFilterCollapsedNodeGuids", () => new Set<string>(), true);
+    const isNodeExpanded = ref<boolean>(props.isRoot || (props.isExpanded && !collapsedNodeGuids.has(props.modelValue.guid ?? "")));
     const componentDefinition = ref<DataFilterGetComponentResultsBag["componentDefinition"]>();
     const componentData = ref<Record<string, string>>({});
     const isLoadingComponent = ref(false);
@@ -351,11 +391,17 @@
         isLoadingComponent.value = true;
         errorMessage.value = "";
 
+        // A newly chosen filter type only reaches the filter tree when this
+        // request answers, so it also holds off drags until it settles.
+        pendingRequestCount.value++;
+
         const result = await http.post<DataFilterGetComponentResultsBag>("/api/v2/Controls/DataFilterGetComponent", undefined, {
             entityTypeGuid: props.entityTypeGuid,
             filterTypeGuid: selectedFilterTypeGuidOrEmptyString.value,
             selection: node.value.selection,
             securityGrantToken: securityGrantToken.value
+        }).finally(() => {
+            pendingRequestCount.value--;
         });
 
         if (result.isSuccess && result.data) {
@@ -386,11 +432,17 @@
             return;
         }
 
+        // The editor does not start a drag while this request is in flight,
+        // because moving this filter to another group would discard the answer.
+        pendingRequestCount.value++;
+
         const result = await http.post<DataFilterGetSelectionResultsBag>("/api/v2/Controls/DataFilterGetSelection", undefined, {
             entityTypeGuid: props.entityTypeGuid,
             filterTypeGuid: selectedFilterTypeGuidOrEmptyString.value,
             componentData: componentData.value,
             securityGrantToken: securityGrantToken.value
+        }).finally(() => {
+            pendingRequestCount.value--;
         });
 
         if (result.isSuccess && result.data) {
@@ -444,21 +496,45 @@
         componentData.value = { ...value };
     }
 
-    function onFilterExpandedUpdate(value: boolean): void {
+    function onExpandedUpdate(value: boolean): void {
         isNodeExpanded.value = value;
+
+        // Remember the state in the editor. Moving this node to another group
+        // recreates its component, which would otherwise open it again.
+        const guid = node.value.guid ?? "";
+
+        if (value) {
+            collapsedNodeGuids.delete(guid);
+        }
+        else {
+            collapsedNodeGuids.add(guid);
+        }
     }
 
     function addFilter(): void {
+        // The drag library is holding elements of these lists during a drag.
+        if (isDragging.value) {
+            return;
+        }
+
         node.value.childFilters = [...childFilters.value, createFilterNode()];
         emitNode();
     }
 
     function addGroup(): void {
+        if (isDragging.value) {
+            return;
+        }
+
         node.value.childFilters = [...childFilters.value, createGroupNode(FilterExpressionType.GroupAll)];
         emitNode();
     }
 
     function removeChild(index: number): void {
+        if (isDragging.value) {
+            return;
+        }
+
         const newChildren = [...childFilters.value];
         newChildren.splice(index, 1);
         node.value.childFilters = newChildren;
