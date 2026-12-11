@@ -6,13 +6,13 @@
 
     <ContentSectionContainer>
         <ContentSection v-if="config.options?.exceptionType" class="margin-b-lg" light disableCollapse>
-            <div class="exception-header">
+            <div class="exception-occurrence-header">
                 <h5 class="m-0">{{ isDescriptionExpanded ? config.options.description : truncatedDescription }}</h5>
 
                 <div class="d-flex align-items-center gap-2">
                     <RockButton v-if="isDescriptionTruncated" :btnType="BtnType.Default" :btnSize="BtnSize.ExtraSmall" @click="onToggleDescription">
                         {{ isDescriptionExpanded ? "Hide Full Description" : "View Full Description" }}
-                        <i :class="['ti ti-chevron-up align-middle', { 'chevron-collapsed': !isDescriptionExpanded }]"></i>
+                        <i :class="['ti ti-chevron-up align-middle', { 'exception-occurrence-chevron-collapsed': !isDescriptionExpanded }]"></i>
                     </RockButton>
 
                     <CopyButton :value="config.options?.description ?? ''" :btnSize="BtnSize.ExtraSmall" tooltip="Copy Description" />
@@ -92,18 +92,6 @@
                        :siteItems="siteItems"
                        :defaultSlidingDateRange="defaultSlidingDateRange" />
 </template>
-
-<style scoped>
-.exception-header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-small);
-}
-
-.chevron-collapsed {
-    transform: rotate(180deg);
-}
-</style>
 
 <script setup lang="ts">
     import { computed, reactive, ref, watch } from "vue";

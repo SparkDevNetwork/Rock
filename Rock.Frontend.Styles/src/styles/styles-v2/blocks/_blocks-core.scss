@@ -13,6 +13,7 @@
 //  + Notifications
 //  + Webfarm Settings
 //  + Exception Detail
+//  + Exception Occurrence List
 //  + Campus Detail
 // =============================================================
 
@@ -1437,5 +1438,19 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 }
 
 // ====================== END EXCEPTION DETAIL ======================
+
+// ======================== EXCEPTION OCCURRENCE LIST ========================
+
+.exception-occurrence-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-small);
+
+  .exception-occurrence-chevron-collapsed {
+    transform: rotate(180deg);
+  }
+}
+
+// ====================== END EXCEPTION OCCURRENCE LIST ======================
 
 // ===================== END WEBFARM SETTINGS ======================
