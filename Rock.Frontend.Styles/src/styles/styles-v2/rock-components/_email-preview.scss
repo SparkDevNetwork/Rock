@@ -1,0 +1,14 @@
+// EMAIL PREVIEW (ROCK COMPONENT)
+// From emailPreview.obs
+.rock-email-preview {
+  display: flex;
+  background: var(--color-interface-softest);
+
+  html[theme="dark"] & {
+    background: var(--color-interface-strongest);
+  }
+
+  iframe {
+    width: 100%;
+  }
+}
