@@ -492,7 +492,12 @@ namespace RockWeb.Blocks.Security
         {
             using ( var consumeContext = new RockContext() )
             {
-                new IdentityVerificationService( consumeContext ).ConsumeIdentityVerification( IdentityVerificationId );
+                if ( !new IdentityVerificationService( consumeContext ).TryConsumeIdentityVerification( IdentityVerificationId ) )
+                {
+                    ShowWarningMessage( "The verification code information entered is either incorrect or expired." );
+                    ShowVerificationPage();
+                    return;
+                }
             }
 
             var authenticationLevel = GetAttributeValue( AttributeKey.AuthenticationLevel ).AsInteger();
