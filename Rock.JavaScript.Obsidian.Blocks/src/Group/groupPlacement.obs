@@ -6,14 +6,14 @@
     <Panel v-else
            type="block"
            panelBodyCssClass="overflow-hidden"
-           class="styled-scroll"
+           class="styled-scroll group-placement"
            :isFullscreen="isFullscreen">
         <template #title>
             <div class="d-flex align-items-center gap-3">
                 <span v-if="!isNullOrWhiteSpace(box.backPageUrl)" class="clickable text-sm" @click="onBack">
                     <i class="ti ti-chevron-left d-block"></i>
                 </span>
-                <h1 class="panel-title">
+                <h1 class="panel-title group-placement-title">
                     {{ box.title }}
                 </h1>
                 <HighlightLabel v-if="placementConfigurationSettings.displayedCampus" labelType="campus">
@@ -35,9 +35,9 @@
                         data-toggle="dropdown">
                     <i class="ti ti-caret-up-down"></i>
                 </button>
-                <ul class="dropdown-menu dropdown-menu-right">
+                <ul class="dropdown-menu dropdown-menu-right group-placement-sort">
                     <li>
-                        <span class="dropdown-header">
+                        <span class="dropdown-header group-placement-sort-heading">
                             Sort Person Order
                         </span>
                     </li>
@@ -327,205 +327,6 @@
                    @save="addGroup"
                    @dismissMessage="addGroupModalErrorText = ''" />
 </template>
-
-<style scoped>
-:deep(.panel-default) {
-    height: 100%;
-}
-
-:deep(.panel-sub-header) {
-    padding: 0;
-    background-color: var(--color-interface-softer);
-    min-height: unset;
-    border: none;
-}
-
-:deep(.panel-default>.panel-heading) {
-    background-color: var(--color-interface-softest);
-    border-color: var(--color-interface-soft);
-    color: var(--color-interface-stronger);
-}
-
-/* Work-around to allow the height to descend (through the fullscreen div) all the way down to panel-body */
-:deep(.helper-height > div:first-child) {
-    height: 100%;
-}
-
-.panel-title {
-    padding: var(--spacing-xsmall) 0;
-}
-
-.slide-enter-active,
-.slide-leave-active {
-    transition: all 0.5s ease;
-}
-
-.slide-enter-from,
-.slide-leave-to {
-    max-height: 0;
-    opacity: 0;
-    overflow: hidden;
-    padding: 0 1rem !important;
-}
-
-.slide-enter-to,
-.slide-leave-from {
-    max-height: var(--slide-height, 200px);
-    opacity: 1;
-    padding: 1rem !important;
-}
-
-.dropdown-menu li.selected {
-    background-color: var(--color-interface-soft);
-}
-
-.dropdown-menu li.selected > a {
-    font-weight: var(--font-weight-semibold);
-}
-
-.group-member-filter-toggle {
-    cursor: pointer;
-    user-select: none;
-    color: var(--color-interface-medium);
-}
-
-.no-people-label {
-    color: var(--color-interface-medium);
-}
-
-:deep(.placements-dropdown) {
-    font-size: 14px !important;
-    height: 34px !important;
-    min-width: 100px !important;
-}
-
-.gu-mirror.multi-drag-preview {
-    border: 1px solid var(--color-primary) !important;
-    background-color: var(--interface-softest);
-    color: var(--color-primary) !important;
-    border-radius: 4px;
-    opacity: 0.7;
-    transform: rotate(-15deg);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    pointer-events: none;
-    z-index: 2;
-}
-
-.gu-transit.multi-hover-preview {
-    border: 1px solid var(--color-primary) !important;
-    background-color: var(--interface-softest);
-    color: var(--color-primary) !important;
-    border-radius: 4px;
-    opacity: 0.7;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    pointer-events: none;
-    z-index: 2;
-    min-height: 50px;
-}
-
-.multi-card-preview i {
-    font-size: 1.2rem;
-}
-
-.preview-stack-clone {
-    border: 1px solid var(--color-primary) !important;
-    position: absolute !important;
-    top: -6px !important;
-    left: -6px !important;
-    z-index: 0 !important;
-    opacity: 0.6 !important;
-}
-
-:deep(.panel-body) {
-    padding: 0;
-}
-
-.people-to-place-panel-body {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    height: 100%;
-    background-color: var(--color-interface-softer);
-}
-
-.people-to-place-card-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.5rem;
-    padding-top: 0.5rem;
-    width: 100%;
-    padding: 0.5rem;
-    overflow: hidden;
-    overflow-y: auto;
-}
-
-.group-container {
-    background-color: var(--color-interface-softer);
-    overflow: hidden;
-    overflow-y: auto;
-}
-
-.source-person-label {
-    background-color: var(--color-interface-soft);
-    color: var(--color-interface-stronger);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-semibold);
-}
-
-.no-groups {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    color: var(--color-interface-medium);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-semibold);
-}
-
-.hovered-card {
-    cursor: pointer;
-}
-
-.placement-drawer {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 6px 12px;
-    color: var(--color-interface-medium);
-    border-bottom: 1px solid var(--color-interface-soft);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-semibold);
-}
-
-.dropdown-header {
-    padding: 5px 16px;
-    clear: both;
-    font-weight: var(--font-weight-semibold);
-    line-height: 1.5;
-    color: var(--color-interface-medium);
-    white-space: nowrap;
-}
-
-:deep(.highlight) {
-    background-color: var(--color-interface-soft) !important;
-}
-
-:deep(.is-drag-over) {
-    display: none;
-}
-
-.filter-container {
-    max-height: 400px;
-    overflow: hidden;
-    overflow-y: auto;
-    padding-right: var(--spacing-xsmall);
-}
-</style>
 
 <script setup lang="ts">
     import { useConfigurationValues, usePersonPreferences, useInvokeBlockAction, onConfigurationValuesChanged, useReloadBlock } from "@Obsidian/Utility/block";

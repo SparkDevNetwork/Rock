@@ -7,6 +7,7 @@
 // Table of Content
 //  + Group Viewer - styles for the group viewer block.
 //  + Group Viewer v2 - styles for the new group viewer block.
+//  + Group Placement - styles for the Obsidian group placement block.
 //  + Group Scheduler v2 - styles for the Obsidian group scheduler block.
 //  + Legacy Group Schedule Status Board (WebForms) - Remove when the status board and roster .ascx blocks are chopped
 //  + Legacy Group Scheduler (WebForms) - Remove when the GroupScheduler.ascx block is chopped
@@ -229,6 +230,199 @@
 
 // ====================== END GROUP MAP ======================
 
+
+// ======================== GROUP PLACEMENT ========================
+
+.group-placement {
+  .panel-default {
+    height: 100%;
+
+    > .panel-heading {
+      background-color: var(--color-interface-softest);
+      border-color: var(--color-interface-soft);
+      color: var(--color-interface-stronger);
+    }
+  }
+
+  .panel-sub-header {
+    padding: 0;
+    background-color: var(--color-interface-softer);
+    min-height: unset;
+    border: none;
+  }
+
+  // Carry the height through the fullscreen wrapper to the panel body.
+  .helper-height > div:first-child {
+    height: 100%;
+  }
+
+  .group-placement-title {
+    padding: var(--spacing-xsmall) 0;
+  }
+
+  .slide-enter-active,
+  .slide-leave-active {
+    transition: all 0.5s ease;
+  }
+
+  .slide-enter-from,
+  .slide-leave-to {
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    padding: 0 1rem !important;
+  }
+
+  .slide-enter-to,
+  .slide-leave-from {
+    max-height: var(--slide-height, 200px);
+    opacity: 1;
+    padding: 1rem !important;
+  }
+
+  .group-placement-sort li.selected {
+    background-color: var(--color-interface-soft);
+
+    > a {
+      font-weight: var(--font-weight-semibold);
+    }
+  }
+
+  .group-placement-sort-heading {
+    padding: 5px var(--spacing-medium);
+    clear: both;
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.5;
+    color: var(--color-interface-medium);
+    white-space: nowrap;
+  }
+
+  .group-member-filter-toggle {
+    cursor: pointer;
+    user-select: none;
+    color: var(--color-interface-medium);
+  }
+
+  .no-people-label {
+    color: var(--color-interface-medium);
+  }
+
+  .placements-dropdown {
+    font-size: var(--font-size-small) !important;
+    height: 34px !important;
+    min-width: 100px !important;
+  }
+
+  // The drag source contains the mirror. Include the containers to override the selected card color.
+  .people-to-place-card-container .gu-mirror.multi-drag-preview,
+  .group-role-wrapper .gu-transit.multi-hover-preview {
+    border: 1px solid var(--color-primary) !important;
+    background-color: var(--interface-softest);
+    color: var(--color-primary) !important;
+    border-radius: var(--rounded-xsmall);
+    opacity: 0.7;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .gu-mirror.multi-drag-preview {
+    transform: rotate(-15deg);
+  }
+
+  .gu-transit.multi-hover-preview {
+    min-height: 50px;
+  }
+
+  .preview-stack-clone {
+    border: 1px solid var(--color-primary) !important;
+    position: absolute !important;
+    top: -6px !important;
+    left: -6px !important;
+    z-index: 0 !important;
+    opacity: 0.6 !important;
+  }
+
+  .panel-body {
+    padding: 0;
+  }
+
+  .people-to-place-panel-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    background-color: var(--color-interface-softer);
+  }
+
+  .people-to-place-card-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem;
+    overflow: hidden;
+    overflow-y: auto;
+  }
+
+  .group-container {
+    background-color: var(--color-interface-softer);
+    overflow: hidden;
+    overflow-y: auto;
+  }
+
+  .source-person-label {
+    background-color: var(--color-interface-soft);
+    color: var(--color-interface-stronger);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .no-groups {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: var(--color-interface-medium);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .hovered-card {
+    cursor: pointer;
+  }
+
+  .placement-drawer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 6px var(--spacing-small);
+    color: var(--color-interface-medium);
+    border-bottom: 1px solid var(--color-interface-soft);
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .highlight {
+    background-color: var(--color-interface-soft) !important;
+  }
+
+  .is-drag-over {
+    display: none;
+  }
+
+  .filter-container {
+    max-height: 400px;
+    overflow: hidden;
+    overflow-y: auto;
+    padding-right: var(--spacing-xsmall);
+  }
+}
+
+// ====================== END GROUP PLACEMENT ======================
 
 // ======================== GROUP SCHEDULER ========================
 .group-scheduler-v2 {
