@@ -13,6 +13,7 @@
 //  + Notifications
 //  + Webfarm Settings
 //  + Exception Detail
+//  + Exception List
 //  + Exception Occurrence List
 //  + Campus Detail
 //  + Tags By Letter
@@ -1439,6 +1440,21 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 }
 
 // ====================== END EXCEPTION DETAIL ======================
+
+// ======================== EXCEPTION LIST ========================
+
+.exception-list-chart {
+  flex: 1 0 auto;
+  height: 280px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.exception-list-clear-all {
+  margin-right: var(--spacing-medium);
+}
+
+// ====================== END EXCEPTION LIST ======================
 
 // ======================== EXCEPTION OCCURRENCE LIST ========================
 
