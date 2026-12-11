@@ -225,15 +225,29 @@ namespace RockWeb.Blocks.Security.Oidc
             var action = PageParameter( PageParamKey.Action );
             var token = PageParameter( "token" );
 
-            if ( ( action.IsNotNullOrWhiteSpace() && ValidateAntiForgeryToken( token ) ) || scopesPreviouslyApproved )
-            {
-                if ( action == "deny" )
-                {
-                    DenyAuthorization( "The+individual+declined+claim+permissions", LoginFailureReason.Other, authClient );
-                    base.OnLoad( e );
-                    return;
-                }
+            /*
+                12/10/26 - JMH
 
+                The Accept and Decline links append their action to the current address, so an address that already
+                carries an action value reaches this block as both values joined by a comma. Only an exact match counts
+                as a choice, and anything else shows the consent screen again. An earlier approval applies only when
+                the individual hasn't made a choice on this request.
+
+                Reason: Approve or decline only on an exact, unambiguous choice.
+            */
+            var hasAction = action.IsNotNullOrWhiteSpace();
+            var isChoiceVerified = hasAction && ValidateAntiForgeryToken( token );
+
+            if ( isChoiceVerified && action == "deny" )
+            {
+                DenyAuthorization( "The+individual+declined+claim+permissions", LoginFailureReason.Other, authClient );
+                base.OnLoad( e );
+                return;
+            }
+
+            var isApproved = ( isChoiceVerified && action == "approve" ) || ( !hasAction && scopesPreviouslyApproved );
+            if ( isApproved )
+            {
                 AcceptAuthorization();
                 base.OnLoad( e );
                 return;
