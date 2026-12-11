@@ -7,6 +7,7 @@
 // Table of Content
 //  + Choose Experience Mode
 //  + Zone Blocks
+//  + Notification List
 // =============================================================
 
 
@@ -171,3 +172,19 @@
 }
 
 // ================ END ZONE BLOCKS =========================
+
+// ================ NOTIFICATION LIST =========================
+
+.notification-list-dismiss {
+    float: right;
+
+    .notification-list-dismiss-link {
+        cursor: pointer;
+    }
+}
+
+.notification-list-icon {
+    margin-right: var(--spacing-xsmall);
+}
+
+// ================ END NOTIFICATION LIST =========================
