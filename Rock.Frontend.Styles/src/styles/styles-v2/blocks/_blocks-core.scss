@@ -15,6 +15,7 @@
 //  + Exception Detail
 //  + Exception Occurrence List
 //  + Campus Detail
+//  + Tags By Letter
 // =============================================================
 
 .rock-fullscreen-toggle {
@@ -1454,3 +1455,17 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 // ====================== END EXCEPTION OCCURRENCE LIST ======================
 
 // ===================== END WEBFARM SETTINGS ======================
+
+// ======================== TAGS BY LETTER ========================
+
+.tags-by-letter-entity-type-picker {
+  .form-control {
+    width: 250px;
+  }
+
+  .form-group label {
+    margin-right: var(--spacing-xsmall);
+  }
+}
+
+// ====================== END TAGS BY LETTER ======================
