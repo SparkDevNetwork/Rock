@@ -389,7 +389,7 @@ namespace RockWeb.Blocks.Groups
                         }
                     }
 
-                    breadCrumbs.Add( new BreadCrumb( groupMember.Person.FullName, pageReference ) );
+                    breadCrumbs.Add( new BreadCrumb( groupMember.Person.FullName.EncodeHtml(), pageReference ) );
                 }
             }
             else
@@ -1567,7 +1567,7 @@ namespace RockWeb.Blocks.Groups
             var isValid = groupMemberToRestore.IsValidGroupMember( rockContext );
             if ( !isValid )
             {
-                nbRestoreError.Text = groupMemberToRestore.ValidationResults.Select( a => a.ErrorMessage ).ToList().AsDelimited( "<br />" );
+                nbRestoreError.Text = groupMemberToRestore.ValidationResults.Select( a => a.ErrorMessage.EncodeHtml() ).ToList().AsDelimited( "<br />" );
                 nbRestoreError.Visible = true;
                 return;
             }
@@ -1837,7 +1837,7 @@ namespace RockWeb.Blocks.Groups
 
                         if ( !cvGroupMember.IsValid )
                         {
-                            cvGroupMember.ErrorMessage = archivedGroupMember.ValidationResults.Select( a => a.ErrorMessage ).ToList().AsDelimited( "<br />" );
+                            cvGroupMember.ErrorMessage = archivedGroupMember.ValidationResults.Select( a => a.ErrorMessage.EncodeHtml() ).ToList().AsDelimited( "<br />" );
                             return false;
                         }
 
@@ -1847,8 +1847,8 @@ namespace RockWeb.Blocks.Groups
                         var person = new PersonService( rockContext ).Get( personId.Value );
                         nbRestoreArchivedGroupMember.Text = string.Format(
                             "There is an archived record for {0} as a {1} in this group. Do you want to restore the previous settings? Notes will be retained.",
-                            person,
-                            role );
+                            person.FullName.EncodeHtml(),
+                            role.Name.EncodeHtml() );
 
                         hfRestoreGroupMemberId.Value = archivedGroupMember.Id.ToString();
                         return false;
@@ -2035,7 +2035,7 @@ namespace RockWeb.Blocks.Groups
                 {
                     // If the groupMember is not valid, display the reason in the CustomValidator's validation summary
                     cvGroupMember.IsValid = false;
-                    cvGroupMember.ErrorMessage = gmvex.Message.Replace( "; ", "<br/>" );
+                    cvGroupMember.ErrorMessage = gmvex.Message.EncodeHtml().Replace( "; ", "<br/>" );
                     return false;
                 }
             }
@@ -2370,7 +2370,7 @@ namespace RockWeb.Blocks.Groups
             var groupMember = new GroupMemberService( rockContext ).Get( hfGroupMemberId.Value.AsInteger() );
             if ( groupMember != null && CanEditGroup( groupMember.Group ) )
             {
-                lCurrentGroup.Text = groupMember.Group.Name;
+                lCurrentGroup.Text = groupMember.Group.Name.EncodeHtml();
                 gpMoveGroupMember.SetValue( null );
                 grpMoveGroupMember.Visible = false;
                 nbMoveGroupMemberWarning.Visible = false;
@@ -2410,7 +2410,7 @@ namespace RockWeb.Blocks.Groups
             if ( destGroupMember != null )
             {
                 nbMoveGroupMemberWarning.Visible = true;
-                nbMoveGroupMemberWarning.Text = string.Format( "{0} is already in {1}", groupMember.Person, destGroupMember.Group );
+                nbMoveGroupMemberWarning.Text = string.Format( "{0} is already in {1}", groupMember.Person.FullName.EncodeHtml(), destGroupMember.Group.Name.EncodeHtml() );
                 return;
             }
 
