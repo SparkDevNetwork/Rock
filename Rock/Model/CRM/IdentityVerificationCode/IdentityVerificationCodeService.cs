@@ -16,6 +16,7 @@
 
 using System;
 using System.Linq;
+using System.Security.Cryptography;
 
 using Microsoft.Extensions.Logging;
 
@@ -32,7 +33,6 @@ namespace Rock.Model
     public partial class IdentityVerificationCodeService
     {
         private static readonly object _obj = new object();
-        private static readonly Random _random = new Random( Guid.NewGuid().GetHashCode() );
 
         /// <summary>
         /// Gets the random identity verification code.
@@ -66,7 +66,7 @@ namespace Rock.Model
                                                     .Count();
                         }
 
-                        var itemIndex = _random.Next( availableCodeCount );
+                        var itemIndex = availableCodeCount > 1 ? GetRandomIndex( availableCodeCount ) : 0;
 
                         verificationCode = identityVerificationService
                                 .Queryable()
@@ -85,6 +85,32 @@ namespace Rock.Model
                     return verificationCode;
                 }
             }
+        }
+
+        /// <summary>
+        /// Gets a random index that is greater than or equal to 0 and less than
+        /// <paramref name="exclusiveUpperBound"/>.
+        /// </summary>
+        /// <param name="exclusiveUpperBound">The exclusive upper bound.</param>
+        /// <returns>The random index.</returns>
+        private static int GetRandomIndex( int exclusiveUpperBound )
+        {
+            // Discard values above the largest multiple of the bound so
+            // every index is equally likely.
+            var limit = uint.MaxValue - ( uint.MaxValue % ( uint ) exclusiveUpperBound );
+            var bytes = new byte[4];
+            uint value;
+
+            using ( var rng = RandomNumberGenerator.Create() )
+            {
+                do
+                {
+                    rng.GetBytes( bytes );
+                    value = BitConverter.ToUInt32( bytes, 0 );
+                } while ( value >= limit );
+            }
+
+            return ( int ) ( value % ( uint ) exclusiveUpperBound );
         }
     }
 }
