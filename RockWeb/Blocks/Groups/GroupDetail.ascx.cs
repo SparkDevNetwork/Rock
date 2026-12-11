@@ -496,7 +496,7 @@ namespace RockWeb.Blocks.Groups
             int? groupId = 0;
             if ( !string.IsNullOrWhiteSpace( PageParameter( PageParameterKey.GroupId ) ) )
             {
-                groupId = PageParameter( PageParameterKey.GroupId ).AsIntegerOrNull();
+                groupId = GetIdFromPageParameterValue( PageParameter( PageParameterKey.GroupId ) );
             }
 
             if ( !Page.IsPostBack )
@@ -604,7 +604,7 @@ namespace RockWeb.Blocks.Groups
         {
             var breadCrumbs = new List<BreadCrumb>();
 
-            int? groupId = PageParameter( pageReference, PageParameterKey.GroupId ).AsIntegerOrNull();
+            int? groupId = GetIdFromPageParameterValue( PageParameter( pageReference, PageParameterKey.GroupId ) );
             if ( groupId != null )
             {
                 Group group = new GroupService( new RockContext() ).Get( groupId.Value );
@@ -1757,7 +1757,7 @@ namespace RockWeb.Blocks.Groups
                 string groupId = PageParameter( PageParameterKey.GroupId );
                 if ( !string.IsNullOrWhiteSpace( groupId ) )
                 {
-                    ShowDetail( groupId.AsInteger(), PageParameter( PageParameterKey.ParentGroupId ).AsIntegerOrNull() );
+                    ShowDetail( GetIdFromPageParameterValue( groupId ) ?? 0, PageParameter( PageParameterKey.ParentGroupId ).AsIntegerOrNull() );
                 }
                 else
                 {
@@ -1826,6 +1826,24 @@ namespace RockWeb.Blocks.Groups
         #endregion
 
         #region Internal Methods
+
+        /// <summary>
+        /// Gets the entity identifier from a page parameter value that contains either an integer Id or an IdKey.
+        /// </summary>
+        /// <param name="pageParameterValue">The page parameter value.</param>
+        /// <returns>The entity identifier, or <c>null</c> if the value is not a valid Id or IdKey.</returns>
+        private int? GetIdFromPageParameterValue( string pageParameterValue )
+        {
+            var id = pageParameterValue.AsIntegerOrNull();
+
+            // See if it's an IdKey...
+            if ( id == null )
+            {
+                id = Rock.Utility.IdHasher.Instance.GetId( pageParameterValue );
+            }
+
+            return id;
+        }
 
         /// <summary>
         /// Shows the detail.
@@ -5248,7 +5266,7 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void cbIsSecurityRole_CheckedChanged( object sender, EventArgs e )
         {
-            var groupId = PageParameter( PageParameterKey.GroupId ).AsIntegerOrNull();
+            var groupId = GetIdFromPageParameterValue( PageParameter( PageParameterKey.GroupId ) );
             if ( !groupId.HasValue )
             {
                 return;
