@@ -214,9 +214,10 @@ namespace Rock.Jobs
 
                             string metFormattedSql = groupRequirement.GroupRequirementType.SqlExpression.ResolveMergeFields( groupRequirement.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
                             string warningFormattedSql = groupRequirement.GroupRequirementType.WarningSqlExpression.ResolveMergeFields( groupRequirement.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
+                            var sqlParameters = groupRequirement.GroupRequirementType.GetSqlParameters( targetGroup, personMergeField );
                             try
                             {
-                                var tableResult = DbService.GetDataTable( metFormattedSql, System.Data.CommandType.Text, null );
+                                var tableResult = DbService.GetDataTable( metFormattedSql, System.Data.CommandType.Text, sqlParameters );
                                 if ( tableResult.Columns.Count > 0 )
                                 {
                                     // Populate the meetsPersonIdList with the results from the Query.
@@ -225,7 +226,7 @@ namespace Rock.Jobs
                                     // if a Warning SQL was specified, get a list of PersonIds that should have a warning with their status
                                     if ( !string.IsNullOrWhiteSpace( warningFormattedSql ) )
                                     {
-                                        var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, null );
+                                        var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, sqlParameters );
                                         if ( warningTableResult.Columns.Count > 0 )
                                         {
                                             warningPersonIdList = warningTableResult.Rows.OfType<System.Data.DataRow>().Select( r => Convert.ToInt32( r[0] ) ).ToList();

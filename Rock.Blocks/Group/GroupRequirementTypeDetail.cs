@@ -586,22 +586,24 @@ namespace Rock.Blocks.Group
 SELECT [Id] FROM [Person]
 WHERE [LastName] = 'Decker'</pre>
 </pre>
-The SQL can include Lava merge fields:
+The SQL can use these parameters:
 
 <ul>
-   <li>Group</i>
-   <li>GroupRequirementType</i>
+   <li><strong>@PersonId</strong> - The Id of the person being checked, or NULL when checking the whole group.</li>
+   <li><strong>@GroupId</strong> - The Id of the group.</li>
+   <li><strong>@GroupTypeId</strong> - The Id of the group's type.</li>
+   <li><strong>@GroupRequirementTypeId</strong> - The Id of this requirement type.</li>
 </ul>
 
-TIP: When calculating for a specific Person, a <strong>Person</strong> merge field will also be included. This can improve performance in cases when the system is checking requirements for a specific person. Example:
+TIP: When calculating for a specific Person, <strong>@PersonId</strong> is set. Filtering on it can improve performance in cases when the system is checking requirements for a specific person. Example:
 
 <pre>
     SELECT [Id] FROM [Person]
         WHERE [LastName] = 'Decker'
-    {% if Person != empty %}
-        AND [Id] = {{ Person.Id }}
-    {% endif %}
+        AND ( @PersonId IS NULL OR [Id] = @PersonId )
 </pre>
+
+The SQL can also include the Lava merge fields listed below (Group, GroupRequirementType and Person). Use the parameters above for any value that comes from a person or group record, and never place a Lava merge field inside quotes.
 ";
             var entity = GetInitialEntity() ?? new GroupRequirementType();
             html += GetSqlMergeFieldsHelp( entity );
