@@ -744,9 +744,9 @@ describe("createKeepaliveSave", () => {
 
 // #region Mark all read
 
-// One press reads every conversation the sidebar shows unread, each to the newest message this
-// client holds for it, by one call; the rows clear at once, the answer settles them and its toast
-// says how many moved, and a failure puts them back.
+// One press reads every conversation the sidebar shows unread, each to the room's own newest
+// message, by one call naming the rooms; the rows clear at once in one pass, the answer settles
+// them in another and its toast says how many moved, and a refusal reads the sidebar again.
 describe("mark all read", () => {
     const youth = "c0000011-0000-4000-8000-000000000000";
     const anna = "c0000012-0000-4000-8000-000000000000";
@@ -774,6 +774,11 @@ describe("mark all read", () => {
         calls: Array<{ name: string, args: Record<string, unknown> }>;
         notices: ActionNotice[];
         saved: string[];
+        /** Each list of saves handed to the store at once, as channel:cursor. */
+        batches: string[][];
+        /** Saves handed to the store one room at a time. */
+        singles: () => number;
+        reloads: () => number;
         released: () => number;
         answer: (result: CallResult) => void;
         view: RowView;
@@ -792,10 +797,24 @@ describe("mark all read", () => {
         const calls: Harness["calls"] = [];
         const notices: ActionNotice[] = [];
         const saved: string[] = [];
+        const batches: string[][] = [];
+        let singles = 0;
+        let reloads = 0;
         let releases = 0;
         let settle: (result: CallResult) => void = () => undefined;
         const view: RowView = { activeChannelId: null, isActiveHidden: false, isActiveHeld: false };
         const offline = { value: false };
+        // the store's own entries, counted as Mark all as read reaches them
+        const applyMarkReads = channels.applyMarkReads;
+        channels.applyMarkReads = (saves, sentAt): void => {
+            batches.push(saves.map(save => `${save.channelId}:${save.result.read_cursor}`));
+            applyMarkReads(saves, sentAt);
+        };
+        const applyMarkRead = channels.applyMarkRead;
+        channels.applyMarkRead = (channelId, result, sentAt): void => {
+            singles++;
+            applyMarkRead(channelId, result, sentAt);
+        };
         const markAll = createMarkAll({
             channels,
             view: () => view,
@@ -805,14 +824,18 @@ describe("mark all read", () => {
                 calls.push({ name, args });
                 return new Promise<CallResult>(resolve => settle = resolve);
             },
-            saved: (channelId, result) => {
-                saved.push(`${channelId}:${result.read_cursor}`);
-                channels.applyMarkRead(channelId, result);
+            saved: (saves, sentAt) => {
+                saved.push(...saves.map(save => `${save.channelId}:${save.result.read_cursor}`));
+                channels.applyMarkReads(saves, sentAt);
             },
+            reload: () => reloads++,
             release: () => releases++,
             notify: notice => notices.push(notice)
         });
-        return { markAll, channels, calls, notices, saved, released: () => releases, answer: result => settle(result), view, offline };
+        return {
+            markAll, channels, calls, notices, saved, batches, singles: () => singles, reloads: () => reloads,
+            released: () => releases, answer: result => settle(result), view, offline
+        };
     }
 
     const answered = (...rows: Array<[string, number, number]>): CallResult => ({
@@ -820,14 +843,26 @@ describe("mark all read", () => {
         data: { rows: rows.map(([channelId, cursor, last]) => ({ channel_id: channelId, read_cursor: cursor, last_message_id: last, is_marked_unread: false })) }
     });
 
-    test("sends the newest id held for each row shown unread, and nothing for a read, hidden or unjoined room", async () => {
+    // A channel already bold tells this client nothing of the lines after its first unread, so the
+    // newest id it holds may be behind the room's; the platform reads each room to its own newest.
+    test("names the room of each row shown unread, never a message id, and nothing for a read, hidden or unjoined room", async () => {
         const h = harness();
         h.markAll.ask();
         const done = h.markAll.confirm();
 
-        expect(h.calls).toEqual([{ name: "chat_mark_all_read", args: { p_reads: [{ channel_id: youth, message_id: 30 }, { channel_id: anna, message_id: 41 }] } }]);
+        expect(h.calls).toEqual([{ name: "chat_mark_all_read", args: { p_channel_ids: [youth, anna] } }]);
         h.answer(answered([youth, 30, 30], [anna, 41, 41]));
         await done;
+    });
+
+    test("settles a room the platform read past the newest message this client held, plain at the room's newest", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+        h.answer(answered([youth, 34, 34], [anna, 41, 41]));
+        await done;
+
+        expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: false, read_cursor: 34, last_message_id: 34 });
     });
 
     test("clears the rows at once, settles them from the answer, and only then toasts the rooms it moved", async () => {
@@ -848,16 +883,50 @@ describe("mark all read", () => {
         expect(h.notices).toEqual([{ code: "mark-all-read", text: "Marked 1 conversation as read", icon: "checks" }]);
     });
 
-    test("puts the rows back, counts and all, and says so when the call fails", async () => {
+    // The list redraws once for the clear and once for the answer, never once a room: at a
+    // thousand rooms a redraw a room blocks the page.
+    test("hands the store every row it clears in one list, and every room the platform moved in another, never a room at a time", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+
+        expect(h.batches).toEqual([[`${youth}:30`, `${anna}:41`]]);
+        h.answer(answered([youth, 30, 30], [anna, 41, 41]));
+        await done;
+
+        expect(h.batches).toEqual([[`${youth}:30`, `${anna}:41`], [`${youth}:30`, `${anna}:41`]]);
+        expect(h.singles()).toBe(0);
+    });
+
+    // What the rows showed before the clear may be older than a reload that landed while the call
+    // was out, and the platform may have kept the mark though its answer was lost, so the sidebar is
+    // read again: the platform's reading, not a snapshot put back.
+    test("reads the sidebar again when the call is refused, and says so, putting nothing back", async () => {
         const h = harness();
         h.markAll.ask();
         const done = h.markAll.confirm();
         h.answer({ ok: false, status: 503, error: { code: "rpc.unavailable", message: "down" } as ChatError, retryAfterSeconds: null });
         await done;
 
-        expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: true, read_cursor: 20, mention_count: 2 });
-        expect(h.channels.rowOf(anna)).toMatchObject({ is_unread: true, read_cursor: 40 });
+        expect(h.reloads()).toBe(1);
+        expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: false, read_cursor: 30, mention_count: 0 });
         expect(h.notices).toEqual([{ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" }]);
+    });
+
+    test("keeps a sidebar that landed while the call was out when the call is refused, never counting its mentions twice", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+        // another tab's mark or a rejoin read the sidebar meanwhile: the platform's own counts
+        h.channels.setSidebar([
+            sidebarRow(youth, { last_message_id: 30, read_cursor: 20, is_unread: true, mention_count: 2 }),
+            sidebarRow(anna, { room_kind: "person", channel_type: "dm", last_message_id: 41, read_cursor: 41, is_unread: false })
+        ]);
+        h.answer({ ok: false, status: 504, error: { code: "rpc.timeout", message: "slow" } as ChatError, retryAfterSeconds: null });
+        await done;
+
+        expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: true, read_cursor: 20, mention_count: 2 });
+        expect(h.channels.rowOf(anna)).toMatchObject({ is_unread: false, read_cursor: 41 });
     });
 
     test("keeps a message that arrived during the save unread", async () => {
@@ -881,7 +950,7 @@ describe("mark all read", () => {
         h.view.activeChannelId = open;
         h.markAll.ask();
         void h.markAll.confirm();
-        expect((h.calls[0].args.p_reads as unknown[]).length).toBe(1);
+        expect(h.calls[0].args.p_channel_ids).toEqual([youth]);
         expect(h.released()).toBe(0);
 
         const held = harness([
@@ -892,7 +961,7 @@ describe("mark all read", () => {
         held.view.isActiveHeld = true;
         held.markAll.ask();
         void held.markAll.confirm();
-        expect(held.calls[0].args.p_reads).toEqual([{ channel_id: open, message_id: 70 }, { channel_id: youth, message_id: 30 }]);
+        expect(held.calls[0].args.p_channel_ids).toEqual([open, youth]);
         expect(held.released()).toBe(1);
     });
 
@@ -919,8 +988,8 @@ describe("mark all read", () => {
         const notices: ActionNotice[] = [];
         const markAll = createMarkAll({
             channels, view: () => ({ activeChannelId: null, isActiveHidden: false, isActiveHeld: false }), isOffline: () => false,
-            max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, release: () => undefined,
-            notify: notice => notices.push(notice)
+            max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, reload: () => undefined,
+            release: () => undefined, notify: notice => notices.push(notice)
         });
         markAll.ask();
 
@@ -963,11 +1032,6 @@ describe("mark all read", () => {
         [4, 2, "4 conversations have new messages, 2 with a mention of you. This clears them on every device."]
     ])("words %p rooms, %p mentioned", (count, mentioned, sentence) => {
         expect(markAllSentence(count, mentioned)).toBe(sentence);
-    });
-
-    test("counts the rows the sidebar draws bold, and those with a mention badge", () => {
-        const h = harness();
-        expect(h.markAll.shown()).toEqual({ count: 2, mentioned: 1 });
     });
 });
 

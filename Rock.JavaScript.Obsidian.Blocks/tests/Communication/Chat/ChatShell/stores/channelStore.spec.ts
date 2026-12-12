@@ -305,6 +305,22 @@ describe("createChannelStore", () => {
         expect(s.rows.find(r => r.channel_id === one)).toEqual(expect.objectContaining({ last_message_id: 12, read_cursor: 11, is_unread: true }));
     });
 
+    // Mark all as read hands its rows over at once, so the list is worked out once, not once a room.
+    test("many saves at once apply each by a single save's rule, a newer message the row heard of since included", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { last_message_id: 11, read_cursor: 10, is_unread: true }), row(two, { last_message_id: 14, read_cursor: 12, is_unread: true })]);
+
+        const sentAt = s.saveSent();
+        s.applyPersonalEvent("channel.unread", { channel_id: two, message_id: 15 });
+        s.applyMarkReads([
+            { channelId: one, result: { read_cursor: 11, last_message_id: 11, is_marked_unread: false } },
+            { channelId: two, result: { read_cursor: 14, last_message_id: 14, is_marked_unread: false } }
+        ], sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false }));
+        expect(s.rowOf(two)).toEqual(expect.objectContaining({ last_message_id: 15, read_cursor: 14, is_unread: true }));
+    });
+
     test("a mention by name in the conversation adds one to the row's mentions", () => {
         const { store: s } = store();
 
