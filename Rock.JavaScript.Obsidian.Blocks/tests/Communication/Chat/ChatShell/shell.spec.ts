@@ -2185,6 +2185,9 @@ describe("what the platform may send a released client", () => {
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
         jest.spyOn(Math, "random").mockReturnValue(1);
+        // The list reads count the rechecks here, so the list's mend clock, which reads while
+        // Realtime answers with these words, is set past the ten minutes this runs.
+        h.exchangeSettings.value = { limits: { ...platformLimits, list_mend_ms: 3_600_000 } };
         const before = { ...h.counts };
 
         // Each new token is answered with the same words at once, a burst of them each time, the
