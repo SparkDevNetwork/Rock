@@ -1387,14 +1387,16 @@ describe("room.rang", () => {
         expect(s.rowOf(one)?.all_mention_count).toBe(0);
     });
 
-    test("@all the reader typed is not counted, though it is not her newest; one Rock posted in her name is", () => {
+    // A workflow posts "@all Doors open at 9" in Pastor Ann's name: the post is news to her and
+    // bolds, but names nobody but herself, as a small room's @all, a reload and the inbox all hold.
+    test("@all in the reader's name is not counted, though it is not her newest, nor when Rock posted it; Rock's post still bolds", () => {
         const { store: s } = ringStore();
 
         s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: me, message_id: 13, by_rock: false }], all_ids: [all(12, { alias: me })] }));
         expect(s.rowOf(one)?.all_mention_count).toBe(0);
 
         s.applyPersonalEvent("room.rang", ring({ newest_message_id: 14, writers: [{ alias: me, message_id: 14, by_rock: true }], all_ids: [all(14, { alias: me, by_rock: true })] }));
-        expect(s.rowOf(one)?.all_mention_count).toBe(1);
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, all_mention_count: 0 }));
     });
 
     // Ana blocked Ben: his @all in a big room is no mention to her, live as on a reload, even when

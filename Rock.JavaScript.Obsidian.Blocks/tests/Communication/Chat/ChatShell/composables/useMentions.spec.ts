@@ -1554,14 +1554,16 @@ describe("an @all a room's ring carries", () => {
         expect(h.mentions.state.hasDot).toBe(false);
     });
 
-    test("is left out when the reader typed it on another device, though it is not her newest; one Rock posted in her name reaches her", () => {
+    // The inbox leaves out every @all in the reader's own name, typed or posted by Rock, so the
+    // dot does too: it would light for a mention the inbox never lists.
+    test("is left out when the reader typed it on another device, though it is not her newest, or Rock posted it in her name", () => {
         const h = setup();
         h.mentions.setUnread([]);
         h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 89, parent_id: null, alias: me }], [{ alias: me, message_id: 90, by_rock: false }]));
         expect(h.mentions.state.hasDot).toBe(false);
 
         h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 88, parent_id: null, alias: me, by_rock: true }]));
-        expect(h.mentions.state.hasDot).toBe(true);
+        expect(h.mentions.state.hasDot).toBe(false);
     });
 
     test("knows the reader's own @all whatever the case of her alias", () => {
