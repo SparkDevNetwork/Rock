@@ -19,7 +19,7 @@
 // browser's push as the block hands it to the shell, told whether the sign-in is kept.
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { browserSignInMark, createBrowserShellBuilder, signInMarkCookieName } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
+import { browserSignInMark, createBrowserShellBuilder, probeHeartbeatWorker, signInMarkCookieName } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 
 // The shell the builder makes is the options it was handed, so a test reads what the block passes.
@@ -165,5 +165,80 @@ describe("Rock's doors", () => {
             message: null,
             personAliasGuid: null
         });
+    });
+});
+
+// A page whose site blocks workers keeps the heartbeat on the page: supabase-js disconnects on a
+// worker's error, so a worker is used only where a throwaway one ran.
+describe("the heartbeat's worker probe", () => {
+    const realWorker = (global as { Worker?: unknown }).Worker;
+    const realCreate = URL.createObjectURL;
+    const realRevoke = URL.revokeObjectURL;
+
+    type Behaviour = "answers" | "errors" | "throws" | "silent";
+
+    function fakeWorker(behaviour: Behaviour): { terminated: () => number } {
+        let terminated = 0;
+        (global as { Worker?: unknown }).Worker = class {
+            onmessage: ((event: unknown) => void) | null = null;
+            onerror: ((event: unknown) => void) | null = null;
+            constructor() {
+                if (behaviour === "throws") {
+                    throw new Error("SecurityError: workers are blocked");
+                }
+                setTimeout(() => {
+                    if (behaviour === "answers") {
+                        this.onmessage?.({ data: "ran" });
+                    }
+                    else if (behaviour === "errors") {
+                        this.onerror?.({ message: "blocked" });
+                    }
+                }, 10);
+            }
+            terminate(): void {
+                terminated++;
+            }
+        };
+        return { terminated: () => terminated };
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        URL.createObjectURL = () => "blob:probe";
+        URL.revokeObjectURL = () => undefined;
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+        (global as { Worker?: unknown }).Worker = realWorker;
+        URL.createObjectURL = realCreate;
+        URL.revokeObjectURL = realRevoke;
+    });
+
+    test.each([
+        ["answers", true],
+        ["errors", false],
+        ["throws", false],
+        ["silent", false]
+    ] as Array<[Behaviour, boolean]>)("a worker that %s gives %p, and is ended", async (behaviour, isWorker) => {
+        const worker = fakeWorker(behaviour);
+
+        const probing = probeHeartbeatWorker();
+        await jest.advanceTimersByTimeAsync(5_000);
+
+        await expect(probing).resolves.toBe(isWorker);
+        expect(worker.terminated()).toBe(behaviour === "throws" ? 0 : 1);
+    });
+
+    test("a browser without workers gives false", async () => {
+        delete (global as { Worker?: unknown }).Worker;
+
+        await expect(probeHeartbeatWorker()).resolves.toBe(false);
+    });
+
+    test("the block hands the probe to the shell", () => {
+        const options = createBrowserShellBuilder({ linkedChannelId: null, areSharedChannelsFilteredByCampus: false, isSignInPersisted: false, notify: jest.fn(), invokeBlockAction: jest.fn(), mentionViews: {} as never } as never)({}) as unknown as ShellOptions;
+
+        expect(options.probeWorker).toBe(probeHeartbeatWorker);
     });
 });

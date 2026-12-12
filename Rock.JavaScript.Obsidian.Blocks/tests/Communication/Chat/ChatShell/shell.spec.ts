@@ -20,7 +20,7 @@
 // however the earlier opens and saves settle.
 import { createChatShell, PlatformClientLike, ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import { churchTokenFromAction, refusalMessage } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
-import { channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
+import { bellTopic, channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
 import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
 import { computed, defineComponent, h as vueH, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
 import { mount } from "@vue/test-utils";
@@ -127,7 +127,9 @@ function build(options: {
     locks?: ShellOptions["locks"],
     channel?: ShellOptions["channel"],
     // what the page says to a screen reader; nothing aloud unless a test listens
-    announce?: ShellOptions["announce"]
+    announce?: ShellOptions["announce"],
+    // whether a worker could run on the page; none unless a test asks
+    probeWorker?: ShellOptions["probeWorker"]
 } = {}): {
     shell: ReturnType<typeof createChatShell>,
     history: Record<string, Deferred<Response>[]>,
@@ -140,7 +142,8 @@ function build(options: {
     fireOffline: () => void,
     fireShown: () => void,
     topics: LiveTopic[],
-    counts: { mints: number, clients: number, setAuths: number, bootstraps: number },
+    counts: { mints: number, clients: number, setAuths: number, bootstraps: number, heartbeats: number },
+    realtimeOptions: Array<Record<string, unknown>>,
     mintGate: { value: string },
     bootstrap: { value: unknown },
     pageDocument: { visibilityState: string, title: string },
@@ -207,7 +210,9 @@ function build(options: {
     const begins: Array<Record<string, unknown>> = [];
     const uploads: FakeRequest[] = [];
     const topics: LiveTopic[] = [];
-    const counts = { mints: 0, clients: 0, setAuths: 0, bootstraps: 0 };
+    const counts = { mints: 0, clients: 0, setAuths: 0, bootstraps: 0, heartbeats: 0 };
+    // the options each platform client was made with
+    const realtimeOptions: Array<Record<string, unknown>> = [];
     const mintGate = { value: "ok" };
     const bootstrap: { value: unknown } = { value: [] };
     const history: Record<string, Deferred<Response>[]> = {};
@@ -301,6 +306,9 @@ function build(options: {
         realtime: {
             setAuth: async () => {
                 counts.setAuths++;
+            },
+            sendHeartbeat: () => {
+                counts.heartbeats++;
             }
         },
         channel: (topic) => {
@@ -309,6 +317,7 @@ function build(options: {
             topics.push(live);
             const channel = {
                 topic,
+                rejoinTimer: { timerCalc: () => 1000 },
                 on: (type: string, _filter: unknown, callback: (message: unknown) => void) => {
                     live.listeners[type] = callback;
                     return channel;
@@ -335,10 +344,12 @@ function build(options: {
             const isOk = mintGate.value === "ok";
             return { isSuccess: true, statusCode: 200, data: { gate: mintGate.value, churchToken: isOk ? `church-${counts.mints}` : null } };
         },
-        createPlatformClient: () => {
+        createPlatformClient: (_url, _key, _token, realtime) => {
             counts.clients++;
+            realtimeOptions.push(realtime as unknown as Record<string, unknown>);
             return client;
         },
+        probeWorker: options.probeWorker,
         fetch: async (url, init) => {
             if (url.endsWith("/functions/v1/token-exchange")) {
                 exchangeTimes.push(Date.now());
@@ -546,7 +557,7 @@ function build(options: {
     });
 
     return {
-        shell, history, saves, joined, removed, stored, topics, counts, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
+        shell, history, saves, joined, removed, stored, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
         channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
@@ -3900,6 +3911,171 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(before);
             expect(rejoined).not.toHaveBeenCalled();
         });
+    });
+
+    // A room past 100 members rings one bell, which only its members join; the list says which
+    // rooms ring, and a ring states the room's newest message as a small room's signal does.
+    describe("a big room's bell", () => {
+        const channelF = "c000000f-0000-4000-8000-000000000000";
+        const writer = "a0000002-0000-4000-8000-000000000000";
+
+        function ringing(): ReturnType<typeof snapshot> {
+            const answer = snapshot();
+            answer.channels[1] = sidebarRow(channelB, { rings: true });
+            answer.channels[3] = sidebarRow(channelE, { last_message_id: 12, read_cursor: 10, is_unread: true, mention_count: 1, rings: true });
+            // a public room the person is not in: never theirs to hear
+            answer.channels.push(sidebarRow(channelF, { is_member: false, is_public: true, rings: true }));
+            return answer;
+        }
+
+        async function startedRinging(options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+            const h = build(options);
+            h.bootstrap.value = ringing();
+            const starting = h.shell.start();
+            await settle();
+            answerHistory(h, channelA, 10);
+            await starting;
+            await settle();
+            topicOf(h, personalTopic(tenant, person)).status?.("SUBSCRIBED");
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            return h;
+        }
+
+        function ring(h: ReturnType<typeof build>, channelId: string, extra: Record<string, unknown> = {}): void {
+            topicOf(h, bellTopic(tenant, channelId)).listeners["broadcast"]?.({
+                event: "room.rang",
+                payload: { channel_id: channelId, newest_message_id: 11, writers: [{ alias: writer, message_id: 11, by_rock: false }], more: false, all_ids: [], ...extra }
+            });
+        }
+
+        const bells = (h: ReturnType<typeof build>): string[] => h.joined.filter(topic => topic.includes(":b:"));
+
+        test("joins the bells of the rooms that ring, most recent first, never one the person is not in", async () => {
+            const h = await startedRinging();
+
+            expect(bells(h)).toEqual([bellTopic(tenant, channelE), bellTopic(tenant, channelB)]);
+        });
+
+        test("a ring bolds the room's row without a reload", async () => {
+            const h = await startedRinging();
+            const before = h.counts.bootstraps;
+
+            ring(h, channelB);
+            await settle();
+
+            expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 11 }));
+            expect(h.counts.bootstraps).toBe(before);
+        });
+
+        test("a ring that lands while a list read is out is replayed over its answer", async () => {
+            const h = await startedRinging();
+            h.heldBootstraps.value = [];
+            askReload(h);
+            await settle();
+
+            ring(h, channelB, { all_ids: [{ message_id: 11, parent_id: null }] });
+            await settle();
+            h.heldBootstraps.value[0].resolve(fakeResponse(200, ringing()));
+            await settle();
+
+            expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 11, all_mention_count: 1 }));
+            expect(h.shell.mentions.state.hasDot).toBe(true);
+        });
+
+        test("a list read that no longer lists a room as ringing leaves its bell", async () => {
+            const h = await startedRinging();
+            const answer = ringing();
+            answer.channels[1] = sidebarRow(channelB);
+
+            h.bootstrap.value = answer;
+            askReload(h);
+            await settle();
+
+            expect(h.removed).toContain(bellTopic(tenant, channelB));
+        });
+    });
+
+    // A ring lost, a bell refused or past the cap, a room grown past 100 since the page loaded: each
+    // is mended by reading the list again after every good token renewal but the page load's own.
+    describe("the list read again after a renewal", () => {
+        async function startedClocked(): Promise<ReturnType<typeof build>> {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"], now: 0 });
+            // every wait at the middle of its range: a token of 300 s is renewed at 210 s
+            jest.spyOn(Math, "random").mockReturnValue(0.5);
+            const h = build();
+            h.bootstrap.value = snapshot();
+            const starting = h.shell.start();
+            await jest.advanceTimersByTimeAsync(0);
+            await settle();
+            answerHistory(h, channelA, 10);
+            await starting;
+            await settle();
+            topicOf(h, personalTopic(tenant, person)).status?.("SUBSCRIBED");
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            return h;
+        }
+
+        test("reads the list after a good renewal, and not for the page load's own exchange", async () => {
+            const h = await startedClocked();
+            expect(h.counts.bootstraps).toBe(1);
+
+            await jest.advanceTimersByTimeAsync(209_000);
+            await settle();
+            expect(h.exchangeTimes).toHaveLength(1);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await jest.advanceTimersByTimeAsync(1_000);
+            await settle();
+            expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        test("a renewal that fails reads nothing", async () => {
+            const h = await startedClocked();
+            h.exchangeAnswers.value = [{ status: 503, code: "rpc.unavailable" }];
+
+            await jest.advanceTimersByTimeAsync(210_000);
+            await settle();
+
+            expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(1);
+        });
+
+        test("a room read while the renewal's list read is out stays read", async () => {
+            const h = await startedClocked();
+            h.heldBootstraps.value = [];
+
+            await jest.advanceTimersByTimeAsync(210_000);
+            await settle();
+            expect(h.heldBootstraps.value).toHaveLength(1);
+            personal(h, "channel.read", { channel_id: channelE, read_cursor: 12, last_message_id: 12 });
+            h.heldBootstraps.value[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+
+            expect(rowOf(h, channelE)).toEqual(expect.objectContaining({ read_cursor: 12, is_unread: false }));
+        });
+    });
+
+    // A socket that died while the page was hidden is found by one heartbeat when it is shown, and
+    // only this page is coming back, so its rejoin reads the list without the spreading wait.
+    test("shown with a dead socket, the rejoin after the reconnect reads the list at once", async () => {
+        const h = await startedLive();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        const before = h.counts.bootstraps;
+
+        h.pageDocument.visibilityState = "hidden";
+        h.fireShown();
+        h.pageDocument.visibilityState = "visible";
+        h.fireShown();
+        expect(h.counts.heartbeats).toBe(1);
+
+        personalStatus(h, "CHANNEL_ERROR");
+        personalStatus(h, "SUBSCRIBED");
+        await settle();
+
+        expect(h.counts.bootstraps).toBe(before + 1);
     });
 
     describe("a reload in flight", () => {
@@ -8126,5 +8302,25 @@ describe("a Chat Administrator's Read of a private channel", () => {
         const h = await privateListOpen();
 
         expect(h.shell).not.toHaveProperty("adminReads");
+    });
+});
+
+// supabase-js can send its heartbeat from a worker, so a hidden tab's slowed timers never let the
+// socket time out; on a page that blocks workers it disconnects at the worker's error instead.
+describe("the heartbeat's worker", () => {
+    test.each([
+        ["ran", async () => true, true],
+        ["could not run", async () => false, false],
+        ["was never asked", undefined, false]
+    ] as Array<[string, ShellOptions["probeWorker"], boolean]>)("a probe worker that %s decides the realtime client's worker", async (_name, probeWorker, isWorker) => {
+        const h = build({ probeWorker });
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+
+        expect(h.realtimeOptions).toHaveLength(1);
+        expect(h.realtimeOptions[0].worker).toBe(isWorker);
+        expect(typeof h.realtimeOptions[0].reconnectAfterMs).toBe("function");
     });
 });

@@ -128,6 +128,9 @@ describe("classifyRealtimeMessage", () => {
     // Copied from the v2.130.0 source; a local stack cannot provoke them.
     test.each([
         ["ClientJoinRateLimitReached: Too many joins per second", "rt.too_many_joins"],
+        // as the hosted project answered a join past its rate, and a socket rejoining in a loop
+        ["JoinsRateLimitReached: Too many joins per second", "rt.too_many_joins"],
+        ["SocketJoinRateLimitReached: Too many joins on this socket", "rt.too_many_joins"],
         ["ConnectionRateLimitReached: Too many connected users", "rt.too_many_connections"],
         ["ChannelRateLimitReached: Too many channels", "rt.too_many_channels"],
         ["Too many messages per second", "rt.too_many_messages"],

@@ -1278,3 +1278,124 @@ describe("Unread on top", () => {
         expect(s.listed[34].channel_id).toBe(id(0));
     });
 });
+
+// A room past 100 members rings one bell instead of telling each member on their own topic. The
+// ring lists every writer it covers, so the row bolds by the same rule a small room's signal follows.
+describe("room.rang", () => {
+    const me = "a0000001-0000-4000-8000-000000000000";
+    const other = "a0000002-0000-4000-8000-000000000000";
+    const blockedAlias = "a0000003-0000-4000-8000-000000000000";
+
+    function ringStore(rows: SidebarRow[] = [row(one), row(two)]): { store: ReturnType<typeof createChannelStore>, reloads: () => number } {
+        let reloads = 0;
+        const s = createChannelStore({
+            reloadSidebar: () => reloads++,
+            retryFirstLoad: () => undefined,
+            personAliasGuid: me,
+            isBlocked: alias => alias === blockedAlias
+        });
+        s.setSidebar(rows);
+        return { store: s, reloads: () => reloads };
+    }
+
+    function ring(extra: Record<string, unknown> = {}): Record<string, unknown> {
+        return { channel_id: one, newest_message_id: 12, writers: [{ alias: other, message_id: 12, by_rock: false }], more: false, all_ids: [], ...extra };
+    }
+
+    test("bolds a room past its read position by a writer who is not the reader, and moves its pointer", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring());
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 12 }));
+        expect(s.rowOf(two)?.is_unread).toBe(false);
+    });
+
+    test("changes nothing when the newest message is at or below the read position", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 10, writers: [{ alias: other, message_id: 10, by_rock: false }] }));
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 10 }));
+    });
+
+    test("a message the reader typed does not bold; a post Rock made in her name does", () => {
+        const { store: typed } = ringStore();
+        typed.applyPersonalEvent("room.rang", ring({ writers: [{ alias: me, message_id: 12, by_rock: false }] }));
+        expect(typed.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 12, last_message_is_own: true }));
+
+        const { store: posted } = ringStore();
+        posted.applyPersonalEvent("room.rang", ring({ writers: [{ alias: me, message_id: 12, by_rock: true }] }));
+        expect(posted.rowOf(one)?.is_unread).toBe(true);
+    });
+
+    test("only people the reader blocked do not bold; anyone else beside them does", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ writers: [{ alias: blockedAlias, message_id: 12, by_rock: false }] }));
+        expect(s.rowOf(one)?.is_unread).toBe(false);
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: blockedAlias, message_id: 12, by_rock: false }, { alias: other, message_id: 13, by_rock: false }] }));
+        expect(s.rowOf(one)?.is_unread).toBe(true);
+    });
+
+    test("more writers than the ring lists bolds", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ writers: [{ alias: me, message_id: 12, by_rock: false }], more: true }));
+
+        expect(s.rowOf(one)?.is_unread).toBe(true);
+    });
+
+    test("the room open here changes nothing, its own topic shows it", () => {
+        const { store: s } = ringStore();
+        s.setActive(one);
+
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 10, all_mention_count: 0 }));
+    });
+
+    test("a ring for a room the sidebar does not hold reads nothing", () => {
+        const { store: s, reloads } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ channel_id: hidden }));
+
+        expect(reloads()).toBe(0);
+    });
+
+    test("@all counts once, however many rings list it", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: other, message_id: 13, by_rock: false }], all_ids: [{ message_id: 12, parent_id: null }, { message_id: 13, parent_id: 4 }] }));
+
+        expect(s.rowOf(one)?.all_mention_count).toBe(2);
+        expect(s.rowOf(one)?.mention_count).toBe(0);
+    });
+
+    test("@all never counts at or below the read position or the pointer the latest sidebar counted to", () => {
+        const { store: s } = ringStore([row(one, { read_cursor: 8 }), row(two)]);
+
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 8, parent_id: null }, { message_id: 9, parent_id: null }] }));
+
+        expect(s.rowOf(one)?.all_mention_count).toBe(0);
+    });
+
+    test("@all in the reader's own newest message is not counted", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ writers: [{ alias: me, message_id: 12, by_rock: false }], all_ids: [{ message_id: 12, parent_id: null }] }));
+
+        expect(s.rowOf(one)?.all_mention_count).toBe(0);
+    });
+
+    test("a read past a counted @all takes it off", () => {
+        const { store: s } = ringStore();
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
+
+        s.applyMarkRead(one, { read_cursor: 12, last_message_id: 12 });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, all_mention_count: 0 }));
+    });
+});

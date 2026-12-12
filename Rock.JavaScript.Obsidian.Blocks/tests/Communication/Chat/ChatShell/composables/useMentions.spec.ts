@@ -1496,3 +1496,48 @@ describe("a block, as the inbox holds no mention by the person blocked", () => {
         expect(held.quoted).toMatchObject({ body: null, sender_nick_name: null, blocked: true });
     });
 });
+
+// Past 100 members an @all is not sent to each member on their own topic; it rides the room's
+// ring, which names each @all message and its thread, so the inbox and its dot hear of it the same.
+describe("an @all a room's ring carries", () => {
+    const writer = "a0000002-0000-4000-8000-000000000000";
+
+    function ring(allIds: Array<{ message_id: number, parent_id: number | null }>, writers = [{ alias: writer, message_id: 90, by_rock: false }]): Record<string, unknown> {
+        return { channel_id: channel, newest_message_id: 90, writers, more: false, all_ids: allIds };
+    }
+
+    test("reaches the inbox and lights the dot until the conversation is read past it", () => {
+        const h = setup();
+        h.mentions.setUnread([]);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: null }]));
+        expect(h.mentions.state.hasDot).toBe(true);
+
+        h.mentions.channelRead(channel, 90);
+        expect(h.mentions.state.hasDot).toBe(false);
+    });
+
+    test("names the thread of a reply shown in the conversation", () => {
+        const h = setup();
+        h.mentions.setUnread([]);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: 30 }]));
+        h.mentions.threadOpened(channel, 30);
+
+        expect(h.mentions.state.hasDot).toBe(false);
+    });
+
+    test("is left out at or below the conversation's read position, and when the reader typed it", () => {
+        const h = setup();
+        h.mentions.setUnread([]);
+        h.readCursors.set(channel, 90);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: null }]));
+        expect(h.mentions.state.hasDot).toBe(false);
+
+        const own = setup();
+        own.mentions.setUnread([]);
+        own.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: null }], [{ alias: me, message_id: 90, by_rock: false }]));
+        expect(own.mentions.state.hasDot).toBe(false);
+    });
+});

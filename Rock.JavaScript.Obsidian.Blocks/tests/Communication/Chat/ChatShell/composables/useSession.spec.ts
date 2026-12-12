@@ -496,6 +496,7 @@ describe("settings from the token exchange", () => {
         limits: {
             reconnect_base_ms: 1000,
             reconnect_cap_ms: 30000,
+            rejoin_spread_ms: 4000,
             catch_up_page: 100,
             catch_up_max: 500,
             problem_reports_per_load: 10,
@@ -553,6 +554,12 @@ describe("settings from the token exchange", () => {
         expect(readSettings({})).toEqual(defaults);
         expect(readSettings("not an object")).toEqual(defaults);
         expect(readSettings({ limits: { reconnect_cap_ms: 60000 } }).limits).toEqual({ ...defaults.limits, reconnect_cap_ms: 60000 });
+    });
+
+    // The spread of a fleet's rejoins grows with the fleet, so the platform raises it without a release.
+    test("the rejoin spread is the platform's when it sends one", () => {
+        expect(readSettings({ limits: { rejoin_spread_ms: 12000 } }).limits.rejoin_spread_ms).toBe(12000);
+        expect(readSettings({ limits: { rejoin_spread_ms: 0 } }).limits.rejoin_spread_ms).toBe(4000);
     });
 
     test("the platform's limits are read as it sent them, and one missing or not a positive whole number reads as 0", () => {
