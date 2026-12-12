@@ -165,6 +165,12 @@ export type SidebarRow = {
 
     /** Whether the @ picker lists people here: the reader may see the roster, or leads the room. */
     can_mention: boolean;
+
+    /**
+     * Whether the room rings a bell the reader joins: a room past 100 members they are in. False on
+     * a room they are not in; absent from a platform older than the bell.
+     */
+    rings?: boolean;
     /** The same people by name only, which a platform older than the people sends alone. */
     dm_names?: string[] | null;
 
@@ -1156,6 +1162,26 @@ export type ThreadUpdatedEvent = {
 export type ChannelUnreadEvent = {
     channel_id: string;
     message_id: number;
+};
+
+/**
+ * A room past 100 members rang its bell: at once for the first message of a spell, then at most
+ * once a window with every writer since. Ids only, each one any reader of the room may see.
+ */
+export type RoomRangEvent = {
+    channel_id: string;
+
+    /** The room's newest message the ring covers. */
+    newest_message_id: number;
+
+    /** Each writer the ring covers, by primary alias, with their newest message and whether Rock posted it. */
+    writers: Array<{ alias: string, message_id: number, by_rock: boolean }>;
+
+    /** More wrote than the ring lists. */
+    more: boolean;
+
+    /** The messages the ring covers that name everyone with @all, and the thread each is a reply in. */
+    all_ids: Array<{ message_id: number, parent_id: number | null }>;
 };
 
 /**

@@ -25,6 +25,10 @@
 // A mention, unlike that signal, arrives for every message that names the person, so the row's
 // @ count keeps rising while they stay behind.
 //
+// A room past 100 members rings a bell instead, once a window, naming every writer it covers and
+// each @all message: the row bolds by the same rule a small room's signal follows, from the
+// writers, and each @all is counted once.
+//
 // One rule for every room, the one on screen included: a message counts as read only once it has
 // been on the person's screen. The row keeps the platform's unread and mentions until a read moves
 // its position, a save's answer, another device's or tab's read, or the open room's own read of
@@ -48,7 +52,7 @@
 // moves under the pointer: one opened while unread is held among them, read, until another opens.
 import { computed, reactive } from "vue";
 import { personName } from "../ui/face.partial";
-import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, SidebarRow } from "../types.partial";
+import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, RoomRangEvent, SidebarRow } from "../types.partial";
 
 /** What the store reaches outside itself. */
 export type ChannelStoreDependencies = {
@@ -69,6 +73,12 @@ export type ChannelStoreDependencies = {
      * if any, takes the platform's line, position and count now, so its next open does not step.
      */
     markHeldTimeline?: (channelId: string, firstUnreadId: number, cursor: number, unreadCount: number) => void;
+
+    /** The reader's primary alias, which a ring's writers are named by; without it no writer is the reader. */
+    personAliasGuid?: string;
+
+    /** Whether the reader blocked a person, whose messages are no news to them; none without it. */
+    isBlocked?: (personAliasGuid: string) => boolean;
 };
 
 /** The sidebar a shell holds. */
@@ -423,6 +433,57 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         sortUnreadFirst();
     }
 
+    /**
+     * A room past 100 members rang. Nothing for the room open here, whose own topic shows it, nor
+     * when its newest is at or below the read position. Bold when it covers news: more writers than
+     * it lists, or a writer who is not the reader typing (a post Rock made in their name is news,
+     * as a small room's signal holds) and not someone they blocked. Each @all above the position
+     * and the latest answer's pointer counts once, unless the reader wrote it.
+     */
+    function applyRing(payload: unknown): void {
+        const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
+        if (!ring || typeof ring.channel_id !== "string" || typeof ring.newest_message_id !== "number" || ring.channel_id === store.activeChannelId) {
+            return;
+        }
+
+        // a room the sidebar does not hold is not the person's to hear; the list read brings it
+        const row = find(ring.channel_id);
+        const newest = ring.newest_message_id;
+        if (!row || (row.read_cursor !== null && newest <= row.read_cursor)) {
+            return;
+        }
+
+        const writers = (Array.isArray(ring.writers) ? ring.writers : [])
+            .filter((w): w is RoomRangEvent["writers"][number] => typeof w?.alias === "string" && typeof w.message_id === "number");
+        const isTyped = (writer: RoomRangEvent["writers"][number]): boolean => writer.alias === dependencies.personAliasGuid && writer.by_rock !== true;
+        const isNews = ring.more === true || writers.some(writer => !isTyped(writer) && dependencies.isBlocked?.(writer.alias) !== true);
+        if (isNews) {
+            unhideOnNew(row);
+            row.is_unread = true;
+        }
+        if (row.last_message_id === null || newest > row.last_message_id) {
+            const writer = writers.find(w => w.message_id === newest);
+            row.last_message_id = newest;
+            movedAt.set(row.channel_id, ++moves);
+            row.last_message_is_own = writer?.alias === dependencies.personAliasGuid;
+            row.last_message_posted_by_rock = writer?.by_rock === true;
+        }
+
+        // The ring names no author for an @all, so one is the reader's own only as a writer's newest.
+        const answered = answerPointers.get(row.channel_id);
+        const counted = liveMentions.get(row.channel_id) ?? [];
+        for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
+            const id = entry?.message_id;
+            if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
+                || counted.some(m => m.id === id) || writers.some(w => w.message_id === id && (isTyped(w) || dependencies.isBlocked?.(w.alias) === true))) {
+                continue;
+            }
+            row.all_mention_count++;
+            counted.push({ id, isAll: true });
+        }
+        liveMentions.set(row.channel_id, counted);
+    }
+
     /** A message named the person, by name or with @all; replayed, only one the answer missed counts. */
     function applyMention(payload: unknown, isReplay: boolean): void {
         const signal = payload as Partial<Record<keyof ChannelMentionEvent, unknown>> | null;
@@ -748,6 +809,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             // room, so the rows are read again, as after a resync.
             else if (event === "channel.read_all") {
                 dependencies.reloadSidebar();
+            }
+            else if (event === "room.rang") {
+                applyRing(payload);
             }
             // A membership, or a room's name, description or kind, changed: the signal carries
             // only the room's id, so its row is read again with the rest.

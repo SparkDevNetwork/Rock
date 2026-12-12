@@ -28,7 +28,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { CallResult } from "../platformCall.partial";
-import { ChannelMentionEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, SidebarRow, UnreadMention } from "../types.partial";
+import { ChannelMentionEvent, ChatError, MentionListPage, MentionPerson, MentionRow, MentionSearchAnswer, RoomRangEvent, SidebarRow, UnreadMention } from "../types.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { LandingCheck } from "./useLandings.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
@@ -339,6 +339,27 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
     function channelRead(channelId: string, readCursor: number): void {
         // A reply kept to its thread is read in the thread, not by reading the conversation.
         unread = unread.filter(entry => entry.channel_id !== channelId || !entry.in_channel || entry.message_id > readCursor);
+        refreshDot();
+    }
+
+    /**
+     * A message named the person, by name or with @all, as the inbox lists both. One already held,
+     * as a mention replayed over a reload's answer is, is held once.
+     */
+    function applyMention(mention: ChannelMentionEvent): void {
+        if (unread.some(entry => entry.message_id === mention.message_id)) {
+            return;
+        }
+
+        // An edit naming the person in a message of the conversation they have already read
+        // sends a mention too; only a reply kept to its thread is read elsewhere, and of those
+        // the platform tells only the thread's followers of an @all, as a reload counts them.
+        const readCursor = mention.in_channel ? dependencies.readCursor(mention.channel_id) : null;
+        if (readCursor !== null && mention.message_id <= readCursor) {
+            return;
+        }
+
+        unread = [{ channel_id: mention.channel_id, parent_id: mention.parent_id, message_id: mention.message_id, in_channel: mention.in_channel, createdAt: null }, ...unread];
         refreshDot();
     }
 
@@ -709,27 +730,33 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
                 forgetConversation(read.channel_id);
                 return;
             }
+            // A room past 100 members carries each @all in its ring, with the thread it is a reply
+            // in; every message a ring covers shows in the conversation, as a reply kept to its
+            // thread never rings. The ring names no author for an @all, so one is the reader's own
+            // only as their newest.
+            if (event === "room.rang") {
+                const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
+                if (typeof ring?.channel_id !== "string" || !Array.isArray(ring.all_ids)) {
+                    return;
+                }
+                const typed = (Array.isArray(ring.writers) ? ring.writers as Array<Partial<RoomRangEvent["writers"][number]>> : [])
+                    .filter(w => w?.alias === dependencies.personAliasGuid && w.by_rock !== true)
+                    .map(w => w.message_id);
+                for (const entry of ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>>) {
+                    if (typeof entry?.message_id === "number" && !typed.includes(entry.message_id)) {
+                        applyMention({ channel_id: ring.channel_id, message_id: entry.message_id, parent_id: typeof entry.parent_id === "number" ? entry.parent_id : null, in_channel: true, all: true });
+                    }
+                }
+                return;
+            }
             if (event !== "channel.mention") {
                 return;
             }
 
-            // By name or with @all, as the inbox lists both. One already held, as a mention replayed
-            // over a reload's answer is, is held once.
             const mention = readMentionEvent(payload);
-            if (!mention || unread.some(entry => entry.message_id === mention.message_id)) {
-                return;
+            if (mention) {
+                applyMention(mention);
             }
-
-            // An edit naming the person in a message of the conversation they have already read
-            // sends a mention too; only a reply kept to its thread is read elsewhere, and of those
-            // the platform tells only the thread's followers of an @all, as a reload counts them.
-            const readCursor = mention.in_channel ? dependencies.readCursor(mention.channel_id) : null;
-            if (readCursor !== null && mention.message_id <= readCursor) {
-                return;
-            }
-
-            unread = [{ channel_id: mention.channel_id, parent_id: mention.parent_id, message_id: mention.message_id, in_channel: mention.in_channel, createdAt: null }, ...unread];
-            refreshDot();
         },
 
         channelRead,
