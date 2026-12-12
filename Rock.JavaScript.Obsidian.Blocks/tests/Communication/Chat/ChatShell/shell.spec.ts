@@ -4053,6 +4053,38 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(2);
         });
 
+        // A laptop wakes and its rejoin reads the list a minute before the scheduled renewal: the
+        // renewal still reads, so a lost ring waits no longer than one renewal's span to be mended.
+        test("a scheduled renewal reads even within 150 seconds of a list read that was not a renewal's", async () => {
+            const h = await startedClocked();
+
+            await jest.advanceTimersByTimeAsync(150_000);
+            askReload(h);
+            await jest.advanceTimersByTimeAsync(10_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(2);
+
+            await jest.advanceTimersByTimeAsync(50_000);
+            await settle();
+            expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
+        // Rock asks for a recheck when someone stops being a Chat Administrator or is merged: the
+        // good new token reads the list, which shows what the person may still see.
+        test("a recheck Rock asked for reads the list after its good token, however recent the last answer", async () => {
+            const h = await startedClocked();
+
+            await jest.advanceTimersByTimeAsync(10_000);
+            personal(h, "session.recheck", {});
+            await settle();
+            await jest.advanceTimersByTimeAsync(0);
+            await settle();
+
+            expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
         test("a renewal that fails reads nothing", async () => {
             const h = await startedClocked();
             h.exchangeAnswers.value = [{ status: 503, code: "rpc.unavailable" }];
