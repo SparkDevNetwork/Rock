@@ -735,9 +735,9 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             }
             // A room past 100 members carries each @all in its ring, with the thread it is a reply
             // in and its author; every message a ring covers shows in the conversation, as a reply
-            // kept to its thread never rings. One the reader typed, on this device or another, or
-            // that someone they blocked wrote is no mention to them, as a small room's per-person
-            // @all leaves those out at the server; one Rock posted in the reader's name is.
+            // kept to its thread never rings. One in the reader's own name, typed on this device or
+            // another or posted by Rock, or that someone they blocked wrote is no mention to them,
+            // as a small room's per-person @all and the inbox leave those out at the server.
             if (event === "room.rang") {
                 const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
                 if (typeof ring?.channel_id !== "string" || !Array.isArray(ring.all_ids)) {
@@ -746,8 +746,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
                 const me = dependencies.personAliasGuid.toLowerCase();
                 for (const entry of ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>>) {
                     const author = typeof entry?.alias === "string" ? entry.alias : "";
-                    const isTyped = author.toLowerCase() === me && entry?.by_rock !== true;
-                    if (typeof entry?.message_id === "number" && !isTyped && !dependencies.isBlocked(author)) {
+                    if (typeof entry?.message_id === "number" && author.toLowerCase() !== me && !dependencies.isBlocked(author)) {
                         applyMention({ channel_id: ring.channel_id, message_id: entry.message_id, parent_id: typeof entry.parent_id === "number" ? entry.parent_id : null, in_channel: true, all: true });
                     }
                 }

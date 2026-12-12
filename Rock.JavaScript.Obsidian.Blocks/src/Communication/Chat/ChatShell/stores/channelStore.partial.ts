@@ -449,7 +449,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
      * it lists, or a writer above the read position who is not the reader typing (a post Rock made
      * in their name is news, as a small room's signal holds) and not someone they blocked. Each
      * @all above the position and the latest answer's pointer counts once, unless its own author is
-     * the reader typing or someone they blocked, as a small room's per-person @all leaves those out.
+     * the reader, typing or in a post Rock made in her name, or someone she blocked: a small room's
+     * per-person @all, the sidebar reload and the mentions inbox all leave those out.
      */
     function applyRing(payload: unknown): void {
         const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
@@ -485,7 +486,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
             const id = entry?.message_id;
             if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
-                || counted.some(m => m.id === id) || isReaderTyping(entry.alias, entry.by_rock) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
+                || counted.some(m => m.id === id) || isReader(entry.alias) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
                 continue;
             }
             row.all_mention_count++;
