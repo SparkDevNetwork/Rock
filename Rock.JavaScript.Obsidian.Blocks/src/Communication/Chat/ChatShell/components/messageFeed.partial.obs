@@ -3,7 +3,7 @@
     <div class="chat-feed-frame" :class="{ 'is-community': layout === 'community', 'is-phone': isPhone, 'has-strip': isStripShown, 'has-strip-room': isStripRoomKept, 'has-jump': isJumpShown, 'has-newer': isNewerShown, 'is-scrolled': isScrolled, 'is-top-open': isTopOpen }">
         <!-- Always drawn, so it fades out the way it came in; out of reach while it is off. -->
         <div class="chat-unread-strip"
-             :class="{ 'is-on': isStripShown }"
+             :class="{ 'is-on': isStripShown, 'is-cut': isStripCut }"
              data-testid="unread-strip"
              :aria-hidden="isStripShown ? undefined : 'true'"
              :inert="!isStripShown || undefined">
@@ -519,6 +519,11 @@
     transform: none;
 }
 
+/* Taken away by a landing, which is placed at once: gone in the frame the landed rows are drawn, never fading over them. */
+.chat-unread-strip.is-cut {
+    transition: none;
+}
+
 /* Its padding reaches back into the strip's, so the hover fill has room and the text stays put. */
 .chat-strip-jump {
     display: inline-flex;
@@ -935,6 +940,13 @@
     const dividerPlace = usePlaceInView(() => feed.value);
     const isDividerOffScreen = dividerPlace.isOffScreen;
     const isDividerAbove = dividerPlace.isAbove;
+
+    /**
+     * Whether the strip went with a landing, which takes it away at once rather than with its fade:
+     * the landing is placed at once, so the strip goes in the frame the rows are drawn instead of
+     * fading over still words. It comes back, and goes as the person scrolls, with its fade.
+     */
+    const isStripCut = ref(false);
 
     const isMarkedRead = ref(false);
 
@@ -1389,6 +1401,11 @@
         const top = topIn(scroller, row);
         const isOffScreen = top + row.offsetHeight <= scroller.scrollTop || top >= scroller.scrollTop + scroller.clientHeight;
         reader.hold(`[data-message-id='${row.dataset.messageId}']`, offset);
+        // Where the New divider stands after the write is read at once, so a strip the landing ends
+        // goes with the rows it put in place rather than a few frames later, when the browser reports.
+        const wasStripShown = isStripShown.value;
+        dividerPlace.read();
+        isStripCut.value = wasStripShown && !isStripShown.value;
         if (isOpen && isOffScreen && !isMotionReduced()) {
             void replayEntrance();
         }
@@ -1620,6 +1637,13 @@
     // A page drawn above or below, a day's label changing, or the strip moving the label's place
     // changes which day is on top without a scroll.
     watch([sections, isStripShown], placeTopDay, { flush: "post" });
+
+    // A strip coming back after a landing cut it enters with its fade, in the same frame its cut ends.
+    watch(isStripShown, isShown => {
+        if (isShown) {
+            isStripCut.value = false;
+        }
+    });
 
     watch(isDrawn, isNow => {
         if (isNow) {

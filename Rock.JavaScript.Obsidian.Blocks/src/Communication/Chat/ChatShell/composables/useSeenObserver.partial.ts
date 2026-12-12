@@ -20,6 +20,7 @@
 // the reader's view, as the feed's New divider tells its unread strip whether to point up or down.
 
 import { onMounted, onScopeDispose, readonly, Ref, ref, watch } from "vue";
+import { topIn } from "./useNewestEnd.partial";
 
 /** What a list asks of its seen watch. */
 export type SeenObserver = {
@@ -146,6 +147,13 @@ export type PlaceInView = {
 
     /** Watches the mark as it is drawn, in place of the one before; null while none is drawn. */
     watch: (element: Element | null) => void;
+
+    /**
+     * Reads where the mark stands now, after a write of the list's own moved the view, so what
+     * depends on it changes in the frame the write is drawn rather than when the browser next
+     * reports. The browser's report after it says the same.
+     */
+    read: () => void;
 };
 
 /**
@@ -203,6 +211,19 @@ export function usePlaceInView(root: () => HTMLElement | null): PlaceInView {
             if (element) {
                 observer?.observe(element);
             }
+        },
+
+        read(): void {
+            const view = root();
+            if (!view || !(mark instanceof HTMLElement) || !observer) {
+                return;
+            }
+
+            // Read from layout, as the list places its rows, so no motion in flight moves it; a mark
+            // touching the view's edge is in it, as the browser counts it.
+            const top = topIn(view, mark) - view.scrollTop;
+            isOffScreen.value = top + mark.offsetHeight < 0 || top > view.clientHeight;
+            isAbove.value = top + mark.offsetHeight < 0;
         }
     };
 }
