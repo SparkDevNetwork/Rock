@@ -25,7 +25,6 @@ import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
 import { isOwnMessage } from "./feedLayout.partial";
 import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.partial";
-import type { RefreshReason } from "./composables/useSession.partial";
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
@@ -33,7 +32,7 @@ import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreate
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
- * before reading the sidebar after a rejoin, an estimate, and the first wait after words from
+ * before reading the sidebar after a rejoin or a connection back, an estimate, and the first wait after words from
  * Realtime this client does not know. Everyone watching is told at once, and the wait spreads
  * their requests at Rock and Realtime.
  */
@@ -47,18 +46,10 @@ const channelChangedWaitMs = 5_000;
 const unknownErrorWaitMaxMs = 300_000;
 
 /**
- * How old the last list answer must be before an early renewal, as online status asks, or a recheck
- * reads the list again. Those come between the scheduled renewals, and a room's change sends every
- * member to recheck, so without this a fleet would read the list far more often than it renews.
- * A scheduled renewal, or the retry or expiry that stands in for one, always reads, whatever read
- * last: the list then waits at most one renewal's span, about 270 s, to mend what only it carries.
+ * The shortest wait of the list's mend clock, as a share of its bound. A wait drawn between this
+ * and the whole bound keeps a fleet's reads spread after a mass rejoin, and the mean wait long.
  */
-const renewalReadAfterMs = 150_000;
-
-/** Whether a renewal comes between the scheduled ones, so its list read waits on the last answer's age. */
-function isBetweenRenewals(reason: RefreshReason): boolean {
-    return reason === "early" || reason === "recheck";
-}
+const mendWaitFloor = 0.8;
 
 /** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
 const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
@@ -91,8 +82,11 @@ export type ShellLiveDependencies = {
     /** Whether a failure is the connection itself, which its banner explains. */
     isConnectionFailure: (error: ChatError) => boolean;
 
-    /** Asks again, with a new token, whether the person may still read what they have open. */
-    recheck: () => void;
+    /** Asks again, with a new token, whether the person may still read what they have open. Answers whether the token came. */
+    recheck: () => Promise<boolean>;
+
+    /** The longest the list goes unread, the platform's limit, read each time the mend clock is set. */
+    mendMs: () => number;
 
     /** The person's alias, which tells their own messages from the rest. */
     personAliasGuid: string;
@@ -128,12 +122,10 @@ export type ShellLive = {
     reloadSidebar: () => void;
 
     /**
-     * A good token renewal that is not the page load's own: reads the list again, which mends a ring
-     * lost, a bell refused or past the cap and a room grown past 100. An early renewal or a recheck
-     * reads only when the last list answer is 150 seconds old or a recheck asked for the read; every
-     * other renewal reads.
+     * The page shown again, restored or back online: reads the list if the mend clock is overdue,
+     * since a hidden page's timers are throttled and a frozen or sleeping page's do not run.
      */
-    renewed: (reason: RefreshReason) => void;
+    mendIfDue: () => void;
 
     /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
@@ -147,7 +139,7 @@ export type ShellLive = {
     /** What the live connection's hub calls as each word arrives. */
     handlers: Pick<RealtimeHubDependencies, "onChannelEvent" | "onPersonalEvent" | "onPersonalRejoined" | "onJoined" | "onUnknownError" | "onStatus" | "onBellLost">;
 
-    /** Cancels the recheck's and the rejoin's waits. */
+    /** Cancels the recheck's and the rejoin's waits and the mend clock. */
     stop: () => void;
 };
 
@@ -159,16 +151,24 @@ export type ShellLive = {
  * @returns The sidebar read, the live routes and the resync.
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
-    const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, personAliasGuid, closeActive, mark, isStopped } = dependencies;
+    const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, mendMs, personAliasGuid, closeActive, mark, isStopped } = dependencies;
     const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
 
-    // When the read behind the last list answer was asked, and whether a recheck asked for the list
-    // to be read with its new token however recent that answer, as words this client does not know do.
-    let listAnsweredAsOf = Number.NEGATIVE_INFINITY;
-    let isListReadAsked = false;
+    /** Whether the recheck waiting reads the list with its good token, as words this client does not know ask. */
+    let isWaitListAsked = false;
+
+    /** The new token a list read waits on, while one does. */
+    let listReadToken: Promise<boolean> | null = null;
+
+    // The list's mend clock: when it is due and its one timer. A ring lost, a bell refused or past
+    // the cap, a room grown past 100: only the list carries these, so it is never left unread longer
+    // than its bound. Every list read asked, whatever its cause, sets it again, so a read for any
+    // other reason replaces a clock read rather than adding one; token renewals read nothing.
+    let mendAt = Number.POSITIVE_INFINITY;
+    let mendTimer: ReturnType<typeof setTimeout> | null = null;
 
     /** The waits begun in a row by words this client does not know, and when the last words came. */
     let unknownErrorWaits = 0;
@@ -222,17 +222,65 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (isStopped()) {
             return;
         }
-        isListReadAsked ||= isListAsked;
+        isWaitListAsked ||= isListAsked;
         if (recheckTimer !== null) {
             return;
         }
         recheckTimer = setTimeout(() => {
             recheckTimer = null;
+            const isListRead = isWaitListAsked;
+            isWaitListAsked = false;
             // a session that ended during the wait has nobody to fetch a token for
             if (!isStopped()) {
-                recheck();
+                recheckThen(isListRead);
             }
         }, waitMs);
+    }
+
+    /**
+     * Fetches a new token, and when asked, reads the list once it is good, which shows what the
+     * person may still see under it. A token that fails reads nothing: the mend clock still runs.
+     */
+    function recheckThen(isListRead: boolean): void {
+        const token = recheck();
+        // a recheck that joins a refresh already out shares its token, and so its one read
+        if (!isListRead || token === listReadToken) {
+            return;
+        }
+        listReadToken = token;
+        void token.then(isOk => {
+            if (listReadToken === token) {
+                listReadToken = null;
+            }
+            if (isOk && !isStopped()) {
+                void loadSidebar().catch(() => undefined);
+            }
+        });
+    }
+
+    /** Sets the mend clock's timer to fire after a wait, replacing any. */
+    function armMendTimer(waitMs: number): void {
+        if (mendTimer !== null) {
+            clearTimeout(mendTimer);
+        }
+        mendTimer = setTimeout(() => {
+            mendTimer = null;
+            mendIfDue();
+        }, Math.max(0, waitMs));
+    }
+
+    /**
+     * Reads the list if the mend clock is due. Not while offline, as the shell knows it from the
+     * live connection: the reconnect's rejoin reads the list, and a connection that comes back
+     * without one spreads the overdue read. Not while a rejoin's read waits, which sets the clock.
+     */
+    function mendIfDue(): void {
+        if (isStopped() || state.connection !== null || sidebarWait !== null) {
+            return;
+        }
+        if (Date.now() >= mendAt) {
+            void loadSidebar().catch(() => undefined);
+        }
     }
 
     /** Cancels a rejoin's wait still pending. */
@@ -270,6 +318,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /** Sends one sidebar read, the only one out until it settles. A read overtaken answers with the newer one's sidebar. */
     function startSidebarRead(): Promise<SidebarRow[]> {
+        // Set as the read is asked, not as it answers, so one that fails or hangs is asked again.
+        mendAt = Date.now() + mendMs() * (mendWaitFloor + (1 - mendWaitFloor) * Math.random());
+        armMendTimer(mendAt - Date.now());
         const read = readSidebar();
         sidebarRead = read;
         const settled = (): void => {
@@ -284,7 +335,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** One sidebar read, which lands unless a later ask overtook it, and then answers null. */
     async function readSidebar(): Promise<SidebarRow[] | null> {
         const generation = sidebarGeneration;
-        const askedAt = Date.now();
         // The read of the open conversation begins the journal: it is saved only as the person
         // leaves, so the answer may hold the room unread over messages they have seen, and the
         // row drawn plain while open would turn bold as they leave until that save answers.
@@ -321,7 +371,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             throw thrown(result);
         }
         isStatusRead ||= asksStatus;
-        listAnsweredAsOf = askedAt;
 
         // the bootstrap's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
@@ -580,10 +629,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // Rock asks for a recheck when someone stops being a Chat Administrator or is merged; the
             // good new token reads the list too, which shows what the person may still see.
             if (event === "session.recheck") {
-                isListReadAsked = true;
+                recheckThen(true);
             }
-            if (event === "session.recheck" || (event === "membership.changed" && changed === state.activeChannelId)) {
-                recheck();
+            else if (event === "membership.changed" && changed === state.activeChannelId) {
+                recheckThen(false);
             }
         },
         onPersonalRejoined: isShown => reloadAfterRejoin(isShown),
@@ -626,6 +675,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 void loadSidebar().catch(() => undefined);
                 return;
             }
+            const wasDown = state.connection !== null;
             state.connection = error;
 
             // A call that failed just before the drop was noticed was the same outage, which the
@@ -633,19 +683,18 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (error) {
                 state.errors = state.errors.filter(e => !isConnectionFailure(e));
             }
+            // A mend clock that fell due while down reads after a random wait, as a rejoin's read
+            // does, so a fleet coming back together is spread; a rejoin's read meanwhile sets it.
+            else if (wasDown && Date.now() >= mendAt) {
+                armMendTimer(Math.random() * channelChangedWaitMs);
+            }
         }
     };
 
     return {
         loadSidebar,
         reloadSidebar,
-        renewed: reason => {
-            if (isStopped() || (isBetweenRenewals(reason) && !isListReadAsked && Date.now() - listAnsweredAsOf < renewalReadAfterMs)) {
-                return;
-            }
-            isListReadAsked = false;
-            void loadSidebar().catch(() => undefined);
-        },
+        mendIfDue,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
         },
@@ -667,6 +716,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         stop: () => {
             cancelRecheck();
             cancelSidebarWait();
+            if (mendTimer !== null) {
+                clearTimeout(mendTimer);
+                mendTimer = null;
+            }
         }
     };
 }

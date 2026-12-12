@@ -543,6 +543,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             await client?.realtime.setAuth();
         },
         end: () => void end(),
+        // made below, and called only once the page's listeners are on, after the start
+        pageBack: () => live.mendIfDue(),
         // presence is made below, and these run only once the session asks
         status: {
             exchangeBody: reason => presence.status.exchangeBody(reason),
@@ -550,12 +552,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
             clockFrom: issuedAtSeconds => presence.status.clockFrom(issuedAtSeconds),
             settled: (reason, ok) => {
                 presence.status.settled(reason, ok);
-                // A ring lost, a bell refused or past the cap, a room grown past 100 since the list
-                // was read: a good renewal reads the list again, which mends each. The page load's
-                // own exchange is followed by the page load's read.
-                if (ok && reason !== "start" && !isStopped) {
-                    live.renewed(reason);
-                }
                 // the beat rides the exchange, so an ok one whose service takes writes is the platform
                 // taking her writes again; under maintenance it answers while every write is refused
                 if (ok && isComposerOpen(session.settings().service.state)) {
@@ -586,9 +582,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
      * Asks again whether the person may still read what they have open. Realtime keeps a join's
      * answer until the socket is handed a new token, so a new token is fetched and handed over;
      * Realtime then closes whatever the person has lost. Refreshes already running are shared.
+     * Answers whether the new token came.
      */
-    function recheck(): void {
-        void session.refresh("recheck");
+    function recheck(): Promise<boolean> {
+        return session.refresh("recheck");
     }
 
     /**
@@ -1337,6 +1334,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         favorites,
         isConnectionFailure,
         recheck,
+        mendMs: () => session.settings().limits.list_mend_ms,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
         // the conversation's read, as told to the person's tabs

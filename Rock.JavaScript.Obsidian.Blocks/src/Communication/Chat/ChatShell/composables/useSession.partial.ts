@@ -90,7 +90,7 @@ export type ChatSettings = {
     routes: { send: string, region: string | null };
     limits: {
         reconnect_base_ms: number, reconnect_cap_ms: number, rejoin_spread_ms: number, catch_up_page: number, catch_up_max: number, problem_reports_per_load: number,
-        tally_reports_per_load: number, gap_reorder_ms: number, gap_repair_wait_ms: number, stale_reload_ms: number,
+        tally_reports_per_load: number, gap_reorder_ms: number, gap_repair_wait_ms: number, stale_reload_ms: number, list_mend_ms: number,
         typing_interval_ms: number, typing_expiry_ms: number, typing_first_after_ms: number, typing_min_show_ms: number
     } & PlatformLimits & AttachmentTypes & ReportReasons;
     /**
@@ -144,6 +144,9 @@ export const defaultLimits: Omit<ChatSettings["limits"], keyof PlatformLimits | 
     gap_reorder_ms: 500,
     gap_repair_wait_ms: 5000,
     stale_reload_ms: 900000,
+    // An estimate: the longest the sidebar list goes unread, which mends a ring lost or a room grown
+    // past 100 that only the list carries. The platform can lengthen it if the fleet's reads cost too much.
+    list_mend_ms: 270000,
     // A platform without typing's pace sends no typing flag either; these only keep a missing key
     // from becoming a signal on every key.
     typing_interval_ms: 5000,
@@ -242,6 +245,7 @@ export function readSettings(raw: unknown): ChatSettings {
             gap_reorder_ms: limit("gap_reorder_ms"),
             gap_repair_wait_ms: limit("gap_repair_wait_ms"),
             stale_reload_ms: limit("stale_reload_ms"),
+            list_mend_ms: limit("list_mend_ms"),
             typing_interval_ms: limit("typing_interval_ms"),
             typing_expiry_ms: limit("typing_expiry_ms"),
             typing_first_after_ms: limit("typing_first_after_ms"),

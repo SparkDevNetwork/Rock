@@ -80,6 +80,13 @@ export type ShellSessionDependencies = {
     end: () => void;
 
     /**
+     * The page shown again, restored from the back-forward cache or back online: a hidden page's
+     * timers are throttled and a frozen or sleeping page's do not run, so what keeps time by them
+     * reads the wall time again.
+     */
+    pageBack: () => void;
+
+    /**
      * Online status's side of each exchange: the body it carries, its answer, the server's clock
      * from the token it minted, and each refresh settling. Reached through closures, since the
      * status is made after signing in.
@@ -224,7 +231,7 @@ export function churchTokenFromAction(result: MintActionResult): ChurchTokenResu
  * @returns The session and the start's wait.
  */
 export function createShellSession(dependencies: ShellSessionDependencies): ShellSession {
-    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, status } = dependencies;
+    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, pageBack, status } = dependencies;
 
     /** Asks Rock for a church token, marking when it answered. */
     async function askRock(): Promise<MintActionResult> {
@@ -307,6 +314,7 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
     const onPageBack = (): void => {
         if (options.pageTargets.document.visibilityState === "visible") {
             session.nudge();
+            pageBack();
         }
     };
 
@@ -318,6 +326,7 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
     const onPageRestored = (event: unknown): void => {
         if ((event as { persisted?: unknown } | null)?.persisted === true) {
             void session.refresh("recheck");
+            pageBack();
         }
     };
 
