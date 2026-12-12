@@ -544,6 +544,14 @@ describe("the files list", () => {
         expect(rows[1].get("[data-testid='file-row-foot']").text()).toBe("2.1 MB · Anna Reyes");
     });
 
+    test("a photo's thumbnail is fetched only as its row nears the view, its preview filling the square meanwhile", () => {
+        const w = drawFiles({ rows: [photoRow("p1", oct3)] });
+
+        const shot = w.get("[data-testid='file-row-photo'] .chat-sp-thumb-shot");
+        expect(shot.attributes("loading")).toBe("lazy");
+        expect(w.get("[data-testid='file-row-photo'] .chat-sp-thumb-blur").attributes("src")).toBe(preview);
+    });
+
     test("a row is named whole, a long name included, and a press lands on its message", async () => {
         const long = "Fall retreat budget notes and the volunteer roster for every weekend in October.pdf";
         const w = drawFiles({ rows: [fileRow("f1", oct3, { name: long })] });
