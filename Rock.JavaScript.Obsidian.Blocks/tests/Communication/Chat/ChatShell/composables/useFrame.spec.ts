@@ -694,6 +694,20 @@ describe("Search", () => {
         expect(calls).toEqual([]);
     });
 
+    test("a conversation's search closes with the conversation, as Pinned does, when none is shown any more", async () => {
+        mounted = mountFrame();
+        const { frame, calls, state } = mounted;
+        state.activeChannelId = team;
+        await settle();
+        await frame.openSearch();
+
+        state.activeChannelId = null;
+        await settle();
+
+        expect(frame.panelKind.value).toBeNull();
+        expect(calls[calls.length - 1]).toBe("search.close");
+    });
+
     test("the header's button pressed again closes it, letting the search go, with focus back on the button", async () => {
         mounted = mountFrame();
         const { frame, calls, state } = mounted;

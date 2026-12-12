@@ -19,6 +19,8 @@
 // each row's time. Each state says its own words. Opened from a conversation's header it searches
 // that conversation and ends with a way to every conversation; in Activity it is Activity's
 // results, under the field the column draws.
+import { readFileSync } from "fs";
+import { join } from "path";
 import { nextTick } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
@@ -185,6 +187,25 @@ describe("the panel's frame", () => {
         expect(w.emitted("from")?.[0]?.[0]).toMatchObject({ person_alias_guid: me });
         expect(document.querySelector("[data-testid='popover']")).toBeNull();
         expect(document.activeElement).toBe(chip.element);
+    });
+
+    test("opening From puts focus in its Type a name box, as the other chips' inputs take it", async () => {
+        const w = draw(state());
+
+        await w.get("[data-testid='search-from']").trigger("click");
+        await flush();
+
+        expect(document.activeElement).toBe(document.querySelector("[data-testid='search-from-input']"));
+    });
+
+    test("From offers the conversation's people before a name is typed, You first", async () => {
+        const w = draw(state(), { fromPeople: [{ person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null }] });
+
+        await w.get("[data-testid='search-from']").trigger("click");
+        await flush();
+
+        const names = [...document.querySelectorAll("[data-testid='popover'] [role='option']")].map(option => option.querySelector("b")?.textContent?.trim());
+        expect(names).toEqual(["You", "Anna Reyes"]);
     });
 
     test("From's chip opens a chooser, so it carries Date's down chevron", () => {
@@ -661,6 +682,22 @@ describe("the files list", () => {
         expect(await tipOn(download.element)).toBe("You're offline");
     });
 
+    test("offline, a press on Download asks for the one You're offline notice, since a touch has no tooltip", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { isOffline: true }, true);
+
+        await w.get("[data-testid='file-download']").trigger("click");
+
+        expect(w.emitted("offlineDownload")).toHaveLength(1);
+    });
+
+    test("on a phone, Download's hit area reaches 44px whatever the pointer, its drawn size kept", () => {
+        const hit = styleRule("components/searchPanel.partial.obs", ".chat-sp-file.is-phone .chat-sp-file-get::before");
+
+        expect(hit["min-width"]).toBe("44px");
+        expect(hit["min-height"]).toBe("44px");
+        expect(styleRule("components/searchPanel.partial.obs", ".chat-sp-file-get")["--chat-icon-btn-s"]).toBe("30px");
+    });
+
     test("a file the platform cannot sign reads Unavailable as its message's card does, with no Download", async () => {
         const w = drawFiles({ rows: [fileRow("f1", oct3), fileRow("f2", oct3, { name: "Gone.pdf" })] }, {}, {}, false, ["f2"]);
 
@@ -759,3 +796,21 @@ describe("the files list's states", () => {
 });
 
 // #endregion Files
+
+/** The declarations a component's styles give a selector, comments left out. */
+function styleRule(file: string, selector: string): Record<string, string> {
+    const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", file), "utf8");
+    const style = source.slice(source.indexOf("<style"), source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const declarations: Record<string, string> = {};
+    for (const match of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (match[1].split(",").some(part => part.trim() === selector)) {
+            for (const declaration of match[2].split(";")) {
+                const colon = declaration.indexOf(":");
+                if (colon > 0) {
+                    declarations[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim();
+                }
+            }
+        }
+    }
+    return declarations;
+}
