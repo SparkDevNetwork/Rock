@@ -53,7 +53,7 @@ import { AttachmentTray, Attachments, createAttachments } from "./composables/us
 import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, PageReveal, readRememberedChannel, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
-import { ChannelStore, createChannelStore } from "./stores/channelStore.partial";
+import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
@@ -701,10 +701,20 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     /** A save of the read position, applied to the row and the unread mentions. */
     function applySave(channelId: string, result: MarkReadResult, sentAt: number | undefined): void {
-        channels.applyMarkRead(channelId, result, sentAt);
-        // a mention at or below the saved cursor has been read where it lives
-        if (result.read_cursor !== null) {
-            mentions.channelRead(channelId, result.read_cursor);
+        applySaves([{ channelId, result }], sentAt);
+    }
+
+    /**
+     * Many saves at once, as Mark all as read settles the rooms it moved: the rows take them in one
+     * list, so the sidebar is worked out once, and each saved cursor reads the mentions under it.
+     */
+    function applySaves(saves: ReadSave[], sentAt: number | undefined): void {
+        channels.applyMarkReads(saves, sentAt);
+        for (const save of saves) {
+            // a mention at or below the saved cursor has been read where it lives
+            if (save.result.read_cursor !== null) {
+                mentions.channelRead(save.channelId, save.result.read_cursor);
+            }
         }
     }
 
@@ -744,8 +754,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
     });
 
-    // Every row shown unread read at once, each answered row settled as a save's answer is; the
-    // open room's Mark unread ends with it, as Mark as read ends it.
+    // Every row shown unread read at once, the answered rows settled as saves' answers are and a
+    // refusal reading the sidebar again; the open room's Mark unread ends with it, as Mark as read
+    // ends it.
     const markAll = createMarkAll({
         channels,
         view: () => ({
@@ -756,10 +767,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isOffline: () => state.connection !== null,
         max: () => session.settings().limits.mark_all_max,
         call,
-        saved: (channelId, result, sentAt) => {
-            applySave(channelId, result, sentAt);
-            live.noteSave(channelId, result, sentAt);
+        saved: (saves, sentAt) => {
+            applySaves(saves, sentAt);
+            for (const save of saves) {
+                live.noteSave(save.channelId, save.result, sentAt);
+            }
         },
+        reload: () => live.reloadSidebar(),
         release: () => tracker.release(),
         notify: notice => options.notify?.(notice)
     });
@@ -1449,10 +1463,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
             tracker.seen(messageId, window ? window.hasMore ? window.messages[0]?.id : 0 : undefined);
         },
 
-        // The same save as reading the message on screen, sent now rather than when the page
-        // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
         markAll,
 
+        // The same save as reading the message on screen, sent now rather than when the page
+        // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
         markRead: (messageId: number): void => {
             tracker.release();
             tracker.seen(messageId);

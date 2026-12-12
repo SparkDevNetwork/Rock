@@ -141,10 +141,11 @@ export type ChannelStore = {
     applyMarkRead: (channelId: string, result: MarkReadResult, sentAt?: number) => void;
 
     /**
-     * Mark all as read was refused: each row it cleared takes back its read position, its marks
-     * and its counts as they stood, with any mention counted since kept on top.
+     * Many saves' answers at once, as Mark all as read clears its rows and then settles the rooms
+     * the platform moved: each applied by a single save's rule, and whatever the list as a whole is
+     * worked out by, worked out once after them, never once a room.
      */
-    putBackReads: (saved: ReadSnapshot[]) => void;
+    applyMarkReads: (saves: ReadSave[], sentAt?: number) => void;
 
     /** A save of the read position is setting out; the answer to hand back with its result. */
     saveSent: () => number;
@@ -163,8 +164,11 @@ export type ChannelStore = {
 /** Where the first sidebar stands. */
 export type SidebarLoadState = "loading" | "loaded" | "failed";
 
-/** What a row shows of its reading before Mark all as read clears it, to put back on a refusal. */
-export type ReadSnapshot = Pick<SidebarRow, "channel_id" | "read_cursor" | "is_unread" | "is_marked_unread" | "mention_count" | "all_mention_count">;
+/** One room's save answer, as many are handed to the sidebar at once. */
+export type ReadSave = {
+    channelId: string;
+    result: MarkReadResult;
+};
 
 /**
  * What the sidebar draws a row by besides the row: the room open, whether it is out of the
@@ -673,20 +677,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         applyMarkRead,
 
-        putBackReads: (saved: ReadSnapshot[]): void => {
-            for (const before of saved) {
-                const row = find(before.channel_id);
-                if (!row) {
-                    continue;
-                }
-
-                // A newer message that reached the row meanwhile left it unread already; a mention
-                // counted since the clear stays counted on top of the ones put back.
-                row.read_cursor = before.read_cursor;
-                row.is_marked_unread = before.is_marked_unread;
-                row.is_unread = before.is_unread || row.is_unread;
-                row.mention_count = before.mention_count + row.mention_count;
-                row.all_mention_count = before.all_mention_count + row.all_mention_count;
+        applyMarkReads: (saves: ReadSave[], sentAt?: number): void => {
+            for (const save of saves) {
+                applyMarkRead(save.channelId, save.result, sentAt);
             }
         }
     });

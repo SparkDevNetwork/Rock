@@ -30,8 +30,8 @@
 // platform. Another device learns at the save, as before.
 import { reactive, shallowRef } from "vue";
 import { CallResult, createPlatformCall } from "../platformCall.partial";
-import type { ChannelStore, ReadSnapshot, RowView } from "../stores/channelStore.partial";
-import { isShownUnread, mentionsShown } from "../stores/channelStore.partial";
+import type { ChannelStore, ReadSave, RowView } from "../stores/channelStore.partial";
+import { isShownUnread } from "../stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../types.partial";
 import type { ActionNotice } from "./useMessageActions.partial";
 import type { StatusChannel } from "./statusTabs.partial";
@@ -478,7 +478,7 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
 /** What Mark all as read reaches outside itself. */
 export type MarkAllDependencies = {
     /** The sidebar, whose rows it reads and clears. */
-    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkRead" | "saveSent" | "putBackReads">;
+    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkReads" | "saveSent">;
 
     /** The room open and how, which decides whether its row shows unread. */
     view: () => RowView;
@@ -491,8 +491,11 @@ export type MarkAllDependencies = {
 
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
-    /** A room the platform moved, as a save's answer, to settle by the rule every save is settled by. */
-    saved: (channelId: string, result: MarkReadResult, sentAt: number) => void;
+    /** The rooms the platform moved, as saves' answers, to settle together by the rule every save is settled by. */
+    saved: (saves: ReadSave[], sentAt: number) => void;
+
+    /** Reads the sidebar again, the platform's own reading of every row. */
+    reload: () => void;
 
     /** Ends the open visit's Mark unread hold, as Mark as read does. */
     release: () => void;
@@ -504,9 +507,6 @@ export type MarkAllDependencies = {
 export type MarkAll = {
     /** Whether the confirm is open; reactive. */
     state: { isAsking: boolean };
-
-    /** The rows the sidebar draws unread, and of those the ones with a mention badge. */
-    shown: () => { count: number, mentioned: number };
 
     /** The button or Shift+Esc: the confirm, or a toast saying why there is nothing to do. */
     ask: () => void;
@@ -545,9 +545,11 @@ function isTypingTarget(target: unknown): boolean {
 }
 
 /**
- * Creates Mark all as read. It sends, for each row the sidebar draws unread, the newest message id
- * this client holds for it, never a single "up to now", which would mark read a message that had
- * not reached this client. Hidden rooms and rooms not joined are left alone, as are threads and the
+ * Creates Mark all as read. It names each room the sidebar draws unread, and the platform reads
+ * each to the room's own newest message as the call reaches it: a channel already bold tells this
+ * client nothing of the lines after its first unread, so the newest id the client holds is often
+ * behind the room's, and marking to it would leave the room bold. The person asked for every
+ * conversation read. Hidden rooms and rooms not joined are left alone, as are threads and the
  * Mentions inbox, which have their own read state.
  *
  * @param dependencies What it reaches outside itself.
@@ -561,12 +563,6 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
     function unreadRows(): SidebarRow[] {
         const view = dependencies.view();
         return dependencies.channels.listed.filter(row => !row.hidden && isShownUnread(row, view));
-    }
-
-    function shown(): { count: number, mentioned: number } {
-        const view = dependencies.view();
-        const rows = unreadRows();
-        return { count: rows.length, mentioned: rows.filter(row => mentionsShown(row, view) > 0).length };
     }
 
     function ask(): void {
@@ -589,54 +585,51 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
     async function confirm(): Promise<void> {
         state.isAsking = false;
         const view = dependencies.view();
-        const rows = unreadRows().filter(row => row.last_message_id !== null).slice(0, dependencies.max());
+        const rows = unreadRows().slice(0, dependencies.max());
         if (rows.length === 0) {
             return;
         }
 
-        // The rows clear at once, as a read save clears one; what they showed is kept to put back.
-        const before: ReadSnapshot[] = rows.map(row => ({
-            channel_id: row.channel_id,
-            read_cursor: row.read_cursor,
-            is_unread: row.is_unread,
-            is_marked_unread: row.is_marked_unread,
-            mention_count: row.mention_count,
-            all_mention_count: row.all_mention_count
-        }));
-        const reads = rows.map(row => ({ channel_id: row.channel_id, message_id: row.last_message_id as number }));
-        const sentAt = dependencies.channels.saveSent();
-        for (const read of reads) {
-            dependencies.channels.applyMarkRead(read.channel_id, { read_cursor: read.message_id, last_message_id: read.message_id, is_marked_unread: false }, sentAt);
-        }
-        // the open room's Mark unread ends, as Mark as read ends it
-        if (view.isActiveHeld && reads.some(read => read.channel_id === view.activeChannelId)) {
+        // The open room's Mark unread ends first, as Mark as read ends it, so every row leaves its
+        // place in the one pass that clears them.
+        if (view.isActiveHeld && rows.some(row => row.channel_id === view.activeChannelId)) {
             dependencies.release();
         }
 
+        // The rows clear at once, in one list, each to the newest message it holds; the answer
+        // settles each at the room's own newest.
+        const sentAt = dependencies.channels.saveSent();
+        dependencies.channels.applyMarkReads(rows
+            .filter(row => row.last_message_id !== null)
+            .map(row => ({ channelId: row.channel_id, result: { read_cursor: row.last_message_id, last_message_id: row.last_message_id, is_marked_unread: false } })), sentAt);
+
         // the call's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        const result = await dependencies.call("chat_mark_all_read", { p_reads: reads });
+        const result = await dependencies.call("chat_mark_all_read", { p_channel_ids: rows.map(row => row.channel_id) });
         const moved = result.ok ? (result.data as { rows?: unknown } | null)?.rows : undefined;
         if (!result.ok || !Array.isArray(moved)) {
-            dependencies.channels.putBackReads(before);
+            // What the rows showed before the clear may be older than a reload that landed while
+            // the call was out, and the platform may hold the mark though its answer was lost, so
+            // the sidebar is read again rather than a snapshot put back over either.
+            dependencies.reload();
             dependencies.notify({ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" });
             return;
         }
 
-        // Each room the platform moved is settled as a save's answer; one it did not move was read
-        // already, on another device, and stays as cleared.
-        let count = 0;
-        for (const answer of moved as Array<Partial<MarkReadResult> & { channel_id?: unknown }>) {
-            if (typeof answer?.channel_id !== "string") {
-                continue;
-            }
-            count++;
-            dependencies.saved(answer.channel_id, {
-                read_cursor: answer.read_cursor ?? null,
-                last_message_id: answer.last_message_id ?? null,
-                ...(typeof answer.is_marked_unread === "boolean" ? { is_marked_unread: answer.is_marked_unread } : {})
-            }, sentAt);
-        }
+        // Each room the platform moved is settled as a save's answer, all in one list; one it did
+        // not move was read already, on another device, and stays as cleared.
+        const saves: ReadSave[] = (moved as Array<Partial<MarkReadResult> & { channel_id?: unknown }>)
+            .filter(answer => typeof answer?.channel_id === "string")
+            .map(answer => ({
+                channelId: answer.channel_id as string,
+                result: {
+                    read_cursor: answer.read_cursor ?? null,
+                    last_message_id: answer.last_message_id ?? null,
+                    ...(typeof answer.is_marked_unread === "boolean" ? { is_marked_unread: answer.is_marked_unread } : {})
+                }
+            }));
+        dependencies.saved(saves, sentAt);
+        const count = saves.length;
 
         dependencies.notify({
             code: "mark-all-read",
@@ -647,7 +640,6 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
 
     return {
         state,
-        shown,
         ask,
         cancel: (): void => {
             state.isAsking = false;
