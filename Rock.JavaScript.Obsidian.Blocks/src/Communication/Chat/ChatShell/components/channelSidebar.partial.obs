@@ -706,7 +706,14 @@
     padding: 4px 8px 8px;
 }
 
+/*
+    A heading is as tall as its button's slot whether it has a button or not, so Favorites, which
+    has none, keeps the others' 34px (40px on a phone) and its words sit as far over its first row.
+    The slot is the content's, inside the padding, the one size the phone's padding adds to.
+*/
 .is-compact .chat-sec {
+    box-sizing: content-box;
+    min-height: var(--chat-icon-btn-s);
     padding: 6px 8px 2px 10px;
 }
 
