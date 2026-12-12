@@ -762,6 +762,34 @@ describe("files", () => {
         expect(s.search.state.files.rows.map(r => r.id)).toEqual(["p1"]);
     });
 
+    test("Load more pressed while a typed name is read pages the list on screen, and its page is dropped once the name's list replaces it", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await openFiles(s, filesPage([file("f3", 30), file("f2", 20)], 20));
+
+        // the name's read leaves, the rows staying on screen with their Load more
+        const named = deferred<CallResult>();
+        s.files.push(named);
+        s.search.setFileQuery("bud");
+        await pauseOut();
+        expect(s.fileCalls()[1]).toMatchObject({ p_query: "bud", p_before: null });
+
+        const page = deferred<CallResult>();
+        s.files.push(page);
+        const paging = s.search.loadMore();
+        expect(s.fileCalls()[2]).toMatchObject({ p_query: null, p_before: 20 });
+
+        named.resolve(filesPage([file("f9", 90, { name: "budget.pdf" })], null));
+        await settle();
+        page.resolve(filesPage([file("f1", 10)], 5));
+        await paging;
+
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9"]);
+        expect(s.search.state.files.cursor).toBeNull();
+        expect(s.search.state.files.hasMore).toBe(false);
+        expect(s.search.state.files.isLoadingMore).toBe(false);
+    });
+
     test("a failed read is the list's own error, and Try again reads the list again", async () => {
         const s = filesSetup();
         await openFiles(s, refusal("rpc.transport", 0));
