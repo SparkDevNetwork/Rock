@@ -995,6 +995,24 @@ describe("bells", () => {
         expect(bellsOf(f).map(c => c.topic)).toEqual([bellTopic(tenant, bellIds[0]), bellTopic(tenant, bellIds[0])]);
     });
 
+    // The library's bare "error" while the bells return, with the personal topic up and no drop to
+    // follow: the next list read asks that room again, while a room refused for permission stays
+    // refused while listed.
+    test("a bell refused in words it does not know is asked again by the next list read, the socket staying up", async () => {
+        const f = fakeClient();
+        const { hub } = hubBells(f.client, () => 0.5);
+        await hub.start();
+        f.channels[0].status?.("SUBSCRIBED");
+        hub.setBells([bellIds[0], bellIds[1]]);
+        bellOf(f, bellIds[0]).status?.("CHANNEL_ERROR", new Error("error"));
+        bellOf(f, bellIds[1]).status?.("CHANNEL_ERROR", new Error("Unauthorized: You do not have permissions to read from this Channel topic: x"));
+        expect(f.removed.sort()).toEqual([bellTopic(tenant, bellIds[0]), bellTopic(tenant, bellIds[1])].sort());
+
+        hub.setBells([bellIds[0], bellIds[1]]);
+
+        expect(bellsOf(f).map(c => c.topic)).toEqual([bellTopic(tenant, bellIds[0]), bellTopic(tenant, bellIds[1]), bellTopic(tenant, bellIds[0])]);
+    });
+
     // supabase-js rejoins every subscribed topic the moment its socket opens, so the bells are let
     // go when the personal topic drops and come back after it, spread over about a minute.
     test("are removed when the personal topic drops, so the library rejoins none, and come back one at a time after it rejoins", async () => {
