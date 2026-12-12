@@ -154,7 +154,7 @@ export type Search = {
     /** The words typed; nothing is asked. */
     setQuery: (text: string) => void;
 
-    /** Enter: runs the words typed, or says why they cannot be. */
+    /** Enter: runs the words typed, or says why they cannot be; on Files, asks for the name typed at once. */
     run: () => Promise<void>;
     setFrom: (person: PersonRow | null) => Promise<void>;
     setDate: (date: SearchDate) => Promise<void>;
@@ -776,7 +776,14 @@ export function createSearch(dependencies: SearchDependencies): Search {
             state.fieldNote = null;
         },
 
+        // Enter: a message search, or on Files the name typed, asked at once without the pause and
+        // with the rows kept until its answer, as typing asks.
         run: (): Promise<void> => {
+            if (state.subject === "files") {
+                typing.cancel();
+                return readFiles(false);
+            }
+
             const query = state.query.trim();
             if (query.length < searchQueryMin) {
                 state.fieldNote = "Type at least 2 letters.";

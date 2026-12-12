@@ -467,8 +467,12 @@
         /** "4.2 MB · Ted Decker", with the date after them on a phone, where no time is drawn. */
         foot: string;
 
-        /** The link Download opens; empty while offline or waiting for its signed address. */
-        downloadUrl: string;
+        /**
+         * The link Download opens, empty while it waits for its signed address; null offline,
+         * where Download is a dimmed button, which keeps its role and name as a link with no
+         * address does not.
+         */
+        downloadUrl: string | null;
 
         /** Whether the platform cannot sign the file: it reads Unavailable and draws no Download, as its card does. */
         isUnavailable: boolean;
@@ -752,11 +756,9 @@
         }
     }
 
-    /** Enter runs a message search; Files has already asked for the name typed. */
+    /** Enter runs a message search, or asks Files for the name typed at once, without the pause. */
     function onFieldRun(): void {
-        if (!isFiles.value) {
-            emit("run");
-        }
+        emit("run");
     }
 
     /**
@@ -880,7 +882,7 @@
             time,
             // a phone draws no time beside the name, so the date joins the line under it
             foot: isPhone.value && time ? `${size} · ${who} · ${time}` : `${size} · ${who}`,
-            downloadUrl: props.isOffline ? "" : link?.downloadUrl ?? "",
+            downloadUrl: props.isOffline ? null : link?.downloadUrl ?? "",
             isUnavailable,
             isCurrent: files.value.currentId === row.id,
             label: `${row.name}, ${size}, ${who}${isReply ? ", in a thread" : ""}, ${time}. ${isReply ? "Open thread" : "Go to message"}`
