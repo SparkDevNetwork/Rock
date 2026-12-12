@@ -3999,15 +3999,27 @@ describe("the live sidebar", () => {
         });
     });
 
-    // A ring lost, a bell refused or past the cap, a room grown past 100 since the page loaded: each
-    // is mended by reading the list again after every good token renewal but the page load's own.
-    describe("the list read again after a renewal", () => {
-        async function startedClocked(): Promise<ReturnType<typeof build>> {
+    // A ring lost, a bell refused or past the cap, a room grown past 100 since the list was read:
+    // each is mended by one clock beside the list read. Every list read asked, of any cause, sets it
+    // to fire 216 to 270 seconds on, and when it fires the list is read; a token renewal reads nothing.
+    describe("the list's mend clock", () => {
+        // the times below are milliseconds after the page load's read, which is asked at 0
+        const s = 1000;
+
+        // online status on with an idle line shorter than the renewal's wait, so her input asks early
+        const statusOn = { limits: { ...platformLimits, presence_idle_seconds: 120 }, flags: { online: true } };
+
+        /**
+         * Signed in with channel A open, every random draw the one given, the page load's read asked
+         * at 0. At a draw of 0.5 a token of 300 s is renewed at 210 s and the clock fires at 243 s.
+         */
+        async function startedClocked(random = 0.5, prepare?: (h: ReturnType<typeof build>) => void): Promise<ReturnType<typeof build>> {
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"], now: 0 });
-            // every wait at the middle of its range: a token of 300 s is renewed at 210 s
-            jest.spyOn(Math, "random").mockReturnValue(0.5);
+            jest.spyOn(Math, "random").mockReturnValue(random);
             const h = build();
+            h.tokenPerson.value = person;
             h.bootstrap.value = snapshot();
+            prepare?.(h);
             const starting = h.shell.start();
             await jest.advanceTimersByTimeAsync(0);
             await settle();
@@ -4020,88 +4032,322 @@ describe("the live sidebar", () => {
             return h;
         }
 
-        test("reads the list after a good renewal, and not for the page load's own exchange", async () => {
-            const h = await startedClocked();
+        /** Runs the page's clock to a time, every timer due by then firing. */
+        async function at(time: number): Promise<void> {
+            await jest.advanceTimersByTimeAsync(time - Date.now());
+            await settle();
+        }
+
+        /** A page whose platform would hold her idle before the next renewal, so each input of hers a minute apart asks an early one. */
+        function asksEarly(h: ReturnType<typeof build>): void {
+            h.exchangeSettings.value = statusOn;
+        }
+
+        test.each([[0, 216], [0.5, 243], [1, 270]])("with a draw of %s and nothing else, the clock reads the list once, at %s seconds", async (random, dueSeconds) => {
+            const h = await startedClocked(random);
             expect(h.counts.bootstraps).toBe(1);
 
-            await jest.advanceTimersByTimeAsync(209_000);
-            await settle();
-            expect(h.exchangeTimes).toHaveLength(1);
+            await at(dueSeconds * s - 1);
             expect(h.counts.bootstraps).toBe(1);
 
-            await jest.advanceTimersByTimeAsync(1_000);
-            await settle();
-            expect(h.exchangeTimes).toHaveLength(2);
+            await at(dueSeconds * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(270 * s);
             expect(h.counts.bootstraps).toBe(2);
         });
 
-        // Each read costs the platform; an early renewal, as online status asks, and a room's recheck
-        // come between the scheduled ones, so only a renewal at least 150 seconds after the last list
-        // answer reads, which every scheduled renewal of a 300 second token is.
-        test("a renewal within 150 seconds of the last list answer reads nothing; the next scheduled one reads", async () => {
-            const h = await startedClocked();
+        // Each early renewal moves the scheduled one, here to 411 s; the clock is not moved by any.
+        test("early renewals, as online status asks, read nothing, and the clock still reads at 243 seconds", async () => {
+            const h = await startedClocked(0.5, asksEarly);
 
-            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "channel.changed", payload: { channel_id: channelA } });
-            await jest.advanceTimersByTimeAsync(2_500);
-            await settle();
-            expect(h.exchangeTimes).toHaveLength(2);
+            for (const time of [140 * s, 201 * s]) {
+                await at(time);
+                h.fireInput();
+                await at(time);
+            }
+            expect(h.exchangeTimes).toEqual([0, 140 * s, 201 * s]);
             expect(h.counts.bootstraps).toBe(1);
 
-            await jest.advanceTimersByTimeAsync(210_000);
-            await settle();
-            expect(h.exchangeTimes).toHaveLength(3);
+            await at(243 * s);
             expect(h.counts.bootstraps).toBe(2);
         });
 
-        // A laptop wakes and its rejoin reads the list a minute before the scheduled renewal: the
-        // renewal still reads, so a lost ring waits no longer than one renewal's span to be mended.
-        test("a scheduled renewal reads even within 150 seconds of a list read that was not a renewal's", async () => {
+        test("a scheduled renewal whose tries fail past 270 seconds holds nothing back: the clock reads at 243 seconds, the good retry reads nothing", async () => {
             const h = await startedClocked();
+            const unavailable = { status: 503, code: "rpc.unavailable" };
+            h.exchangeAnswers.value = [unavailable, unavailable, unavailable];
 
-            await jest.advanceTimersByTimeAsync(150_000);
-            askReload(h);
-            await jest.advanceTimersByTimeAsync(10_000);
-            await settle();
+            await at(243 * s - 1);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s);
             expect(h.counts.bootstraps).toBe(2);
 
-            await jest.advanceTimersByTimeAsync(50_000);
-            await settle();
-            expect(h.exchangeTimes).toHaveLength(2);
+            await at(400 * s);
+            expect(h.exchangeAnswers.value).toEqual([]);
+            expect(h.exchangeTimes.length).toBeGreaterThan(4);
+            expect(h.exchangeTimes[4]).toBeGreaterThan(270 * s);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        test.each([
+            ["a change to the room on screen", 146_500, (h: ReturnType<typeof build>) => {
+                topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "channel.changed", payload: { channel_id: channelA } });
+            }],
+            ["a page restored from the back-forward cache", 149_000, (h: ReturnType<typeof build>) => {
+                h.pageDocument.visibilityState = "hidden";
+                h.firePageHide(true);
+                h.pageDocument.visibilityState = "visible";
+                h.firePageShow(true);
+            }]
+        ])("the recheck for %s, its token good at 149 seconds, reads nothing; the clock reads at 243 seconds", async (_name, askAt, ask) => {
+            const h = await startedClocked();
+
+            await at(askAt);
+            ask(h);
+            await at(150 * s);
+            expect(h.exchangeTimes).toContain(149 * s);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s - 1);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        test("a rejoin's read at 100 seconds moves the clock: nothing at 243 seconds, the next read at 343", async () => {
+            const h = await startedClocked();
+
+            await at(97_500);
+            personalStatus(h, "CHANNEL_ERROR");
+            personalStatus(h, "SUBSCRIBED");
+            await at(100 * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(343 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(343 * s);
             expect(h.counts.bootstraps).toBe(3);
         });
 
-        // Rock asks for a recheck when someone stops being a Chat Administrator or is merged: the
-        // good new token reads the list, which shows what the person may still see.
-        test("a recheck Rock asked for reads the list after its good token, however recent the last answer", async () => {
-            const h = await startedClocked();
+        test.each([
+            ["a bell Realtime closed", (h: ReturnType<typeof build>) => topicOf(h, bellTopic(tenant, channelB)).status?.("CLOSED")],
+            ["a membership change", (h: ReturnType<typeof build>) => askReload(h)],
+            ["a read revoked", (h: ReturnType<typeof build>) => {
+                const open = topicOf(h, channelTopic(tenant, channelA));
+                open.listeners["system"]?.({ status: "error", message: "You do not have permissions to read from this Channel topic: x" });
+                open.status?.("CLOSED");
+            }]
+        ])("%s reads the list at 200 seconds, which moves the clock: nothing at 243 seconds, the next read at 443", async (_name, cause) => {
+            const h = await startedClocked(0.5, ringing => {
+                const answer = snapshot();
+                answer.channels[1] = sidebarRow(channelB, { rings: true });
+                ringing.bootstrap.value = answer;
+            });
 
-            await jest.advanceTimersByTimeAsync(10_000);
-            personal(h, "session.recheck", {});
-            await settle();
-            await jest.advanceTimersByTimeAsync(0);
-            await settle();
-
-            expect(h.exchangeTimes).toHaveLength(2);
+            await at(200 * s);
+            cause(h);
+            await at(200 * s);
             expect(h.counts.bootstraps).toBe(2);
+
+            await at(443 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(443 * s);
+            expect(h.counts.bootstraps).toBe(3);
         });
 
-        test("a renewal that fails reads nothing", async () => {
+        // Realtime's words about the open channel that this client does not know wait 2.5 to 5 s.
+        const rechecks: Array<[string, number, (h: ReturnType<typeof build>) => void]> = [
+            ["Rock's recheck", 10 * s, h => personal(h, "session.recheck", {})],
+            ["Realtime's words this client does not know", 13_750, h => {
+                topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "PolicyChanged: you may not read this any more" });
+            }]
+        ];
+
+        test.each(rechecks)("%s reads the list once, after its good token, and the clock runs from that read", async (_name, tokenAt, ask) => {
+            const h = await startedClocked();
+            const held = deferred<void>();
+            h.heldExchange.value = held;
+
+            await at(10 * s);
+            ask(h);
+            await at(tokenAt);
+            expect(h.exchangeTimes).toEqual([0, tokenAt]);
+            expect(h.counts.bootstraps).toBe(1);
+
+            h.heldExchange.value = null;
+            held.resolve();
+            await at(tokenAt);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(tokenAt + 243 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(tokenAt + 243 * s);
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
+        test.each(rechecks)("%s whose token fails reads nothing, nor does the good retry after it", async (_name, _tokenAt, ask) => {
             const h = await startedClocked();
             h.exchangeAnswers.value = [{ status: 503, code: "rpc.unavailable" }];
 
-            await jest.advanceTimersByTimeAsync(210_000);
-            await settle();
-
-            expect(h.exchangeTimes).toHaveLength(2);
+            await at(10 * s);
+            ask(h);
+            await at(243 * s - 1);
+            expect(h.exchangeTimes.length).toBeGreaterThan(2);
             expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
         });
 
-        test("a room read while the renewal's list read is out stays read", async () => {
+        // The clock is set as the read is asked, not as it answers, so a read that fails is asked again.
+        test("a clock read that fails is asked again 243 seconds after it was asked", async () => {
+            const h = await startedClocked();
+
+            await at(243 * s - 1);
+            expect(h.counts.bootstraps).toBe(1);
+            h.bootstrap.value = new TypeError("Failed to fetch");
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            h.bootstrap.value = snapshot();
+            await at(486 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(486 * s);
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
+        // One read is out at a time, so the next clock's ask waits behind one that never answers.
+        test("a clock read that never answers has the next clock's read follow it the moment it does", async () => {
+            const h = await startedClocked();
+            const held: Deferred<Response>[] = [];
+            h.heldBootstraps.value = held;
+
+            await at(243 * s - 1);
+            expect(held).toHaveLength(0);
+
+            await at(243 * s);
+            expect(held).toHaveLength(1);
+
+            await at(600 * s);
+            expect(held).toHaveLength(1);
+
+            h.heldBootstraps.value = null;
+            held[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
+        test("a clock that fires offline reads nothing; the network back with the socket kept, it reads within the rejoin's spread, once", async () => {
+            const h = await startedClocked();
+
+            await at(200 * s);
+            h.fireOffline();
+            await at(300 * s);
+            expect(h.counts.bootstraps).toBe(1);
+
+            h.fireOnline();
+            await at(302_500 - 1);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(302_500);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(310 * s);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        test("a clock that fires offline reads nothing; the rejoin's read on return is the only read, and the clock runs from it", async () => {
+            const h = await startedClocked();
+
+            await at(200 * s);
+            h.fireOffline();
+            personalStatus(h, "CHANNEL_ERROR");
+            await at(300 * s);
+            expect(h.counts.bootstraps).toBe(1);
+
+            h.fireOnline();
+            personalStatus(h, "SUBSCRIBED");
+            await at(310 * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(302_500 + 243 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(302_500 + 243 * s);
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
+        // A hidden page's timers are throttled, and a frozen or sleeping page's do not run, so the
+        // wall time is read as the page comes back; its renewal, held here, reads nothing either way.
+        test.each([
+            ["shown again", (h: ReturnType<typeof build>) => {
+                h.pageDocument.visibilityState = "visible";
+                h.fireShown();
+            }],
+            ["restored from the back-forward cache", (h: ReturnType<typeof build>) => {
+                h.pageDocument.visibilityState = "visible";
+                h.firePageShow(true);
+            }]
+        ])("a page whose timers were held for 600 seconds reads the list at once when %s", async (_name, back) => {
+            const h = await startedClocked();
+            h.pageDocument.visibilityState = "hidden";
+            h.fireShown();
+            h.firePageHide(true);
+            h.heldExchange.value = deferred<void>();
+
+            jest.setSystemTime(600 * s);
+            back(h);
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        // The tab's title counts the mentions an @all ring brings, so a hidden page keeps its clock.
+        test("a hidden page's clock still reads", async () => {
+            const h = await startedClocked();
+            h.pageDocument.visibilityState = "hidden";
+            h.fireShown();
+
+            await at(243 * s - 1);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        // At a draw of 0 a token is renewed every 150 s and the clock fires every 216 s: the first
+        // half hour runs on scheduled renewals, the second on early ones a minute apart.
+        test("an hour of renewals every 150 seconds, then early ones every minute, reads the list 17 times, and a stopped shell reads no more", async () => {
+            const h = await startedClocked(0, asksEarly);
+
+            for (let time = 1860 * s; time < 3600 * s; time += 60 * s) {
+                await at(time);
+                h.fireInput();
+            }
+            await at(3600 * s);
+            expect(h.exchangeTimes.length).toBeGreaterThanOrEqual(12 + 25);
+            // the page load's and one each 216 s: 3,600 / 216 + 1, rounded down
+            expect(h.counts.bootstraps).toBe(17);
+
+            await h.shell.stop();
+            await at(5000 * s);
+            h.fireShown();
+            await settle();
+            expect(h.counts.bootstraps).toBe(17);
+        });
+
+        test("a room read while the clock's list read is out stays read", async () => {
             const h = await startedClocked();
             h.heldBootstraps.value = [];
 
-            await jest.advanceTimersByTimeAsync(210_000);
-            await settle();
+            await at(243 * s);
             expect(h.heldBootstraps.value).toHaveLength(1);
             personal(h, "channel.read", { channel_id: channelE, read_cursor: 12, last_message_id: 12 });
             h.heldBootstraps.value[0].resolve(fakeResponse(200, snapshot()));

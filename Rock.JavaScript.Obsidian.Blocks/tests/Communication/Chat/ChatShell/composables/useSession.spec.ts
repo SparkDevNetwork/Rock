@@ -504,6 +504,7 @@ describe("settings from the token exchange", () => {
             gap_reorder_ms: 500,
             gap_repair_wait_ms: 5000,
             stale_reload_ms: 900000,
+            list_mend_ms: 270000,
             typing_interval_ms: 5000,
             typing_expiry_ms: 7500,
             typing_first_after_ms: 700,
@@ -655,6 +656,12 @@ describe("settings from the token exchange", () => {
             .toMatchObject({ gap_reorder_ms: 800, gap_repair_wait_ms: 20000, stale_reload_ms: 60000 });
         expect(readSettings({ limits: { gap_reorder_ms: "800", gap_repair_wait_ms: 0, stale_reload_ms: -1 } }).limits)
             .toMatchObject({ gap_reorder_ms: 500, gap_repair_wait_ms: 5000, stale_reload_ms: 900000 });
+    });
+
+    test("the longest the list goes unread is read as sent, else its estimate", () => {
+        expect(readSettings({ limits: { list_mend_ms: 600000 } }).limits.list_mend_ms).toBe(600000);
+        expect(readSettings({ limits: { list_mend_ms: "600000" } }).limits.list_mend_ms).toBe(270000);
+        expect(readSettings({ limits: { list_mend_ms: 0 } }).limits.list_mend_ms).toBe(270000);
     });
 
     test("a catch-up page is never larger than history will serve", () => {
