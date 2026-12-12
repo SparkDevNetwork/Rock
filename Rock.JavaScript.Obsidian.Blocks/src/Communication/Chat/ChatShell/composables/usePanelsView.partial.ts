@@ -106,6 +106,9 @@ export type SearchColumn = {
 
     /** Brings the conversation a result opens over the results, where only one pane shows. */
     showResult: () => void;
+
+    /** Lays a floating notice. */
+    showNotice: (notice: ToastNotice) => void;
 };
 
 /**
@@ -409,7 +412,7 @@ export function pinsPanelWiring(shell: Readonly<Ref<ChatShell>>, isPhone: Readon
  * @returns The rows' handlers, a result's and a file's, and Activity's field's.
  */
 export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannelId: Readonly<Ref<string | null>>, column: SearchColumn) {
-    const { isHeld, origin, landOnReply, landInConversation, showResult } = column;
+    const { isHeld, origin, landOnReply, landInConversation, showResult, showNotice } = column;
 
     function onSearchOpen(messageId: number): void {
         const search = shell.value.search;
@@ -470,5 +473,10 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
         }
     }
 
-    return { onSearchOpen, onFileOpen, onActivityQuery };
+    /** A press on Download while offline: said as Mark all as read says it, since a touch has no tooltip. */
+    function onDownloadOffline(): void {
+        showNotice({ code: "offline-action", text: "You're offline", icon: "alert" });
+    }
+
+    return { onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline };
 }

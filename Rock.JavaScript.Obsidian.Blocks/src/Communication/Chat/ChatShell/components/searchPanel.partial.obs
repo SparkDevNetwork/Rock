@@ -74,7 +74,8 @@
                 <!-- From: one person, of the people the reader may see listed, You first, in a popover over the list or a phone's sheet. -->
                 <Popover :popover="fromPop" label="From" :role="fromPop.isSheet.value ? '' : 'dialog'">
                     <div class="chat-sp-from" :class="{ 'is-sheet': fromPop.isSheet.value }">
-                        <PeoplePicker :chosen="[]"
+                        <PeoplePicker ref="fromPicker"
+                                      :chosen="[]"
                                       :query="fromQuery"
                                       :results="fromSearch.results"
                                       :isSearching="fromSearch.busy"
@@ -401,15 +402,31 @@
     opacity: .5;
 }
 
-/* A phone always draws Download and no time, so the name and its line end short of the button. */
+/*
+ * A phone always draws Download and no time, so the name and its line end short of the button's
+ * hit area, which reaches 44px around its middle through a mark that paints nothing (the icon
+ * button's own under a finger, here whatever the pointer, as a phone's width is the rule).
+ */
+.chat-sp-file.is-phone .chat-sp-file-get::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    min-width: 44px;
+    min-height: 44px;
+    width: 100%;
+    height: 100%;
+    content: "";
+    transform: translate(-50%, -50%);
+}
+
 .chat-sp-file.is-phone .chat-ls-head,
 .chat-sp-file.is-phone .chat-ls-text {
-    padding-right: 30px;
+    padding-right: 37px;
 }
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, PropType, reactive, ref, watch } from "vue";
+    import { computed, inject, nextTick, PropType, reactive, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -430,7 +447,7 @@
     import { messageOrOffline } from "../errors.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
-    import { DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
+    import { ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
     import { FilesState, FileType, SearchDate, SearchState, SearchSubject } from "../composables/useSearch.partial";
     import { attachmentViewsKey, formatFileSize, isStoredPreview, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
@@ -532,6 +549,12 @@
             required: true
         },
 
+        /** The conversation's people the client holds, offered under From before a name is typed. */
+        fromPeople: {
+            type: Array as PropType<ChatPerson[]>,
+            default: () => []
+        },
+
         /** Whether the live connection is lost, when nothing can be downloaded. */
         isOffline: {
             type: Boolean,
@@ -553,6 +576,7 @@
         (e: "fileQuery", text: string): void;
         (e: "type", type: FileType): void;
         (e: "openFile", fileId: string): void;
+        (e: "offlineDownload"): void;
     }>();
 
     // #region Values
@@ -608,6 +632,14 @@
         returnTo: () => fromChip.value?.$el ?? null
     });
     const isFromOpen = fromPop.isOpen;
+
+    /** From's box, which takes focus as the popover opens so a name can be typed at once, as a sheet's trap does on a phone. */
+    const fromPicker = ref<{ focus: () => void }>();
+    watch(isFromOpen, isOpen => {
+        if (isOpen) {
+            void nextTick(() => fromPicker.value?.focus());
+        }
+    });
     const fromQuery = ref("");
 
     /** From's people search, the shared one every search box uses. */
@@ -632,10 +664,15 @@
 
     const dateWords = computed((): string => props.search.date === "any" ? "Date" : dateChoices.find(choice => choice.key === props.search.date)?.label ?? "Date");
 
-    /** The reader's own row leads From's empty field, which the picker names "You" over their own face. */
+    /** The reader's own row leads From's empty field, which the picker names "You" over their own face, then the conversation's people. */
     const fromSuggestions = computed(() => ({
         heading: "",
-        people: [{ person_alias_guid: me.value.personAliasGuid, nick_name: me.value.name, last_name: "", avatar_url: me.value.photoUrl }]
+        people: [
+            { person_alias_guid: me.value.personAliasGuid, nick_name: me.value.name, last_name: "", avatar_url: me.value.photoUrl },
+            ...props.fromPeople
+                .filter(person => person.person_alias_guid !== me.value.personAliasGuid)
+                .map(person => ({ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name ?? "", last_name: person.last_name ?? "", avatar_url: person.avatar_url }))
+        ]
     }));
 
     /** Whether Files is shown: a conversation's Search switched to its photos and files. */
@@ -798,11 +835,14 @@
         }
     }
 
-    /** A click or middle click on Download: nothing offline, else followed as a file card's link is. */
+    /** A click or middle click on Download: offline it says so, since a touch has no tooltip; else followed as a file card's link is. */
     function onDownload(event: MouseEvent, fileId: string): void {
         const row = fileOf(fileId);
         if (props.isOffline || !row) {
             event.preventDefault();
+            if (props.isOffline) {
+                emit("offlineDownload");
+            }
             return;
         }
 

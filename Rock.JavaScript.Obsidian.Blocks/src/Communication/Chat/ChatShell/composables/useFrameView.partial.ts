@@ -1492,11 +1492,18 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // The threads list, the roster and the pinned list are the open conversation's, so each
     // follows it, re-pointing at the conversation now open; a draft has none, and a room known to
-    // have no faces to show no roster, so they close there, as the header offers them. A room
+    // have no faces to show no roster, so they close there, as the header offers them. A
+    // conversation's Search closes with no conversation shown too (it re-runs in the next one
+    // itself), so it never reads as a room with no name. A room
     // whose facts are still on their way keeps the roster until they land. Activity spans every
     // conversation, so it stays as it is.
     watch(activeChannelId, channelId => {
         const kind = panelKind.value;
+        if (kind === "search" && !channelId) {
+            closeFollowedPanel();
+            return;
+        }
+
         if (!isConversationList(kind)) {
             return;
         }
@@ -1630,7 +1637,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             origin: () => panelKind.value === "activity" ? "activity" : "search",
             landOnReply,
             landInConversation: landings.landInConversation,
-            showResult
+            showResult,
+            showNotice: dependencies.showNotice
         })
     };
 }
