@@ -1559,7 +1559,9 @@ describe("the sidebar's foot with online status", () => {
         const statusMenu = "../../../../../src/Communication/Chat/ChatShell/components/statusMenu.partial.obs";
         const iconButton = "../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs";
 
-        expect(ruleBody(iconButton, selector.replace(".chat-status-face", ".chat-icon-btn"))).toMatch(fill);
+        // the icon button presses only while within reach, so its press is read from that rule
+        const pressed = selector.replace(".chat-status-face", ".chat-icon-btn").replace(":active", ":where(:not([aria-disabled=\"true\"])):active");
+        expect(ruleBody(iconButton, pressed)).toMatch(fill);
         expect(ruleBody(statusMenu, selector)).toMatch(ring);
     });
 

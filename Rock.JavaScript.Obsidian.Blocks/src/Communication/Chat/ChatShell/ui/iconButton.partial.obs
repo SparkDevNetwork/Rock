@@ -70,12 +70,17 @@
     border-radius: var(--chat-r-full);
 }
 
-.chat-icon-btn:hover {
+/*
+    Hover and press, never on a button held out of reach, which keeps its resting look as the text
+    button does. The guard sits in :where, so it adds nothing to the rule's weight and the open,
+    pressed and media looks below still win over a hover.
+*/
+.chat-icon-btn:where(:not([aria-disabled="true"])):hover {
     color: var(--chat-text);
     background: var(--chat-hover);
 }
 
-.chat-icon-btn:active {
+.chat-icon-btn:where(:not([aria-disabled="true"])):active {
     background: var(--chat-press);
 }
 
@@ -94,7 +99,7 @@
     border: 1px solid var(--chat-line);
 }
 
-.chat-icon-btn.is-outlined:hover {
+.chat-icon-btn.is-outlined:where(:not([aria-disabled="true"])):hover {
     color: var(--chat-text-2);
     background: var(--chat-surface);
     border-color: var(--chat-line-strong);

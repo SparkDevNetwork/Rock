@@ -95,7 +95,7 @@
                      :data-section="section.key">
                     <div v-if="!isNoResults" class="chat-sec">
                         <h3 class="chat-section-label chat-list-heading" data-testid="section-heading">{{ section.title }}</h3>
-                        <!-- Beside the rows it clears; offline it stays in its place, out of reach, saying why. -->
+                        <!-- Beside the rows it clears; offline it stays in its place, out of reach, saying why, and a press still asks, so Mark all as read's own toast answers a tap that has no tooltip. -->
                         <IconButton v-if="section.key === 'unread'"
                                     class="chat-sec-btn"
                                     icon="checks"
@@ -104,7 +104,7 @@
                                     :tooltip="markAllTip"
                                     :aria-disabled="isOffline ? 'true' : undefined"
                                     data-testid="section-mark-all-read"
-                                    @click="onMarkAll" />
+                                    @click="emit('markAll')" />
                         <IconButton v-if="section.key === 'channels'"
                                     class="chat-sec-btn"
                                     icon="plus"
@@ -221,13 +221,16 @@
             the whole chat, as the delete confirm is, so it is carried to the chat's root: the
             sidebar may be folded away or out of reach when the key asks. The dialog's own actions:
             brand, not danger, as nothing is destroyed; Cancel, its first control, takes focus, as the
-            delete confirm's does, so Enter right after the key never marks by accident.
+            delete confirm's does, so Enter right after the key never marks by accident. Focus goes
+            back to what opened it, or to the list's first row when that left with the section the
+            mark emptied.
         -->
         <Teleport :to="dialogHost ?? 'body'" :disabled="!dialogHost">
             <div data-testid="mark-all-dialog">
                 <Dialog :isOpen="isMarkAllAsked"
                         title="Mark all as read?"
                         :body="markAllBody"
+                        :returnFocus="markAllFocusBack"
                         confirmLabel="Mark all as read"
                         @close="emit('markAllCancel')"
                         @confirm="emit('markAllConfirm')" />
@@ -917,6 +920,9 @@
     /** The chat's root, which Mark all as read's confirm is carried to; none when drawn alone. */
     const dialogHost = ref<HTMLElement | null>(null);
 
+    /** What had focus as Mark all as read's confirm opened: its button, a row, or the page. */
+    let markAllOpener: Element | null = null;
+
     /** Whether rows have scrolled under the head, which then rules itself off. */
     const isScrolled = ref(false);
 
@@ -1014,13 +1020,6 @@
         nameTip.onPointerEnter();
     }
 
-    /** Mark all as read asks to confirm, unless the connection is lost, which its tooltip says. */
-    function onMarkAll(): void {
-        if (!props.isOffline) {
-            emit("markAll");
-        }
-    }
-
     function onRowFocus(event: FocusEvent, row: SidebarRow): void {
         anchorNameTip(event.currentTarget, row);
         nameTip.onFocus();
@@ -1029,6 +1028,20 @@
     // #endregion Event Handlers
 
     // #region Functions
+
+    /**
+     * Where focus goes as Mark all as read's confirm closes. What opened it, while it is still on
+     * the page, which the dialog returns to by itself; a mark that emptied the Unread section took
+     * its button, or the row the key was pressed on, out of the page, so focus lands on the list's
+     * first row, where that section stood, rather than on the page.
+     */
+    function markAllFocusBack(): HTMLElement | null {
+        if (markAllOpener?.isConnected) {
+            return null;
+        }
+
+        return listElement.value?.querySelector<HTMLElement>("[data-testid='channel-row']") ?? null;
+    }
 
     /** Anchors the rows' one tip to a row's name, with the name's whole words. */
     function anchorNameTip(target: EventTarget | null, row: SidebarRow): void {
@@ -1129,6 +1142,13 @@
             listKeys.current.value = channelId;
         }
     }, { immediate: true });
+
+    // Before the confirm draws and takes focus, so what opened it is still what has focus.
+    watch(() => props.isMarkAllAsked, isAsked => {
+        if (isAsked) {
+            markAllOpener = document.activeElement;
+        }
+    });
 
     // #endregion Watchers
 
