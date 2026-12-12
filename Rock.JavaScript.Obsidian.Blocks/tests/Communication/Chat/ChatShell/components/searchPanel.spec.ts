@@ -500,6 +500,14 @@ describe("the files list's top", () => {
         expect(w.emitted("query")).toBeUndefined();
     });
 
+    test("Enter in the field asks for the name at once", async () => {
+        const w = drawFiles({ query: "plan" });
+
+        await w.get("[data-testid='search-field'] input").trigger("keydown", { key: "Enter" });
+
+        expect(w.emitted("run")).toHaveLength(1);
+    });
+
     test("From and Date stand as in Messages, and Type beside them is a menu of Any type, Photos and Other files", async () => {
         const w = drawFiles({});
 
@@ -644,7 +652,10 @@ describe("the files list", () => {
     test("offline, Download cannot be pressed and its tooltip says why", async () => {
         const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { isOffline: true });
 
+        // a button, so it keeps its role and name and is read as dimmed, where a link with no address has neither
         const download = w.get("[data-testid='file-download']");
+        expect(download.element.tagName).toBe("BUTTON");
+        expect(download.attributes("aria-label")).toBe("Download Easter stage plot.pdf");
         expect(download.attributes("aria-disabled")).toBe("true");
         expect(download.attributes("href")).toBeUndefined();
         expect(await tipOn(download.element)).toBe("You're offline");

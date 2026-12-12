@@ -661,6 +661,27 @@ describe("files", () => {
         expect(s.search.state.files.query).toBe("bud");
     });
 
+    test("Enter asks for the name typed at once, the pause dropped and the rows kept until the answer", async () => {
+        jest.useFakeTimers();
+        const s = filesSetup();
+        await openFiles(s);
+
+        s.search.setFileQuery("bud");
+        s.files.push(filesPage([file("f9", 90, { name: "budget.pdf" })]));
+        const asking = s.search.run();
+        expect(s.fileCalls()[1]).toMatchObject({ p_query: "bud", p_before: null });
+        expect(s.search.state.files.isLoading).toBe(false);
+        await asking;
+        await settle();
+        expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f9"]);
+
+        // the pause typing began asks nothing more, and Messages was asked nothing
+        await pauseOut();
+        expect(s.fileCalls()).toHaveLength(2);
+        expect(s.messageCalls()).toEqual([]);
+        expect(s.search.state.fieldNote).toBeNull();
+    });
+
     test("the name is sent trimmed, and an emptied field lists every file again", async () => {
         jest.useFakeTimers();
         const s = filesSetup();
