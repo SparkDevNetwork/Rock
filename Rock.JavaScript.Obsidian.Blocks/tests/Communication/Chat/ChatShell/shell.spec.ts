@@ -4011,11 +4011,12 @@ describe("the live sidebar", () => {
 
         /**
          * Signed in with channel A open, every random draw the one given, the page load's read asked
-         * at 0. At a draw of 0.5 a token of 300 s is renewed at 210 s and the clock fires at 243 s.
+         * at 0, or each draw the next of a sequence given. At a draw of 0.5 a token of 300 s is
+         * renewed at 210 s and the clock fires at 243 s.
          */
-        async function startedClocked(random = 0.5, prepare?: (h: ReturnType<typeof build>) => void): Promise<ReturnType<typeof build>> {
+        async function startedClocked(random: number | (() => number) = 0.5, prepare?: (h: ReturnType<typeof build>) => void): Promise<ReturnType<typeof build>> {
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"], now: 0 });
-            jest.spyOn(Math, "random").mockReturnValue(random);
+            jest.spyOn(Math, "random").mockImplementation(typeof random === "number" ? () => random : random);
             const h = build();
             h.tokenPerson.value = person;
             h.bootstrap.value = snapshot();
@@ -4038,6 +4039,25 @@ describe("the live sidebar", () => {
             await settle();
         }
 
+        /** The time of every list read from now on, the page load's at 0 first. */
+        function readTimes(h: ReturnType<typeof build>): number[] {
+            const times = [0];
+            let count = h.counts.bootstraps;
+            Object.defineProperty(h.counts, "bootstraps", {
+                get: () => count,
+                set: (value: number) => {
+                    count = value;
+                    times.push(Date.now());
+                }
+            });
+            return times;
+        }
+
+        /** Each list read's wait after the one before, and the wait from the last to the end. */
+        function gapsTo(end: number, times: number[]): number[] {
+            return [...times, end].slice(1).map((time, i) => time - times[i]);
+        }
+
         /** A page whose platform would hold her idle before the next renewal, so each input of hers a minute apart asks an early one. */
         function asksEarly(h: ReturnType<typeof build>): void {
             h.exchangeSettings.value = statusOn;
@@ -4054,6 +4074,51 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(2);
 
             await at(270 * s);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        // Most draws give a wait in fractions of a millisecond, which a timer cuts to whole ones, so
+        // it may fire just before the clock is due; the clock then waits out the rest.
+        test("with a draw that gives a fractional wait, the clock reads the list every 216 to 270 seconds for an hour", async () => {
+            const h = await startedClocked(0.123456789);
+            const times = readTimes(h);
+
+            await at(3600 * s);
+
+            const gaps = gapsTo(3600 * s, times);
+            expect(times.length).toBeGreaterThan(13);
+            expect(gaps.slice(0, -1).every(gap => gap >= 216 * s && gap <= 270 * s)).toBe(true);
+            expect(gaps[gaps.length - 1]).toBeLessThanOrEqual(270 * s);
+        });
+
+        // Every draw differs here, a fixed seed so a failure repeats: whatever the draw, the clock
+        // only ends in a read or a new wait.
+        test("over many draws, every list read follows the last by 216 to 270 seconds for two hours", async () => {
+            let seed = 20261212;
+            const h = await startedClocked(() => {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                return seed / 2147483648;
+            });
+            const times = readTimes(h);
+
+            await at(7200 * s);
+
+            const gaps = gapsTo(7200 * s, times);
+            expect(times.length).toBeGreaterThan(26);
+            expect(gaps.slice(0, -1).filter(gap => gap < 216 * s || gap > 270 * s)).toEqual([]);
+            expect(gaps[gaps.length - 1]).toBeLessThanOrEqual(270 * s);
+        });
+
+        // A wall clock set back, as by the network's time, moves when the timer fires against it.
+        test("a wall clock set back a second before the clock fires still reads, a second later", async () => {
+            const h = await startedClocked();
+
+            await at(200 * s);
+            jest.setSystemTime(199 * s);
+            await at(242 * s);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(243 * s);
             expect(h.counts.bootstraps).toBe(2);
         });
 
@@ -4209,6 +4274,30 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(2);
         });
 
+        // Inside the wait after a failed renewal no token is asked, so Rock's recheck is answered
+        // by the wait's own try: its good token reads the list, which moves the clock.
+        test("Rock's recheck inside the wait after a failed renewal reads the list once the wait's good token lands", async () => {
+            const h = await startedClocked();
+            // the renewal at 210 s is refused, asked again 30 s on
+            h.exchangeAnswers.value = [{ status: 503, retryAfter: 30, code: "rpc.unavailable" }];
+
+            await at(220 * s);
+            personal(h, "session.recheck", {});
+            await at(240 * s - 1);
+            expect(h.exchangeTimes).toEqual([0, 210 * s]);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await at(240 * s);
+            expect(h.exchangeTimes).toEqual([0, 210 * s, 240 * s]);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(483 * s - 1);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(483 * s);
+            expect(h.counts.bootstraps).toBe(3);
+        });
+
         // The clock is set as the read is asked, not as it answers, so a read that fails is asked again.
         test("a clock read that fails is asked again 243 seconds after it was asked", async () => {
             const h = await startedClocked();
@@ -4248,43 +4337,65 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(3);
         });
 
-        test("a clock that fires offline reads nothing; the network back with the socket kept, it reads within the rejoin's spread, once", async () => {
+        // A read offline fails at once and costs nothing; the clock runs from its ask, so the
+        // network back with the socket kept reads nothing more until the clock is due again.
+        test("a clock that fires offline still asks its read; the network back with the socket kept reads nothing until the clock is due", async () => {
             const h = await startedClocked();
 
             await at(200 * s);
             h.fireOffline();
+            h.bootstrap.value = new TypeError("Failed to fetch");
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            h.bootstrap.value = snapshot();
             await at(300 * s);
-            expect(h.counts.bootstraps).toBe(1);
-
             h.fireOnline();
-            await at(302_500 - 1);
-            expect(h.counts.bootstraps).toBe(1);
-
-            await at(302_500);
+            await at(486 * s - 1);
             expect(h.counts.bootstraps).toBe(2);
 
-            await at(310 * s);
-            expect(h.counts.bootstraps).toBe(2);
+            await at(486 * s);
+            expect(h.counts.bootstraps).toBe(3);
         });
 
-        test("a clock that fires offline reads nothing; the rejoin's read on return is the only read, and the clock runs from it", async () => {
+        test("a clock that fires offline still asks its read; the rejoin's read on return moves the clock, with no read doubled", async () => {
             const h = await startedClocked();
 
             await at(200 * s);
             h.fireOffline();
             personalStatus(h, "CHANNEL_ERROR");
-            await at(300 * s);
-            expect(h.counts.bootstraps).toBe(1);
+            h.bootstrap.value = new TypeError("Failed to fetch");
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
 
+            h.bootstrap.value = snapshot();
+            await at(300 * s);
             h.fireOnline();
             personalStatus(h, "SUBSCRIBED");
             await at(310 * s);
-            expect(h.counts.bootstraps).toBe(2);
+            expect(h.counts.bootstraps).toBe(3);
 
             await at(302_500 + 243 * s - 1);
-            expect(h.counts.bootstraps).toBe(2);
+            expect(h.counts.bootstraps).toBe(3);
 
             await at(302_500 + 243 * s);
+            expect(h.counts.bootstraps).toBe(4);
+        });
+
+        // Rock and the platform may answer while Realtime does not: Realtime restarting, a church
+        // at its cap of sockets, or a proxy that refuses WebSockets, so the list is still read.
+        test.each([
+            ["drops at 200 seconds", 200 * s],
+            ["never joins after the page load", 1]
+        ])("with the network up and a socket that %s, the clock still reads the list every 243 seconds", async (_name, downAt) => {
+            const h = await startedClocked();
+
+            await at(downAt);
+            personalStatus(h, "CHANNEL_ERROR");
+            await at(243 * s);
+            expect(h.counts.bootstraps).toBe(2);
+
+            await at(486 * s);
             expect(h.counts.bootstraps).toBe(3);
         });
 

@@ -563,6 +563,14 @@ describe("settings from the token exchange", () => {
         expect(readSettings({ limits: { rejoin_spread_ms: 0 } }).limits.rejoin_spread_ms).toBe(4000);
     });
 
+    // The platform may only lengthen the list's mend, so a value sent in seconds, or any shorter
+    // one, never has every client read its list back to back.
+    test("the list's mend is the platform's when longer than the default, and the default when shorter", () => {
+        expect(readSettings({ limits: { list_mend_ms: 600000 } }).limits.list_mend_ms).toBe(600000);
+        expect(readSettings({ limits: { list_mend_ms: 270 } }).limits.list_mend_ms).toBe(270000);
+        expect(readSettings({ limits: { list_mend_ms: 269999 } }).limits.list_mend_ms).toBe(270000);
+    });
+
     test("the platform's limits are read as it sent them, and one missing or not a positive whole number reads as 0", () => {
         const platform = {
             dm_max_others: 8,
