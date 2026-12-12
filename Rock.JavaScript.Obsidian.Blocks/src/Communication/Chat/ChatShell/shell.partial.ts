@@ -70,8 +70,11 @@ import { createShellTitle } from "./shellTitle.partial";
  */
 export type PlatformClientLike = RealtimeClientLike;
 
-/** The realtime client's options: the pinned protocol and the reconnect waits. */
-export type RealtimeOptions = ReturnType<typeof realtimeOptions>;
+/**
+ * The realtime client's options: the pinned protocol, the reconnect waits, and whether its
+ * heartbeat runs in a worker, which a hidden tab's slowed timers cannot hold back.
+ */
+export type RealtimeOptions = ReturnType<typeof realtimeOptions> & { worker: boolean };
 
 /** How many of the found conversation's newest messages New message shows, as the design draws them. */
 const foundHistoryLimit = 16;
@@ -129,6 +132,12 @@ export type ShellOptions = {
 
     /** Creates the platform client, whose every request reads the token through the callback. */
     createPlatformClient: (url: string, key: string, accessToken: () => Promise<string>, realtime: RealtimeOptions) => PlatformClientLike;
+
+    /**
+     * Whether a worker can run on this page. The realtime client disconnects at its worker's
+     * error, so a page whose site blocks workers keeps the heartbeat on the page; none without it.
+     */
+    probeWorker?: () => Promise<boolean>;
 
     fetch: (url: string, init: RequestInit) => Promise<Response>;
     storage: DraftStorage | null;
@@ -541,6 +550,12 @@ export function createChatShell(options: ShellOptions): ChatShell {
             clockFrom: issuedAtSeconds => presence.status.clockFrom(issuedAtSeconds),
             settled: (reason, ok) => {
                 presence.status.settled(reason, ok);
+                // A ring lost, a bell refused or past the cap, a room grown past 100 since the list
+                // was read: a good renewal reads the list again, which mends each. The page load's
+                // own exchange is followed by the page load's read.
+                if (ok && reason !== "start" && !isStopped) {
+                    void live.loadSidebar().catch(() => undefined);
+                }
                 // the beat rides the exchange, so an ok one whose service takes writes is the platform
                 // taking her writes again; under maintenance it answers while every write is refused
                 if (ok && isComposerOpen(session.settings().service.state)) {
@@ -693,7 +708,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A room opened from outside the list is known by its facts, asked only once a room has none.
         factsKindOf: channelId => rooms.factsOf(channelId)?.room_kind ?? null,
         // a room marked unread while not open here takes the platform's line on the page it holds
-        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount)
+        markHeldTimeline: (channelId, firstUnreadId, cursor, unreadCount) => void timelines.markUnread(channelId, firstUnreadId, cursor, unreadCount),
+        // a big room's ring names its writers, by which the row bolds as a small room's signal does
+        personAliasGuid,
+        isBlocked: alias => blocks.isBlocked(alias)
     });
 
     // The count of what waits, and the tab's title drawn from it while the page is hidden.
@@ -1327,6 +1345,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         mark: options.mark,
+        // the hub is made at start, before the first sidebar read lands
+        followBells: channelIds => hub?.setBells(channelIds),
         // one flag for the whole shell, read at each step, so nothing of a stopped shell lands
         isStopped: () => isStopped
     });
@@ -1383,6 +1403,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return;
             }
 
+            // beside the sign-in, which takes far longer, so the page load never waits on it
+            const isWorkerRunning = (options.probeWorker?.() ?? Promise.resolve(false)).catch(() => false);
+
             const isSignedIn = await signIn.start();
 
             // Stopped while signing in, or ended by then: nothing is joined, and nothing is shown.
@@ -1399,10 +1422,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
             // The page load starts now, so the reveal's ceiling does too.
             reveal.signedIn();
             showSettings();
-            client = options.createPlatformClient(projectUrl, publishableKey, async () => session.currentToken() ?? "",
-                realtimeOptions(session.settings().limits, Math.random));
+            const realtime = realtimeOptions(session.settings().limits, Math.random);
+            const worker = await isWorkerRunning;
+            if (isStopped) {
+                return;
+            }
+            client = options.createPlatformClient(projectUrl, publishableKey, async () => session.currentToken() ?? "", { ...realtime, worker });
 
-            hub = createRealtimeHub({ client, tenantId, personAliasGuid, page: options.pageTargets, ...live.handlers, onPersonalEvent });
+            hub = createRealtimeHub({ client, tenantId, personAliasGuid, page: options.pageTargets, rejoinAfterMs: realtime.rejoinAfterMs, ...live.handlers, onPersonalEvent });
             // Another tab's read is taken as one saved on another device, the same signal by the
             // same route, so it is kept over a sidebar read in flight as that signal is.
             tabReads = createTabReads({

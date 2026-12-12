@@ -749,6 +749,7 @@ describe("the rejoin spread", () => {
             expect(timeouts).toHaveBeenLastCalledWith(expect.any(Function), 2000);
             expect(client.reconnectAfterMs(1)).toBe(2000);
             channel.rejoinTimer.reset();
+            timeouts.mockRestore();
         }
         finally {
             jest.useRealTimers();

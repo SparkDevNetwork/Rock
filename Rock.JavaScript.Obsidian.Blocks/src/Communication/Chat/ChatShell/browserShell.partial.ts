@@ -63,6 +63,57 @@ const pushCookieName = "rock_chat_push";
  */
 export const signInMarkCookieName = "rock_chat_signed_in";
 
+/** How long a throwaway worker is given to run, an estimate well past a worker's start on a slow phone. */
+const workerProbeMs = 2_000;
+
+/**
+ * Whether a worker can run on this page. The realtime client sends its heartbeat from a worker of
+ * its own, made from a blob, so a hidden tab's slowed timers cannot let the socket time out; on a
+ * site that blocks such workers it disconnects at the worker's error instead. A throwaway worker
+ * made the same way answers whether its own would run.
+ *
+ * @returns True once a throwaway worker ran; false where it could not, or did not in time.
+ */
+export function probeHeartbeatWorker(): Promise<boolean> {
+    if (typeof Worker !== "function" || typeof URL.createObjectURL !== "function") {
+        return Promise.resolve(false);
+    }
+
+    return new Promise(resolve => {
+        let worker: Worker | null = null;
+        let url: string | null = null;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let isDone = false;
+        const finish = (hasRun: boolean): void => {
+            if (isDone) {
+                return;
+            }
+            isDone = true;
+            if (timer !== null) {
+                clearTimeout(timer);
+            }
+            worker?.terminate();
+            if (url !== null) {
+                URL.revokeObjectURL(url);
+            }
+            resolve(hasRun);
+        };
+
+        try {
+            url = URL.createObjectURL(new Blob(["postMessage(true);"], { type: "application/javascript" }));
+            worker = new Worker(url);
+        }
+        catch {
+            // a site's policy can refuse the worker as it is made
+            finish(false);
+            return;
+        }
+        worker.onmessage = () => finish(true);
+        worker.onerror = () => finish(false);
+        timer = setTimeout(() => finish(false), workerProbeMs);
+    });
+}
+
 /**
  * The sign-in mark as this browser keeps it. A sign-in that ends with the browser session gets a
  * mark that ends with it, so closing the browser on a shared computer, which Rock never sees as a
@@ -212,6 +263,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             return { code: "door.unavailable", isPending: false, message: result.errorMessage ?? null };
         },
         createPlatformClient: (url, key, accessToken, realtime) => createClient(url, key, { accessToken, realtime }) as unknown as PlatformClientLike,
+        probeWorker: probeHeartbeatWorker,
         fetch: (url, init) => window.fetch(url, init),
         storage: safeLocalStorage(),
         signInMark: browserSignInMark(options.isSignInPersisted),

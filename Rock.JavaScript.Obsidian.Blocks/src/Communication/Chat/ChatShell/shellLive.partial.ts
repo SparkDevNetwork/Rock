@@ -45,8 +45,8 @@ const channelChangedWaitMs = 5_000;
  */
 const unknownErrorWaitMaxMs = 300_000;
 
-/** The live signals that state a row's value, and so can be replayed over a sidebar's answer. */
-const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read"]);
+/** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
+const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
 
 /** A change kept while a sidebar read is out: a personal event, or a save of a read position. */
 type JournaledChange = { event: string, payload: unknown } | { channelId: string, result: MarkReadResult, sentAt: number | undefined };
@@ -91,6 +91,9 @@ export type ShellLiveDependencies = {
     /** Marks a step on the page's performance timeline. */
     mark: (name: string) => void;
 
+    /** The rooms whose bells the live connection holds, the newest messages first; each sidebar answer restates them. */
+    followBells?: (channelIds: string[]) => void;
+
     /** Whether the shell has stopped or its session ended, read at each resumed step. */
     isStopped: () => boolean;
 
@@ -119,7 +122,7 @@ export type ShellLive = {
     remask: (added: readonly string[], asOf: number | null) => void;
 
     /** What the live connection's hub calls as each word arrives. */
-    handlers: Pick<RealtimeHubDependencies, "onChannelEvent" | "onPersonalEvent" | "onPersonalRejoined" | "onJoined" | "onUnknownError" | "onStatus">;
+    handlers: Pick<RealtimeHubDependencies, "onChannelEvent" | "onPersonalEvent" | "onPersonalRejoined" | "onJoined" | "onUnknownError" | "onStatus" | "onBellLost">;
 
     /** Cancels the recheck's and the rejoin's waits. */
     stop: () => void;
@@ -138,9 +141,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
-
-    /** Whether the pending recheck also reads the sidebar again, as an unknown error asks. */
-    let isRecheckReadingSidebar = false;
 
     /** The waits begun in a row by words this client does not know, and when the last words came. */
     let unknownErrorWaits = 0;
@@ -179,37 +179,26 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             clearTimeout(recheckTimer);
             recheckTimer = null;
         }
-        isRecheckReadingSidebar = false;
     }
 
     /**
      * Fetches a new token after a random wait, so a signal every client hears at once does not
      * bring them all to the token exchange in the same second, and one that repeats cannot loop a
      * client at the exchange at round-trip speed. An ask while a wait is pending joins it, so a
-     * stream of asks still makes one recheck per wait rather than none or one each.
+     * stream of asks still makes one recheck per wait rather than none or one each. A good new
+     * token reads the sidebar again, as every renewal does, which shows what the person may still see.
      *
-     * @param isReadingSidebar Whether the sidebar is read again with the recheck.
      * @param waitMs How long a wait this ask begins lasts.
      */
-    function recheckAfterWait(isReadingSidebar: boolean, waitMs: number): void {
-        if (isStopped()) {
-            return;
-        }
-        isRecheckReadingSidebar ||= isReadingSidebar;
-        if (recheckTimer !== null) {
+    function recheckAfterWait(waitMs: number): void {
+        if (isStopped() || recheckTimer !== null) {
             return;
         }
         recheckTimer = setTimeout(() => {
-            const isSidebarAsked = isRecheckReadingSidebar;
             recheckTimer = null;
-            isRecheckReadingSidebar = false;
             // a session that ended during the wait has nobody to fetch a token for
-            if (isStopped()) {
-                return;
-            }
-            recheck();
-            if (isSidebarAsked) {
-                void loadSidebar().catch(() => undefined);
+            if (!isStopped()) {
+                recheck();
             }
         }, waitMs);
     }
@@ -346,6 +335,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
         }
 
+        // The rooms past 100 members the person is in ring a bell each; the newest first, so the
+        // cap leaves out the quietest, which the next list read mends.
+        dependencies.followBells?.(channels.rows
+            .filter(row => row.rings === true && row.is_member)
+            .sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0))
+            .map(row => row.channel_id));
+
         // a join still settling is settled by the reload that shows the room as the person's
         rooms.sidebarLoaded();
         reveal.sidebarAnswered();
@@ -365,17 +361,26 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /**
      * Reads the sidebar again after the personal topic was joined again, after a random wait so a
      * Realtime restart that rejoins every client at once does not read every sidebar in the same
-     * second. What the members hold of a room's rights may have missed a change too.
+     * second. What the members hold of a room's rights may have missed a change too. A drop found
+     * as the page was shown again is this page's alone, so it reads at once.
+     *
+     * @param isShown Whether the drop was found as the page was shown again.
      */
-    function reloadAfterRejoin(): void {
-        if (sidebarWait !== null || isStopped()) {
+    function reloadAfterRejoin(isShown = false): void {
+        if (isStopped() || (sidebarWait !== null && !isShown)) {
             return;
         }
-        sidebarWait = setTimeout(() => {
+        const reload = (): void => {
             sidebarWait = null;
             members.rejoined();
             void loadSidebar().catch(() => undefined);
-        }, Math.random() * channelChangedWaitMs);
+        };
+        if (isShown) {
+            cancelSidebarWait();
+            reload();
+            return;
+        }
+        sidebarWait = setTimeout(reload, Math.random() * channelChangedWaitMs);
     }
 
     /**
@@ -447,7 +452,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             if (event === "channel.changed") {
                 if (channelId === state.activeChannelId) {
-                    recheckAfterWait(false, Math.random() * channelChangedWaitMs);
+                    recheckAfterWait(Math.random() * channelChangedWaitMs);
                 }
                 return;
             }
@@ -541,7 +546,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 recheck();
             }
         },
-        onPersonalRejoined: reloadAfterRejoin,
+        onPersonalRejoined: isShown => reloadAfterRejoin(isShown),
+        // A bell Realtime closed or revoked may mean the person left the room; the list says.
+        onBellLost: () => void loadSidebar().catch(() => undefined),
         onJoined: (channelId, isRejoin) => {
             mark("chat:join");
             // a rejoin after a drop shows the room catching up until what was missed is in
@@ -565,7 +572,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 unknownErrorWaits++;
             }
             // at least half the longest, so the floor grows with it and no wait is near nothing
-            recheckAfterWait(true, longestMs / 2 + Math.random() * longestMs / 2);
+            recheckAfterWait(longestMs / 2 + Math.random() * longestMs / 2);
         },
         onStatus: error => {
             // The hub has already left a channel whose read was revoked; the person is told, and the
