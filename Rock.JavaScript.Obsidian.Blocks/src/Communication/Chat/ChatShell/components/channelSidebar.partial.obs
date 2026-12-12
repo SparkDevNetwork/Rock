@@ -1040,7 +1040,7 @@
             return null;
         }
 
-        return listElement.value?.querySelector<HTMLElement>("[data-testid='channel-row']") ?? null;
+        return listElement.value?.querySelector<HTMLElement>(".chat-row") ?? null;
     }
 
     /** Anchors the rows' one tip to a row's name, with the name's whole words. */
