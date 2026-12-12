@@ -153,7 +153,8 @@
                         </div>
                     </template>
                     <template #actions>
-                        <IconButton icon="download"
+                        <IconButton v-if="!drawn.isUnavailable"
+                                    icon="download"
                                     class="chat-sp-file-get"
                                     :label="`Download ${drawn.name}`"
                                     :tooltip="downloadTip"
@@ -463,6 +464,9 @@
 
         /** The link Download opens; empty while offline or waiting for its signed address. */
         downloadUrl: string;
+
+        /** Whether the platform cannot sign the file: it reads Unavailable and draws no Download, as its card does. */
+        isUnavailable: boolean;
         isCurrent: boolean;
         label: string;
     };
@@ -854,9 +858,11 @@
         const who = `${row.sender?.nick_name ?? ""} ${row.sender?.last_name ?? ""}`.trim() || "Someone";
         const date = new Date(row.sent_at);
         const time = isNaN(date.getTime()) ? "" : whenLabel(date, now);
-        const size = formatFileSize(row.size);
         const isPhoto = row.kind === "image";
         const link = views?.links.linkOf(row) ?? null;
+        const isUnavailable = link?.isUnavailable === true;
+        // the file's card says Unavailable in its size's place, so the row does too
+        const size = isUnavailable ? "Unavailable" : formatFileSize(row.size);
         const isReply = row.parent_id !== null;
 
         return {
@@ -870,6 +876,7 @@
             // a phone draws no time beside the name, so the date joins the line under it
             foot: isPhone.value && time ? `${size} · ${who} · ${time}` : `${size} · ${who}`,
             downloadUrl: props.isOffline ? "" : link?.downloadUrl ?? "",
+            isUnavailable,
             isCurrent: files.value.currentId === row.id,
             label: `${row.name}, ${size}, ${who}${isReply ? ", in a thread" : ""}, ${time}. ${isReply ? "Open thread" : "Go to message"}`
         };
