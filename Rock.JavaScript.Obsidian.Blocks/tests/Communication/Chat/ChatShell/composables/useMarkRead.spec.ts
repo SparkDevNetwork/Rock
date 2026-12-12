@@ -16,7 +16,7 @@
 //
 // The read position is saved on events only: leaving the channel, the page going to the
 // background or losing focus, and close. Never on open, never on a send, never on a timer.
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import {
     createKeepaliveSave,
     createMarkAll,
@@ -963,6 +963,34 @@ describe("mark all read", () => {
         void held.markAll.confirm();
         expect(held.calls[0].args.p_channel_ids).toEqual([open, youth]);
         expect(held.released()).toBe(1);
+    });
+
+    // The hold keeps a room read as it opened from moving under the pointer; Mark all as read is the
+    // person's own ask that every row go to its place, so the open room leaves Unread with the rest.
+    test("under Unread on top, ends the hold of the room open among the unread, which leaves the section in the clear's one sort", async () => {
+        const h = harness([
+            sidebarRow(open, { last_message_id: 70, read_cursor: 69, is_unread: true, last_message_at: "2026-12-09T10:03:00Z" }),
+            sidebarRow(quiet, { last_message_at: "2026-12-09T10:02:00Z" }),
+            sidebarRow(youth, { last_message_id: 30, read_cursor: 20, is_unread: true, last_message_at: "2026-12-09T10:01:00Z" })
+        ]);
+        h.channels.setUnreadFirst(true);
+        h.channels.setActive(open);
+        h.channels.applyMarkRead(open, { read_cursor: 70, last_message_id: 70 });
+        h.view.activeChannelId = open;
+        expect(h.channels.heldUnreadId).toBe(open);
+        expect(h.channels.listed.map(row => row.channel_id)).toEqual([open, youth, quiet]);
+
+        let sorts = 0;
+        const stop = watch(() => h.channels.rows, () => sorts++, { flush: "sync" });
+        h.markAll.ask();
+        const done = h.markAll.confirm();
+        stop();
+
+        expect(h.channels.heldUnreadId).toBeNull();
+        expect(h.channels.listed.map(row => row.channel_id)).toEqual([open, quiet, youth]);
+        expect(sorts).toBe(1);
+        h.answer(answered([youth, 30, 30]));
+        await done;
     });
 
     test("asks only when something shows unread; otherwise says everything is read, or that the person is offline", () => {

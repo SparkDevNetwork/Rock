@@ -16,6 +16,7 @@
 //
 // The sidebar: bold on the person's own signal, reloaded for a channel it does not hold, and
 // kept in step with the platform after each save of the read position.
+import { watch } from "vue";
 import { createChannelStore, isUnreadAfterSave, isUnreadPlaced } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -1253,5 +1254,27 @@ describe("Unread on top", () => {
         s.applyPersonalEvent("dm.preview", { channel_id: dmOne, message_id: 20, preview: "on my way", sent_at: "2026-12-09T10:05:00Z", sender: { nick_name: "Ada", last_name: "Lovelace" } });
 
         expect(order(s)).toEqual([dmOne, three, one, two]);
+    });
+
+    // A sort of a thousand reactive rows takes about 2 ms, so Mark all as read clearing 300 rows a
+    // sort each would block the page for over half a second; a list of saves sorts once.
+    test("sorts the rows once for a list of saves, however many rooms it holds, each row placed by it", () => {
+        const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        const id = (n: number): string => `c${String(n).padStart(7, "0")}-0000-4000-8000-000000000000`;
+        const at = (n: number): string => new Date(Date.UTC(2026, 11, 9) - n * 60000).toISOString();
+        s.setSidebar(Array.from({ length: 1000 }, (_, n) => n % 3 === 0
+            ? row(id(n), { last_message_at: at(n), last_message_id: 12, read_cursor: 10, is_unread: true })
+            : row(id(n), { last_message_at: at(n) })));
+        s.setUnreadFirst(true);
+        let sorts = 0;
+        const stop = watch(() => s.rows, () => sorts++, { flush: "sync" });
+
+        s.applyMarkReads(s.rows.filter(r => r.is_unread).slice(0, 300).map(r => ({ channelId: r.channel_id, result: { read_cursor: 12, last_message_id: 12 } })));
+        stop();
+
+        expect(sorts).toBe(1);
+        // the 34 rows still unread first, in the platform's order, then the rest in theirs
+        expect(s.listed.slice(0, 34).every(r => r.is_unread)).toBe(true);
+        expect(s.listed[34].channel_id).toBe(id(0));
     });
 });
