@@ -45,6 +45,14 @@ const channelChangedWaitMs = 5_000;
  */
 const unknownErrorWaitMaxMs = 300_000;
 
+/**
+ * How old the last list answer must be before a good token renewal reads the list again. A 300 s
+ * token is renewed at 0.5 to 0.9 of its life, so every scheduled renewal still reads, while an early
+ * renewal or a room's recheck between them does not: at most one read every 150 s an app, since each
+ * read costs the platform and a fleet renews all day.
+ */
+const renewalReadAfterMs = 150_000;
+
 /** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
 const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
 
@@ -112,6 +120,13 @@ export type ShellLive = {
     /** Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. */
     reloadSidebar: () => void;
 
+    /**
+     * A good token renewal that is not the page load's own: reads the list again, which mends a ring
+     * lost, a bell refused or past the cap and a room grown past 100, when the last list answer is
+     * 150 seconds old or a recheck asked for it.
+     */
+    renewed: () => void;
+
     /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
 
@@ -141,6 +156,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // When the read behind the last list answer was asked, and whether a recheck asked for the list
+    // to be read with its new token however recent that answer, as words this client does not know do.
+    let listAnsweredAsOf = Number.NEGATIVE_INFINITY;
+    let isListReadAsked = false;
 
     /** The waits begun in a row by words this client does not know, and when the last words came. */
     let unknownErrorWaits = 0;
@@ -185,13 +205,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * Fetches a new token after a random wait, so a signal every client hears at once does not
      * bring them all to the token exchange in the same second, and one that repeats cannot loop a
      * client at the exchange at round-trip speed. An ask while a wait is pending joins it, so a
-     * stream of asks still makes one recheck per wait rather than none or one each. A good new
-     * token reads the sidebar again, as every renewal does, which shows what the person may still see.
+     * stream of asks still makes one recheck per wait rather than none or one each.
      *
      * @param waitMs How long a wait this ask begins lasts.
+     * @param isListAsked Whether the good new token also reads the sidebar, however recent its last answer, which shows what the person may still see.
      */
-    function recheckAfterWait(waitMs: number): void {
-        if (isStopped() || recheckTimer !== null) {
+    function recheckAfterWait(waitMs: number, isListAsked = false): void {
+        if (isStopped()) {
+            return;
+        }
+        isListReadAsked ||= isListAsked;
+        if (recheckTimer !== null) {
             return;
         }
         recheckTimer = setTimeout(() => {
@@ -252,6 +276,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** One sidebar read, which lands unless a later ask overtook it, and then answers null. */
     async function readSidebar(): Promise<SidebarRow[] | null> {
         const generation = sidebarGeneration;
+        const askedAt = Date.now();
         // The read of the open conversation begins the journal: it is saved only as the person
         // leaves, so the answer may hold the room unread over messages they have seen, and the
         // row drawn plain while open would turn bold as they leave until that save answers.
@@ -288,6 +313,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             throw thrown(result);
         }
         isStatusRead ||= asksStatus;
+        listAnsweredAsOf = askedAt;
 
         // the bootstrap's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
@@ -541,7 +567,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "membership.changed" || event === "channel.updated") {
                 members.roomChanged(typeof changed === "string" ? changed : null);
             }
-            // Only the channel on screen is joined, so only a change to it can need a cut.
+            // Of the topics that carry a room, only the open one's can need a cut here: a bell the
+            // person no longer may hear is left by the list read the membership change brings.
             if (event === "session.recheck" || (event === "membership.changed" && changed === state.activeChannelId)) {
                 recheck();
             }
@@ -572,7 +599,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 unknownErrorWaits++;
             }
             // at least half the longest, so the floor grows with it and no wait is near nothing
-            recheckAfterWait(longestMs / 2 + Math.random() * longestMs / 2);
+            recheckAfterWait(longestMs / 2 + Math.random() * longestMs / 2, true);
         },
         onStatus: error => {
             // The hub has already left a channel whose read was revoked; the person is told, and the
@@ -599,6 +626,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     return {
         loadSidebar,
         reloadSidebar,
+        renewed: () => {
+            if (isStopped() || (!isListReadAsked && Date.now() - listAnsweredAsOf < renewalReadAfterMs)) {
+                return;
+            }
+            isListReadAsked = false;
+            void loadSidebar().catch(() => undefined);
+        },
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
         },
