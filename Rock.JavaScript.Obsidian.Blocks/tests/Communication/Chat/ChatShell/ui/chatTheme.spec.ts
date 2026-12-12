@@ -905,6 +905,12 @@ describe("the components' own styles", () => {
         expect(source).not.toMatch(entranceOnly);
     });
 
+    // A landing is placed at once, so a strip it takes away goes in the same frame rather than
+    // fading over the rows it put in place.
+    test("the unread strip a landing takes away goes at once, with no transition", () => {
+        expect(declarationOf(feedPath, ".chat-unread-strip.is-cut", "transition")).toBe("none");
+    });
+
     test("the unread strip comes from 4px above and Jump to latest from the rise below at the pop scale", () => {
         expect(declarationOf(feedPath, ".chat-unread-strip", "transform")).toBe(normalize("translateY(calc(var(--chat-rise-sm) * -1))"));
         expect(declarationOf(sheetPath, ".chat-shell", "--chat-rise-sm")).toBe("4px");

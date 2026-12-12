@@ -2443,6 +2443,49 @@ describe("a feed holding its reader at the newest message", () => {
             expect(wrapper.emitted("jumpToUnread")).toBeUndefined();
         });
 
+        // The press puts the rows in place at once, so the strip it ends goes with them, in the
+        // frame they are drawn. Waiting for the browser's report of the divider kept the strip
+        // solid over the still rows for a few frames, and its fade after drew two lines of words
+        // over each other at the feed's top.
+        test("the unread strip's press takes the strip away with the rows it puts in place, before the browser reports the divider, and at once rather than fading over them", async () => {
+            const { wrapper } = await unreadRoom();
+            expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+
+            await press(wrapper);
+
+            const strip = wrapper.get("[data-testid='unread-strip']");
+            expect(strip.classes()).not.toContain("is-on");
+            expect(strip.classes()).toContain("is-cut");
+        });
+
+        // Only a landing cuts it: the person scrolling the divider into view, or the strip coming
+        // back after a landing, keeps its fade both ways.
+        test("after the press, the strip comes back and goes again with its fade as the person scrolls", async () => {
+            const { wrapper } = await unreadRoom();
+            await press(wrapper);
+            const divider = wrapper.get("[data-testid='unread-divider']").element;
+            const strip = (): ReturnType<VueWrapper["get"]> => wrapper.get("[data-testid='unread-strip']");
+
+            FakeIntersectionObserver.report(divider, false);
+            await nextTick();
+            expect(strip().classes()).toContain("is-on");
+            expect(strip().classes()).not.toContain("is-cut");
+
+            FakeIntersectionObserver.report(divider, true);
+            await nextTick();
+            expect(strip().classes()).not.toContain("is-on");
+            expect(strip().classes()).not.toContain("is-cut");
+        });
+
+        test("a find that leaves the New divider off screen keeps the strip", async () => {
+            const { wrapper } = await unreadRoom();
+            layRows({ divider: { top: 880, height: 20 }, "2": { top: 900, height: 40 }, "4": { top: 1800, height: 40 } });
+
+            await find(wrapper, 4);
+
+            expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+        });
+
         test("held there, a row above settling puts the first unread back, and the browser's report of that write decides nothing", async () => {
             const { wrapper, sizes } = await unreadRoom();
             await press(wrapper);
