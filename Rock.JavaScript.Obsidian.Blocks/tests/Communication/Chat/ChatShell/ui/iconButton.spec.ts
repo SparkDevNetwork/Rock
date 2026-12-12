@@ -268,6 +268,22 @@ describe("the icon button's sizes and tones", () => {
         }
     });
 
+    // A button held out of reach by aria-disabled keeps its focus and its tooltip, which says why,
+    // so it is not disabled; as the text button, it takes no hover fill or press and its glyph
+    // stays muted, so it never looks as if it would act.
+    test("out of reach, it draws no hover fill or press and keeps its muted glyph, as the text button does", () => {
+        const style = styleOf("iconButton.partial.obs");
+        const reachable = ":where(:not([aria-disabled=\"true\"]))";
+
+        expect(ruleOf(style, ".chat-icon-btn:hover")).toBe("");
+        expect(ruleOf(style, ".chat-icon-btn:active")).toBe("");
+        expect(ruleOf(style, ".chat-icon-btn.is-outlined:hover")).toBe("");
+        expect(ruleOf(style, `.chat-icon-btn${reachable}:hover`)).toMatch(/background:\s*var\(--chat-hover\)/);
+        expect(ruleOf(style, `.chat-icon-btn${reachable}:hover`)).toMatch(/color:\s*var\(--chat-text\)/);
+        expect(ruleOf(style, `.chat-icon-btn${reachable}:active`)).toMatch(/background:\s*var\(--chat-press\)/);
+        expect(ruleOf(style, `.chat-icon-btn.is-outlined${reachable}:hover`)).toMatch(/border-color:\s*var\(--chat-line-strong\)/);
+    });
+
     test("a failure is marked as one, and keeps its name and its words for a screen reader", () => {
         wrapper = mount(IconButton, { props: { icon: "bang", label: "Not sent. Try again or delete", tone: "failure" }, slots: { default: "<span>Not sent</span>" } });
         const button = wrapper.get("button");

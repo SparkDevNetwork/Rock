@@ -1757,7 +1757,9 @@ describe("the Unread section and Mark all as read", () => {
         expect(w.emitted("markAll")).toHaveLength(1);
     });
 
-    test("is out of reach offline, saying why", async () => {
+    // A tap on a phone has no tooltip to read, so a press still reaches Mark all as read, whose
+    // "You're offline" toast answers it as it answers Shift+Esc: one owner for the rule.
+    test("is out of reach offline, saying why, and a press still asks, so the offline toast answers it", async () => {
         const w = mountSidebar({ isUnreadFirst: true, isOffline: true });
         const button = w.get("[data-testid='section-mark-all-read']");
 
@@ -1765,7 +1767,51 @@ describe("the Unread section and Mark all as read", () => {
         expect(w.findAllComponents(IconButton).find(b => b.attributes("data-testid") === "section-mark-all-read")?.props("tooltip"))
             .toBe("You're offline");
         await button.trigger("click");
-        expect(w.emitted("markAll")).toBeUndefined();
+        expect(w.emitted("markAll")).toHaveLength(1);
+    });
+
+    test("counts neither a hidden room nor one the person has not joined", async () => {
+        const hiddenUnread = row({ channel_id: "c0000021-0000-4000-8000-000000000000", name: "Hidden", is_unread: true, hidden: true } as Partial<SidebarRow>);
+        const notJoined = row({ channel_id: "c0000022-0000-4000-8000-000000000000", name: "Visitors", is_unread: true, is_member: false, is_public: true });
+        const w = mountSidebar({ rows: [...allRows, hiddenUnread, notJoined] });
+        await w.setProps({ isMarkAllAsked: true });
+        await nextTick();
+
+        expect(w.get("[data-testid='mark-all-dialog'] .chat-dialog-body").text())
+            .toBe("3 conversations have new messages, 2 with a mention of you. This clears them on every device.");
+    });
+
+    // The confirm was opened from the Unread heading's button, which leaves with the section, so
+    // focus lands where that section stood rather than on the page.
+    test("puts focus on the list's first row when the mark empties the Unread section the confirm was opened from", async () => {
+        const w = mountSidebar({ isUnreadFirst: true });
+        (w.get("[data-testid='section-mark-all-read']").element as HTMLElement).focus();
+        await w.setProps({ isMarkAllAsked: true });
+        await nextTick();
+        await nextTick();
+        expect(document.activeElement).toBe(w.get("[data-testid='mark-all-dialog'] [data-testid='dialog-cancel']").element);
+
+        await w.setProps({ isMarkAllAsked: false, rows: allRows.map(r => ({ ...r, is_unread: false, mention_count: 0 })) });
+        await nextTick();
+        await nextTick();
+
+        expect(w.find("[data-testid='sidebar-section'][data-section='unread']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.findAll("[data-testid='channel-row']")[0].element);
+    });
+
+    test("gives focus back to the button when the confirm is put away and the section stays", async () => {
+        const w = mountSidebar({ isUnreadFirst: true });
+        const button = w.get("[data-testid='section-mark-all-read']").element as HTMLElement;
+        button.focus();
+        await w.setProps({ isMarkAllAsked: true });
+        await nextTick();
+        await nextTick();
+
+        await w.setProps({ isMarkAllAsked: false });
+        await nextTick();
+        await nextTick();
+
+        expect(document.activeElement).toBe(button);
     });
 
     test("confirms with the count of bold rows and of those with a mention, Cancel focused first as the delete confirm is", async () => {
