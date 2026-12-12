@@ -561,6 +561,34 @@ describe("the files list", () => {
         expect(w.emitted("openFile")).toBeUndefined();
     });
 
+    test("the viewer keeps the photo it shows while the list changes live, and closes when that photo leaves the list", async () => {
+        const named = (id: string, name: string): FileRow => fileRow(id, oct3, { kind: "image", name, type: "image/jpeg", width: 1600, height: 1200, preview });
+        const shown = (): string | null => document.querySelector("[data-testid='attachment-viewer-image']")?.getAttribute("alt") ?? null;
+        const w = drawFiles({ rows: [named("p1", "IMG_2231.jpg"), named("p2", "IMG_2190.jpg")] });
+        await w.findAll("[data-testid='file-row-photo']")[1].trigger("click");
+        await nextTick();
+        await nextTick();
+        expect(shown()).toBe("IMG_2190.jpg");
+        expect(document.querySelector("[data-testid='attachment-viewer-count']")?.textContent).toBe("2 of 2");
+
+        // a photo sent meanwhile joins the top: the photo shown stays, now the third of three
+        await w.setProps({ search: state({ query: "", ranQuery: null, subject: "files", files: filesState({ rows: [named("p0", "IMG_2300.jpg"), named("p1", "IMG_2231.jpg"), named("p2", "IMG_2190.jpg")] }) }) });
+        expect(shown()).toBe("IMG_2190.jpg");
+        expect(document.querySelector("[data-testid='attachment-viewer-count']")?.textContent).toBe("3 of 3");
+
+        // its message deleted, the photo leaves the list and the viewer closes, never left empty
+        await w.setProps({ search: state({ query: "", ranQuery: null, subject: "files", files: filesState({ rows: [named("p0", "IMG_2300.jpg"), named("p1", "IMG_2231.jpg")] }) }) });
+        await nextTick();
+        expect(document.querySelector("[data-testid='dialog']")).toBeNull();
+        expect(shown()).toBeNull();
+
+        // and opening another photo afterwards shows that one
+        await w.findAll("[data-testid='file-row-photo']")[0].trigger("click");
+        await nextTick();
+        await nextTick();
+        expect(shown()).toBe("IMG_2300.jpg");
+    });
+
     test("a photo's lead is a named button the keyboard reaches by Left from the row, and Right returns to the row", async () => {
         const w = drawFiles({ rows: [photoRow("p1", oct3)] });
 
