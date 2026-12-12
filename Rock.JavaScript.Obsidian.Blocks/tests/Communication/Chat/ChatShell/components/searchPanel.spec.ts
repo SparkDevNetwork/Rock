@@ -25,7 +25,7 @@ import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/compone
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { FilesState, SearchState } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 import { AttachmentItem, FileRow, SearchResult, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
-import { AttachmentViews, attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
+import { AttachmentLink, AttachmentViews, attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { providedSession } from "../sessionShapes";
 
 // #region Fixtures
@@ -416,24 +416,30 @@ function fileRow(id: string, at: Date, extra: Partial<FileRow> = {}): FileRow {
 
 const photoRow = (id: string, at: Date): FileRow => fileRow(id, at, { kind: "image", name: "IMG_2231.jpg", size: 2_202_010, type: "image/jpeg", width: 1600, height: 1200, preview });
 
-/** The session's links, each file signed as the chat signs one. */
-function views(): AttachmentViews {
+/**
+ * The session's links, each file signed as the chat signs one; a file named unavailable answered
+ * as the signer answers a file it cannot sign.
+ */
+function views(unavailable: string[] = []): AttachmentViews {
+    const linkOf = (item: AttachmentItem): AttachmentLink => unavailable.includes(item.id)
+        ? { url: null, downloadUrl: null, isUnavailable: true }
+        : { url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false };
     return {
         localCopyOf: () => null,
         links: {
             subscribe: () => () => undefined,
-            linkOf: (item: AttachmentItem) => ({ url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false }),
+            linkOf,
             isFresh: () => true,
-            fresh: async (item: AttachmentItem) => ({ url: `https://files.example/${item.id}`, downloadUrl: `https://files.example/${item.id}?download`, isUnavailable: false })
+            fresh: async (item: AttachmentItem) => linkOf(item)
         }
     };
 }
 
-function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, props: Record<string, unknown> = {}, isPhone = false, unavailable: string[] = []): VueWrapper {
     wrapper = mount(SearchPanel, {
         props: { search: state({ query: "", ranQuery: null, subject: "files", files: filesState(files), ...extra }), conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" } }), [attachmentViewsKey as symbol]: views() } }
+        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" } }), [attachmentViewsKey as symbol]: views(unavailable) } }
     });
     return wrapper;
 }
@@ -634,6 +640,24 @@ describe("the files list", () => {
         expect(download.attributes("aria-disabled")).toBe("true");
         expect(download.attributes("href")).toBeUndefined();
         expect(await tipOn(download.element)).toBe("You're offline");
+    });
+
+    test("a file the platform cannot sign reads Unavailable as its message's card does, with no Download", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3), fileRow("f2", oct3, { name: "Gone.pdf" })] }, {}, {}, false, ["f2"]);
+
+        const rows = w.findAll("[data-testid='file-row']");
+        expect(rows[1].get("[data-testid='file-row-foot']").text()).toBe("Unavailable · Anna Reyes");
+        expect(rows[1].find("[data-testid='file-download']").exists()).toBe(false);
+        const open = rows[1].get("[data-testid='file-row-open']");
+        expect(open.attributes("aria-label")).toContain("Gone.pdf, Unavailable, Anna Reyes");
+        expect(open.attributes("aria-label")).not.toContain("MB");
+
+        // Right finds nothing past the row, and the file beside it is as it was
+        (open.element as HTMLElement).focus();
+        await open.trigger("keydown", { key: "ArrowRight" });
+        expect(document.activeElement).toBe(open.element);
+        expect(rows[0].get("[data-testid='file-row-foot']").text()).toBe("4.2 MB · Anna Reyes");
+        expect(rows[0].find("[data-testid='file-download']").exists()).toBe(true);
     });
 
     test("on a phone, Download is always drawn and the date joins the line under the name", () => {
