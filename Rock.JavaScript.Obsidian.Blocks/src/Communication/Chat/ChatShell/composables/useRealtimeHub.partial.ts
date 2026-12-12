@@ -35,8 +35,12 @@ export const maxBells = 40;
 /** About how long the bells take to come back after the personal topic rejoins, an estimate. */
 const bellReturnMs = 60_000;
 
-/** The least and most a bell refused for the rate of joins waits before the library tries it again, an estimate. */
-const bellRateWaitMs = { least: 30_000, most: 60_000 };
+/**
+ * The least and most a bell waits before the library tries its join again, an estimate. Long, as a
+ * bell is a nicety the list read covers, and a join refused for the rate of joins must not come
+ * back while the joins it waited on are still coming in.
+ */
+const bellRetryWaitMs = { least: 30_000, most: 60_000 };
 
 /**
  * The realtime client's options: the pinned protocol, and reconnect waits that are random and
@@ -228,8 +232,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
     // with every other client's at once and could take the join budget from personal topics.
     let isPersonalJoined = false;
 
-    // The rooms whose bells are wanted, newest first and capped; the bells held, joined or
-    // joining, by room; and the rooms whose join Realtime refused, never asked again while listed.
+    // The rooms the list names as ringing, newest first; those of them whose bells are wanted,
+    // capped; the bells held, joined or joining, by room; and the rooms whose join Realtime
+    // refused, not asked again while listed until the personal topic rejoins.
+    let listedBells: readonly string[] = [];
     let wantedBells: string[] = [];
     const bells = new Map<string, RealtimeChannelLike>();
     const refusedBells = new Set<string>();
@@ -331,6 +337,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         }
     }
 
+    /** The listed rooms whose bells are wanted: those not refused, the newest first, up to the cap. */
+    function chooseBells(): void {
+        wantedBells = listedBells.filter(channelId => !refusedBells.has(channelId)).slice(0, maxBells);
+    }
+
     /** Lets a bell go; one Realtime refused is not asked again while the list names it. */
     function leaveBell(channelId: string, isRefused: boolean): void {
         const channel = bells.get(channelId);
@@ -357,8 +368,8 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
     /**
      * What a bell's join answered. Its statuses never reach the connection's health: a refusal
-     * leaves it, a refusal for the rate of joins has the library wait long before it tries again,
-     * a close by Realtime leaves it and reads the list, and anything else the library rejoins.
+     * leaves it, a refusal for the rate of joins is kept for the library's long retry, a close by
+     * Realtime leaves it and reads the list, and anything else the library rejoins.
      */
     function onBellStatus(channelId: string, channel: RealtimeChannelLike, status: string, error: unknown): void {
         if (bells.get(channelId) !== channel || status === "SUBSCRIBED") {
@@ -367,7 +378,6 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
         const words = error instanceof Error ? classifyRealtimeMessage(error.message, false) : null;
         if (words?.code === "rt.too_many_joins") {
-            channel.rejoinTimer.timerCalc = () => bellRateWaitMs.least + random() * (bellRateWaitMs.most - bellRateWaitMs.least);
             return;
         }
         if (words?.severity === "permission" || words?.severity === "unknown") {
@@ -408,7 +418,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             })
             .on("system", {}, message => onBellSystem(channelId, channel, message, isJoined));
         bells.set(channelId, channel);
-        spreadRejoins(channel);
+        // Set before the join: the library schedules a retry from its own error hook, which runs
+        // before this hub hears why, so the first retry after a refusal for the rate of joins
+        // already waits long.
+        channel.rejoinTimer.timerCalc = () => bellRetryWaitMs.least + random() * (bellRetryWaitMs.most - bellRetryWaitMs.least);
         channel.subscribe((status, error) => {
             isJoined ||= status === "SUBSCRIBED";
             onBellStatus(channelId, channel, status, error);
@@ -501,6 +514,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     if (isRejoin) {
                         const isShown = isShownProof;
                         isShownProof = false;
+                        // A refusal in words this client does not know may have been a blip, as an
+                        // unreachable database's answer is, so a reconnect asks every listed room
+                        // again rather than leave one silent for the rest of the page's life.
+                        refusedBells.clear();
+                        chooseBells();
                         // the bells come back spread over about a minute, after the open room
                         bellGapMs = bellReturnMs / Math.max(1, wantedBells.length);
                         dependencies.onPersonalRejoined?.(isShown);
@@ -573,7 +591,8 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     refusedBells.delete(channelId);
                 }
             }
-            wantedBells = channelIds.filter(channelId => !refusedBells.has(channelId)).slice(0, maxBells);
+            listedBells = [...channelIds];
+            chooseBells();
             for (const channelId of [...bells.keys()]) {
                 if (!wantedBells.includes(channelId)) {
                     leaveBell(channelId, false);
