@@ -570,8 +570,11 @@ export function createSearch(dependencies: SearchDependencies): Search {
             return;
         }
 
+        // The list on screen is replaced, so a page asked of it meanwhile is its own and is dropped.
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         shownFilesAsk = filesAsk;
+        files.isLoadingMore = false;
+        files.moreError = null;
         files.channelId = filesAsk.p_channel_id;
         files.shownQuery = filesAsk.p_query ?? "";
         files.rows = shownFiles(Array.isArray(page.files) ? page.files : []);
@@ -627,7 +630,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
         files.isLoadingMore = true;
         files.moreError = null;
         const result = await sendFiles(filesAsk, before);
-        if (isStopped || turn !== filesTurn) {
+        // A page continues the list it was asked of: a list read since, a typed name's among them,
+        // has its own cursor, and this page's files would sit under it unfiltered.
+        if (isStopped || turn !== filesTurn || filesAsk !== shownFilesAsk) {
             return;
         }
 
