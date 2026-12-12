@@ -604,6 +604,31 @@ export function createSearch(dependencies: SearchDependencies): Search {
         Object.assign(state.files, { rows: [], channelId: null, hasMore: false, cursor: null, isLoading: false, isLoadingMore: false, error: null, moreError: null });
     }
 
+    /**
+     * A conversation's results are its own: once no conversation is shown, as when the reader is
+     * removed or banned and the timeline closes, its messages and files go with any answer on its
+     * way, so nothing the reader may no longer read stays on screen. The words typed stay theirs.
+     */
+    function leaveConversation(): void {
+        generation++;
+        shownAsk = null;
+        Object.assign(state, {
+            channelId: null,
+            ranQuery: null,
+            rows: [],
+            rooms: {},
+            hasMore: false,
+            isShortPage: false,
+            cursor: null,
+            isLoading: false,
+            isLoadingMore: false,
+            error: null,
+            moreError: null,
+            currentId: null
+        });
+        leaveFilesBehind();
+    }
+
     /** Files follows a change to what it lists: read again when shown, else read when chosen. */
     function filesFollow(): Promise<void> {
         if (state.scope !== "conversation") {
@@ -776,7 +801,12 @@ export function createSearch(dependencies: SearchDependencies): Search {
         // there, and Files with it. A search of every conversation keeps its rows, since a result
         // opened switches room.
         channelShown: async (channelId): Promise<void> => {
-            if (!channelId || channelId === state.channelId) {
+            if (channelId === state.channelId || (!channelId && state.scope !== "conversation")) {
+                return;
+            }
+
+            if (!channelId) {
+                leaveConversation();
                 return;
             }
 
