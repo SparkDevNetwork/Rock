@@ -245,7 +245,9 @@ export function readSettings(raw: unknown): ChatSettings {
             gap_reorder_ms: limit("gap_reorder_ms"),
             gap_repair_wait_ms: limit("gap_repair_wait_ms"),
             stale_reload_ms: limit("stale_reload_ms"),
-            list_mend_ms: limit("list_mend_ms"),
+            // the platform may only lengthen it: a shorter wait, as one sent in seconds, would have
+            // every client read its list back to back
+            list_mend_ms: Math.max(defaultLimits.list_mend_ms, limit("list_mend_ms")),
             typing_interval_ms: limit("typing_interval_ms"),
             typing_expiry_ms: limit("typing_expiry_ms"),
             typing_first_after_ms: limit("typing_first_after_ms"),
@@ -516,11 +518,39 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
     let current: TokenTry | null = null;
     let held: { churchToken: string, mintedAt: number } | null = null;
     let refreshing: Promise<boolean> | null = null;
+    // A recheck asked while the start signs in or a failure waits asks no token of its own, so the
+    // next try answers it: what waits on its good token, as a list read, is not let go unanswered.
+    let owedRecheck: { answer: Promise<boolean>, settle: (isOk: boolean) => void } | null = null;
     // The start is the one asker until it settles, so a call made with no token yet waits for it
     // rather than starting a sign-in of its own.
     let isStarting = false;
     let isStopped = false;
     const now = dependencies.now ?? ((): number => Date.now());
+
+    /** The answer to a recheck owed, shared by every recheck asked until the next try settles. */
+    function owe(): Promise<boolean> {
+        if (owedRecheck === null) {
+            let settle = (_isOk: boolean): void => undefined;
+            const answer = new Promise<boolean>(resolve => {
+                settle = resolve;
+            });
+            owedRecheck = { answer, settle };
+        }
+        return owedRecheck.answer;
+    }
+
+    /** Answers a recheck owed, if one is. */
+    function answerOwed(isOk: boolean): void {
+        const owed = owedRecheck;
+        owedRecheck = null;
+        owed?.settle(isOk);
+    }
+
+    /** A refresh or a try of the start has settled: a recheck owed has its answer, and the page is told. */
+    function told(reason: RefreshReason, isOk: boolean): void {
+        answerOwed(isOk);
+        dependencies.settled?.(reason, isOk);
+    }
 
     /** Starts a try, which is given up as no answer when it runs past its time or the session stops. */
     function beginTry(): TokenTry {
@@ -682,10 +712,10 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
                     }
                     // no longer starting before it is told, so what it asks is a refresh of its own
                     isStarting = false;
-                    dependencies.settled?.("start", outcome === "ok");
+                    told("start", outcome === "ok");
                     return outcome === "ok";
                 }
-                dependencies.settled?.("start", false);
+                told("start", false);
 
                 // A stop lets the wait go at once, and the loop finds the session stopped.
                 await new Promise<void>(resolve => {
@@ -767,9 +797,12 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
         // A stopped session asks Rock for nothing more, whatever still calls it: an expired call
         // in flight, or a timer that fired late. Nothing is asked while the start is still
         // signing in, or inside the wait after a failure, whoever asks; the start and the wait's
-        // own timer ask.
-        if (isStopped || isStarting || (waiting !== null && now() < waiting.due)) {
+        // own timer ask. A recheck asked there is owed the next try's answer.
+        if (isStopped) {
             return Promise.resolve(false);
+        }
+        if (isStarting || (waiting !== null && now() < waiting.due)) {
+            return reason === "recheck" ? owe() : Promise.resolve(false);
         }
 
         if (refreshing === null) {
@@ -787,12 +820,13 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
                     // No longer out before it is told, so a refresh asked from there is a new one.
                     refreshing = null;
                     refreshReason = null;
-                    dependencies.settled?.(reason, isOk);
+                    told(reason, isOk);
                 }
             })();
         }
 
-        return refreshing;
+        // the try that answers a recheck owed is that recheck's, so its askers share one answer
+        return owedRecheck?.answer ?? refreshing;
     }
 
     return {
@@ -838,6 +872,7 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             const run = waiting?.run;
             clear();
             run?.();
+            answerOwed(false);
         },
         settings: () => settings.value,
         applyServiceRefusal: (error: ChatError): void => {

@@ -51,6 +51,9 @@ const unknownErrorWaitMaxMs = 300_000;
  */
 const mendWaitFloor = 0.8;
 
+/** The longest wait a browser's timer holds, a signed 32-bit count of milliseconds. */
+const maxTimerWaitMs = 2_147_483_647;
+
 /** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
 const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
 
@@ -239,7 +242,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /**
      * Fetches a new token, and when asked, reads the list once it is good, which shows what the
-     * person may still see under it. A token that fails reads nothing: the mend clock still runs.
+     * person may still see under it. One asked inside the wait after a failure is answered by the
+     * wait's own try. A token that fails reads nothing: the mend clock still runs.
      */
     function recheckThen(isListRead: boolean): void {
         const token = recheck();
@@ -258,7 +262,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         });
     }
 
-    /** Sets the mend clock's timer to fire after a wait, replacing any. */
+    /**
+     * Sets the mend clock's timer to fire after a wait, replacing any. A timer counts whole
+     * milliseconds and cuts a fraction off, so the wait is rounded up; one longer than a timer
+     * holds, about 24.8 days, would fire at once.
+     */
     function armMendTimer(waitMs: number): void {
         if (mendTimer !== null) {
             clearTimeout(mendTimer);
@@ -266,21 +274,26 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         mendTimer = setTimeout(() => {
             mendTimer = null;
             mendIfDue();
-        }, Math.max(0, waitMs));
+        }, Math.min(maxTimerWaitMs, Math.max(0, Math.ceil(waitMs))));
     }
 
     /**
-     * Reads the list if the mend clock is due. Not while offline, as the shell knows it from the
-     * live connection: the reconnect's rejoin reads the list, and a connection that comes back
-     * without one spreads the overdue read. Not while a rejoin's read waits, which sets the clock.
+     * Reads the list if the mend clock is due, and otherwise waits out the rest: a timer may fire
+     * before its time against a wall clock set back, and the clock only ever ends in a read or a
+     * new wait. Offline too, or with only Realtime down: Rock and the platform may still answer, a
+     * read that cannot reach them fails at once, and the rejoin's read on return sets the clock
+     * again. Not while a rejoin's read waits, which sets the clock.
      */
     function mendIfDue(): void {
-        if (isStopped() || state.connection !== null || sidebarWait !== null) {
+        if (isStopped() || sidebarWait !== null) {
             return;
         }
-        if (Date.now() >= mendAt) {
-            void loadSidebar().catch(() => undefined);
+        const waitMs = mendAt - Date.now();
+        if (waitMs > 0) {
+            armMendTimer(waitMs);
+            return;
         }
+        void loadSidebar().catch(() => undefined);
     }
 
     /** Cancels a rejoin's wait still pending. */
@@ -675,18 +688,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 void loadSidebar().catch(() => undefined);
                 return;
             }
-            const wasDown = state.connection !== null;
             state.connection = error;
 
             // A call that failed just before the drop was noticed was the same outage, which the
             // banner now explains.
             if (error) {
                 state.errors = state.errors.filter(e => !isConnectionFailure(e));
-            }
-            // A mend clock that fell due while down reads after a random wait, as a rejoin's read
-            // does, so a fleet coming back together is spread; a rejoin's read meanwhile sets it.
-            else if (wasDown && Date.now() >= mendAt) {
-                armMendTimer(Math.random() * channelChangedWaitMs);
             }
         }
     };
