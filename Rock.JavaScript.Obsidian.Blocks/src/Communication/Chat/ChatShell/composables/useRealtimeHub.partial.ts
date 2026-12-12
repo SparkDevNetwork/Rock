@@ -234,11 +234,12 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
     // The rooms the list names as ringing, newest first; those of them whose bells are wanted,
     // capped; the bells held, joined or joining, by room; and the rooms whose join Realtime
-    // refused, not asked again while listed until the personal topic rejoins.
+    // refused, with the refusal's severity: not asked again while listed until the personal topic
+    // rejoins, or for words this client does not know, until the next list read.
     let listedBells: readonly string[] = [];
     let wantedBells: string[] = [];
     const bells = new Map<string, RealtimeChannelLike>();
-    const refusedBells = new Set<string>();
+    const refusedBells = new Map<string, ChatError["severity"]>();
 
     // After a rejoin the bells come back one at a time, spread over about a minute; the wait
     // pending, and how long each wait of this return averages.
@@ -342,12 +343,12 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         wantedBells = listedBells.filter(channelId => !refusedBells.has(channelId)).slice(0, maxBells);
     }
 
-    /** Lets a bell go; one Realtime refused is not asked again while the list names it. */
-    function leaveBell(channelId: string, isRefused: boolean): void {
+    /** Lets a bell go; one Realtime refused, given with the refusal's severity, is not asked again while the list names it. */
+    function leaveBell(channelId: string, refusal?: ChatError["severity"]): void {
         const channel = bells.get(channelId);
         bells.delete(channelId);
-        if (isRefused) {
-            refusedBells.add(channelId);
+        if (refusal) {
+            refusedBells.set(channelId, refusal);
         }
         if (channel) {
             void client.removeChannel(channel);
@@ -357,7 +358,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
     /** Lets every bell go while the personal topic is down; they are wanted still, and come back after it. */
     function dropBells(): void {
         for (const channelId of [...bells.keys()]) {
-            leaveBell(channelId, false);
+            leaveBell(channelId);
         }
         if (bellTimer !== null) {
             clearTimeout(bellTimer);
@@ -381,11 +382,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             return;
         }
         if (words?.severity === "permission" || words?.severity === "unknown") {
-            leaveBell(channelId, true);
+            leaveBell(channelId, words.severity);
             return;
         }
         if (status === "CLOSED") {
-            leaveBell(channelId, false);
+            leaveBell(channelId);
             dependencies.onBellLost?.();
         }
     }
@@ -398,11 +399,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
         const error = classifyRealtimeMessage(message.message ?? "", isJoined);
         if (error.code === "rt.read_revoked") {
-            leaveBell(channelId, false);
+            leaveBell(channelId);
             dependencies.onBellLost?.();
         }
         else if (error.code === "rt.not_readable") {
-            leaveBell(channelId, true);
+            leaveBell(channelId, error.severity);
         }
     }
 
@@ -585,9 +586,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 return;
             }
 
-            // a room no longer listed may be listed again later, and asked again then
-            for (const channelId of [...refusedBells]) {
-                if (!channelIds.includes(channelId)) {
+            // A room no longer listed may be listed again later, and asked again then. One refused in
+            // words this client does not know may have been a blip, as the library's bare "error"
+            // while the bells return is, so each list read asks it again with the socket still up.
+            for (const [channelId, severity] of [...refusedBells]) {
+                if (severity === "unknown" || !channelIds.includes(channelId)) {
                     refusedBells.delete(channelId);
                 }
             }
@@ -595,7 +598,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             chooseBells();
             for (const channelId of [...bells.keys()]) {
                 if (!wantedBells.includes(channelId)) {
-                    leaveBell(channelId, false);
+                    leaveBell(channelId);
                 }
             }
             pumpBells();
