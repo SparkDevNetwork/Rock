@@ -86,7 +86,7 @@
                         :data-unavailable="linkOf(item)?.isUnavailable ? 'true' : undefined"
                         :aria-label="`Open photo ${item.name}`"
                         :style="images.length === 1 ? { aspectRatio: singleStyle.aspectRatio } : undefined"
-                        @click="viewer?.open(index)">
+                        @click="viewer?.open(item.id)">
                     <span v-if="linkOf(item)?.isUnavailable && !imageSource(item)" class="chat-attach-unavailable"><Icon name="eye-off" size="sm" />Unavailable</span>
                     <!--
                         The photo's stored preview, blurred, holds its shape and colours from the
@@ -633,7 +633,7 @@ a.chat-attach-file:focus-visible {
     const downloads = useFileDownloads(views, () => props.isPending);
 
     /** The photo viewer the tiles open. */
-    const viewer = ref<{ open: (index: number) => void }>();
+    const viewer = ref<{ open: (photoId: string) => void }>();
 
     /** The most tiles the grid draws; the last of them counts the rest. */
     const gridTiles = 4;

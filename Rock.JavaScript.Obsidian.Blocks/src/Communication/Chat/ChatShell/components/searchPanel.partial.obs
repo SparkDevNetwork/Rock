@@ -569,7 +569,7 @@
     const brokenPhotos = reactive(new Set<string>());
 
     /** The viewer a photo's lead opens, stepping through the list's photos. */
-    const viewer = ref<{ open: (index: number) => void }>();
+    const viewer = ref<{ open: (photoId: string) => void }>();
 
     const subjectOptions: SegmentedOption[] = [
         { value: "messages", label: "Messages" },
@@ -782,9 +782,8 @@
 
     /** A photo's lead opens the viewer on it, among the list's photos. */
     function openPhoto(fileId: string): void {
-        const at = photos.value.findIndex(photo => photo.id === fileId);
-        if (at >= 0) {
-            viewer.value?.open(at);
+        if (photos.value.some(photo => photo.id === fileId)) {
+            viewer.value?.open(fileId);
         }
     }
 

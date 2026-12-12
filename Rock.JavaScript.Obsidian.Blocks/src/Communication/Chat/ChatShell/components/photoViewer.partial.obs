@@ -2,13 +2,13 @@
 <template>
     <Teleport v-if="isMounted" :to="host ?? 'body'" :disabled="!host">
         <div class="chat-attach-viewer" @keydown="onKeydown">
-            <Dialog :isOpen="index !== null"
+            <Dialog :isOpen="viewed !== null"
                     :title="viewed?.name ?? ''"
                     isPanel
                     isMedia
-                    @close="index = null">
+                    @close="viewedId = null">
                 <template #tools>
-                    <span v-if="photos.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ (index ?? 0) + 1 }} of {{ photos.length }}</span>
+                    <span v-if="photos.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ place + 1 }} of {{ photos.length }}</span>
                     <IconButton v-if="photos.length > 1" icon="left" label="Previous photo" data-testid="attachment-viewer-prev" @click="step(-1)" />
                     <IconButton v-if="photos.length > 1" icon="right" label="Next photo" data-testid="attachment-viewer-next" @click="step(1)" />
                     <a v-if="viewed && linkOf(viewed)?.downloadUrl"
@@ -22,7 +22,7 @@
                        @pointerenter="downloads.renew(viewed)"
                        @focus="downloads.renew(viewed)"
                        @touchstart.passive="downloads.renew(viewed)"><Icon name="download" /></a>
-                    <IconButton icon="x" label="Close" data-testid="attachment-viewer-close" @click="index = null" />
+                    <IconButton icon="x" label="Close" data-testid="attachment-viewer-close" @click="viewedId = null" />
                 </template>
                 <img v-if="viewed && photoSource(views, viewed, isPending)"
                      class="chat-attach-viewer-image"
@@ -69,7 +69,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, PropType, ref } from "vue";
+    import { computed, inject, nextTick, PropType, ref, watch } from "vue";
     import { AttachmentLink, attachmentViewsKey, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { FileItem } from "../types.partial";
     import Dialog from "../ui/dialog.partial.obs";
@@ -80,7 +80,9 @@
     // The photo viewer over the chat: one photo at a time with its name, stepping through the
     // photos it was given, with a download under the photo's name. A message's photos open it, and
     // so does a photo in the files list; it is drawn in the overlay layer of whatever opened it, so
-    // a viewer opened from a panel sits over that panel.
+    // a viewer opened from a panel sits over that panel. It holds the photo by its id, since the
+    // files list's photos move as files are sent and deleted: the photo shown stays shown, and
+    // the viewer closes when it leaves.
     const props = defineProps({
         /** The photos it steps through, in the order sent. */
         photos: {
@@ -102,8 +104,8 @@
 
     const downloads = useFileDownloads(views, () => props.isPending);
 
-    /** The photo shown, by its place among the photos; null while closed. */
-    const index = ref<number | null>(null);
+    /** The photo shown, by its id; null while closed. */
+    const viewedId = ref<string | null>(null);
 
     /** Set at the first opening and kept, so the viewer's closing returns focus as it fades. */
     const isMounted = ref(false);
@@ -113,7 +115,10 @@
 
     // #region Computed Values
 
-    const viewed = computed((): FileItem | null => index.value === null ? null : props.photos[index.value] ?? null);
+    /** The photo shown's place among the photos, or -1 while closed or once it has left them. */
+    const place = computed((): number => viewedId.value === null ? -1 : props.photos.findIndex(photo => photo.id === viewedId.value));
+
+    const viewed = computed((): FileItem | null => place.value < 0 ? null : props.photos[place.value]);
 
     // #endregion Computed Values
 
@@ -136,21 +141,21 @@
     /**
      * Opens the viewer on a photo, in the overlay layer of what has focus as it opens.
      *
-     * @param at The photo's place among the photos.
+     * @param photoId The id of the photo to show, one of the photos.
      */
-    function open(at: number): void {
+    function open(photoId: string): void {
         host.value = overlayHostOf(document.activeElement) ?? null;
         isMounted.value = true;
         // mounted first, so the dialog sees itself open and takes focus from what opened it
-        void nextTick(() => index.value = at);
+        void nextTick(() => viewedId.value = photoId);
     }
 
     function step(by: number): void {
-        if (index.value === null || props.photos.length < 2) {
+        if (place.value < 0 || props.photos.length < 2) {
             return;
         }
 
-        index.value = (index.value + by + props.photos.length) % props.photos.length;
+        viewedId.value = props.photos[(place.value + by + props.photos.length) % props.photos.length].id;
     }
 
     function linkOf(item: FileItem): AttachmentLink | null {
@@ -158,6 +163,18 @@
     }
 
     // #endregion Functions
+
+    // #region Watchers
+
+    // The photo shown left the photos, its message deleted or hidden: the viewer closes, and
+    // stays closed should the photo come back.
+    watch(viewed, photo => {
+        if (photo === null) {
+            viewedId.value = null;
+        }
+    });
+
+    // #endregion Watchers
 
     defineExpose({ open });
 </script>
