@@ -136,6 +136,7 @@
                                  :src="drawn.photoUrl"
                                  alt=""
                                  :data-broken="brokenPhotos.has(drawn.id) ? 'true' : undefined"
+                                 loading="lazy"
                                  decoding="async"
                                  @error="brokenPhotos.add(drawn.id)" />
                         </button>
@@ -455,7 +456,11 @@
         /** A photo's stored preview, drawn blurred until the photo is decoded; null for none. */
         preview: string | null;
 
-        /** The signed photo, null until signed. */
+        /**
+         * The signed photo, null until signed. The platform keeps one copy of a photo, within
+         * 2048 pixels, and the timeline draws the same; so a thumbnail is fetched only as its row
+         * nears the view, its preview filling the square until then.
+         */
         photoUrl: string | null;
         time: string;
 
