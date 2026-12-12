@@ -4075,7 +4075,8 @@ describe("the live sidebar", () => {
 
         test("a scheduled renewal whose tries fail past 270 seconds holds nothing back: the clock reads at 243 seconds, the good retry reads nothing", async () => {
             const h = await startedClocked();
-            const unavailable = { status: 503, code: "rpc.unavailable" };
+            // each try asked again 30 s on: at 240, 270 and 300 s
+            const unavailable = { status: 503, retryAfter: 30, code: "rpc.unavailable" };
             h.exchangeAnswers.value = [unavailable, unavailable, unavailable];
 
             await at(243 * s - 1);
@@ -4164,7 +4165,10 @@ describe("the live sidebar", () => {
         const rechecks: Array<[string, number, (h: ReturnType<typeof build>) => void]> = [
             ["Rock's recheck", 10 * s, h => personal(h, "session.recheck", {})],
             ["Realtime's words this client does not know", 13_750, h => {
-                topicOf(h, channelTopic(tenant, channelA)).listeners["system"]?.({ status: "error", message: "PolicyChanged: you may not read this any more" });
+                const open = topicOf(h, channelTopic(tenant, channelA));
+                open.listeners["system"]?.({ status: "error", message: "PolicyChanged: you may not read this any more" });
+                // the library joins the topic again, and the connection is well
+                open.status?.("SUBSCRIBED");
             }]
         ];
 
