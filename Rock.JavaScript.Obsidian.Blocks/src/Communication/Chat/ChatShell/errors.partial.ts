@@ -512,6 +512,8 @@ const realtimeMessages: Array<{ words: string, code: string, severity: ChatError
     { words: "Fields `role` and `exp` are required in JWT", code: "rt.token_invalid", severity: "session" },
     { words: "Token expiration time is invalid", code: "rt.token_invalid", severity: "session" },
     { words: "Too many joins per second", code: "rt.too_many_joins", severity: "quota" },
+    // a socket that joins too often, as a rejoin loop would, refused on that socket alone
+    { words: "Too many joins on this socket", code: "rt.too_many_joins", severity: "quota" },
     { words: "Too many connected users", code: "rt.too_many_connections", severity: "quota" },
     { words: "Too many channels", code: "rt.too_many_channels", severity: "quota" },
     { words: "Too many messages per second", code: "rt.too_many_messages", severity: "quota" },

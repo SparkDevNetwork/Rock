@@ -89,7 +89,7 @@ export type ChatSettings = {
     /** The send's route, and the database's region, which calls that can be pinned to it are; null for none. */
     routes: { send: string, region: string | null };
     limits: {
-        reconnect_base_ms: number, reconnect_cap_ms: number, catch_up_page: number, catch_up_max: number, problem_reports_per_load: number,
+        reconnect_base_ms: number, reconnect_cap_ms: number, rejoin_spread_ms: number, catch_up_page: number, catch_up_max: number, problem_reports_per_load: number,
         tally_reports_per_load: number, gap_reorder_ms: number, gap_repair_wait_ms: number, stale_reload_ms: number,
         typing_interval_ms: number, typing_expiry_ms: number, typing_first_after_ms: number, typing_min_show_ms: number
     } & PlatformLimits & AttachmentTypes & ReportReasons;
@@ -125,6 +125,10 @@ const pushPrompts = ["off", "offer", "after_send"];
 export const defaultLimits: Omit<ChatSettings["limits"], keyof PlatformLimits | keyof AttachmentTypes | keyof ReportReasons> = {
     reconnect_base_ms: 1000,
     reconnect_cap_ms: 30000,
+    // An estimate: how widely a fleet's rejoins are spread after Realtime comes back, the most a
+    // first reconnect or a channel's first rejoin waits. It grows with the fleet, so the platform
+    // raises it without a release.
+    rejoin_spread_ms: 4000,
     catch_up_page: 100,
     catch_up_max: 500,
     // an estimate: enough to name what went wrong on a load without a page that keeps failing flooding the log
@@ -228,6 +232,7 @@ export function readSettings(raw: unknown): ChatSettings {
         limits: {
             reconnect_base_ms: limit("reconnect_base_ms"),
             reconnect_cap_ms: limit("reconnect_cap_ms"),
+            rejoin_spread_ms: limit("rejoin_spread_ms"),
             // history serves 1 to 100 messages a page and refuses anything else, so a setting
             // outside that would fail every catch-up
             catch_up_page: Math.min(100, Math.max(1, Math.round(limit("catch_up_page")))),

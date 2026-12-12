@@ -16,7 +16,10 @@
 //
 // The live connection. A person holds two private topics on one socket: their personal topic
 // for the whole session, which carries short signals and never a message body, and the topic
-// of the channel they have open, which carries that channel's messages.
+// of the channel they have open, which carries that channel's messages. Beside them, a bell for
+// each room past 100 members they are in, up to 40: such a room rings its bell rather than tell
+// each member on their own topic. A bell is a nicety over the list read, which mends whatever a
+// bell misses, so it never decides the connection's health.
 import { classifyRealtimeMessage, classifyRealtimeStatus } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError } from "../types.partial";
@@ -26,21 +29,39 @@ import { ChatSettings } from "./useSession.partial";
 /** The Realtime protocol this client speaks, pinned so a library update cannot change it. */
 export const realtimeProtocolVersion = "2.0.0";
 
+/** The most bells a socket holds, the rooms with the newest messages first; Realtime allows 100 channels a connection. */
+export const maxBells = 40;
+
+/** About how long the bells take to come back after the personal topic rejoins, an estimate. */
+const bellReturnMs = 60_000;
+
+/** The least and most a bell refused for the rate of joins waits before the library tries it again, an estimate. */
+const bellRateWaitMs = { least: 30_000, most: 60_000 };
+
 /**
  * The realtime client's options: the pinned protocol, and reconnect waits that are random and
  * grow under a cap, so every church does not reconnect in the same second after an outage.
  *
- * @param limits The reconnect base and cap from the settings.
+ * @param limits The reconnect base and cap, and the spread of a fleet's rejoins, from the settings.
  * @param random A number from 0 up to 1.
  *
- * @returns The options for the realtime client.
+ * @returns The options for the realtime client, and the rejoin wait the hub gives each channel.
  */
-export function realtimeOptions(limits: Pick<ChatSettings["limits"], "reconnect_base_ms" | "reconnect_cap_ms">, random: () => number): { vsn: string, reconnectAfterMs: (tries: number) => number } {
+export function realtimeOptions(limits: Pick<ChatSettings["limits"], "reconnect_base_ms" | "reconnect_cap_ms" | "rejoin_spread_ms">, random: () => number): { vsn: string, reconnectAfterMs: (tries: number) => number, rejoinAfterMs: (tries: number) => number } {
     return {
         vsn: realtimeProtocolVersion,
 
-        // The library counts its first reconnect as try one.
-        reconnectAfterMs: (tries: number): number => computeBackoff(Math.max(0, tries - 1), limits.reconnect_base_ms, limits.reconnect_cap_ms, random)
+        // The library counts its first reconnect as try one. Every channel that errored rejoins
+        // the moment the socket opens, so the first reconnect is what spreads a fleet's joins:
+        // anywhere from at once to the spread. Later tries grow from the base.
+        reconnectAfterMs: (tries: number): number => tries <= 1
+            ? random() * limits.rejoin_spread_ms
+            : computeBackoff(tries - 1, limits.reconnect_base_ms, limits.reconnect_cap_ms, random),
+
+        // A channel's own rejoin, after a refused join, a join that timed out or a channel error
+        // with the socket up: anywhere up to the spread, doubling each try, never past the cap.
+        // The library's own waits are the same for every client, so a fleet would come back in step.
+        rejoinAfterMs: (tries: number): number => random() * Math.min(limits.reconnect_cap_ms, limits.rejoin_spread_ms * 2 ** Math.max(0, tries - 1))
     };
 }
 
@@ -59,11 +80,22 @@ export type RealtimeMessageLike = {
 export type RealtimeChannelLike = {
     on: (type: "broadcast" | "system", filter: { event?: string }, callback: (message: RealtimeMessageLike) => void) => RealtimeChannelLike;
     subscribe: (callback: (status: string, error?: unknown) => void) => RealtimeChannelLike;
+
+    /** The library's timer for the channel's own rejoins, whose wait for each try the hub sets. */
+    rejoinTimer: { timerCalc: (tries: number) => number };
 };
 
 /** The part of the platform client the hub uses. */
 export type RealtimeClientLike = {
-    realtime: { setAuth: (token?: string | null) => Promise<void> };
+    realtime: {
+        setAuth: (token?: string | null) => Promise<void>;
+
+        /** Sends one heartbeat now; the library reconnects a socket that does not answer it. */
+        sendHeartbeat?: () => unknown;
+
+        /** Hears each heartbeat's fate: sent, ok, timeout and the like. */
+        onHeartbeat?: (callback: (status: string) => void) => void;
+    };
     channel: (topic: string, options: { config: { private: boolean } }) => RealtimeChannelLike;
     removeChannel: (channel: RealtimeChannelLike) => Promise<unknown>;
 };
@@ -86,8 +118,20 @@ export type RealtimeHubDependencies = {
      */
     onJoined: (channelId: string, isRejoin: boolean) => void;
 
-    /** The person's topic was joined again after a drop; never called for its first join. */
-    onPersonalRejoined?: () => void;
+    /**
+     * The person's topic was joined again after a drop; never called for its first join. Shown is
+     * true when the drop was found as the page was shown again: only this page is coming back.
+     */
+    onPersonalRejoined?: (isShown: boolean) => void;
+
+    /** A bell Realtime closed or revoked; the list is read again, since the person may have left the room. */
+    onBellLost?: () => void;
+
+    /** The rejoin wait for each try, set on every channel before it subscribes; the library's own without it. */
+    rejoinAfterMs?: (tries: number) => number;
+
+    /** A number from 0 up to 1, for the bells' spread. */
+    random?: () => number;
 
     /**
      * The live connection's health changed; null when it is healthy again. A read Realtime has
@@ -104,9 +148,10 @@ export type RealtimeHubDependencies = {
     /**
      * The page, whose offline and online events say the network went and came back. Chrome can
      * keep a socket open on a dead network until a heartbeat goes unanswered, half a minute or
-     * more, so the browser's own word is the first a person can be told.
+     * more, so the browser's own word is the first a person can be told. A page shown again sends
+     * one heartbeat, which proves the socket or has the library reconnect it.
      */
-    page?: Pick<PageEventTargets, "window">;
+    page?: Pick<PageEventTargets, "window"> & Partial<Pick<PageEventTargets, "document">>;
 };
 
 /** The live connection a shell holds. */
@@ -116,6 +161,12 @@ export type RealtimeHub = {
 
     /** Leaves the topic of the channel that was open, if any, and joins this one's. */
     openChannel: (channelId: string) => void;
+
+    /**
+     * The rooms whose bells to hold, the newest messages first; past the cap the rest are left to
+     * the list read. Bells no longer named are left.
+     */
+    setBells: (channelIds: readonly string[]) => void;
 
     /** Leaves every topic. */
     stop: () => Promise<void>;
@@ -146,6 +197,18 @@ export function personalTopic(tenantId: string, personAliasGuid: string): string
 }
 
 /**
+ * The topic of a room's bell. The platform accepts lower-case identifiers only.
+ *
+ * @param tenantId The church.
+ * @param channelId The room.
+ *
+ * @returns The topic name.
+ */
+export function bellTopic(tenantId: string, channelId: string): string {
+    return `t:${tenantId.toLowerCase()}:b:${channelId.toLowerCase()}`;
+}
+
+/**
  * Creates the hub.
  *
  * @param dependencies The client and the shell's handlers.
@@ -154,9 +217,31 @@ export function personalTopic(tenantId: string, personAliasGuid: string): string
  */
 export function createRealtimeHub(dependencies: RealtimeHubDependencies): RealtimeHub {
     const { client } = dependencies;
+    const random = dependencies.random ?? Math.random;
     let personal: RealtimeChannelLike | null = null;
-    let open: { channelId: string, channel: RealtimeChannelLike, isJoined: boolean, isDropped: boolean } | null = null;
+    // hasAnswered: whether the open topic's join has said anything yet, which the bells wait for
+    let open: { channelId: string, channel: RealtimeChannelLike, isJoined: boolean, isDropped: boolean, hasAnswered: boolean } | null = null;
     let isDegraded = false;
+
+    // Whether the personal topic is joined now. Bells join only while it is: the library rejoins
+    // every topic it holds the moment a socket opens, so bells held through a drop would join
+    // with every other client's at once and could take the join budget from personal topics.
+    let isPersonalJoined = false;
+
+    // The rooms whose bells are wanted, newest first and capped; the bells held, joined or
+    // joining, by room; and the rooms whose join Realtime refused, never asked again while listed.
+    let wantedBells: string[] = [];
+    const bells = new Map<string, RealtimeChannelLike>();
+    const refusedBells = new Set<string>();
+
+    // After a rejoin the bells come back one at a time, spread over about a minute; the wait
+    // pending, and how long each wait of this return averages.
+    let bellTimer: ReturnType<typeof setTimeout> | null = null;
+    let bellGapMs: number | null = null;
+
+    // Set as the page is shown again, until a heartbeat answers: a drop found meanwhile is this
+    // page's own, whose rejoin need not wait to spread a fleet's.
+    let isShownProof = false;
 
     // What the connection is still waiting on: each topic whose last word was a failure, and the
     // network while the browser says it is offline. The connection is well again only once all
@@ -239,6 +324,137 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         fail(channel, error);
     }
 
+    /** Sets a channel's rejoin wait before it subscribes, where the shell gave one. */
+    function spreadRejoins(channel: RealtimeChannelLike): void {
+        if (dependencies.rejoinAfterMs) {
+            channel.rejoinTimer.timerCalc = dependencies.rejoinAfterMs;
+        }
+    }
+
+    /** Lets a bell go; one Realtime refused is not asked again while the list names it. */
+    function leaveBell(channelId: string, isRefused: boolean): void {
+        const channel = bells.get(channelId);
+        bells.delete(channelId);
+        if (isRefused) {
+            refusedBells.add(channelId);
+        }
+        if (channel) {
+            void client.removeChannel(channel);
+        }
+    }
+
+    /** Lets every bell go while the personal topic is down; they are wanted still, and come back after it. */
+    function dropBells(): void {
+        for (const channelId of [...bells.keys()]) {
+            leaveBell(channelId, false);
+        }
+        if (bellTimer !== null) {
+            clearTimeout(bellTimer);
+            bellTimer = null;
+        }
+        bellGapMs = null;
+    }
+
+    /**
+     * What a bell's join answered. Its statuses never reach the connection's health: a refusal
+     * leaves it, a refusal for the rate of joins has the library wait long before it tries again,
+     * a close by Realtime leaves it and reads the list, and anything else the library rejoins.
+     */
+    function onBellStatus(channelId: string, channel: RealtimeChannelLike, status: string, error: unknown): void {
+        if (bells.get(channelId) !== channel || status === "SUBSCRIBED") {
+            return;
+        }
+
+        const words = error instanceof Error ? classifyRealtimeMessage(error.message, false) : null;
+        if (words?.code === "rt.too_many_joins") {
+            channel.rejoinTimer.timerCalc = () => bellRateWaitMs.least + random() * (bellRateWaitMs.most - bellRateWaitMs.least);
+            return;
+        }
+        if (words?.severity === "permission" || words?.severity === "unknown") {
+            leaveBell(channelId, true);
+            return;
+        }
+        if (status === "CLOSED") {
+            leaveBell(channelId, false);
+            dependencies.onBellLost?.();
+        }
+    }
+
+    /** Realtime's own error about a bell: a read revoked leaves it and reads the list. */
+    function onBellSystem(channelId: string, channel: RealtimeChannelLike, message: RealtimeMessageLike, isJoined: boolean): void {
+        if (bells.get(channelId) !== channel || message.status !== "error") {
+            return;
+        }
+
+        const error = classifyRealtimeMessage(message.message ?? "", isJoined);
+        if (error.code === "rt.read_revoked") {
+            leaveBell(channelId, false);
+            dependencies.onBellLost?.();
+        }
+        else if (error.code === "rt.not_readable") {
+            leaveBell(channelId, true);
+        }
+    }
+
+    /** Joins a room's bell. Only a ring is heard on it, as the person's own signal. */
+    function joinBell(channelId: string): void {
+        let isJoined = false;
+        const channel = client.channel(bellTopic(dependencies.tenantId, channelId), { config: { private: true } });
+        channel
+            .on("broadcast", { event: "room.rang" }, message => {
+                if (bells.get(channelId) === channel && message.event === "room.rang") {
+                    dependencies.onPersonalEvent(message.event, message.payload);
+                }
+            })
+            .on("system", {}, message => onBellSystem(channelId, channel, message, isJoined));
+        bells.set(channelId, channel);
+        spreadRejoins(channel);
+        channel.subscribe((status, error) => {
+            isJoined ||= status === "SUBSCRIBED";
+            onBellStatus(channelId, channel, status, error);
+        });
+    }
+
+    /**
+     * Joins the wanted bells not held, once the personal topic is joined and the open room's join
+     * has answered, so both of those go first. After a rejoin they come back one at a time at a
+     * random point of each gap, over about a minute; otherwise all at once.
+     */
+    function pumpBells(): void {
+        if (isStopped || !isPersonalJoined || (open !== null && !open.hasAnswered) || bellTimer !== null) {
+            return;
+        }
+
+        const missing = wantedBells.filter(channelId => !bells.has(channelId) && !refusedBells.has(channelId));
+        if (missing.length === 0) {
+            bellGapMs = null;
+            return;
+        }
+        if (bellGapMs === null) {
+            missing.forEach(joinBell);
+            return;
+        }
+
+        bellTimer = setTimeout(() => {
+            bellTimer = null;
+            const next = wantedBells.find(channelId => !bells.has(channelId) && !refusedBells.has(channelId));
+            if (isStopped || !isPersonalJoined || next === undefined) {
+                return;
+            }
+            joinBell(next);
+            pumpBells();
+        }, random() * 2 * bellGapMs);
+    }
+
+    // A page shown again sends one heartbeat: a socket that answers was fine, and one that died
+    // while hidden is reconnected by the library, whose rejoin then reads the list at once.
+    const onVisibility = (): void => {
+        if (dependencies.page?.document?.visibilityState === "visible" && client.realtime.sendHeartbeat) {
+            isShownProof = true;
+            client.realtime.sendHeartbeat();
+        }
+    };
+
     return {
         start: async (): Promise<void> => {
             // With no argument, setAuth reads the token back through the client's own token
@@ -251,8 +467,15 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
             dependencies.page?.window.addEventListener("offline", onOffline);
             dependencies.page?.window.addEventListener("online", onOnline);
+            dependencies.page?.document?.addEventListener("visibilitychange", onVisibility);
+            client.realtime.onHeartbeat?.(status => {
+                if (status === "ok") {
+                    isShownProof = false;
+                }
+            });
 
             const channel = client.channel(personalTopic(dependencies.tenantId, dependencies.personAliasGuid), { config: { private: true } });
+            spreadRejoins(channel);
             // Signals sent while the topic was down are lost, so a join after a drop is told to the
             // shell, which reads the sidebar again. The first join is the page load's, which has
             // just read it, and a second confirmation of the same join is not a rejoin.
@@ -265,15 +488,24 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     report(channel, status, error);
                     if (status !== "SUBSCRIBED") {
                         isDropped = hasJoined;
+                        isPersonalJoined = false;
+                        // the library would rejoin every bell the moment the socket opens
+                        dropBells();
                         return;
                     }
 
                     const isRejoin = isDropped && !isStopped;
                     hasJoined = true;
                     isDropped = false;
+                    isPersonalJoined = true;
                     if (isRejoin) {
-                        dependencies.onPersonalRejoined?.();
+                        const isShown = isShownProof;
+                        isShownProof = false;
+                        // the bells come back spread over about a minute, after the open room
+                        bellGapMs = bellReturnMs / Math.max(1, wantedBells.length);
+                        dependencies.onPersonalRejoined?.(isShown);
                     }
+                    pumpBells();
                 });
         },
 
@@ -304,7 +536,8 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 })
                 .on("system", {}, message => onSystem(channel, message));
 
-            open = { channelId, channel, isJoined: false, isDropped: false };
+            open = { channelId, channel, isJoined: false, isDropped: false, hasAnswered: false };
+            spreadRejoins(channel);
 
             channel.subscribe((status, error) => {
                 if (open?.channel !== channel) {
@@ -312,6 +545,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 }
 
                 report(channel, status, error);
+                if (!open.hasAnswered) {
+                    open.hasAnswered = true;
+                    pumpBells();
+                }
                 // A join after a drop may have missed messages, which its catch-up reads; a second
                 // confirmation of the same join has missed nothing.
                 if (status !== "SUBSCRIBED") {
@@ -325,11 +562,37 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             });
         },
 
+        setBells: (channelIds: readonly string[]): void => {
+            if (isStopped) {
+                return;
+            }
+
+            // a room no longer listed may be listed again later, and asked again then
+            for (const channelId of [...refusedBells]) {
+                if (!channelIds.includes(channelId)) {
+                    refusedBells.delete(channelId);
+                }
+            }
+            wantedBells = channelIds.filter(channelId => !refusedBells.has(channelId)).slice(0, maxBells);
+            for (const channelId of [...bells.keys()]) {
+                if (!wantedBells.includes(channelId)) {
+                    leaveBell(channelId, false);
+                }
+            }
+            pumpBells();
+        },
+
         stop: async (): Promise<void> => {
             isStopped = true;
             dependencies.page?.window.removeEventListener("offline", onOffline);
             dependencies.page?.window.removeEventListener("online", onOnline);
-            const channels = [open?.channel, personal].filter((c): c is RealtimeChannelLike => !!c);
+            dependencies.page?.document?.removeEventListener("visibilitychange", onVisibility);
+            if (bellTimer !== null) {
+                clearTimeout(bellTimer);
+                bellTimer = null;
+            }
+            const channels = [open?.channel, personal, ...bells.values()].filter((c): c is RealtimeChannelLike => !!c);
+            bells.clear();
             open = null;
             personal = null;
             await Promise.all(channels.map(c => client.removeChannel(c)));
