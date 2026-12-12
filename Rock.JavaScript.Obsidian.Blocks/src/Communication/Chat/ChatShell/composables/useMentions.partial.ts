@@ -734,19 +734,20 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
                 return;
             }
             // A room past 100 members carries each @all in its ring, with the thread it is a reply
-            // in; every message a ring covers shows in the conversation, as a reply kept to its
-            // thread never rings. The ring names no author for an @all, so one is the reader's own
-            // only as their newest.
+            // in and its author; every message a ring covers shows in the conversation, as a reply
+            // kept to its thread never rings. One the reader typed, on this device or another, or
+            // that someone they blocked wrote is no mention to them, as a small room's per-person
+            // @all leaves those out at the server; one Rock posted in the reader's name is.
             if (event === "room.rang") {
                 const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
                 if (typeof ring?.channel_id !== "string" || !Array.isArray(ring.all_ids)) {
                     return;
                 }
-                const typed = (Array.isArray(ring.writers) ? ring.writers as Array<Partial<RoomRangEvent["writers"][number]>> : [])
-                    .filter(w => w?.alias === dependencies.personAliasGuid && w.by_rock !== true)
-                    .map(w => w.message_id);
+                const me = dependencies.personAliasGuid.toLowerCase();
                 for (const entry of ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>>) {
-                    if (typeof entry?.message_id === "number" && !typed.includes(entry.message_id)) {
+                    const author = typeof entry?.alias === "string" ? entry.alias : "";
+                    const isTyped = author.toLowerCase() === me && entry?.by_rock !== true;
+                    if (typeof entry?.message_id === "number" && !isTyped && !dependencies.isBlocked(author)) {
                         applyMention({ channel_id: ring.channel_id, message_id: entry.message_id, parent_id: typeof entry.parent_id === "number" ? entry.parent_id : null, in_channel: true, all: true });
                     }
                 }

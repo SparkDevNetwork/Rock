@@ -433,12 +433,23 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         sortUnreadFirst();
     }
 
+    /** Whether an alias is the reader's own; aliases are compared in lower case, as every other compare is. */
+    function isReader(alias: unknown): boolean {
+        return typeof alias === "string" && !!dependencies.personAliasGuid && alias.toLowerCase() === dependencies.personAliasGuid.toLowerCase();
+    }
+
+    /** Whether a message was typed by the reader, which is no news to them; one Rock posted in their name is. */
+    function isReaderTyping(alias: unknown, byRock: unknown): boolean {
+        return isReader(alias) && byRock !== true;
+    }
+
     /**
      * A room past 100 members rang. Nothing for the room open here, whose own topic shows it, nor
      * when its newest is at or below the read position. Bold when it covers news: more writers than
-     * it lists, or a writer who is not the reader typing (a post Rock made in their name is news,
-     * as a small room's signal holds) and not someone they blocked. Each @all above the position
-     * and the latest answer's pointer counts once, unless the reader wrote it.
+     * it lists, or a writer above the read position who is not the reader typing (a post Rock made
+     * in their name is news, as a small room's signal holds) and not someone they blocked. Each
+     * @all above the position and the latest answer's pointer counts once, unless its own author is
+     * the reader typing or someone they blocked, as a small room's per-person @all leaves those out.
      */
     function applyRing(payload: unknown): void {
         const ring = payload as Partial<Record<keyof RoomRangEvent, unknown>> | null;
@@ -455,8 +466,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         const writers = (Array.isArray(ring.writers) ? ring.writers : [])
             .filter((w): w is RoomRangEvent["writers"][number] => typeof w?.alias === "string" && typeof w.message_id === "number");
-        const isTyped = (writer: RoomRangEvent["writers"][number]): boolean => writer.alias === dependencies.personAliasGuid && writer.by_rock !== true;
-        const isNews = ring.more === true || writers.some(writer => !isTyped(writer) && dependencies.isBlocked?.(writer.alias) !== true);
+        const isNews = ring.more === true || writers.some(writer => (row.read_cursor === null || writer.message_id > row.read_cursor)
+            && !isReaderTyping(writer.alias, writer.by_rock) && dependencies.isBlocked?.(writer.alias) !== true);
         if (isNews) {
             unhideOnNew(row);
             row.is_unread = true;
@@ -465,17 +476,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             const writer = writers.find(w => w.message_id === newest);
             row.last_message_id = newest;
             movedAt.set(row.channel_id, ++moves);
-            row.last_message_is_own = writer?.alias === dependencies.personAliasGuid;
+            row.last_message_is_own = isReader(writer?.alias);
             row.last_message_posted_by_rock = writer?.by_rock === true;
         }
 
-        // The ring names no author for an @all, so one is the reader's own only as a writer's newest.
         const answered = answerPointers.get(row.channel_id);
         const counted = liveMentions.get(row.channel_id) ?? [];
         for (const entry of Array.isArray(ring.all_ids) ? ring.all_ids as Array<Partial<RoomRangEvent["all_ids"][number]>> : []) {
             const id = entry?.message_id;
             if (typeof id !== "number" || (row.read_cursor !== null && id <= row.read_cursor) || (typeof answered === "number" && id <= answered)
-                || counted.some(m => m.id === id) || writers.some(w => w.message_id === id && (isTyped(w) || dependencies.isBlocked?.(w.alias) === true))) {
+                || counted.some(m => m.id === id) || isReaderTyping(entry.alias, entry.by_rock) || dependencies.isBlocked?.(entry.alias ?? "") === true) {
                 continue;
             }
             row.all_mention_count++;
@@ -513,6 +523,19 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         // Kept apart so the app's icon, which counts mentions by name only, still reads its own.
         const isAll = signal.all === true;
+
+        // A message counts once. A big room's ring carries each @all, a message that also names the
+        // person among them, and the name's own mention may land before or after it: the message
+        // counts by name, as a reload counts it.
+        const counted = typeof signal.message_id === "number" ? liveMentions.get(row.channel_id)?.find(m => m.id === signal.message_id) : undefined;
+        if (counted) {
+            if (counted.isAll && !isAll) {
+                counted.isAll = false;
+                row.all_mention_count = Math.max(0, row.all_mention_count - 1);
+                row.mention_count++;
+            }
+            return;
+        }
         if (isAll) {
             row.all_mention_count++;
         }
