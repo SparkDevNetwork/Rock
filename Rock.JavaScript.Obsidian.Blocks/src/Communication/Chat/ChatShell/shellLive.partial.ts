@@ -25,6 +25,7 @@ import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
 import { isOwnMessage } from "./feedLayout.partial";
 import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.partial";
+import type { RefreshReason } from "./composables/useSession.partial";
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
@@ -46,12 +47,18 @@ const channelChangedWaitMs = 5_000;
 const unknownErrorWaitMaxMs = 300_000;
 
 /**
- * How old the last list answer must be before a good token renewal reads the list again. A 300 s
- * token is renewed at 0.5 to 0.9 of its life, so every scheduled renewal still reads, while an early
- * renewal or a room's recheck between them does not: at most one read every 150 s an app, since each
- * read costs the platform and a fleet renews all day.
+ * How old the last list answer must be before an early renewal, as online status asks, or a recheck
+ * reads the list again. Those come between the scheduled renewals, and a room's change sends every
+ * member to recheck, so without this a fleet would read the list far more often than it renews.
+ * A scheduled renewal, or the retry or expiry that stands in for one, always reads, whatever read
+ * last: the list then waits at most one renewal's span, about 270 s, to mend what only it carries.
  */
 const renewalReadAfterMs = 150_000;
+
+/** Whether a renewal comes between the scheduled ones, so its list read waits on the last answer's age. */
+function isBetweenRenewals(reason: RefreshReason): boolean {
+    return reason === "early" || reason === "recheck";
+}
 
 /** The live signals that state a row's value, and so can be replayed over a sidebar's answer; a big room's ring among them. */
 const replayedEvents = new Set(["channel.unread", "channel.mention", "dm.preview", "channel.read", "room.rang"]);
@@ -122,10 +129,11 @@ export type ShellLive = {
 
     /**
      * A good token renewal that is not the page load's own: reads the list again, which mends a ring
-     * lost, a bell refused or past the cap and a room grown past 100, when the last list answer is
-     * 150 seconds old or a recheck asked for it.
+     * lost, a bell refused or past the cap and a room grown past 100. An early renewal or a recheck
+     * reads only when the last list answer is 150 seconds old or a recheck asked for the read; every
+     * other renewal reads.
      */
-    renewed: () => void;
+    renewed: (reason: RefreshReason) => void;
 
     /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
@@ -569,6 +577,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             // Of the topics that carry a room, only the open one's can need a cut here: a bell the
             // person no longer may hear is left by the list read the membership change brings.
+            // Rock asks for a recheck when someone stops being a Chat Administrator or is merged; the
+            // good new token reads the list too, which shows what the person may still see.
+            if (event === "session.recheck") {
+                isListReadAsked = true;
+            }
             if (event === "session.recheck" || (event === "membership.changed" && changed === state.activeChannelId)) {
                 recheck();
             }
@@ -626,8 +639,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     return {
         loadSidebar,
         reloadSidebar,
-        renewed: () => {
-            if (isStopped() || (!isListReadAsked && Date.now() - listAnsweredAsOf < renewalReadAfterMs)) {
+        renewed: reason => {
+            if (isStopped() || (isBetweenRenewals(reason) && !isListReadAsked && Date.now() - listAnsweredAsOf < renewalReadAfterMs)) {
                 return;
             }
             isListReadAsked = false;

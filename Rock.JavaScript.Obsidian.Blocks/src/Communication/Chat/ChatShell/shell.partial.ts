@@ -551,10 +551,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
             settled: (reason, ok) => {
                 presence.status.settled(reason, ok);
                 // A ring lost, a bell refused or past the cap, a room grown past 100 since the list
-                // was read: a good renewal reads the list again when it is old, which mends each. The
-                // page load's own exchange is followed by the page load's read.
+                // was read: a good renewal reads the list again, which mends each. The page load's
+                // own exchange is followed by the page load's read.
                 if (ok && reason !== "start" && !isStopped) {
-                    live.renewed();
+                    live.renewed(reason);
                 }
                 // the beat rides the exchange, so an ok one whose service takes writes is the platform
                 // taking her writes again; under maintenance it answers while every write is refused
