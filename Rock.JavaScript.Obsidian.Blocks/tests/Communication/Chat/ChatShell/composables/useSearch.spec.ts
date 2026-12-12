@@ -954,6 +954,44 @@ describe("files, live", () => {
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
     });
+
+    test("when the conversation stops being shown, as when the reader is removed or banned, its Messages and Files results go, and answers on their way are dropped", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "conversation", channelId: channel });
+        s.messages.push(answer([row(5)], true, "c1"));
+        s.search.setQuery("hike");
+        await s.search.run();
+        s.files.push(filesPage([file("f2", 20)], 20));
+        await s.search.setSubject("files");
+        const page = deferred<CallResult>();
+        s.files.push(page);
+        const paging = s.search.loadMore();
+
+        await s.search.channelShown(null);
+        page.resolve(filesPage([file("f1", 10)]));
+        await paging;
+
+        expect(s.search.state.rows).toEqual([]);
+        expect(s.search.state.hasMore).toBe(false);
+        expect(s.search.state.files.rows).toEqual([]);
+        expect(s.search.state.files.hasMore).toBe(false);
+        expect(s.search.state.files.isLoadingMore).toBe(false);
+        // nothing heard live in the room it showed lists again
+        s.search.applyEvent(channel, "message.created", created(30, [carried("a", "file")]));
+        expect(s.search.state.files.rows).toEqual([]);
+    });
+
+    test("a search of every conversation keeps its results when no conversation is shown", async () => {
+        const s = filesSetup();
+        await s.search.begin({ scope: "all", channelId: channel });
+        s.messages.push(answer([row(5)]));
+        s.search.setQuery("hike");
+        await s.search.run();
+
+        await s.search.channelShown(null);
+
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
+    });
 });
 
 // #endregion Files
