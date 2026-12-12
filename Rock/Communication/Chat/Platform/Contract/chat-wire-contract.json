@@ -185,6 +185,10 @@
         {
           "column": "rev",
           "reason": "The room's revision, moved by every change to its timeline as the change commits and read by chat clients to notice a live event they missed. Written by the platform and never by the sync; Rock never sees a message."
+        },
+        {
+          "column": "rings",
+          "reason": "Whether the room rings one bell for its members rather than telling each of them, set by the platform's head count once the room holds over 100 membership rows and never by the sync."
         }
       ]
     },
