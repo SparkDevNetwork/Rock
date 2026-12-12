@@ -1934,6 +1934,9 @@ describe("Compact", () => {
         // the heading with its 26px button: 34px, 40px on a phone
         expect(rule(/^\.is-compact \.chat-sec$/)).toMatch(/padding:\s*6px 8px 2px 10px/);
         expect(rule(/^\.is-phone \.is-compact \.chat-sec$/)).toMatch(/padding:\s*10px 8px 4px 10px/);
+        // a heading with no button, Favorites, keeps the button's slot, so its words sit as the others' do
+        expect(rule(/^\.is-compact \.chat-sec$/)).toMatch(/box-sizing:\s*content-box/);
+        expect(rule(/^\.is-compact \.chat-sec$/)).toMatch(/min-height:\s*var\(--chat-icon-btn-s\)/);
     });
 
     test("draws its loading rows one line at the chosen density, with 20px leads", () => {
