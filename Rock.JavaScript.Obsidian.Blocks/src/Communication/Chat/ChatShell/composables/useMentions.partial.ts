@@ -137,6 +137,9 @@ export type MentionsDependencies = {
 
     /** What the reader may see of a message, applied to every row of the inbox as it is written. Required, so a holder wired without the people blocked does not compile. */
     mask: MessageMask;
+
+    /** Whether the reader blocked a person, whose @all a big room's ring carries is no mention to them. Required, as the mask is. */
+    isBlocked: (personAliasGuid: string) => boolean;
 };
 
 /** The mentions a shell holds. */

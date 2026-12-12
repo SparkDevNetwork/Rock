@@ -922,6 +922,79 @@ describe("bells", () => {
         expect(seen).toEqual([]);
     });
 
+    // The library schedules a channel's retry from its own join error hook, which runs before the
+    // hub hears the refusal's words, so the wait a bell's first retry takes is the one it held as it
+    // subscribed. Driven through the real client library, with no network.
+    test("against the real client library, a bell refused for the rate of joins first tries again after 30 to 60 seconds", async () => {
+        jest.useFakeTimers();
+        const f = fakeClient();
+        const real = new RealtimeClient("ws://127.0.0.1:9/realtime/v1", { params: { apikey: "k" } });
+        // as if the socket were open, so a subscribe opens no connection to the network
+        (real as unknown as { isConnected: () => boolean }).isConnected = () => true;
+        type RealChannel = RealtimeChannelLike & {
+            joinPush: { matchReceive: (reply: { status: string, response: unknown }) => void, channel: { socket: { isConnected: () => boolean } } },
+            rejoinTimer: { reset: () => void }
+        };
+        const realBells: RealChannel[] = [];
+        const client: RealtimeClientLike = {
+            ...f.client,
+            channel: (topic, options) => {
+                if (!topic.includes(":b:")) {
+                    return f.client.channel(topic, options);
+                }
+                const channel = real.channel(topic, options) as unknown as RealChannel;
+                realBells.push(channel);
+                return channel;
+            }
+        };
+        const hub = createRealtimeHub({
+            client,
+            tenantId: tenant,
+            personAliasGuid: alias,
+            rejoinAfterMs: realtimeOptions({ reconnect_base_ms: 1000, reconnect_cap_ms: 30000, rejoin_spread_ms: 4000 }, () => 0.5).rejoinAfterMs,
+            random: () => 0.5,
+            onChannelEvent: () => undefined,
+            onPersonalEvent: () => undefined,
+            onJoined: () => undefined,
+            onStatus: () => undefined
+        });
+        await hub.start();
+        f.channels[0].status?.("SUBSCRIBED");
+        hub.setBells([bellIds[0]]);
+        const bell = realBells[0];
+        const socket = bell.joinPush.channel.socket;
+        const isSocketConnected = socket.isConnected;
+        socket.isConnected = () => true;
+        const timeouts = jest.spyOn(global, "setTimeout");
+
+        bell.joinPush.matchReceive({ status: "error", response: { reason: "JoinsRateLimitReached: Too many joins per second" } });
+
+        socket.isConnected = isSocketConnected;
+        expect(timeouts.mock.calls.map(call => call[1])).toEqual([45000]);
+        timeouts.mockRestore();
+        bell.rejoinTimer.reset();
+    });
+
+    // A refusal in words the client does not know may be a blip, as an unreachable database's
+    // answer is; a reconnect asks every refused bell again, so a blip does not silence a room for
+    // the rest of a page left open all day.
+    test("a bell refused in words it does not know is asked again once the personal topic rejoins", async () => {
+        jest.useFakeTimers();
+        const f = fakeClient();
+        const { hub } = hubBells(f.client, () => 0.5);
+        await hub.start();
+        f.channels[0].status?.("SUBSCRIBED");
+        hub.setBells([bellIds[0]]);
+        bellOf(f, bellIds[0]).status?.("CHANNEL_ERROR", new Error("UnableToConnectToProject: database unavailable"));
+        expect(f.removed).toEqual([bellTopic(tenant, bellIds[0])]);
+
+        f.channels[0].status?.("CHANNEL_ERROR");
+        f.channels[0].status?.("SUBSCRIBED");
+        jest.advanceTimersByTime(120_000);
+
+        expect(bellsOf(f).map(c => c.topic)).toEqual([bellTopic(tenant, bellIds[0]), bellTopic(tenant, bellIds[0])]);
+    });
+
     // supabase-js rejoins every subscribed topic the moment its socket opens, so the bells are let
     // go when the personal topic drops and come back after it, spread over about a minute.
     test("are removed when the personal topic drops, so the library rejoins none, and come back one at a time after it rejoins", async () => {

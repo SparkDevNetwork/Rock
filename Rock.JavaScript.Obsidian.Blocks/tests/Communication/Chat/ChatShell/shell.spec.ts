@@ -3977,7 +3977,7 @@ describe("the live sidebar", () => {
             askReload(h);
             await settle();
 
-            ring(h, channelB, { all_ids: [{ message_id: 11, parent_id: null }] });
+            ring(h, channelB, { all_ids: [{ message_id: 11, parent_id: null, alias: writer, by_rock: false }] });
             await settle();
             h.heldBootstraps.value[0].resolve(fakeResponse(200, ringing()));
             await settle();
@@ -4032,6 +4032,24 @@ describe("the live sidebar", () => {
             await jest.advanceTimersByTimeAsync(1_000);
             await settle();
             expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        // Each read costs the platform; an early renewal, as online status asks, and a room's recheck
+        // come between the scheduled ones, so only a renewal at least 150 seconds after the last list
+        // answer reads, which every scheduled renewal of a 300 second token is.
+        test("a renewal within 150 seconds of the last list answer reads nothing; the next scheduled one reads", async () => {
+            const h = await startedClocked();
+
+            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "channel.changed", payload: { channel_id: channelA } });
+            await jest.advanceTimersByTimeAsync(2_500);
+            await settle();
+            expect(h.exchangeTimes).toHaveLength(2);
+            expect(h.counts.bootstraps).toBe(1);
+
+            await jest.advanceTimersByTimeAsync(210_000);
+            await settle();
+            expect(h.exchangeTimes).toHaveLength(3);
             expect(h.counts.bootstraps).toBe(2);
         });
 

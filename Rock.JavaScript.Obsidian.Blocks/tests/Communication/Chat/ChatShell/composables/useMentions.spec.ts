@@ -212,7 +212,7 @@ type Harness = {
  * result or a deferred the test resolves by hand; a function with nothing queued answers an
  * empty success.
  */
-function setup(options: { storage?: ReturnType<typeof memoryStorage>, storageThrows?: "getter" | "methods" } = {}): Harness {
+function setup(options: { storage?: ReturnType<typeof memoryStorage>, storageThrows?: "getter" | "methods", blocked?: string[] } = {}): Harness {
     const calls: Call[] = [];
     const answers: Record<string, Array<CallResult | Deferred<CallResult>>> = {};
     const storage = options.storage ?? memoryStorage();
@@ -233,6 +233,7 @@ function setup(options: { storage?: ReturnType<typeof memoryStorage>, storageThr
 
     const mentions = createMentions({
         mask: platformMask,
+        isBlocked: personAliasGuid => options.blocked?.includes(personAliasGuid) === true,
         limits: mentionLimits,
         call: (name, args) => {
             calls.push({ name, args });
@@ -1439,7 +1440,8 @@ describe("a block, as the inbox holds no mention by the person blocked", () => {
             landInConversation: async () => "held",
             openThread: async () => undefined,
             toast: () => undefined,
-            mask: m => blocks.mask(m)
+            mask: m => blocks.mask(m),
+            isBlocked: personAliasGuid => blocks.isBlocked(personAliasGuid)
         });
         blocks = createBlocks({
             call: async () => ({ ok: true, data: { people: [], blocked_aliases: [] } }),
@@ -1502,8 +1504,8 @@ describe("a block, as the inbox holds no mention by the person blocked", () => {
 describe("an @all a room's ring carries", () => {
     const writer = "a0000002-0000-4000-8000-000000000000";
 
-    function ring(allIds: Array<{ message_id: number, parent_id: number | null }>, writers = [{ alias: writer, message_id: 90, by_rock: false }]): Record<string, unknown> {
-        return { channel_id: channel, newest_message_id: 90, writers, more: false, all_ids: allIds };
+    function ring(allIds: Array<{ message_id: number, parent_id: number | null, alias?: string, by_rock?: boolean }>, writers = [{ alias: writer, message_id: 90, by_rock: false }]): Record<string, unknown> {
+        return { channel_id: channel, newest_message_id: 90, writers, more: false, all_ids: allIds.map(entry => ({ alias: writer, by_rock: false, ...entry })) };
     }
 
     test("reaches the inbox and lights the dot until the conversation is read past it", () => {
@@ -1537,7 +1539,37 @@ describe("an @all a room's ring carries", () => {
 
         const own = setup();
         own.mentions.setUnread([]);
-        own.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: null }], [{ alias: me, message_id: 90, by_rock: false }]));
+        own.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 90, parent_id: null, alias: me }], [{ alias: me, message_id: 90, by_rock: false }]));
         expect(own.mentions.state.hasDot).toBe(false);
+    });
+
+    // Ana blocked Ben: his @all in a big room is no mention to her, live as on a reload, even when
+    // he wrote again in the same window so that it is not his newest message.
+    test("is left out when someone the reader blocked wrote it, though it is not their newest", () => {
+        const h = setup({ blocked: [writer] });
+        h.mentions.setUnread([]);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 89, parent_id: null }], [{ alias: writer, message_id: 90, by_rock: false }]));
+
+        expect(h.mentions.state.hasDot).toBe(false);
+    });
+
+    test("is left out when the reader typed it on another device, though it is not her newest; one Rock posted in her name reaches her", () => {
+        const h = setup();
+        h.mentions.setUnread([]);
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 89, parent_id: null, alias: me }], [{ alias: me, message_id: 90, by_rock: false }]));
+        expect(h.mentions.state.hasDot).toBe(false);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 88, parent_id: null, alias: me, by_rock: true }]));
+        expect(h.mentions.state.hasDot).toBe(true);
+    });
+
+    test("knows the reader's own @all whatever the case of her alias", () => {
+        const h = setup();
+        h.mentions.setUnread([]);
+
+        h.mentions.applyPersonalEvent("room.rang", ring([{ message_id: 89, parent_id: null, alias: me.toUpperCase() }]));
+
+        expect(h.mentions.state.hasDot).toBe(false);
     });
 });

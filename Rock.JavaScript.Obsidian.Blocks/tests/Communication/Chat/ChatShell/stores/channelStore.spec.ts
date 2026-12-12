@@ -1302,6 +1302,11 @@ describe("room.rang", () => {
         return { channel_id: one, newest_message_id: 12, writers: [{ alias: other, message_id: 12, by_rock: false }], more: false, all_ids: [], ...extra };
     }
 
+    /** An @all a ring names, by its author, who is someone else unless a test says otherwise. */
+    function all(messageId: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+        return { message_id: messageId, parent_id: null, alias: other, by_rock: false, ...extra };
+    }
+
     test("bolds a room past its read position by a writer who is not the reader, and moves its pointer", () => {
         const { store: s } = ringStore();
 
@@ -1351,7 +1356,7 @@ describe("room.rang", () => {
         const { store: s } = ringStore();
         s.setActive(one);
 
-        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
 
         expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 10, all_mention_count: 0 }));
     });
@@ -1367,8 +1372,8 @@ describe("room.rang", () => {
     test("@all counts once, however many rings list it", () => {
         const { store: s } = ringStore();
 
-        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
-        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: other, message_id: 13, by_rock: false }], all_ids: [{ message_id: 12, parent_id: null }, { message_id: 13, parent_id: 4 }] }));
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: other, message_id: 13, by_rock: false }], all_ids: [all(12), all(13, { parent_id: 4 })] }));
 
         expect(s.rowOf(one)?.all_mention_count).toBe(2);
         expect(s.rowOf(one)?.mention_count).toBe(0);
@@ -1377,22 +1382,64 @@ describe("room.rang", () => {
     test("@all never counts at or below the read position or the pointer the latest sidebar counted to", () => {
         const { store: s } = ringStore([row(one, { read_cursor: 8 }), row(two)]);
 
-        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 8, parent_id: null }, { message_id: 9, parent_id: null }] }));
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(8), all(9)] }));
 
         expect(s.rowOf(one)?.all_mention_count).toBe(0);
     });
 
-    test("@all in the reader's own newest message is not counted", () => {
+    test("@all the reader typed is not counted, though it is not her newest; one Rock posted in her name is", () => {
         const { store: s } = ringStore();
 
-        s.applyPersonalEvent("room.rang", ring({ writers: [{ alias: me, message_id: 12, by_rock: false }], all_ids: [{ message_id: 12, parent_id: null }] }));
-
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: me, message_id: 13, by_rock: false }], all_ids: [all(12, { alias: me })] }));
         expect(s.rowOf(one)?.all_mention_count).toBe(0);
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 14, writers: [{ alias: me, message_id: 14, by_rock: true }], all_ids: [all(14, { alias: me, by_rock: true })] }));
+        expect(s.rowOf(one)?.all_mention_count).toBe(1);
+    });
+
+    // Ana blocked Ben: his @all in a big room is no mention to her, live as on a reload, even when
+    // he wrote again in the same window so that it is not his newest message.
+    test("@all by someone the reader blocked is not counted, though it is not their newest", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: blockedAlias, message_id: 13, by_rock: false }], all_ids: [all(12, { alias: blockedAlias })] }));
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, all_mention_count: 0 }));
+    });
+
+    test("a writer whose newest message is at or below the read position is no news", () => {
+        const { store: s } = ringStore([row(one, { read_cursor: 13, last_message_id: 13 }), row(two)]);
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 14, writers: [{ alias: other, message_id: 13, by_rock: false }, { alias: me, message_id: 14, by_rock: false }] }));
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, last_message_id: 14 }));
+    });
+
+    test("knows the reader whatever the case of her alias", () => {
+        const { store: s } = ringStore();
+
+        s.applyPersonalEvent("room.rang", ring({ newest_message_id: 13, writers: [{ alias: me.toUpperCase(), message_id: 13, by_rock: false }], all_ids: [all(12, { alias: me.toUpperCase() })] }));
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, all_mention_count: 0, last_message_is_own: true }));
+    });
+
+    // An @all that also names the reader reaches her by name on her own topic and in the ring; the
+    // two may land in either order, and the message counts once, by name, as a reload counts it.
+    test("a message that names the reader and everyone counts once, by name, whichever lands first", () => {
+        const { store: ringFirst } = ringStore();
+        ringFirst.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
+        ringFirst.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 12, parent_id: null, in_channel: true, all: false });
+        expect(ringFirst.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 0 }));
+
+        const { store: nameFirst } = ringStore();
+        nameFirst.applyPersonalEvent("channel.mention", { channel_id: one, message_id: 12, parent_id: null, in_channel: true, all: false });
+        nameFirst.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
+        expect(nameFirst.rowOf(one)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 0 }));
     });
 
     test("a read past a counted @all takes it off", () => {
         const { store: s } = ringStore();
-        s.applyPersonalEvent("room.rang", ring({ all_ids: [{ message_id: 12, parent_id: null }] }));
+        s.applyPersonalEvent("room.rang", ring({ all_ids: [all(12)] }));
 
         s.applyMarkRead(one, { read_cursor: 12, last_message_id: 12 });
 

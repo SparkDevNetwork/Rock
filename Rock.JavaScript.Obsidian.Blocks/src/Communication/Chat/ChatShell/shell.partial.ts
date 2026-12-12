@@ -891,7 +891,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         landInConversation: async (channelId, messageId) => options.mentionViews?.landInConversation(channelId, messageId) ?? "stop",
         openThread: async (channelId, rootId, messageId) => options.mentionViews?.openThread(channelId, rootId, messageId),
         toast: notice => options.notify?.(notice),
-        mask: message => blocks.mask(message)
+        mask: message => blocks.mask(message),
+        isBlocked: alias => blocks.isBlocked(alias)
     });
 
     const search = createSearch({

@@ -1180,8 +1180,11 @@ export type RoomRangEvent = {
     /** More wrote than the ring lists. */
     more: boolean;
 
-    /** The messages the ring covers that name everyone with @all, and the thread each is a reply in. */
-    all_ids: Array<{ message_id: number, parent_id: number | null }>;
+    /**
+     * The messages the ring covers that name everyone with @all: the thread each is a reply in, its
+     * author by primary alias, and whether Rock posted it in the author's name.
+     */
+    all_ids: Array<{ message_id: number, parent_id: number | null, alias: string, by_rock: boolean }>;
 };
 
 /**
