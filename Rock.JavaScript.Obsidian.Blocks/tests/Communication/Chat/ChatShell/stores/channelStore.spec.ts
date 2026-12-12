@@ -16,8 +16,8 @@
 //
 // The sidebar: bold on the person's own signal, reloaded for a channel it does not hold, and
 // kept in step with the platform after each save of the read position.
-import { createChannelStore } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
-import { SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { createChannelStore, isUnreadAfterSave } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
+import { MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const one = "c0000001-0000-4000-8000-000000000000";
 const two = "c0000002-0000-4000-8000-000000000000";
@@ -1113,5 +1113,17 @@ describe("a room's row and kind", () => {
         expect(s.roomKindOf(one)).toBe("person");
         expect(s.roomKindOf(hidden)).toBe("group");
         expect(s.roomKindOf(two)).toBeNull();
+    });
+});
+
+describe("isUnreadAfterSave", () => {
+    test.each<[MarkReadResult, boolean]>([
+        [{ read_cursor: 10, last_message_id: 10 }, false],
+        [{ read_cursor: 10, last_message_id: 11 }, true],
+        [{ read_cursor: 12, last_message_id: 11 }, false],
+        [{ read_cursor: 10, last_message_id: null }, false],
+        [{ read_cursor: null, last_message_id: 3 }, true]
+    ])("%p is unread: %p", (result, expected) => {
+        expect(isUnreadAfterSave(result)).toBe(expected);
     });
 });

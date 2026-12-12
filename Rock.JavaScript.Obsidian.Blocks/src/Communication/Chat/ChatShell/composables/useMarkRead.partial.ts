@@ -473,23 +473,6 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
     };
 }
 
-/**
- * Whether a channel still has something unread after a save: the platform's last message is
- * above the position it stored. This keeps the bold in step with the platform when a message
- * landed as the person left.
- *
- * @param result What the save returned.
- *
- * @returns True when the channel should show as unread.
- */
-export function isUnreadAfterSave(result: MarkReadResult): boolean {
-    if (result.last_message_id === null) {
-        return false;
-    }
-
-    return result.read_cursor === null || result.last_message_id > result.read_cursor;
-}
-
 // #region Mark all read
 
 /** What Mark all as read reaches outside itself. */

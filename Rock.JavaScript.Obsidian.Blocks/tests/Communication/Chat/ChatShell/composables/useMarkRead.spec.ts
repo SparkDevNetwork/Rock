@@ -22,7 +22,6 @@ import {
     createMarkAll,
     createReadTracker,
     createTabReads,
-    isUnreadAfterSave,
     MarkAll,
     markAllSentence,
     PageEventTargets,
@@ -740,18 +739,6 @@ describe("createKeepaliveSave", () => {
 
         expect(await save(channel, 7)).toBeNull();
         expect(called).toBe(false);
-    });
-});
-
-describe("isUnreadAfterSave", () => {
-    test.each<[MarkReadResult, boolean]>([
-        [{ read_cursor: 10, last_message_id: 10 }, false],
-        [{ read_cursor: 10, last_message_id: 11 }, true],
-        [{ read_cursor: 12, last_message_id: 11 }, false],
-        [{ read_cursor: 10, last_message_id: null }, false],
-        [{ read_cursor: null, last_message_id: 3 }, true]
-    ])("%p is unread: %p", (result, expected) => {
-        expect(isUnreadAfterSave(result)).toBe(expected);
     });
 });
 

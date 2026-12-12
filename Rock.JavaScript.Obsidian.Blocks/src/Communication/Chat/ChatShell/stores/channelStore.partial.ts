@@ -43,7 +43,6 @@
 // hidden from the conversation on screen stays while it is open, since the person is still in it,
 // and leaves once another opens, as the platform's sidebar leaves it out from then on.
 import { computed, reactive } from "vue";
-import { isUnreadAfterSave } from "../composables/useMarkRead.partial";
 import { personName } from "../ui/face.partial";
 import { ChannelMentionEvent, ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatPerson, DmPreviewEvent, MarkReadResult, RoomKind, SidebarRow } from "../types.partial";
 
@@ -208,6 +207,23 @@ export function isShownUnread(row: SidebarRow, view: RowView): boolean {
 export function mentionsShown(row: SidebarRow, view: RowView): number {
     const isBeingRead = row.channel_id === view.activeChannelId && !view.isActiveHidden;
     return row.room_kind !== "channel" || (isBeingRead && !view.isActiveHeld) ? 0 : row.mention_count + row.all_mention_count;
+}
+
+/**
+ * Whether a channel still has something unread after a save: the platform's last message is
+ * above the position it stored. This keeps the bold in step with the platform when a message
+ * landed as the person left. A rule of the row, so the store that holds the rows owns it.
+ *
+ * @param result What the save returned.
+ *
+ * @returns True when the channel should show as unread.
+ */
+export function isUnreadAfterSave(result: MarkReadResult): boolean {
+    if (result.last_message_id === null) {
+        return false;
+    }
+
+    return result.read_cursor === null || result.last_message_id > result.read_cursor;
 }
 
 /** What the person's own settings change on a row. */
