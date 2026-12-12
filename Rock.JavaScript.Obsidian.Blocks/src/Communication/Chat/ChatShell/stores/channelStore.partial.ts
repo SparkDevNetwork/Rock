@@ -163,6 +163,14 @@ export type ChannelStore = {
      */
     applyMarkReads: (saves: ReadSave[], sentAt?: number) => void;
 
+    /**
+     * Ends the hold of the room open among the unread, as Mark all as read asks every row to its
+     * place: the hold keeps a row from moving under the pointer, and this move is the person's own
+     * ask. The row takes its place at the list's next sort, which the caller's clear runs, so the
+     * list moves once.
+     */
+    endUnreadHold: () => void;
+
     /** A save of the read position is setting out; the answer to hand back with its result. */
     saveSent: () => number;
 
@@ -535,6 +543,24 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
      * person's; a mark unread's answer is one too, and the one thing that moves the position back.
      */
     function applyMarkRead(channelId: string, result: MarkReadResult, sentAt?: number): void {
+        settleSave(channelId, result, sentAt);
+        sortUnreadFirst();
+    }
+
+    /**
+     * Many saves at once: each row takes its save by the one rule, and the order, which Unread on
+     * top changes as rows are read, is worked out once after them all. A sort of a thousand rows
+     * takes about 2 ms, so a sort a row would block the page for a whole Mark all as read.
+     */
+    function applyMarkReads(saves: ReadSave[], sentAt?: number): void {
+        for (const save of saves) {
+            settleSave(save.channelId, save.result, sentAt);
+        }
+        sortUnreadFirst();
+    }
+
+    /** One save's answer on its row, leaving the rows' order to the caller, which sorts once. */
+    function settleSave(channelId: string, result: MarkReadResult, sentAt?: number): void {
         const row = find(channelId);
         if (!row) {
             return;
@@ -596,7 +622,6 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         if (isMark && channelId !== store.activeChannelId && typeof result.first_unread_id === "number" && result.read_cursor !== null) {
             dependencies.markHeldTimeline?.(channelId, result.first_unread_id, result.read_cursor, result.unread_count ?? 0);
         }
-        sortUnreadFirst();
     }
 
     /**
@@ -735,11 +760,10 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         applyMarkRead,
 
-        applyMarkReads: (saves: ReadSave[], sentAt?: number): void => {
-            for (const save of saves) {
-                applyMarkRead(save.channelId, save.result, sentAt);
-            }
-            sortUnreadFirst();
+        applyMarkReads,
+
+        endUnreadHold: (): void => {
+            store.heldUnreadId = null;
         }
     });
 }

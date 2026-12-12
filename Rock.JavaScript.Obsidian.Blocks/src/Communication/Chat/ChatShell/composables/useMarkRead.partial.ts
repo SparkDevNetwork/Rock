@@ -478,7 +478,7 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
 /** What Mark all as read reaches outside itself. */
 export type MarkAllDependencies = {
     /** The sidebar, whose rows it reads and clears. */
-    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkReads" | "saveSent">;
+    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkReads" | "endUnreadHold" | "saveSent">;
 
     /** The room open and how, which decides whether its row shows unread. */
     view: () => RowView;
@@ -595,6 +595,9 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
         if (view.isActiveHeld && rows.some(row => row.channel_id === view.activeChannelId)) {
             dependencies.release();
         }
+        // Under Unread on top the room open stays among the unread while it is read; this is the
+        // person asking every row to its place, so it goes with the rows the clear below sorts.
+        dependencies.channels.endUnreadHold();
 
         // The rows clear at once, in one list, each to the newest message it holds; the answer
         // settles each at the room's own newest.
