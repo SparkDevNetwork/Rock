@@ -690,12 +690,18 @@ describe("the files list", () => {
         expect(w.emitted("offlineDownload")).toHaveLength(1);
     });
 
-    test("on a phone, Download's hit area reaches 44px whatever the pointer, its drawn size kept", () => {
-        const hit = styleRule("components/searchPanel.partial.obs", ".chat-sp-file.is-phone .chat-sp-file-get::before");
+    // The icon button owns the hit area under a finger (44px around its middle); Download keeps its
+    // drawn 30px and only clears the row's text from that hit area.
+    test("on a phone, Download takes its 44px hit area from the icon button, its drawn size kept and the row's text clear of it", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, {}, true);
 
-        expect(hit["min-width"]).toBe("44px");
-        expect(hit["min-height"]).toBe("44px");
+        expect(w.get("[data-testid='file-download']").classes()).toContain("chat-icon-btn");
+        const fingerHit = styleRule("ui/iconButton.partial.obs", ".chat-icon-btn::before");
+        expect(fingerHit["min-width"]).toBe("44px");
+        expect(fingerHit["min-height"]).toBe("44px");
+        expect(styleRule("components/searchPanel.partial.obs", ".chat-sp-file.is-phone .chat-sp-file-get::before")).toEqual({});
         expect(styleRule("components/searchPanel.partial.obs", ".chat-sp-file-get")["--chat-icon-btn-s"]).toBe("30px");
+        expect(styleRule("components/searchPanel.partial.obs", ".chat-sp-file.is-phone .chat-ls-text")["padding-right"]).toBe("37px");
     });
 
     test("a file the platform cannot sign reads Unavailable as its message's card does, with no Download", async () => {

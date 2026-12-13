@@ -36,9 +36,12 @@ import ComposerComponent from "../../../../src/Communication/Chat/ChatShell/comp
 import MessageFeedComponent from "../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import MessageReactionsComponent from "../../../../src/Communication/Chat/ChatShell/components/messageReactions.partial.obs";
 import ProfileCardComponent from "../../../../src/Communication/Chat/ChatShell/components/profileCard.partial.obs";
+import SearchPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import ThreadDrawerComponent from "../../../../src/Communication/Chat/ChatShell/components/threadDrawer.partial.obs";
 import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
+import { createChannelStore } from "../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { Gifs, gifsKey } from "../../../../src/Communication/Chat/ChatShell/composables/useGifs.partial";
 import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { online } from "./statusShapes";
@@ -6135,6 +6138,46 @@ describe("message search", () => {
         const panel = w.get("[data-testid='frame-panel']");
         expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
+    });
+
+    // From's suggestions before a name is typed are the open conversation's people, which belong to
+    // a search of that conversation alone. A search of every conversation is about none of them.
+    test("From suggests the open conversation's people in its own Search, and none in Activity's search of every conversation", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, dmAnna.channel_id);
+
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+        expect(w.getComponent(SearchPanelComponent).props("fromPeople")).toEqual(dmAnna.dm_people);
+
+        await searchFromActivity(w, "hike");
+        expect(w.getComponent(SearchPanelComponent).props("fromPeople")).toEqual([]);
+    });
+
+    // Being offline is one fact, so Download's offline press and Mark all as read's say it as one
+    // notice: a second press restarts it rather than stacking a copy beside it.
+    test("Download pressed offline, then Mark all as read offline, shows one You're offline notice", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, dmAnna.channel_id);
+        await w.get("[data-testid='header-search']").trigger("click");
+        await settle();
+
+        w.getComponent(SearchPanelComponent).vm.$emit("offlineDownload");
+        await settle();
+
+        // Mark all as read as the shell builds it, speaking through the notices the block gave it
+        const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        channels.setSidebar([team, dmAnna]);
+        const markAll = createMarkAll({
+            channels, view: () => ({ activeChannelId: dmAnna.channel_id, isActiveHidden: false, isActiveHeld: false }), isOffline: () => true,
+            max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, reload: () => undefined,
+            release: () => undefined, notify: mockShellOptions!.notify!
+        });
+        markAll.ask();
+        await settle();
+
+        const offline = w.findAll("[data-testid='error-toast'] .chat-notice").filter(n => n.text().includes("You're offline"));
+        expect(offline).toHaveLength(1);
     });
 });
 

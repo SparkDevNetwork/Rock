@@ -1008,7 +1008,8 @@ describe("mark all read", () => {
         h.offline.value = true;
         h.markAll.ask();
         expect(h.markAll.state.isAsking).toBe(false);
-        expect(h.notices).toEqual([{ code: "mark-all-offline", text: "You're offline", icon: "alert" }]);
+        // the one offline notice every offline press shares, so two presses show one
+        expect(h.notices).toEqual([{ code: "offline", text: "You're offline", icon: "alert" }]);
     });
 
     test("does nothing before the first sidebar has arrived", () => {
