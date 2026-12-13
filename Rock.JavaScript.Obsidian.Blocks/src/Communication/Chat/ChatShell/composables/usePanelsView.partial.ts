@@ -24,6 +24,8 @@
 import { computed, Ref, watch } from "vue";
 import { ToastNotice } from "../components/errorToast.partial.obs";
 import { ChatShell } from "../shell.partial";
+import { ChatPerson } from "../types.partial";
+import { offlineNotice } from "../ui/notices.partial";
 import { searchStatus, shownMembers, successorChoices } from "./useMembers.partial";
 import { useRoomsView } from "./useRoomsView.partial";
 import { FollowError, OpenThreadState, ThreadListState, unfollowNotice } from "./useThreads.partial";
@@ -473,10 +475,19 @@ export function searchPanelWiring(shell: Readonly<Ref<ChatShell>>, activeChannel
         }
     }
 
-    /** A press on Download while offline: said as Mark all as read says it, since a touch has no tooltip. */
+    /** A press on Download while offline: the one offline notice, since a touch has no tooltip. */
     function onDownloadOffline(): void {
-        showNotice({ code: "offline-action", text: "You're offline", icon: "alert" });
+        showNotice({ ...offlineNotice });
     }
 
-    return { onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline };
+    /**
+     * From's people before a name is typed: the searched conversation's own, from its sidebar row.
+     * A search of every conversation is about no one conversation's people, so it offers none.
+     */
+    const fromPeople = computed((): ChatPerson[] => {
+        const search = shell.value.search.state;
+        return search.scope === "conversation" && search.channelId ? shell.value.channels.rowOf(search.channelId)?.dm_people ?? [] : [];
+    });
+
+    return { onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline, fromPeople };
 }

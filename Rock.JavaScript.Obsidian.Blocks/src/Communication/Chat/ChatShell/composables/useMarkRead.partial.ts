@@ -33,6 +33,7 @@ import { CallResult, createPlatformCall } from "../platformCall.partial";
 import type { ChannelStore, ReadSave, RowView } from "../stores/channelStore.partial";
 import { isShownUnread } from "../stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../types.partial";
+import { offlineNotice } from "../ui/notices.partial";
 import type { ActionNotice } from "./useMessageActions.partial";
 import type { StatusChannel } from "./statusTabs.partial";
 
@@ -571,7 +572,7 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             return;
         }
         if (dependencies.isOffline()) {
-            dependencies.notify({ code: "mark-all-offline", text: "You're offline", icon: "alert" });
+            dependencies.notify({ ...offlineNotice });
             return;
         }
         if (unreadRows().length === 0) {

@@ -404,21 +404,8 @@
 
 /*
  * A phone always draws Download and no time, so the name and its line end short of the button's
- * hit area, which reaches 44px around its middle through a mark that paints nothing (the icon
- * button's own under a finger, here whatever the pointer, as a phone's width is the rule).
+ * hit area, the 44px the icon button reaches under a finger.
  */
-.chat-sp-file.is-phone .chat-sp-file-get::before {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    min-width: 44px;
-    min-height: 44px;
-    width: 100%;
-    height: 100%;
-    content: "";
-    transform: translate(-50%, -50%);
-}
-
 .chat-sp-file.is-phone .chat-ls-head,
 .chat-sp-file.is-phone .chat-ls-text {
     padding-right: 37px;

@@ -461,7 +461,7 @@
                                      :roomKinds="roomKinds"
                                      :searchPeople="shell.directMessages.search"
                                      :isOffline="shell.state.connection !== null"
-                                     :fromPeople="activeRow?.dm_people ?? []"
+                                     :fromPeople="fromPeople"
                                      @offlineDownload="onDownloadOffline"
                                      @query="shell.search.setQuery"
                                      @run="shell.search.run"
@@ -1228,7 +1228,7 @@
         openThreadFromMentions, openFromTap, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
         landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
-        openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline,
+        openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, onDownloadOffline, fromPeople,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
         onPinOpen, onPinUnpin
