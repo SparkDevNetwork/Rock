@@ -185,7 +185,7 @@ namespace Rock.Blocks.Communication.Chat
                 return (null, ActionInternalServerError( LoadFailedMessage ));
             }
 
-            if ( read.Case == null || ChatReports.IsAbout( read.Case, ChatReports.AliasesOf( GetCurrentPerson(), RockContext ) ) )
+            if ( read.Case == null || read.Case.IsAbout( ChatReports.AliasesOf( GetCurrentPerson(), RockContext ) ) )
             {
                 return (null, ActionNotFound( NotFoundMessage ));
             }
@@ -208,7 +208,8 @@ namespace Rock.Blocks.Communication.Chat
                 .Concat( moderationCase.Reports.Select( r => r.Reporter ) )
                 .Concat( moderationCase.Events.Where( e => e.ByAlias.HasValue ).Select( e => e.ByAlias.Value ) )
                 .Concat( bans.Where( b => b.ByAlias.HasValue ).Select( b => b.ByAlias.Value ) )
-                .Concat( SenderAliases( conversation ) );
+                .Concat( SenderAliases( conversation ) )
+                .Concat( moderationCase.BotPost?.ActorAlias.HasValue == true ? new[] { moderationCase.BotPost.ActorAlias.Value } : new Guid[0] );
             var people = ChatReports.PeopleByAlias( aliases, RockContext );
             var rooms = ChatReports.RoomsByChannel( new[] { moderationCase.ChannelId }, RockContext );
             var hasRoom = rooms.TryGetValue( moderationCase.ChannelId, out var room );
@@ -265,8 +266,42 @@ namespace Rock.Blocks.Communication.Chat
                 Events = events,
                 HandledBy = lastAct == null ? null : lastAct.ByAlias.HasValue ? PersonOf( lastAct.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
                 HandledAt = lastAct?.At.ToOrganizationDateTime(),
+                BotPostedBy = BotPostedBy( moderationCase, people ),
                 BanListUrl = BanListUrl( moderationCase.SubjectAlias, moderationCase.Id )
             };
+        }
+
+        /// <summary>
+        /// For a message posted as a bot, who really posted it, as the moderator reads it: the case
+        /// page is opened only by those who moderate chat, the one place the hidden poster is told.
+        /// </summary>
+        private static string BotPostedBy( ChatPlatformSyncHelper.ModerationCase moderationCase, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )
+        {
+            var botPost = moderationCase.BotPost;
+            if ( botPost == null )
+            {
+                return null;
+            }
+
+            var bot = PersonOf( moderationCase.SubjectAlias, people );
+            string poster;
+
+            if ( botPost.WorkflowTypeId.HasValue )
+            {
+                var workflowType = WorkflowTypeCache.Get( botPost.WorkflowTypeId.Value );
+                poster = workflowType != null ? $"the {workflowType.Name} workflow" : "a workflow";
+            }
+            else if ( botPost.ActorAlias.HasValue )
+            {
+                var person = PersonOf( botPost.ActorAlias.Value, people );
+                poster = $"{person.NickName} {person.LastName}".Trim();
+            }
+            else
+            {
+                return null;
+            }
+
+            return $"Posted by {poster} as {$"{bot.NickName} {bot.LastName}".Trim()}";
         }
 
         private static Rock.ViewModels.Core.Grid.PersonFieldBag PersonOf( Guid alias, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )

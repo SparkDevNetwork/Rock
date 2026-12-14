@@ -53,6 +53,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         internal const string SystemPostPath = "/rest/v1/rpc/chat_send_system_message";
 
+        internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
+
         internal static readonly TimeSpan PushWait = TimeSpan.FromSeconds( 30 );
 
         private readonly Guid _lobby;
@@ -518,6 +520,24 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         private readonly List<PostedLine> _lines = new List<PostedLine>();
 
+        private readonly List<Newtonsoft.Json.Linq.JObject> _botPosts = new List<Newtonsoft.Json.Linq.JObject>();
+
+        private readonly List<(string Name, Newtonsoft.Json.Linq.JObject Body)> _botCalls = new List<(string Name, Newtonsoft.Json.Linq.JObject Body)>();
+
+        /// <summary>
+        /// Each bot call Rock has made, by its function's name, in order.
+        /// </summary>
+        public List<(string Name, Newtonsoft.Json.Linq.JObject Body)> BotCalls
+        {
+            get
+            {
+                lock ( _sync )
+                {
+                    return _botCalls.ToList();
+                }
+            }
+        }
+
         public TimeSpan PushDelay { get; set; } = TimeSpan.Zero;
 
         /// <summary>
@@ -587,6 +607,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return Answer( "{\"id\":1,\"created_at\":\"2026-10-06T00:00:00.000000+00:00\"}" );
             }
 
+            if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )
+            {
+                var call = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                lock ( _sync )
+                {
+                    _botCalls.Add( (path.Substring( "/rest/v1/rpc/".Length ), call) );
+                }
+
+                return Answer( BotAnswer( path, call ) );
+            }
+
             if ( path != ChatDoorScene.PushPath )
             {
                 return new HttpResponseMessage( HttpStatusCode.NotFound );
@@ -618,6 +649,49 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":0,\"absent\":0}";
 
             return Answer( "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
+        }
+
+        /// <summary>
+        /// A bot call's answer in the platform's shape: a post's id, the posts made so far, newest
+        /// first, or nothing.
+        /// </summary>
+        private string BotAnswer( string path, Newtonsoft.Json.Linq.JObject call )
+        {
+            if ( path.EndsWith( "/chat_bot_timeline" ) )
+            {
+                lock ( _sync )
+                {
+                    var posts = new Newtonsoft.Json.Linq.JArray( _botPosts.AsEnumerable().Reverse() );
+
+                    return new Newtonsoft.Json.Linq.JObject { ["posts"] = posts, ["next_cursor"] = null, ["workflows"] = new Newtonsoft.Json.Linq.JArray() }.ToString( Newtonsoft.Json.Formatting.None );
+                }
+            }
+
+            if ( path.EndsWith( "/chat_bot_post" ) )
+            {
+                lock ( _sync )
+                {
+                    var id = _botPosts.Count + 1;
+                    _botPosts.Add( new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["message"] = new Newtonsoft.Json.Linq.JObject { ["id"] = id, ["body"] = call["p_body"] },
+                        ["channel"] = new Newtonsoft.Json.Linq.JObject { ["channel_id"] = call["p_channel"], ["name"] = "General", ["icon_url"] = null },
+                        ["source"] = call["p_workflow_type_id"]?.Type == Newtonsoft.Json.Linq.JTokenType.Integer ? "workflow" : "person",
+                        ["actor_alias"] = call["p_actor_alias"],
+                        ["workflow_type_id"] = call["p_workflow_type_id"],
+                        ["workflow_id"] = call["p_workflow_id"]
+                    } );
+
+                    return "{\"id\":" + id + ",\"created_at\":\"2026-12-14T09:00:00.000000+00:00\"}";
+                }
+            }
+
+            if ( path.EndsWith( "/chat_bot_mentionable" ) )
+            {
+                return "{\"people\":[]}";
+            }
+
+            return path.EndsWith( "/chat_bot_channels" ) ? "{\"channels\":[]}" : "{\"posts\":[]}";
         }
 
         private static HttpResponseMessage Answer( string json )

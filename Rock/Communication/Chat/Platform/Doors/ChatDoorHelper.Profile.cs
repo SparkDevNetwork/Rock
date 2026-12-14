@@ -45,6 +45,19 @@ namespace Rock.Communication.Chat.Platform.Doors
     internal static partial class ChatDoorHelper
     {
         /// <summary>
+        /// A bot's card: its description as plain text, and nothing else.
+        /// </summary>
+        /// <param name="bot">The bot.</param>
+        /// <returns>The card's details.</returns>
+        internal static ChatProfileDetailsBag BotCard( ChatBot bot )
+        {
+            return new ChatProfileDetailsBag
+            {
+                BotDescription = bot.Description
+            };
+        }
+
+        /// <summary>
         /// How many different people's details one person may read in a minute. Someone opening
         /// cards by hand reaches a handful; the bound is there so the contact details of a whole
         /// church cannot be read off in one sitting by anyone who can chat. An estimate, not a
@@ -101,6 +114,18 @@ namespace Rock.Communication.Chat.Platform.Doors
                 .Where( a => a.Guid == personAliasGuid )
                 .Select( a => a.Person )
                 .FirstOrDefault();
+
+            // A bot's card is its description alone, as plain text: no template runs for it, no
+            // profile page is offered, and nothing of its person record is shown. Asked after the
+            // viewer gate and the count, so a bot's card is read under the same limits.
+            if ( target != null )
+            {
+                var bot = new ChatBotService( rockContext ).Queryable().AsNoTracking().FirstOrDefault( b => b.PersonId == target.Id );
+                if ( bot != null )
+                {
+                    return BotCard( bot );
+                }
+            }
 
             // Nobody chat itself refuses, by the same gates, and nobody chat has never seen: without
             // the second, a church that shows details by default would hand out the email of any

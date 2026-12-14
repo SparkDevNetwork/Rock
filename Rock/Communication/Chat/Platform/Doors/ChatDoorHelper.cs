@@ -185,12 +185,20 @@ namespace Rock.Communication.Chat.Platform.Doors
             var personIds = others.Select( a => a.PersonId ).Concat( new[] { caller.Id } ).ToList();
             var read = ReadDirectMessage( rockContext, context.Configuration, caller.Id, personIds, true );
 
+            // A bot is an identity people post as, never someone to talk to: a direct message to
+            // it would reach nobody, or whoever posts as it.
+            var otherPersonIds = others.Select( a => a.PersonId ).ToList();
+            var botPersonIds = new ChatBotService( rockContext ).Queryable()
+                .Where( b => otherPersonIds.Contains( b.PersonId ) )
+                .Select( b => b.PersonId )
+                .ToList();
+
             foreach ( var other in others )
             {
                 // Someone the projection leaves out has no row on the platform to put in a
                 // conversation, and chat's own author is not a person to talk to.
                 var person = read.People[other.PersonId];
-                var isOutOfReach = person == null || person.IsGloballyBanned || person.IsInactive || other.Guid == Rock.SystemGuid.Person.CHAT_SYSTEM_AUTHOR.AsGuid();
+                var isOutOfReach = person == null || person.IsGloballyBanned || person.IsInactive || other.Guid == Rock.SystemGuid.Person.CHAT_SYSTEM_AUTHOR.AsGuid() || botPersonIds.Contains( other.PersonId );
 
                 if ( isOutOfReach )
                 {

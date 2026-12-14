@@ -1456,18 +1456,25 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.NotSent;
             }
 
-            // Nobody is alerted to a case about themselves, under any alias of theirs.
-            var subjectPersonId = rockContext.Set<PersonAlias>()
-                .Where( a => a.Guid == theCase.SubjectAlias )
-                .Select( a => ( int? ) a.PersonId )
-                .FirstOrDefault();
-
             var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
             var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
-            var recipients = rockContext.Set<GroupMember>()
-                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active && m.PersonId != subjectPersonId )
+            var candidates = rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active )
                 .Select( m => m.PersonId )
                 .Distinct()
+                .ToList();
+
+            // Nobody is alerted to a case about themselves, under any alias of theirs: its
+            // subject, nor anyone whose words the message holds, a bot's hidden poster included.
+            // The same rule the case list and page ask, over a handful of administrators' aliases.
+            var aliasesByPerson = rockContext.Set<PersonAlias>()
+                .Where( a => candidates.Contains( a.PersonId ) )
+                .Select( a => new { a.PersonId, a.Guid } )
+                .ToList()
+                .GroupBy( a => a.PersonId )
+                .ToDictionary( g => g.Key, g => new HashSet<Guid>( g.Select( a => a.Guid ) ) );
+            var recipients = candidates
+                .Where( id => !theCase.IsAbout( aliasesByPerson.TryGetValue( id, out var aliases ) ? aliases : new HashSet<Guid>() ) )
                 .ToList();
             var people = rockContext.Set<Person>().Where( p => recipients.Contains( p.Id ) ).ToList();
 

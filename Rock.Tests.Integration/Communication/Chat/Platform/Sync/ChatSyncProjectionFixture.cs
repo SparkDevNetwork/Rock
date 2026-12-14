@@ -992,6 +992,8 @@ DROP TABLE #Seeded;",
         {
             rockContext.Database.ExecuteSqlCommand(
                 "DELETE FROM [GroupMember] WHERE [ForeignKey] = @p0;"
+                // A bot names its person, so it goes before the person can.
+                + "DELETE FROM [ChatBot] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "DELETE FROM [GroupMember] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "DELETE FROM [Group] WHERE [ForeignKey] = @p0;"
                 + "DELETE FROM [PersonSearchKey] WHERE [PersonAliasId] IN "

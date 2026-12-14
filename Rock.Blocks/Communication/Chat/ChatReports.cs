@@ -21,8 +21,6 @@ using System.Data.Entity;
 using System.Linq;
 using System.Threading;
 
-using Newtonsoft.Json.Linq;
-
 using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
@@ -233,37 +231,6 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// Whether a case is about the person holding these aliases. Nobody moderates a case about
-        /// themselves: it is never listed, opened, acted on or emailed to them.
-        /// </summary>
-        /// <param name="moderationCase">The case.</param>
-        /// <param name="aliases">Every alias of the person asking.</param>
-        /// <returns>True where the case is about them.</returns>
-        internal static bool IsAbout( ChatPlatformSyncHelper.ModerationCase moderationCase, HashSet<Guid> aliases )
-        {
-            if ( aliases.Contains( moderationCase.SubjectAlias ) )
-            {
-                return true;
-            }
-
-            if ( moderationCase.SubjectKind != "message" || !moderationCase.MessageId.HasValue )
-            {
-                return false;
-            }
-
-            // The message's own row in any snapshot names its author under the alias they wrote
-            // it with, which a merge may since have made someone's second alias.
-            var snapshots = new[] { moderationCase.Snapshot }.Concat( moderationCase.Reports.Select( r => r.Snapshot ) );
-
-            return snapshots
-                .Where( s => s != null )
-                .SelectMany( s => s.OfType<JObject>() )
-                .Where( row => row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == moderationCase.MessageId.Value )
-                .Select( row => Guid.TryParse( ( string ) row["person_alias_guid"], out var author ) ? author : Guid.Empty )
-                .Any( aliases.Contains );
-        }
-
-        /// <summary>
         /// A report's reason as the report dialog words it.
         /// </summary>
         internal static string ReasonLabel( string reason )
@@ -376,7 +343,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private static List<CaseRow> ToRows( List<ChatPlatformSyncHelper.ModerationCase> cases, HashSet<Guid> viewerAliases, RockContext rockContext )
         {
-            var shown = cases.Where( c => !IsAbout( c, viewerAliases ) ).ToList();
+            var shown = cases.Where( c => !c.IsAbout( viewerAliases ) ).ToList();
             var people = PeopleByAlias( shown.Select( c => c.SubjectAlias ), rockContext );
             var rooms = RoomsByChannel( shown.Select( c => c.ChannelId ), rockContext );
 

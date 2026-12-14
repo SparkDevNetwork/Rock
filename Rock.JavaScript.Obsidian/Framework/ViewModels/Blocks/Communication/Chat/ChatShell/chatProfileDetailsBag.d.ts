@@ -26,12 +26,21 @@
  * to reach them and the church's own template. Read as the card opens, never stored by chat.
  */
 export type ChatProfileDetailsBag = {
+    /** Gets or sets a bot's description as plain text, never run as a template; null for a person. */
+    botDescription?: string | null;
+
     /**
      * Gets or sets whether the person shows their details to the person asking. False when they
      * hide them, and then only the profile page's link may be set; false too wherever chat would
      * not show this person to the person asking, and then nothing is set at all.
      */
     isShown: boolean;
+
+    /**
+     * Gets or sets whether the card is a chat bot's, which shows its description and offers
+     * Block but never Message, Details or Report.
+     */
+    isBot: boolean;
 
     /** Gets or sets the person's email address, or null when they have none Rock still sends to. */
     email?: string | null;

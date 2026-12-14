@@ -117,5 +117,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         /// chosen, or null where Rock has no such list.
         /// </summary>
         public string BanListUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets, for a message posted as a chat bot, who really posted it, such as
+        /// "Posted by Ted Decker as Chip"; null for anything else.
+        /// </summary>
+        public string BotPostedBy { get; set; }
     }
 }

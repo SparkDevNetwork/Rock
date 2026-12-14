@@ -27,13 +27,15 @@ using Rock.Model;
 namespace Rock.Workflow.Action.Communications
 {
     /// <summary>
-    /// Posts a message into a chat channel, under a person's name or as a system line.
+    /// Posts a message into a chat channel, under a person's name, as a bot, or as a system line.
     /// </summary>
     /// <remarks>
     /// A post under a person's name follows that person's rules in the channel, and they are
     /// enrolled in chat first if they have never opened it. Without a sender the post is a system
-    /// line. The action waits for the message to land and fails with the chat platform's reason
-    /// when it does not, such as a group chat has not seen yet.
+    /// line. A post as a bot names the bot in the action's own settings, never in a workflow
+    /// attribute, so nothing that starts a workflow can choose which bot speaks. The action waits
+    /// for the message to land and fails with the chat platform's reason when it does not, such as
+    /// a group chat has not seen yet.
     /// </remarks>
     [ActionCategory( "Communications" )]
     [Description( "Posts a message into a chat channel, under a person's name or as a system line." )]
@@ -56,10 +58,12 @@ namespace Rock.Workflow.Action.Communications
         FieldTypeClassNames = new string[] { "Rock.Field.Types.PersonFieldType" },
         Order = 1 )]
 
+    [WorkflowAttribute( "Bot", "Posts as this bot. Leave Sender blank when a bot is chosen.", false, "", "", 2, AttributeKey.Bot )]
+
     [WorkflowTextOrAttribute( "Message", "Attribute Value",
         Description = "The message to send. Lava runs in text typed here; a message taken from an attribute is posted exactly as it is and never run as Lava. <span class='tip tip-lava'></span>",
         IsRequired = true,
-        Order = 2,
+        Order = 3,
         Key = AttributeKey.Message,
         FieldTypeClassNames = new string[] { "Rock.Field.Types.TextFieldType", "Rock.Field.Types.MemoFieldType" } )]
 
@@ -75,6 +79,7 @@ namespace Rock.Workflow.Action.Communications
             public const string Channel = "Channel";
             public const string Sender = "Sender";
             public const string Message = "Message";
+            public const string Bot = "Bot";
         }
 
         #endregion Attribute Keys
@@ -109,7 +114,20 @@ namespace Rock.Workflow.Action.Communications
                 return false;
             }
 
-            var outcome = ChatDoorHelper.SendWorkflowChannelMessage( groupGuid.Value, sender?.Id, message, ChatPlatformConfigurationService.Read() );
+            // The bot is read from the action's settings alone: never from a workflow attribute, so
+            // a webhook's form or any other trigger cannot pick it.
+            var botGuid = GetAttributeValue( action, AttributeKey.Bot, false ).AsGuidOrNull();
+
+            var refusal = ChatDoorHelper.RefusalOfSenderAndBot( sender != null, botGuid.HasValue );
+            if ( refusal != null )
+            {
+                errorMessages.Add( refusal );
+                return false;
+            }
+
+            var outcome = botGuid.HasValue
+                ? ChatDoorHelper.SendWorkflowBotMessage( groupGuid.Value, botGuid.Value, message, action.Activity?.Workflow?.WorkflowTypeId, action.Activity?.Workflow?.Id, ChatPlatformConfigurationService.Read() )
+                : ChatDoorHelper.SendWorkflowChannelMessage( groupGuid.Value, sender?.Id, message, ChatPlatformConfigurationService.Read() );
             if ( outcome.Code != ChatDoorHelper.OkCode )
             {
                 errorMessages.Add( string.Format( "The chat message was not posted: {0}: {1}", outcome.Code, outcome.Message ) );

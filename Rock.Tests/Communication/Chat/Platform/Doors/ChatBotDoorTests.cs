@@ -1,0 +1,405 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Newtonsoft.Json.Linq;
+
+using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Sync;
+using Rock.Data;
+using Rock.Model;
+using Rock.Tests.Communication.Chat.Platform.Session;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
+
+namespace Rock.Tests.Communication.Chat.Platform.Doors
+{
+    /// <summary>
+    /// A chat bot as Rock holds it: an identity with no session, secured with Post, whose person
+    /// never changes and which no REST caller can reach.
+    /// </summary>
+    [TestClass]
+    public class ChatBotDoorTests
+    {
+        private const int BotPersonId = 77;
+
+        #region The bot's person
+
+        [TestMethod]
+        public void TheMintGateRefusesABotsPerson()
+        {
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            var person = ChatSessionFixture.Adult();
+            person.Id = BotPersonId;
+            rockContext.Set<ChatBot>().Add( new ChatBot { Id = 1, PersonId = BotPersonId, IsActive = true } );
+
+            var result = ChatSessionHelper.Evaluate( person, ChatSessionFixture.ValidConfig(), rockContext );
+
+            // A bot holds no session: it posts only through the page and the workflow action, each
+            // under the church's sync credential after its own check.
+            Assert.AreEqual( ChatMintGate.Bot, result.Gate );
+            Assert.IsNull( result.ChurchToken );
+        }
+
+        [TestMethod]
+        public void TheMintGateRefusesABotsPersonWhenTheBotIsOff()
+        {
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            var person = ChatSessionFixture.Adult();
+            person.Id = BotPersonId;
+            rockContext.Set<ChatBot>().Add( new ChatBot { Id = 1, PersonId = BotPersonId, IsActive = false } );
+
+            Assert.AreEqual( ChatMintGate.Bot, ChatSessionHelper.Evaluate( person, ChatSessionFixture.ValidConfig(), rockContext ).Gate );
+        }
+
+        [TestMethod]
+        public void TheMintGateLetsInAPersonNoBotIs()
+        {
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            rockContext.Set<ChatBot>().Add( new ChatBot { Id = 1, PersonId = BotPersonId, IsActive = true } );
+
+            Assert.AreEqual( ChatMintGate.Ok, ChatSessionHelper.Evaluate( ChatSessionFixture.Adult(), ChatSessionFixture.ValidConfig(), rockContext ).Gate );
+        }
+
+        [TestMethod]
+        public void ABotsPersonIsRefusedOnChange()
+        {
+            Assert.IsTrue( ChatBot.IsPersonChanged( 10, 11 ) );
+            Assert.IsTrue( ChatBot.IsPersonChanged( null, 11 ) );
+            Assert.IsFalse( ChatBot.IsPersonChanged( 10, 10 ) );
+        }
+
+        #endregion The bot's person
+
+        #region The model
+
+        [TestMethod]
+        public void ABotHasNoGeneratedRestEndpoint()
+        {
+            Assert.IsNull( typeof( ChatBot ).GetCustomAttribute<CodeGenerateRestAttribute>(), "the code generator writes a REST controller for a model that carries it" );
+
+            var controllers = typeof( Rock.Rest.ApiControllerBase ).Assembly.GetTypes()
+                .Where( t => t.BaseType != null && t.BaseType.IsGenericType && t.BaseType.GetGenericArguments().Contains( typeof( ChatBot ) ) );
+
+            Assert.IsFalse( controllers.Any(), "a REST controller over the bot" );
+        }
+
+        [TestMethod]
+        public void ABotIsSecuredWithPost()
+        {
+            Assert.IsTrue( new ChatBot().SupportedActions.ContainsKey( ChatBot.PostAction ) );
+            Assert.AreEqual( "Post", ChatBot.PostAction );
+        }
+
+        #endregion The model
+
+        #region Rights
+
+        [TestMethod]
+        public void PostingNeedsPost()
+        {
+            var rights = ChatDoorHelper.RightsFrom( mayView: true, mayPost: false, mayEdit: false, ChatMintGate.Ok );
+
+            Assert.IsTrue( rights.CanView );
+            Assert.IsFalse( rights.CanPost );
+            Assert.IsTrue( ChatDoorHelper.RefusalToPost( OnBot(), rights ).IsForbidden );
+        }
+
+        [TestMethod]
+        public void APostHolderChatsGatesRefuseIsAViewer()
+        {
+            // Banned from chat, or under its age gate: the page must not be the way around it.
+            foreach ( var gate in new[] { ChatMintGate.Banned, ChatMintGate.AgeRestricted, ChatMintGate.AgeVerificationRequired, ChatMintGate.Inactive } )
+            {
+                var rights = ChatDoorHelper.RightsFrom( mayView: true, mayPost: true, mayEdit: false, gate );
+
+                Assert.IsTrue( rights.CanView, gate.ToString() );
+                Assert.IsFalse( rights.CanPost, gate.ToString() );
+            }
+        }
+
+        [TestMethod]
+        public void PostAndEditEachImplyView()
+        {
+            Assert.IsTrue( ChatDoorHelper.RightsFrom( false, true, false, ChatMintGate.Ok ).CanView );
+            Assert.IsTrue( ChatDoorHelper.RightsFrom( false, false, true, ChatMintGate.Ok ).CanView );
+            Assert.IsFalse( ChatDoorHelper.RightsFrom( false, false, false, ChatMintGate.Ok ).CanView );
+        }
+
+        [TestMethod]
+        public void SomeoneWhoMayNotViewTheBotIsAnsweredAsForAMissingBot()
+        {
+            var refusal = ChatDoorHelper.RefusalToPost( OnBot(), ChatDoorHelper.RightsFrom( false, false, false, ChatMintGate.Ok ) );
+
+            Assert.IsTrue( refusal.IsNotFound );
+            Assert.AreEqual( ChatDoorHelper.BotNotFoundMessage, refusal.Refusal );
+        }
+
+        [TestMethod]
+        public void AnOffBotTakesNoPostFromThePage()
+        {
+            var bot = OnBot();
+            bot.IsActive = false;
+
+            var refusal = ChatDoorHelper.RefusalToPost( bot, ChatDoorHelper.RightsFrom( true, true, true, ChatMintGate.Ok ) );
+
+            Assert.AreEqual( "Chip is turned off. Turn it on to post.", refusal.Refusal );
+        }
+
+        [TestMethod]
+        public void APostHolderMayPostAsAnOnBot()
+        {
+            Assert.IsNull( ChatDoorHelper.RefusalToPost( OnBot(), ChatDoorHelper.RightsFrom( true, true, false, ChatMintGate.Ok ) ) );
+        }
+
+        #endregion Rights
+
+        #region What a viewer is told
+
+        [TestMethod]
+        public void AViewersAnswerCarriesNoPostersNorWorkflows()
+        {
+            var rights = ChatDoorHelper.RightsFrom( mayView: true, mayPost: false, mayEdit: false, ChatMintGate.Ok );
+            var timeline = new ChatPlatformSyncHelper.BotTimeline
+            {
+                Posts = new List<ChatPlatformSyncHelper.BotPost> { PersonPost( 5 ), WorkflowPost( 6 ) },
+                Workflows = new List<ChatPlatformSyncHelper.BotWorkflowPost> { new ChatPlatformSyncHelper.BotWorkflowPost { WorkflowTypeId = 3, LastPostedAt = DateTimeOffset.Now } }
+            };
+
+            var detail = ChatDoorHelper.ShapeDetail( rights, new ChatBotBag(), timeline, new List<string> { "Chat Administrators" }, new[] { 3 }, null );
+
+            Assert.AreEqual( 2, detail.Posts.Count, "the posts themselves, as members see them" );
+            Assert.IsTrue( detail.Posts.All( p => p.Poster == null ), "who posted" );
+            Assert.AreEqual( 0, detail.Workflows.Count, "the workflows" );
+            Assert.IsNull( detail.SecurityEntityTypeIdKey );
+            CollectionAssert.AreEqual( new[] { "Chat Administrators" }, detail.PosterNames, "who can post is told to a viewer" );
+        }
+
+        [TestMethod]
+        public void PostsAreShownOldestFirst()
+        {
+            var timeline = new ChatPlatformSyncHelper.BotTimeline { Posts = new List<ChatPlatformSyncHelper.BotPost> { PersonPost( 9 ), PersonPost( 4 ) } };
+
+            var detail = ChatDoorHelper.ShapeDetail( ChatDoorHelper.RightsFrom( true, false, false, ChatMintGate.Ok ), new ChatBotBag(), timeline, new List<string>(), new int[0], null );
+
+            CollectionAssert.AreEqual( new long[] { 4, 9 }, detail.Posts.Select( p => ( long ) ( ( JObject ) p.Message )["id"] ).ToList() );
+        }
+
+        [TestMethod]
+        public void APosterSeesWhoPostedEachPost()
+        {
+            var post = ChatDoorHelper.ToPostBag( PersonPost( 5 ), true, new Dictionary<Guid, string> { [TedAlias] = "Ted Decker" } );
+
+            Assert.AreEqual( "person", post.Poster.Kind );
+            Assert.AreEqual( "Ted Decker", post.Poster.Name );
+            Assert.IsNull( ChatDoorHelper.ToPostBag( PersonPost( 5 ), false, new Dictionary<Guid, string> { [TedAlias] = "Ted Decker" } ).Poster );
+        }
+
+        #endregion What a viewer is told
+
+        #region Workflows
+
+        [TestMethod]
+        public void TheWorkflowsListSetTypesAndTypesTheRecordShows()
+        {
+            var at = new DateTimeOffset( 2026, 12, 14, 9, 0, 0, TimeSpan.Zero );
+            var rows = ChatDoorHelper.WorkflowRows(
+                new[] { 1 },
+                new[]
+                {
+                    new ChatPlatformSyncHelper.BotWorkflowPost { WorkflowTypeId = 1, LastPostedAt = at },
+                    new ChatPlatformSyncHelper.BotWorkflowPost { WorkflowTypeId = 2, LastPostedAt = at.AddDays( -3 ) }
+                },
+                id => ( "Type " + id, "/page/9?workflowTypeId=" + id ) );
+
+            // A type set to the bot with its last post; a type no longer set to it that posted as it.
+            Assert.AreEqual( 2, rows.Count );
+            Assert.AreEqual( "Type 1", rows[0].Name );
+            Assert.AreEqual( at, rows[0].LastPostedAt );
+            Assert.AreEqual( "Type 2", rows[1].Name );
+            Assert.AreEqual( at.AddDays( -3 ), rows[1].LastPostedAt );
+        }
+
+        [TestMethod]
+        public void ASetTypeThatHasNotPostedIsListedWithNoTime()
+        {
+            var rows = ChatDoorHelper.WorkflowRows( new[] { 7 }, new ChatPlatformSyncHelper.BotWorkflowPost[0], id => ( "Monday staff note", "/x" ) );
+
+            Assert.AreEqual( 1, rows.Count );
+            Assert.IsNull( rows[0].LastPostedAt );
+        }
+
+        [TestMethod]
+        public void ATypeRockNoLongerHasIsLeftOut()
+        {
+            var rows = ChatDoorHelper.WorkflowRows( new int[0], new[] { new ChatPlatformSyncHelper.BotWorkflowPost { WorkflowTypeId = 8 } }, id => null );
+
+            Assert.AreEqual( 0, rows.Count );
+        }
+
+        #endregion Workflows
+
+        #region The send action
+
+        [TestMethod]
+        public void TheActionRefusesASenderAndABotTogether()
+        {
+            Assert.AreEqual( "Choose a sender or a bot, not both.", ChatDoorHelper.RefusalOfSenderAndBot( true, true ) );
+            Assert.IsNull( ChatDoorHelper.RefusalOfSenderAndBot( true, false ) );
+            Assert.IsNull( ChatDoorHelper.RefusalOfSenderAndBot( false, true ) );
+        }
+
+        [TestMethod]
+        public void TheActionsBotIsAFixedSettingWithNoAttributeChoice()
+        {
+            var bot = typeof( Rock.Workflow.Action.Communications.ChatPlatformChannelMessageSend )
+                .GetCustomAttributes<Rock.Attribute.FieldAttribute>()
+                .SingleOrDefault( a => a.Key == "Bot" );
+
+            Assert.IsNotNull( bot, "the action offers a Bot setting" );
+
+            // A workflow attribute setting would let a webhook's form or any trigger choose the bot.
+            Assert.IsNotInstanceOfType( bot, typeof( Rock.Attribute.WorkflowAttributeAttribute ) );
+            Assert.IsNotInstanceOfType( bot, typeof( Rock.Attribute.WorkflowTextOrAttributeAttribute ) );
+        }
+
+        #endregion The send action
+
+        #region The card
+
+        [TestMethod]
+        public void ABotsCardIsItsDescriptionAsPlainText()
+        {
+            var card = ChatDoorHelper.BotCard( new ChatBot { Description = "  {{ Person.Email }} <b>news</b>  " } );
+
+            Assert.IsTrue( card.IsBot );
+            Assert.AreEqual( "{{ Person.Email }} <b>news</b>", card.BotDescription, "never run as a template" );
+            Assert.IsNull( card.LavaHtml );
+            Assert.IsNull( card.PersonProfileUrl );
+            Assert.IsNull( card.Email );
+            Assert.IsFalse( card.IsShown );
+        }
+
+        #endregion The card
+
+        #region Whose words a case is about
+
+        private static readonly Guid TedAlias = new Guid( "11111111-1111-4111-8111-111111111111" );
+
+        private static readonly Guid ChipAlias = new Guid( "22222222-2222-4222-8222-222222222222" );
+
+        private static readonly Guid CindyAlias = new Guid( "33333333-3333-4333-8333-333333333333" );
+
+        [TestMethod]
+        public void ACaseOnABotPostIsAboutEveryoneWhoWroteIt()
+        {
+            var row = JObject.Parse( "{\"id\":4,\"subject_kind\":\"message\",\"message_id\":90,\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"subject_alias\":\"" + ChipAlias + "\",\"opened_at\":\"2026-12-14T09:00:00Z\",\"status\":\"open\",\"writers\":[\"" + ChipAlias + "\",\"" + TedAlias + "\",\"" + CindyAlias + "\"]}" );
+
+            var moderationCase = ChatPlatformSyncHelper.PlatformClient.ReadCase( row );
+
+            // Ted posted it as Chip and Cindy edited it after: neither moderates it.
+            Assert.IsTrue( moderationCase.IsAbout( new HashSet<Guid> { TedAlias } ), "the poster" );
+            Assert.IsTrue( moderationCase.IsAbout( new HashSet<Guid> { CindyAlias } ), "an earlier editor" );
+            Assert.IsFalse( moderationCase.IsAbout( new HashSet<Guid> { Guid.NewGuid() } ), "anyone else" );
+        }
+
+        [TestMethod]
+        public void ACaseOnABotPostNamesWhoPostedIt()
+        {
+            var byTed = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":null,\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}" ) ) );
+            var byWorkflow = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":null,\"editor_alias\":null,\"source\":\"workflow\",\"workflow_type_id\":41,\"workflow_id\":4100}" ) ) );
+            var byPerson = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "null" ) ) );
+
+            Assert.IsNotNull( byTed.BotPost, "who posted the bot's post was not read" );
+            Assert.IsNotNull( byWorkflow.BotPost, "which workflow posted the bot's post was not read" );
+            Assert.AreEqual( TedAlias, byTed.BotPost.ActorAlias );
+            Assert.IsNull( byTed.BotPost.WorkflowTypeId );
+            Assert.AreEqual( 41, byWorkflow.BotPost.WorkflowTypeId );
+            Assert.IsNull( byWorkflow.BotPost.ActorAlias );
+            Assert.IsNull( byPerson.BotPost, "a person's own message is no bot post" );
+        }
+
+        [TestMethod]
+        public void ACaseIsAboutItsSubject()
+        {
+            var moderationCase = new ChatPlatformSyncHelper.ModerationCase { SubjectKind = "person", SubjectAlias = TedAlias };
+
+            Assert.IsTrue( moderationCase.IsAbout( new HashSet<Guid> { TedAlias } ) );
+            Assert.IsFalse( moderationCase.IsAbout( new HashSet<Guid> { CindyAlias } ) );
+        }
+
+        #endregion Whose words a case is about
+
+        #region The platform's answers
+
+        [TestMethod]
+        public void APostIsReadWithItsChannelAndPoster()
+        {
+            var post = ChatPlatformSyncHelper.ReadBotPost( JObject.Parse( "{\"message\":{\"id\":12,\"body\":\"hi\"},\"channel\":{\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"name\":\"General\"},\"source\":\"person\",\"actor_alias\":\"" + TedAlias + "\",\"workflow_type_id\":null}" ) );
+
+            Assert.AreEqual( 12, post.MessageId );
+            Assert.AreEqual( "General", ( string ) post.Channel["name"] );
+            Assert.AreEqual( TedAlias, post.ActorAlias );
+            Assert.IsNull( post.WorkflowTypeId );
+        }
+
+        [TestMethod]
+        public void APostWithoutItsMessageOrChannelIsNotAPost()
+        {
+            Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( JObject.Parse( "{\"message\":{\"id\":12}}" ) ) );
+            Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( JObject.Parse( "{\"channel\":{}}" ) ) );
+            Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( null ) );
+        }
+
+        #endregion The platform's answers
+
+        #region Support
+
+        private static string CaseRow( string botPost )
+        {
+            return "{\"id\":4,\"subject_kind\":\"message\",\"message_id\":90,\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"subject_alias\":\"" + ChipAlias + "\",\"opened_at\":\"2026-12-14T09:00:00Z\",\"status\":\"open\",\"bot_post\":" + botPost + "}";
+        }
+
+        private static ChatBot OnBot()
+        {
+            return new ChatBot
+            {
+                Id = 1,
+                PersonId = BotPersonId,
+                IsActive = true,
+                Person = new Person { Id = BotPersonId, LastName = "Chip", PrimaryAliasGuid = ChipAlias }
+            };
+        }
+
+        private static ChatPlatformSyncHelper.BotPost PersonPost( long id )
+        {
+            return new ChatPlatformSyncHelper.BotPost { MessageId = id, Message = new JObject { ["id"] = id }, Channel = new JObject(), Source = "person", ActorAlias = TedAlias };
+        }
+
+        private static ChatPlatformSyncHelper.BotPost WorkflowPost( long id )
+        {
+            return new ChatPlatformSyncHelper.BotPost { MessageId = id, Message = new JObject { ["id"] = id }, Channel = new JObject(), Source = "workflow", WorkflowTypeId = 3 };
+        }
+
+        #endregion Support
+    }
+}

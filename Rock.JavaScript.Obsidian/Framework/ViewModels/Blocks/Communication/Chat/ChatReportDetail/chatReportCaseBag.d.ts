@@ -38,6 +38,12 @@ export type ChatReportCaseBag = {
     banListUrl?: string | null;
 
     /**
+     * Gets or sets, for a message posted as a chat bot, who really posted it, such as
+     * "Posted by Ted Decker as Chip"; null for anything else.
+     */
+    botPostedBy?: string | null;
+
+    /**
      * Gets or sets what moderators did, oldest first: removed, restored or dismissed it here, or
      * banned the person from chat since it opened.
      */

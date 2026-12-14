@@ -1,0 +1,556 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using Rock.Communication.Chat.Platform.Configuration;
+
+namespace Rock.Communication.Chat.Platform.Sync
+{
+    /// <summary>
+    /// The calls Rock makes for a chat bot under its sync credential: the bot's posts in the
+    /// channels a viewer can read, its last post for the list, posting, editing and removing as
+    /// it, and the channels a poster may post in as it. In their own file because the transport's
+    /// file was past the length one file should hold; the calls are the transport's all the same.
+    /// </summary>
+    /// <remarks>
+    /// Rock decides who may do what with a bot, under Rock security, before any call; each call
+    /// names the bot by its person's primary alias and the signed-in person as the viewer or the
+    /// actor, so the platform starts every read from what that person can read, and posts only
+    /// where they could post themselves. The platform never learns a right; it only refuses.
+    /// </remarks>
+    public static partial class ChatPlatformSyncHelper
+    {
+        #region The calls
+
+        internal sealed partial class PlatformClient
+        {
+            private const string BotTimelinePath = "/rest/v1/rpc/chat_bot_timeline";
+
+            private const string BotLastPostsPath = "/rest/v1/rpc/chat_bot_last_posts";
+
+            private const string BotPostPath = "/rest/v1/rpc/chat_bot_post";
+
+            private const string BotPostEditPath = "/rest/v1/rpc/chat_bot_post_edit";
+
+            private const string BotPostRemovePath = "/rest/v1/rpc/chat_bot_post_remove";
+
+            private const string BotChannelsPath = "/rest/v1/rpc/chat_bot_channels";
+
+            private const string BotMentionablePath = "/rest/v1/rpc/chat_bot_mentionable";
+
+            /// <summary>
+            /// Reads a page of the bot's posts in the channels the viewer can read, newest first,
+            /// with the workflows the record shows posting as it.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="viewerAlias">The signed-in person's primary alias.</param>
+            /// <param name="cursor">The oldest message already shown, or null for the newest page.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The page, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<BotTimeline>> ReadBotTimelineAsync( Guid botAlias, Guid viewerAlias, long? cursor, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_viewer_alias"] = viewerAlias.ToString( "D" ),
+                    ["p_cursor"] = cursor
+                };
+
+                var answer = await CallBotAsync( BotTimelinePath, request, cancellationToken ).ConfigureAwait( false );
+                if ( !answer.IsOk )
+                {
+                    return BotCall<BotTimeline>.From( answer );
+                }
+
+                var body = answer.Value as JObject;
+                if ( body == null )
+                {
+                    return BotCall<BotTimeline>.Failed( "the chat platform answered a bot's posts with something that is not a page of them" );
+                }
+
+                return BotCall<BotTimeline>.Ok( new BotTimeline
+                {
+                    Posts = ( body["posts"] as JArray ?? new JArray() ).OfType<JObject>().Select( ReadBotPost ).Where( p => p != null ).ToList(),
+                    Workflows = ( body["workflows"] as JArray ?? new JArray() )
+                        .OfType<JObject>()
+                        .Where( row => row["workflow_type_id"]?.Type == JTokenType.Integer )
+                        .Select( row => new BotWorkflowPost
+                        {
+                            WorkflowTypeId = ( int ) row["workflow_type_id"],
+                            LastPostedAt = ReadTime( row["last_posted_at"] )
+                        } )
+                        .ToList()
+                } );
+            }
+
+            /// <summary>
+            /// Reads each bot's newest live post in a channel the viewer can read, for the list.
+            /// </summary>
+            /// <param name="viewerAlias">The signed-in person's primary alias.</param>
+            /// <param name="botAliases">The bots' persons' primary aliases.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>One row per bot that has such a post, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<List<BotLastPost>>> ReadBotLastPostsAsync( Guid viewerAlias, IReadOnlyCollection<Guid> botAliases, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_viewer_alias"] = viewerAlias.ToString( "D" ),
+                    ["p_bot_aliases"] = new JArray( botAliases.Select( a => a.ToString( "D" ) ) )
+                };
+
+                var answer = await CallBotAsync( BotLastPostsPath, request, cancellationToken ).ConfigureAwait( false );
+                if ( !answer.IsOk )
+                {
+                    return BotCall<List<BotLastPost>>.From( answer );
+                }
+
+                return BotCall<List<BotLastPost>>.Ok( ( answer.Value?["posts"] as JArray ?? new JArray() )
+                    .OfType<JObject>()
+                    .Select( row => new BotLastPost
+                    {
+                        BotAlias = ReadGuid( row["bot_alias"] ) ?? Guid.Empty,
+                        At = ReadTime( row["created_at"] ),
+                        Preview = ( string ) row["preview"]
+                    } )
+                    .Where( row => row.BotAlias != Guid.Empty )
+                    .ToList() );
+            }
+
+            /// <summary>
+            /// Posts as the bot in a channel: for a person, where they could post themselves; for a
+            /// workflow, under the bot's own room limit. Once, since a post repeated after a lost
+            /// answer would show twice.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="channelGuid">The channel, which is the chat group's Guid.</param>
+            /// <param name="body">The message, posted as written.</param>
+            /// <param name="actorAlias">The person posting, or null for a workflow.</param>
+            /// <param name="workflowTypeId">The workflow's type, for a workflow's post; else null.</param>
+            /// <param name="workflowId">The workflow, for a workflow's post; else null.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The new message's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<long>> PostAsBotAsync( Guid botAlias, Guid channelGuid, string body, Guid? actorAlias, int? workflowTypeId, int? workflowId, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_channel"] = channelGuid.ToString( "D" ),
+                    ["p_body"] = body,
+                    ["p_actor_alias"] = actorAlias?.ToString( "D" )
+                };
+
+                // Named only for a workflow's post, so a person's reads the same to the platform
+                // whatever it adds for workflows.
+                if ( workflowTypeId.HasValue )
+                {
+                    request["p_workflow_type_id"] = workflowTypeId.Value;
+                    request["p_workflow_id"] = workflowId;
+                }
+
+                return ReadMessageId( await CallBotAsync( BotPostPath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// Edits one of the bot's posts. The platform answers as for a message that does not
+            /// exist unless the message is the bot's.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="messageId">The message.</param>
+            /// <param name="body">Its new words.</param>
+            /// <param name="actorAlias">The person editing.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The message's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<long>> EditBotPostAsync( Guid botAlias, long messageId, string body, Guid actorAlias, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_message_id"] = messageId,
+                    ["p_body"] = body,
+                    ["p_actor_alias"] = actorAlias.ToString( "D" )
+                };
+
+                return ReadMessageId( await CallBotAsync( BotPostEditPath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// Removes one of the bot's posts, tied to the bot as an edit is.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="messageId">The message.</param>
+            /// <param name="actorAlias">The person removing it.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>Nothing, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<JToken>> RemoveBotPostAsync( Guid botAlias, long messageId, Guid actorAlias, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_message_id"] = messageId,
+                    ["p_actor_alias"] = actorAlias.ToString( "D" )
+                };
+
+                return await CallBotAsync( BotPostRemovePath, request, cancellationToken ).ConfigureAwait( false );
+            }
+
+            /// <summary>
+            /// The shared channels the person could post in themselves, which are the only ones
+            /// they may post in as the bot.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="actorAlias">The person who would post.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The channels in chat's own shape, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<JArray>> ReadBotChannelsAsync( Guid botAlias, Guid actorAlias, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_actor_alias"] = actorAlias.ToString( "D" )
+                };
+
+                var answer = await CallBotAsync( BotChannelsPath, request, cancellationToken ).ConfigureAwait( false );
+                if ( !answer.IsOk )
+                {
+                    return BotCall<JArray>.From( answer );
+                }
+
+                return answer.Value?["channels"] is JArray rows
+                    ? BotCall<JArray>.Ok( new JArray( rows.OfType<JObject>() ) )
+                    : BotCall<JArray>.Failed( "the chat platform answered a list of channels with something that is not one" );
+            }
+
+            /// <summary>
+            /// The people a post as the bot may mention in a channel: only where the room shows its
+            /// members to the bot, so a mention never tells who is in a room that hides them.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="channelGuid">The channel.</param>
+            /// <param name="actorAlias">The person who would post.</param>
+            /// <param name="query">What they typed after the at sign.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The people in chat's own mention shape, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<JArray>> ReadBotMentionableAsync( Guid botAlias, Guid channelGuid, Guid actorAlias, string query, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_channel"] = channelGuid.ToString( "D" ),
+                    ["p_actor_alias"] = actorAlias.ToString( "D" ),
+                    ["p_query"] = query ?? string.Empty
+                };
+
+                var answer = await CallBotAsync( BotMentionablePath, request, cancellationToken ).ConfigureAwait( false );
+                if ( !answer.IsOk )
+                {
+                    return BotCall<JArray>.From( answer );
+                }
+
+                return answer.Value?["people"] is JArray rows
+                    ? BotCall<JArray>.Ok( new JArray( rows.OfType<JObject>() ) )
+                    : BotCall<JArray>.Failed( "the chat platform answered a list of people with something that is not one" );
+            }
+
+            /// <summary>
+            /// A post or an edit's answer, which names the message by its id.
+            /// </summary>
+            private static BotCall<long> ReadMessageId( BotCall<JToken> answer )
+            {
+                if ( !answer.IsOk )
+                {
+                    return BotCall<long>.From( answer );
+                }
+
+                var id = answer.Value?["id"];
+
+                return id?.Type == JTokenType.Integer
+                    ? BotCall<long>.Ok( ( long ) id )
+                    : BotCall<long>.Failed( "the chat platform answered a post without its message's id" );
+            }
+
+            /// <summary>
+            /// Posts one bot call under the platform token, signing in first where it is needed.
+            /// Unlike the other calls, a refusal keeps the platform's sentence beside its code: a
+            /// person posting as a bot reads why a post was refused (a listed word, the send limit,
+            /// a channel they can no longer post in) as chat says it to anyone posting.
+            /// </summary>
+            private async Task<BotCall<JToken>> CallBotAsync( string path, JObject request, CancellationToken cancellationToken )
+            {
+                try
+                {
+                    if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        return BotCall<JToken>.Failed( "this church could not sign in to the chat platform" );
+                    }
+
+                    var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+
+                    using ( var message = BuildDataRequest( path, content ) )
+                    using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
+                    {
+                        var text = response.Content == null ? null : await response.Content.ReadAsStringAsync().ConfigureAwait( false );
+                        var body = ReadJson( text );
+
+                        if ( response.IsSuccessStatusCode )
+                        {
+                            return BotCall<JToken>.Ok( body );
+                        }
+
+                        // A refusal names its code in the message and its sentence in the details,
+                        // as the data API reports a raise.
+                        var refusal = body as JObject;
+                        var code = ( string ) refusal?["message"];
+                        if ( code == null )
+                        {
+                            return BotCall<JToken>.Failed( "the chat platform refused the call: HTTP " + ( int ) response.StatusCode );
+                        }
+
+                        return BotCall<JToken>.Refused( code, ( string ) refusal["details"] );
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    return BotCall<JToken>.Failed( "the chat platform could not be reached: " + exception.GetBaseException().Message );
+                }
+            }
+
+            /// <summary>
+            /// An answer's JSON, with times left as written, or null where it is not JSON.
+            /// </summary>
+            private static JToken ReadJson( string text )
+            {
+                if ( text.IsNullOrWhiteSpace() )
+                {
+                    return null;
+                }
+
+                try
+                {
+                    using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
+                    {
+                        return JToken.Load( reader );
+                    }
+                }
+                catch ( JsonException )
+                {
+                    // A gateway that answered in its own words rather than the project's.
+                    return null;
+                }
+            }
+        }
+
+        #endregion The calls
+
+        #region The helper's calls
+
+        /// <summary>
+        /// One post as the platform writes it in a bot's timeline and in a post's answer, or null
+        /// where it is not a whole post.
+        /// </summary>
+        /// <param name="row">The post: its message, its channel, and the record's source, actor and workflow type.</param>
+        /// <returns>The post, or null.</returns>
+        internal static BotPost ReadBotPost( JObject row )
+        {
+            var message = row?["message"] as JObject;
+            var channel = row?["channel"] as JObject;
+
+            if ( message == null || message["id"]?.Type != JTokenType.Integer )
+            {
+                return null;
+            }
+
+            return new BotPost
+            {
+                MessageId = ( long ) message["id"],
+                Message = message,
+                Channel = channel,
+                Source = ( string ) row["source"],
+                WorkflowTypeId = row["workflow_type_id"]?.Type == JTokenType.Integer ? ( int? ) row["workflow_type_id"] : null
+            };
+        }
+
+        /// <summary>
+        /// The transport the bot calls use: the process's client, so a call made just after a push
+        /// reuses its sign-in.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <returns>The client.</returns>
+        internal static PlatformClient BotTransportFor( ChatPlatformConfiguration configuration )
+        {
+            return TransportFor( configuration );
+        }
+
+        #endregion The helper's calls
+
+        #region Types
+
+        /// <summary>
+        /// What a bot call came to: its value, the platform's refusal with its code and sentence,
+        /// or why there was no answer to read.
+        /// </summary>
+        /// <typeparam name="T">The value's type.</typeparam>
+        internal sealed class BotCall<T>
+        {
+            /// <summary>
+            /// The answer, where the call was answered.
+            /// </summary>
+            public T Value { get; private set; }
+
+            /// <summary>
+            /// The platform's refusal code, such as rpc.rate_limited, or null.
+            /// </summary>
+            public string Code { get; private set; }
+
+            /// <summary>
+            /// The platform's sentence for its refusal, or null where it gave none.
+            /// </summary>
+            public string Sentence { get; private set; }
+
+            /// <summary>
+            /// Why there was no answer to read, for a log: the platform unreached, or an answer of
+            /// the wrong shape. Null where the call was answered or refused.
+            /// </summary>
+            public string Failure { get; private set; }
+
+            /// <summary>
+            /// Whether the call was answered.
+            /// </summary>
+            public bool IsOk => Code == null && Failure == null;
+
+            /// <summary>
+            /// An answer.
+            /// </summary>
+            public static BotCall<T> Ok( T value ) => new BotCall<T> { Value = value };
+
+            /// <summary>
+            /// The platform's refusal.
+            /// </summary>
+            public static BotCall<T> Refused( string code, string sentence ) => new BotCall<T> { Code = code, Sentence = sentence };
+
+            /// <summary>
+            /// No answer to read.
+            /// </summary>
+            public static BotCall<T> Failed( string failure ) => new BotCall<T> { Failure = failure };
+
+            /// <summary>
+            /// Another call's refusal or failure, carried over.
+            /// </summary>
+            public static BotCall<T> From<TOther>( BotCall<TOther> other ) => new BotCall<T> { Code = other.Code, Sentence = other.Sentence, Failure = other.Failure };
+        }
+
+        /// <summary>
+        /// One of a bot's posts as the platform answers it.
+        /// </summary>
+        internal sealed class BotPost
+        {
+            /// <summary>
+            /// The message's id.
+            /// </summary>
+            public long MessageId { get; set; }
+
+            /// <summary>
+            /// The message in chat's own feed shape, masks applied, as members see it.
+            /// </summary>
+            public JObject Message { get; set; }
+
+            /// <summary>
+            /// The channel it went to, in chat's own room pick shape.
+            /// </summary>
+            public JObject Channel { get; set; }
+
+            /// <summary>
+            /// person, schedule, workflow or import.
+            /// </summary>
+            public string Source { get; set; }
+
+            /// <summary>
+            /// The person who posted it, as their primary alias, or null for a workflow or an import.
+            /// </summary>
+            public Guid? ActorAlias { get; set; }
+
+            /// <summary>
+            /// The workflow type whose workflow posted it, or null.
+            /// </summary>
+            public int? WorkflowTypeId { get; set; }
+        }
+
+        /// <summary>
+        /// A page of a bot's posts, with the workflows the record shows posting as it.
+        /// </summary>
+        internal sealed class BotTimeline
+        {
+            /// <summary>
+            /// The posts, newest first.
+            /// </summary>
+            public List<BotPost> Posts { get; set; } = new List<BotPost>();
+
+            /// <summary>
+            /// One row per workflow type the record shows posting as the bot in a readable channel.
+            /// </summary>
+            public List<BotWorkflowPost> Workflows { get; set; } = new List<BotWorkflowPost>();
+        }
+
+        /// <summary>
+        /// One workflow type's last post as a bot.
+        /// </summary>
+        internal sealed class BotWorkflowPost
+        {
+            /// <summary>
+            /// The workflow type.
+            /// </summary>
+            public int WorkflowTypeId { get; set; }
+
+            /// <summary>
+            /// When it last posted as the bot.
+            /// </summary>
+            public DateTimeOffset? LastPostedAt { get; set; }
+        }
+
+        /// <summary>
+        /// A bot's newest live post in a channel the viewer can read.
+        /// </summary>
+        internal sealed class BotLastPost
+        {
+            /// <summary>
+            /// The bot's person's primary alias.
+            /// </summary>
+            public Guid BotAlias { get; set; }
+
+            /// <summary>
+            /// When it was posted.
+            /// </summary>
+            public DateTimeOffset? At { get; set; }
+
+            /// <summary>
+            /// Its words on one line.
+            /// </summary>
+            public string Preview { get; set; }
+        }
+
+        #endregion Types
+    }
+}

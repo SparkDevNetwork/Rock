@@ -226,7 +226,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// One case as the platform writes it, or null where it is not a whole case.
             /// </summary>
-            private static ModerationCase ReadCase( JObject row )
+            internal static ModerationCase ReadCase( JObject row )
             {
                 var id = row?["id"]?.Type == JTokenType.Integer ? ( long? ) row["id"] : null;
                 var channelId = ReadGuid( row?["channel_id"] );
@@ -254,7 +254,25 @@ namespace Rock.Communication.Chat.Platform.Sync
                     ResolvedAt = ReadTime( row["resolved_at"] ),
                     ResolvedBy = ReadGuid( row["resolved_by"] ),
                     Snapshot = row["snapshot"] as JArray,
-                    Reports = ReadReports( row["reports"] )
+                    Reports = ReadReports( row["reports"] ),
+
+                    // Every person whose words the message holds: its author, and for a bot's post
+                    // everyone who posted or edited it as the bot. Missing from an older platform,
+                    // which leaves the author alone to the snapshots.
+                    Writers = ( row["writers"] as JArray ?? new JArray() )
+                        .Select( ReadGuid )
+                        .Where( alias => alias.HasValue )
+                        .Select( alias => alias.Value )
+                        .ToList(),
+
+                    // Who really posted a bot's post, which the platform tells Rock's case reads alone.
+                    BotPost = false && row["bot_post"] is JObject botPost
+                        ? new ModerationBotPost
+                        {
+                            ActorAlias = ReadGuid( botPost["actor_alias"] ),
+                            WorkflowTypeId = botPost["workflow_type_id"]?.Type == JTokenType.Integer ? ( int? ) botPost["workflow_type_id"] : null
+                        }
+                        : null
                 };
             }
 
@@ -377,6 +395,22 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Who posted a chat bot's post: the person, or for a workflow its type.
+        /// </summary>
+        internal sealed class ModerationBotPost
+        {
+            /// <summary>
+            /// The person who posted it as the bot, or null for a workflow or an import.
+            /// </summary>
+            public Guid? ActorAlias { get; set; }
+
+            /// <summary>
+            /// The type of the workflow that posted it, or null.
+            /// </summary>
+            public int? WorkflowTypeId { get; set; }
+        }
+
+        /// <summary>
         /// One moderation case, in the platform's ids: the names are Rock's to give.
         /// </summary>
         internal sealed class ModerationCase
@@ -446,6 +480,50 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// What moderators did, oldest first; read with one case only.
             /// </summary>
             public List<ModerationCaseEvent> Events { get; set; } = new List<ModerationCaseEvent>();
+
+            /// <summary>
+            /// For a message, everyone whose words it holds, as the aliases they wrote under: its
+            /// author, and for a bot's post every person who posted or edited it as the bot. The
+            /// platform alone knows who wrote as a bot, and says so only to Rock's case reads.
+            /// </summary>
+            public List<Guid> Writers { get; set; } = new List<Guid>();
+
+            /// <summary>
+            /// For a message posted as a chat bot, who posted it; null for anything else.
+            /// </summary>
+            public ModerationBotPost BotPost { get; set; }
+
+            /// <summary>
+            /// Whether the case is about the person holding these aliases: they are its subject, or
+            /// they wrote the message, under their own name or as a bot. Nobody moderates a case
+            /// about themselves, so the case list, the case page, every act on a case and the alert
+            /// email all ask this one rule.
+            /// </summary>
+            /// <param name="aliases">Every alias of the person asking.</param>
+            /// <returns>True where the case is about them.</returns>
+            public bool IsAbout( ICollection<Guid> aliases )
+            {
+                if ( aliases.Contains( SubjectAlias ) )
+                {
+                    return true;
+                }
+
+                if ( SubjectKind != "message" || !MessageId.HasValue )
+                {
+                    return false;
+                }
+
+                // The message's own row in any snapshot names its author under the alias they wrote
+                // it with, which a merge may since have made someone's second alias.
+                var snapshots = new[] { Snapshot }.Concat( Reports.Select( r => r.Snapshot ) );
+
+                return snapshots
+                    .Where( s => s != null )
+                    .SelectMany( s => s.OfType<JObject>() )
+                    .Where( row => row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == MessageId.Value )
+                    .Select( row => Guid.TryParse( ( string ) row["person_alias_guid"], out var author ) ? author : Guid.Empty )
+                    .Any( aliases.Contains );
+            }
         }
 
         /// <summary>

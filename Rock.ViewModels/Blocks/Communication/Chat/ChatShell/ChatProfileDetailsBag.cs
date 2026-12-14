@@ -58,5 +58,16 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// set whether or not the person shows their details, since the page has its own security.
         /// </summary>
         public string PersonProfileUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the card is a chat bot's, which shows its description and offers
+        /// Block but never Message, Details or Report.
+        /// </summary>
+        public bool IsBot { get; set; }
+
+        /// <summary>
+        /// Gets or sets a bot's description as plain text, never run as a template; null for a person.
+        /// </summary>
+        public string BotDescription { get; set; }
     }
 }

@@ -585,6 +585,12 @@ namespace Rock.SystemGuid
         public const string CHAT_REPORTS = "4B46FBC9-E02E-4D75-8F15-42EFCF09957B";
 
         /// <summary>
+        /// The Chat Bots page, the church's chat bots: what each posted, and posting as one.
+        /// ParentPage: Communications
+        /// </summary>
+        public const string CHAT_BOTS = "C0E1BC01-F17F-4DF5-8674-D9C9479C61EE";
+
+        /// <summary>
         /// The Chat Report Detail page, one case of the Chat Reports queue with its reports and history.
         /// ParentPage: Chat Reports
         /// </summary>

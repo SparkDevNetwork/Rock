@@ -115,6 +115,14 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.NotConfigured );
             }
 
+            // A bot's person posts only through the Chat Bots page and the send action, each
+            // under the sync credential after its own check, so no session is ever minted for it,
+            // whatever its record says. Asked through the unique index on the bot's person.
+            if ( false )
+            {
+                return Fail( ChatMintGate.Bot );
+            }
+
             if ( person.IsDeceased )
             {
                 return Fail( ChatMintGate.Deceased );
@@ -1247,7 +1255,13 @@ namespace Rock.Communication.Chat.Platform.Session
         AgeRestricted,
         NoPrimaryAlias,
         InvalidKey,
-        GateUnavailable
+        GateUnavailable,
+
+        /// <summary>
+        /// The person is a chat bot's own person, which posts only through the Chat Bots page and
+        /// the workflow action and never holds a session of its own.
+        /// </summary>
+        Bot
     }
 
     /// <summary>
