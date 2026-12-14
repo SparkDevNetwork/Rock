@@ -7307,6 +7307,8 @@ describe("the connection owner's check", () => {
     // that try takes the page load already out rather than starting a second one beside it.
     test("a first load still out when the state's try comes is shared by that try: one sidebar read and one history read", async () => {
         const h = build({ linkedChannelId: null });
+        // signed in at 2 s, so the sidebar read is still inside its own 10 s limit at 11 s
+        h.exchangeDelayMs.value = 2_000;
         h.heldBootstraps.value = [];
 
         void h.shell.start();

@@ -826,6 +826,9 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
     /** Set once the platform has answered the first load, and never unset. */
     let isAnswered = false;
 
+    /** The page load out now, which a second ask shares rather than reading everything twice. */
+    let pageLoading: Promise<boolean> | null = null;
+
     /**
      * Puts a channel on screen, or none. Every switch passes through here, so a message's editor
      * and delete confirm close with the conversation they were opened in.
@@ -936,9 +939,24 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
 
     /**
      * Opens the first conversation: the one a link names or this browser opened last, else the
-     * first the sidebar can open. The page says chat is opening until it settles.
+     * first the sidebar can open. The page says chat is opening until it settles. A second ask
+     * while one is out, as the connection owner's try during a slow first load, shares it.
      */
-    async function runPageLoad(): Promise<boolean> {
+    function runPageLoad(): Promise<boolean> {
+        if (pageLoading === null) {
+            const run = loadPage();
+            pageLoading = run;
+            void run.finally(() => {
+                if (pageLoading === run) {
+                    pageLoading = null;
+                }
+            });
+        }
+        return pageLoading;
+    }
+
+    /** One page load, which runPageLoad shares while it is out. */
+    async function loadPage(): Promise<boolean> {
         if (isStopped()) {
             return isAnswered;
         }
