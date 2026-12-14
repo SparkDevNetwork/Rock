@@ -23,13 +23,6 @@ import { computed, ComputedRef, inject, InjectionKey, provide, ref } from "vue";
 /** Info passes; a failure stays until it is let go, since the person may need to act on it. */
 export type NoticeTone = "info" | "failure";
 
-/**
- * Said when a press needs the connection and there is none. Being offline is one fact, so every
- * such press raises it under one code: a second press restarts the notice rather than stacking
- * a copy of it beside the first.
- */
-export const offlineNotice: Readonly<{ code: string, text: string, icon: string }> = { code: "offline", text: "You're offline", icon: "alert" };
-
 export type NoticeAction = {
     label: string;
     onPress: () => void;

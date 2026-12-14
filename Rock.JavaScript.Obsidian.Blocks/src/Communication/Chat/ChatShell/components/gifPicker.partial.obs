@@ -102,7 +102,6 @@
                 <EmptyState v-else
                             tone="error"
                             :title="view === 'busy' ? search.busyText ?? '' : failedTitle"
-                            :text="view === 'busy' ? '' : 'Check your connection, then try again.'"
                             actionLabel="Try again"
                             actionIcon="refresh"
                             :actionAttrs="{ 'data-testid': 'gif-retry' }"

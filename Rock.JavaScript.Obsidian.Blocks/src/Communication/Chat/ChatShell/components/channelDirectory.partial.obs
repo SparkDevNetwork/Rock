@@ -86,7 +86,9 @@
                      data-testid="directory-scroll"
                      @scroll="onScroll">
                     <div :id="resultsId" class="chat-fd-wrap" data-testid="directory-results" :aria-busy="directory.isLoading ? 'true' : 'false'">
-                        <template v-if="directory.isLoading">
+                        <EmptyState v-if="isWaiting" :text="waitingSentence" data-testid="directory-waiting" />
+
+                        <template v-else-if="directory.isLoading">
                             <div class="chat-fd-count"><span data-testid="directory-count">Loading channels…</span></div>
                             <ul class="chat-fd-list" aria-hidden="true">
                                 <li v-for="(width, index) in skeletonWidths" :key="index" class="chat-fd-sk" data-testid="directory-skeleton-row">
@@ -196,7 +198,7 @@
                                          label="Load more channels"
                                          :load="onLoadMore"
                                          :isLoading="directory.isLoadingMore"
-                                         :isFailed="!!directory.moreError"
+                                         :isFailed="!!directory.moreError && !isHeldByConnection(directory.moreError, connection)"
                                          :failure="moreFailure" />
                         </template>
                     </div>
@@ -820,7 +822,8 @@
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
     import JoinBar from "./joinBar.partial.obs";
-    import { isRefusedForGood, messageOrOffline } from "../errors.partial";
+    import { isRefusedForGood, placeSentence } from "../errors.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { ChatError } from "../types.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -982,7 +985,13 @@
     const announcer = useAnnouncer();
 
     /** Drawn at a phone's width: Back in Close's place, and narrower gutters; the church names the list. */
-    const { isPhone, church } = useChatSession();
+    const { isPhone, church, connection: session } = useChatSession();
+
+    /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
+    const connection = computed(() => session?.value);
+
+    /** Nothing listed while the state shows: a first page on its way, or one that failed for the connection. */
+    const isWaiting = computed((): boolean => (connection.value?.cause ?? "ok") !== "ok" && (props.directory.isLoading || isHeldByConnection(props.directory.error, connection.value)));
 
     // The list is one tab stop, Up and Down between its rows; Enter on a row shows its preview.
     const listKeys = useListKeys(() => drawnRows.value.map(row => row.id), { onPick: choose });
@@ -1080,7 +1089,7 @@
     /** Why the Read did not open the room, in words; none while nothing failed. */
     const gateError = computed((): string => {
         const error = isGated.value ? props.previewRead?.error : null;
-        return error ? messageOrOffline(error, "Couldn't open this channel. Check your connection and try again.") : "";
+        return error && !isHeldByConnection(error, connection.value) ? placeSentence(error, "Couldn't open this channel.") : "";
     });
 
     /** Read is offered until a refusal that asking again can only meet again. */
@@ -1090,10 +1099,10 @@
     });
 
     /** Why the first page did not come, in words. */
-    const loadFailure = computed((): string => props.directory.error ? messageOrOffline(props.directory.error, "Couldn't load channels. Check your connection and try again.") : "");
+    const loadFailure = computed((): string => props.directory.error && !isWaiting.value ? placeSentence(props.directory.error, "Couldn't load channels.") : "");
 
     /** Why the next page did not come, in words. */
-    const moreFailure = computed((): string => props.directory.moreError ? messageOrOffline(props.directory.moreError, "Couldn't load more channels. Check your connection and try again.") : "");
+    const moreFailure = computed((): string => props.directory.moreError && !isHeldByConnection(props.directory.moreError, connection.value) ? placeSentence(props.directory.moreError, "Couldn't load more.") : "");
 
     /** The empty state the answer draws, past the one with nothing public at all. */
     const empty = computed((): EmptyAnswer | null => {

@@ -1085,7 +1085,7 @@ describe("the next page", () => {
         const w = mountDirectory({ directory: directory({ hasMore: true, moreError: { code: "rpc.transport", severity: "failed" } }) });
 
         expect(w.findAll("[data-testid='directory-row']")).toHaveLength(3);
-        expect(w.get("[data-testid='directory-more-error']").text()).toContain("Couldn't load more channels.");
+        expect(w.get("[data-testid='directory-more-error']").text()).toContain("Couldn't load more.");
         expect(w.get("[data-testid='directory-more']").text()).toBe("Try again");
         await w.get("[data-testid='directory-more']").trigger("click");
         expect(w.emitted("loadMore")).toHaveLength(1);
@@ -1274,7 +1274,7 @@ describe("what is spoken", () => {
         state.moreError = { code: "rpc.transport", severity: "failed" };
         await nextTick();
 
-        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toContain("Couldn't load more channels.");
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toContain("Couldn't load more.");
     });
 });
 

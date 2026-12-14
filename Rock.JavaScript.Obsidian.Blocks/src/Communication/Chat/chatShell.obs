@@ -59,7 +59,6 @@
                                 :isActivityOpen="panelKind === 'activity'"
                                 :hasMentionDot="shell.mentions.state.hasDot"
                                 :isOver="sidebarFold === 'over'"
-                                :isOffline="shell.state.connection.cause !== 'ok'"
                                 :isMarkAllAsked="shell.markAll.state.isAsking"
                                 :isUnreadFirst="shell.channels.isUnreadFirst"
                                 :heldUnreadId="shell.channels.heldUnreadId"

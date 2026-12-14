@@ -33,7 +33,6 @@ import { CallResult, createPlatformCall, PlatformCallOptions } from "../platform
 import type { ChannelStore, ReadSave, RowView } from "../stores/channelStore.partial";
 import { isShownUnread } from "../stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../types.partial";
-import { offlineNotice } from "../ui/notices.partial";
 import type { ActionNotice } from "./useMessageActions.partial";
 import type { StatusChannel } from "./statusTabs.partial";
 
@@ -487,8 +486,8 @@ export type MarkAllDependencies = {
     /** The room open and how, which decides whether its row shows unread. */
     view: () => RowView;
 
-    /** Whether the live connection is lost, so the call would not be reached. */
-    isOffline: () => boolean;
+    /** Whether the whole chat's connection state shows, when the call would not be reached and the state says why. */
+    isConnectionDown: () => boolean;
 
     /** The most rooms one call names: the platform's mark_all_max. */
     max: () => number;
@@ -574,8 +573,7 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
         if (dependencies.channels.loadState !== "loaded" || state.isAsking) {
             return;
         }
-        if (dependencies.isOffline()) {
-            dependencies.notify({ ...offlineNotice });
+        if (dependencies.isConnectionDown()) {
             return;
         }
         if (unreadRows().length === 0) {

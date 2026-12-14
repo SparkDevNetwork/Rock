@@ -805,7 +805,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             isActiveHidden: state.hiddenPanes.conversation,
             isActiveHeld: state.activeChannelId !== null && tracker.isHeld(state.activeChannelId)
         }),
-        isOffline: () => state.connection.cause !== "ok",
+        isConnectionDown: () => state.connection.cause !== "ok",
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {

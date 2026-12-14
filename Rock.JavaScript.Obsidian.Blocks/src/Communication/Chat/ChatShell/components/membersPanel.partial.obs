@@ -28,12 +28,13 @@
              :aria-busy="isLoading ? 'true' : 'false'"
              @pointerover="onPointerOver"
              @pointerleave="onPointerLeave">
-            <EmptyState v-if="error"
+            <EmptyState v-if="isWaiting" :text="waitingSentence" data-testid="members-waiting" />
+
+            <EmptyState v-else-if="error"
                         data-testid="members-state"
                         data-state="error"
                         tone="error"
                         title="Couldn't load members"
-                        text="Check your connection, then try again."
                         actionLabel="Try again"
                         actionIcon="refresh"
                         :actionAttrs="{ 'data-testid': 'members-retry' }"
@@ -131,7 +132,7 @@
                              label="Load more"
                              :load="loadMore"
                              :isLoading="isLoadingMore"
-                             :isFailed="!!moreError"
+                             :isFailed="!!moreError && !isHeldByConnection(moreError, connection)"
                              failure="Couldn't load more." />
             </div>
         </div>
@@ -335,6 +336,7 @@
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import Field from "../ui/field.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
@@ -502,7 +504,13 @@
     const skeletonWidths = [58, 44, 66, 50, 40, 62, 48];
 
     // The phone's one-pane layout always shows a row's actions; the reader's own row says "(you)" and offers no Message.
-    const { isPhone, me } = useChatSession();
+    const { isPhone, me, connection: session } = useChatSession();
+
+    /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
+    const connection = computed(() => session?.value);
+
+    /** Nothing listed while the state shows: a first page on its way, or one that failed for the connection. */
+    const isWaiting = computed((): boolean => (connection.value?.cause ?? "ok") !== "ok" && props.members.length === 0 && (props.isLoading || isHeldByConnection(props.error, connection.value)));
     const { announce } = useAnnouncer();
 
     const listElement = ref<HTMLElement>();

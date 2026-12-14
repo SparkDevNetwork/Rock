@@ -96,14 +96,14 @@
                      :data-section="section.key">
                     <div v-if="!isNoResults" class="chat-sec">
                         <h3 class="chat-section-label chat-list-heading" data-testid="section-heading">{{ section.title }}</h3>
-                        <!-- Beside the rows it clears; offline it stays in its place, out of reach, saying why, and a press still asks, so Mark all as read's own toast answers a tap that has no tooltip. -->
+                        <!-- Beside the rows it clears; while the connection state shows it waits in its place, out of reach, the state saying why, and a press still asks its owner, which waits too. -->
                         <IconButton v-if="section.key === 'unread'"
                                     class="chat-sec-btn"
                                     icon="checks"
                                     iconSize="sm"
                                     label="Mark all as read"
-                                    :tooltip="markAllTip"
-                                    :aria-disabled="isOffline ? 'true' : undefined"
+                                    tooltip="Mark all as read (Shift+Esc)"
+                                    :aria-disabled="isConnectionDown ? 'true' : undefined"
                                     data-testid="section-mark-all-read"
                                     @click="emit('markAll')" />
                         <IconButton v-if="section.key === 'channels'"
@@ -970,12 +970,6 @@
             default: false
         },
 
-        /** Whether the live connection is lost, which puts Mark all as read out of reach. */
-        isOffline: {
-            type: Boolean,
-            default: false
-        },
-
         /** Whether Mark all as read's confirm is open. */
         isMarkAllAsked: {
             type: Boolean,
@@ -1009,7 +1003,10 @@
 
     // Whether the block is drawn one pane at a time, as on a phone; and the signed-in person, whose
     // own status the foot's face draws.
-    const { isPhone, me } = useChatSession();
+    const { isPhone, me, connection } = useChatSession();
+
+    /** Whether the whole chat's connection state shows, when Mark all as read waits. */
+    const isConnectionDown = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
 
     /** What "Find a conversation" holds. */
     const query = ref("");
@@ -1097,7 +1094,6 @@
     });
 
     /** Mark all as read's tip: its key, or why it is out of reach. */
-    const markAllTip = computed((): string => props.isOffline ? "You're offline" : "Mark all as read (Shift+Esc)");
 
     /** A search that matches nothing, which says so rather than leaving bare headings. */
     const isNoResults = computed((): boolean => query.value.trim() !== "" && sections.value.every(section => section.rows.length === 0));
