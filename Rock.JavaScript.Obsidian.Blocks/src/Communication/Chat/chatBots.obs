@@ -1,0 +1,314 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox v-if="config.errorMessage" alertType="warning">
+        {{ config.errorMessage }}
+    </NotificationBox>
+
+    <div v-else :ref="onRoot" class="chat-shell chat-bots" :data-panel-open="isPanelShown ? 'true' : 'false'" data-testid="chat-bots">
+        <div class="chat-bots-side-col">
+            <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="dialog === 'create'" @select="openBot" @create="dialog = 'create'" />
+        </div>
+
+        <div class="chat-bots-main">
+            <EmptyState v-if="bots.length === 0"
+                        class="chat-bots-empty"
+                        icon="id-card"
+                        title="No bots yet"
+                        text="A bot posts in chat under its own name and face, from this page or from a workflow."
+                        :actionLabel="config.canCreate ? 'New bot' : undefined"
+                        actionIcon="plus"
+                        data-testid="bots-empty"
+                        @action="dialog = 'create'" />
+
+            <template v-else-if="detail">
+                <ChatHeader :title="detail.bot.name" :subtitle="`What ${detail.bot.name} has posted, in every channel you can read`" />
+                <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
+                <BotFeed :posts="detail.posts" :botName="detail.bot.name" :canPost="detail.bot.canPost" />
+                <BotBox v-model:channel="channel"
+                        v-model:text="text"
+                        :bot="detail.bot"
+                        :channels="channels"
+                        :refusal="refusal"
+                        :posterNames="detail.posterNames"
+                        @post="onPost"
+                        @clearRefusal="refusal = null" />
+            </template>
+
+            <EmptyState v-else-if="loadError" tone="error" :title="loadError" data-testid="bots-load-error" />
+        </div>
+
+        <div v-if="isPanelShown && detail" class="chat-bots-panel-col">
+            <BotPanel :detail="detail"
+                      :workflowHelpUrl="config.workflowHelpUrl ?? null"
+                      @close="isPanelClosed = true"
+                      @edit="dialog = 'edit'"
+                      @setActive="onSetActive"
+                      @openWorkflow="onOpenWorkflow" />
+        </div>
+
+        <BotDialog :isOpen="dialog !== null"
+                   :bot="dialog === 'edit' ? detail?.bot ?? null : null"
+                   :posterNames="dialog === 'edit' ? detail?.posterNames ?? [] : config.defaultPosterNames ?? []"
+                   :canChangeSecurity="dialog === 'edit' && !!detail?.securityEntityTypeIdKey"
+                   :error="dialogError"
+                   :upload="data.uploadPhoto"
+                   @close="closeDialog"
+                   @save="onSave"
+                   @security="onSecurity" />
+    </div>
+</template>
+
+<style scoped>
+/*
+    The page's frame: the bots, the open bot's feed and box, and the panel about it, in chat's own
+    columns and widths, as tall as the chat's own page.
+*/
+.chat-bots {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr);
+    background: var(--chat-surface);
+}
+
+.chat-bots[data-panel-open="true"] {
+    grid-template-columns: var(--chat-w-side) minmax(0, 1fr) var(--chat-w-panel);
+}
+
+.chat-bots-side-col {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+
+.chat-bots-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.chat-bots-empty {
+    margin: auto;
+}
+
+.chat-bots-error {
+    margin: 8px 20px 0;
+}
+
+.chat-bots-panel-col {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-left: 1px solid var(--chat-line);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, ComponentPublicInstance, ref } from "vue";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { showSecurity } from "@Obsidian/Utility/dialogs";
+    import { uploadBinaryFile } from "@Obsidian/Utility/http";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import BotBox from "./ChatBots/botBox.partial.obs";
+    import { createBotData } from "./ChatBots/botData.partial";
+    import BotDialog from "./ChatBots/botDialog.partial.obs";
+    import BotFeed from "./ChatBots/botFeed.partial.obs";
+    import BotList from "./ChatBots/botList.partial.obs";
+    import BotPanel from "./ChatBots/botPanel.partial.obs";
+    import { BotDetail, BotFacts, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
+    import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
+    import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
+    import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
+    import { RoomPick } from "./ChatShell/types.partial";
+    import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
+    import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
+
+    /** Which dialog is open: New bot, Edit for the open bot, or none. */
+    type DialogKind = "create" | "edit";
+
+    const config = useConfigurationValues<BotsPageConfig>();
+    const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
+
+    /*
+        The chat's own parts read the signed-in person and the layout from the session the chat
+        shell provides; this page provides the same, with no shell running behind it.
+    */
+    provideChatSession({
+        isPhone: ref(false),
+        isCompact: ref(false),
+        me: computed((): ChatMe => ({ personAliasGuid: config.personAliasGuid ?? "", name: config.personName ?? "", photoUrl: config.personPhotoUrl ?? null })),
+        church: { name: "" },
+        emojiSource: null,
+        mentionSource: () => null,
+        backStack: noBackStack
+    });
+
+    // #region Values
+
+    const bots = ref<ChatBot[]>(config.bots ?? []);
+    const selectedIdKey = ref<string | null>(null);
+    const detail = ref<BotDetail | null>(null);
+    const loadError = ref("");
+
+    /** The channels the reader could post in themselves, which To offers. */
+    const channels = ref<RoomPick[]>([]);
+
+    /** The channel picked in To, kept as the reader moves between bots; never a default. */
+    const channel = ref<RoomPick | null>(null);
+
+    const text = ref("");
+    const refusal = ref<string | null>(null);
+
+    /** A change the server refused that has no place of its own, such as turning a bot off. */
+    const pageError = ref("");
+
+    const isPanelClosed = ref(false);
+    const dialog = ref<DialogKind | null>(null);
+    const dialogError = ref<string | null>(null);
+
+    // #endregion Values
+
+    const isPanelShown = computed((): boolean => !!detail.value && !isPanelClosed.value);
+
+    // #region Functions
+
+    /** Gives the page the church's colour and the page's theme, as the chat gives its own root. */
+    function onRoot(element: Element | ComponentPublicInstance | null): void {
+        if (element instanceof HTMLElement) {
+            applyChatTheme(element);
+        }
+    }
+
+    /** Puts the server's newer copy of a bot in the list, in its place, or at the end for a new one. */
+    function keepBot(bot: ChatBot): void {
+        const index = bots.value.findIndex(one => one.idKey === bot.idKey);
+        bots.value = index >= 0 ? bots.value.map(one => one.idKey === bot.idKey ? bot : one) : [...bots.value, bot];
+        if (detail.value?.bot.idKey === bot.idKey) {
+            detail.value = { ...detail.value, bot };
+        }
+    }
+
+    /**
+     * Opens a bot: the bot, its posts, its posters and workflows in one answer, then for someone
+     * who may post as it, the channels To offers. Neither request makes the reader a chat person.
+     */
+    async function openBot(idKey: string): Promise<void> {
+        selectedIdKey.value = idKey;
+        refusal.value = null;
+        pageError.value = "";
+        isPanelClosed.value = false;
+
+        const answer = await data.openBot(idKey);
+        if (selectedIdKey.value !== idKey) {
+            return;
+        }
+
+        if (!answer.isOk) {
+            detail.value = null;
+            loadError.value = answer.reason;
+            return;
+        }
+
+        detail.value = answer.value;
+        loadError.value = "";
+        channels.value = [];
+
+        const bot = answer.value.bot;
+        if (bot.canPost && bot.isActive) {
+            const offered = await data.channels(idKey);
+            if (selectedIdKey.value === idKey && offered.isOk) {
+                channels.value = offered.value;
+            }
+        }
+    }
+
+    function closeDialog(): void {
+        dialog.value = null;
+        dialogError.value = null;
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    async function onPost(channelId: string, body: string): Promise<void> {
+        const opened = detail.value;
+        if (!opened) {
+            return;
+        }
+
+        const answer = await data.postNow(opened.bot.idKey, channelId, body);
+        if (detail.value?.bot.idKey !== opened.bot.idKey) {
+            return;
+        }
+
+        if (!answer.isOk) {
+            refusal.value = answer.reason;
+            return;
+        }
+
+        refusal.value = null;
+        text.value = "";
+        detail.value = { ...detail.value, posts: [...detail.value.posts, answer.value] };
+        keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: body });
+    }
+
+    async function onSetActive(isActive: boolean): Promise<void> {
+        const opened = detail.value;
+        if (!opened) {
+            return;
+        }
+
+        pageError.value = "";
+        const answer = await data.setActive(opened.bot.idKey, isActive);
+        if (!answer.isOk) {
+            pageError.value = answer.reason;
+            return;
+        }
+
+        keepBot(answer.value);
+        if (isActive && answer.value.canPost && channels.value.length === 0) {
+            const offered = await data.channels(opened.bot.idKey);
+            if (offered.isOk) {
+                channels.value = offered.value;
+            }
+        }
+    }
+
+    async function onSave(facts: BotFacts): Promise<void> {
+        const editing = dialog.value === "edit" ? detail.value?.bot ?? null : null;
+        dialogError.value = null;
+
+        const answer = await data.saveBot(editing?.idKey ?? null, facts);
+        if (!answer.isOk) {
+            dialogError.value = answer.reason;
+            return;
+        }
+
+        keepBot(answer.value);
+        closeDialog();
+        if (!editing) {
+            await openBot(answer.value.idKey);
+        }
+    }
+
+    /** Who can post is Rock security's Post right on the bot, changed in Rock's own dialog. */
+    function onSecurity(): void {
+        const opened = detail.value;
+        if (opened?.securityEntityTypeIdKey) {
+            showSecurity(opened.securityEntityTypeIdKey, opened.bot.idKey, opened.bot.name);
+        }
+    }
+
+    function onOpenWorkflow(url: string): void {
+        window.location.assign(url);
+    }
+
+    // #endregion Event Handlers
+
+    if (!config.errorMessage && bots.value.length > 0) {
+        openBot(bots.value[0].idKey);
+    }
+</script>
