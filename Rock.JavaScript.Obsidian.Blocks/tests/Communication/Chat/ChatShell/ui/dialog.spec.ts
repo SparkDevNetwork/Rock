@@ -97,6 +97,31 @@ describe("the dialog's footer", () => {
     });
 });
 
+// The preview box shows what a question is about, so it stands under the line and before the
+// question's own fields, as Forward's original stands above its To field; with no fields it sits
+// on the actions, 16px clear, as the delete confirm's does, and box to box is 12px.
+describe("the preview box", () => {
+    test("stands before the dialog's own content", () => {
+        wrapper = mount(Dialog, {
+            props: { isOpen: true, title: "Forward message", body: "Who will see it." },
+            slots: { default: "<input data-testid='own-field' />", preview: "<b>Linda Hayes</b>" },
+            global: { provide: { ...providedSession() } },
+            attachTo: document.body
+        });
+
+        const preview = wrapper.get("[data-testid='dialog-preview']").element;
+        expect(wrapper.get(".chat-dialog-body").element.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(preview.compareDocumentPosition(wrapper.get("[data-testid='own-field']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test("is 12px from the next box and 16px from the actions it sits on", () => {
+        const style = styleOf("dialog.partial.obs");
+
+        expect(ruleOf(style, ".chat-dialog-preview")).toMatch(/margin-bottom:\s*12px/);
+        expect(ruleOf(style, ".chat-dialog-preview + .chat-dialog-actions")).toMatch(/margin-top:\s*4px/);
+    });
+});
+
 // A panel whose row leads to another page, as settings' Blocked people, turns in place: one
 // dialog, its head showing Back and the page's title, which also names the dialog while it shows.
 // It turns the same way centred, anchored at the top, and risen as a phone's sheet.

@@ -1,0 +1,194 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Forward's question, drawn over the frame in the shared dialog, wide as Add people is so two
+// chips and the typing share one line: "Forward message", a muted line saying who will see it and
+// that its author wrote it, following the choices; the original in the delete confirm's preview
+// box; "To:" in the shared people picker, channels beside people; "Add a message (optional)" in
+// the shared text box; Cancel and Forward. Forward waits for one choice and stays busy while the
+// forwards are out. What it holds is its owner's, which the dialog only draws and asks to change.
+//
+// The component these tests are written to, components/forwardDialog.partial.obs:
+//
+//   props: message: TimelineMessage | null (null draws nothing), chosen: PersonRow[],
+//          chosenRooms: RoomPick[], query, results: PersonRow[] | null, roomResults: RoomPick[],
+//          isSearching, searchError, note, noteLimit, isSending, max (5), returnFocus
+//   emits: close, confirm, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
+//   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
+//          fw-option, fw-note, fw-confirm
+/* eslint-disable @typescript-eslint/naming-convention */
+import { mount, VueWrapper } from "@vue/test-utils";
+import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
+import { PersonRow, RoomPick, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession } from "../sessionShapes";
+
+const me = "a0000001-0000-4000-8000-000000000000";
+const linda = "a0000002-0000-4000-8000-000000000000";
+
+const peggy: PersonRow = { person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Peggy", last_name: "Carter", avatar_url: null };
+const ted: PersonRow = { person_alias_guid: "a0000004-0000-4000-8000-000000000000", nick_name: "Ted", last_name: "Decker", avatar_url: null };
+const deckers: RoomPick = { channel_id: "c0000002-0000-4000-8000-000000000000", name: "Decker Group", is_public: false, icon_url: null };
+const prayerTeam: RoomPick = { channel_id: "c0000003-0000-4000-8000-000000000000", name: "Prayer Team", is_public: false, icon_url: null };
+
+function original(extra: Partial<TimelineMessage> = {}): TimelineMessage {
+    return {
+        id: 40,
+        person_alias_guid: linda,
+        sender_nick_name: "Linda",
+        sender_last_name: "Hayes",
+        message_type: "text",
+        body: "Bob has a hearing appointment Monday.",
+        pieces: null,
+        created_at: "2026-12-07T17:00:00Z",
+        ...extra
+    } as TimelineMessage;
+}
+
+let wrapper: VueWrapper | null = null;
+
+function draw(props: Record<string, unknown> = {}): VueWrapper {
+    wrapper = mount(ForwardDialog, {
+        props: { message: original(), chosen: [], chosenRooms: [], query: "", results: null, roomResults: [], noteLimit: 2000, ...props },
+        attachTo: document.body,
+        global: { provide: providedSession({ me: { personAliasGuid: me } }) }
+    });
+    return wrapper;
+}
+
+afterEach(() => {
+    wrapper?.unmount();
+    wrapper = null;
+});
+
+function plain(text: string): string {
+    return text.replace(/\s+/g, " ").trim();
+}
+
+function line(w: VueWrapper): string {
+    return plain(w.get(".chat-dialog-body").text());
+}
+
+describe("the question", () => {
+    test("draws nothing while no message is being forwarded", () => {
+        const w = draw({ message: null });
+
+        expect(w.find("[data-testid='dialog']").exists()).toBe(false);
+    });
+
+    test("is titled Forward message, wide as Add people, the original in the preview box above To", () => {
+        const w = draw();
+
+        expect(plain(w.get(".chat-dialog-title").text())).toBe("Forward message");
+        expect(w.get("[data-testid='dialog']").classes()).toContain("is-wide");
+        const preview = w.get("[data-testid='dialog-preview']");
+        expect(plain(preview.get("b").text())).toBe("Linda Hayes");
+        expect(plain(preview.text())).toContain("Bob has a hearing appointment Monday.");
+        expect(preview.element.compareDocumentPosition(w.get("[data-testid='fw-input']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(w.get("[data-testid='fw-input']").element.compareDocumentPosition(w.get("[data-testid='fw-note']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test("labels the picker To and the note Add a message (optional), the note no longer than the platform takes", () => {
+        const w = draw();
+
+        expect(plain(w.get(".chat-pk-label").text())).toBe("To:");
+        const note = w.get("[data-testid='fw-note']");
+        expect(note.attributes("placeholder")).toBe("Add a message (optional)");
+        expect(note.attributes("maxlength")).toBe("2000");
+    });
+});
+
+describe("the line, following the choices", () => {
+    test("before any choice, says how many may be chosen and that the author will be named", () => {
+        expect(line(draw())).toBe("Choose up to 5 conversations. Everyone in them will see this message and that Linda Hayes wrote it.");
+    });
+
+    test("names a channel's members and a direct message, as chosen", () => {
+        expect(line(draw({ chosenRooms: [deckers], chosen: [peggy] }))).toBe("Everyone in Decker Group and your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
+    });
+
+    test("names several of each in one sentence", () => {
+        expect(line(draw({ chosenRooms: [deckers, prayerTeam], chosen: [peggy, ted] }))).toBe("Everyone in Decker Group and Prayer Team and your direct messages with Peggy Carter and Ted Decker will see this message and that Linda Hayes wrote it.");
+    });
+
+    test("names people alone, capitalised to lead the sentence", () => {
+        expect(line(draw({ chosen: [peggy] }))).toBe("Your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
+    });
+
+    test("names the reader as you when the original is theirs", () => {
+        expect(line(draw({ message: original({ person_alias_guid: me }) }))).toBe("Choose up to 5 conversations. Everyone in them will see this message and that you wrote it.");
+    });
+});
+
+describe("Forward", () => {
+    test("waits for one choice", async () => {
+        const w = draw();
+        const forward = w.get("[data-testid='fw-confirm']");
+
+        expect(forward.attributes("disabled")).toBeDefined();
+        await forward.trigger("click");
+        expect(w.emitted("confirm")).toBeUndefined();
+
+        await w.setProps({ chosenRooms: [deckers] });
+        expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
+        await w.get("[data-testid='fw-confirm']").trigger("click");
+        expect(w.emitted("confirm")).toHaveLength(1);
+    });
+
+    test("says Forwarding while the forwards are out, and asks nothing more", async () => {
+        const w = draw({ chosen: [peggy], isSending: true });
+
+        expect(plain(w.get("[data-testid='fw-confirm']").text())).toBe("Forwarding");
+        await w.get("[data-testid='fw-confirm']").trigger("click");
+        expect(w.emitted("confirm")).toBeUndefined();
+    });
+
+    test("Cancel asks to close", async () => {
+        const w = draw();
+
+        await w.get("[data-testid='dialog-cancel']").trigger("click");
+
+        expect(w.emitted("close")).toHaveLength(1);
+    });
+});
+
+describe("the choices and the note, the owner's", () => {
+    test("hands the picker the channels found and asks for a channel chosen", async () => {
+        const w = draw({ query: "pr", roomResults: [prayerTeam], results: [] });
+        (w.get("[data-testid='fw-input']").element as HTMLInputElement).focus();
+        await w.get("[data-testid='fw-input']").trigger("focus");
+
+        await w.get("[data-testid='fw-option']").trigger("mousedown");
+
+        expect(w.emitted("chooseRoom")).toEqual([[prayerTeam]]);
+    });
+
+    test("asks for the typed name and the note as they change", async () => {
+        const w = draw();
+
+        await w.get("[data-testid='fw-input']").setValue("pe");
+        await w.get("[data-testid='fw-note']").setValue("Can we help?");
+
+        expect(w.emitted("query")).toEqual([["pe"]]);
+        expect(w.emitted("update:note")).toEqual([["Can we help?"]]);
+    });
+
+    test("at five choices the typing goes", () => {
+        const w = draw({ chosenRooms: [deckers, prayerTeam], chosen: [peggy, ted, { ...ted, person_alias_guid: "a0000005-0000-4000-8000-000000000000", nick_name: "Emily", last_name: "Gray" }] });
+
+        expect(w.find("[data-testid='fw-input']").exists()).toBe(false);
+        expect(w.findAll("[data-testid='fw-chip']")).toHaveLength(5);
+    });
+});
