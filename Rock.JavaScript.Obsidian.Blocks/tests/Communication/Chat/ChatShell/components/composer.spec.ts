@@ -2140,6 +2140,13 @@ describe("while chat cannot reach its server", () => {
         expect(boxText(wrapper)).toBe("hello");
     });
 
+    test("Send looks as it does with an empty box, never in the church's fill, so it does not offer what it cannot do", async () => {
+        const wrapper = mountComposer({ global: { provide: providedSession({ connection: "ourSide" }) } });
+        await type(wrapper, "hello");
+
+        expect(wrapper.get("[data-testid='composer-send']").classes()).not.toContain("is-ready");
+    });
+
     test("the failed sends' strip keeps its Try again inert until chat is back, when it works", async () => {
         const failure = { count: 1, reason: null, canRetry: true, localIds: ["k1"] };
         const paused = mountComposer({ props: { sendFailure: failure }, global: { provide: providedSession({ connection: "ourSide" }), stubs: { transition: false } } });
