@@ -705,6 +705,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         catchUp: () => ({ page: session.settings().limits.catch_up_page, max: session.settings().limits.catch_up_max }),
         retryDelay: () => ({ baseMs: session.settings().limits.reconnect_base_ms, capMs: session.settings().limits.reconnect_cap_ms }),
+        // made below, and read only once a page has failed
+        isConnectionDown: () => state.connection.cause !== "ok",
         revRules: () => ({
             reorderMs: session.settings().limits.gap_reorder_ms,
             repairWaitMs: session.settings().limits.gap_repair_wait_ms,

@@ -378,8 +378,8 @@ function isTransient(error: unknown): boolean {
 
 /**
  * Whether a failed read may be the connection's, which the connection owner tries again on its one
- * clock: a catch-up stops behind rather than run a retry clock of its own, and recovery's join
- * takes it up again.
+ * clock while its state shows: a catch-up stops behind then rather than run a retry clock of its
+ * own, and recovery's join takes it up again.
  */
 function isConnectionFailure(error: unknown): boolean {
     return isConnectionCause(classifyPlatformError(error));
@@ -871,6 +871,22 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
+     * After a failed page, waits the backoff before the next, unless the failure may be the
+     * connection while the whole chat's state shows: then the owner's one clock tries, and
+     * recovery's join takes the walk up again. A lone slow query with chat reached shows no state
+     * and runs no recovery, so the walk keeps its own backoff. Answers whether to read on.
+     */
+    async function waitToRetry(error: unknown, attempt: number): Promise<boolean> {
+        const isDown = (): boolean => isConnectionFailure(error) && (dependencies.isConnectionDown?.() ?? false);
+        if (isDown()) {
+            return false;
+        }
+        const delay = dependencies.retryDelay?.() ?? defaultRetryDelay;
+        await sleep(computeBackoff(attempt, delay.baseMs, delay.capMs, random));
+        return !isDown();
+    }
+
+    /**
      * One pass of catch-up: page forward until nothing newer is left. A repair, a reopen, and a
      * rejoin whose room moved start from the oldest held message, at most a bound's worth back, so
      * an edit, a delete or a hide made while the socket was down, and a message committed late under
@@ -881,9 +897,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * the bound, or when the revision went backwards, the channel is reloaded at its newest page and
      * paging goes on from there. Once caught up it reads again the rows read before an unblock. A
      * failed page is tried again with growing, randomised waits while this run still owns the
-     * channel; meanwhile the channel says it is behind. A failure that may be the connection stops
-     * the pass behind instead, since the connection owner tries again on its one clock and its
-     * recovery joins the room again.
+     * channel; meanwhile the channel says it is behind. A failure that may be the connection while
+     * the whole chat's state shows stops the pass behind instead, since the connection owner tries
+     * again on its one clock and its recovery joins the room again.
      */
     async function catchUpPass(channelId: string, token: number): Promise<void> {
         const timeline = state(channelId);
@@ -929,11 +945,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                     throw error;
                 }
                 timeline.isBehind = true;
-                if (isConnectionFailure(error)) {
+                if (!await waitToRetry(error, attempt++)) {
                     return;
                 }
-                const delay = dependencies.retryDelay?.() ?? defaultRetryDelay;
-                await sleep(computeBackoff(attempt++, delay.baseMs, delay.capMs, random));
                 continue;
             }
 
@@ -1231,10 +1245,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * is older is let go and read by scrolling. A held row inside a page's span that the page does
      * not carry is no longer on the timeline, so it is let go rather than asked for by every later
      * pass. A failed read waits and tries again as the pass does, without saying the room is
-     * behind, since it is caught up on what is new; one that may be the connection stops it, its
-     * rows kept for recovery's pass; a refusal ends it as it ends the pass. A leave,
-     * a newer run, a replace or a stop ends it with the rows kept, still out of date, for the next
-     * pass.
+     * behind, since it is caught up on what is new; one that may be the connection while the whole
+     * chat's state shows stops it, its rows kept for recovery's pass; a refusal ends it as it ends
+     * the pass. A leave, a newer run, a replace or a stop ends it with the rows kept, still out of
+     * date, for the next pass.
      */
     async function rereadReleased(channelId: string, isOwner: () => boolean): Promise<void> {
         const { page: pageSize, max } = dependencies.catchUp?.() ?? defaultCatchUp;
@@ -1260,12 +1274,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 if (!isTransient(error)) {
                     throw error;
                 }
-                // the rows stay out of date for the pass recovery's join runs
-                if (isConnectionFailure(error)) {
+                // while the connection state shows, the rows stay out of date for recovery's pass
+                if (!await waitToRetry(error, attempt++)) {
                     return;
                 }
-                const delay = dependencies.retryDelay?.() ?? defaultRetryDelay;
-                await sleep(computeBackoff(attempt++, delay.baseMs, delay.capMs, random));
                 continue;
             }
             if (!answer || !isOwner()) {
