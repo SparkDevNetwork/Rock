@@ -33,7 +33,7 @@ import MessageQuote from "../../../../../src/Communication/Chat/ChatShell/compon
 import MessageReactions from "../../../../../src/Communication/Chat/ChatShell/components/messageReactions.partial.obs";
 import LinkPreview from "../../../../../src/Communication/Chat/ChatShell/components/linkPreview.partial.obs";
 import { ActionBarDock, useActionBar } from "../../../../../src/Communication/Chat/ChatShell/composables/useActionBar.partial";
-import { PendingMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { PendingMessage, QuotedMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { problemReportKey } from "../../../../../src/Communication/Chat/ChatShell/problemReport.partial";
 import { attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
@@ -3163,5 +3163,85 @@ describe("a message by someone the reader blocked", () => {
         await pill.trigger("click");
 
         expect(wrapper.emitted("openThread")).toHaveLength(1);
+    });
+});
+
+// A forward carries the original in the link preview's card, never in a quote's strip: the
+// forwarder's note is the row's words, the card under them; a forward with no note draws the card
+// right under the head in a channel, and in the bubble's place in a direct message, as files are.
+describe("a forwarded message", () => {
+    const forwarded = (extra: Partial<QuotedMessage> = {}): QuotedMessage => ({
+        id: 40,
+        kind: "forward",
+        room_name: "Prayer Requests",
+        channel_id: null,
+        person_alias_guid: lee,
+        sender_nick_name: "Linda",
+        sender_last_name: "Hayes",
+        sender_avatar_url: null,
+        body: "Pray for a good report.",
+        pieces: null,
+        attachments: null,
+        visibility: "visible",
+        created_at: nineOhTwo,
+        ...extra
+    });
+    const forward = (extra: Partial<TimelineMessage> = {}, quoted: QuotedMessage = forwarded()): TimelineMessage => message({ body: "Can we take them a meal?", quoted_message_id: 40, quoted, ...extra });
+
+    test.each([["Conversational", false], ["Community", true]] as const)("draws the card under the note and no quote strip, in %s", (_look, isChannel) => {
+        const wrapper = draw({ message: forward(), isChannel, position: "single" });
+
+        expect(wrapper.find("[data-testid='message-quote']").exists()).toBe(false);
+        const card = wrapper.get("[data-testid='forward-card']");
+        expect(plain(card.get("[data-testid='forward-card-body']").text())).toBe("Pray for a good report.");
+        const words = wrapper.get(isChannel ? ".chat-cm-text" : ".chat-bubble");
+        expect(words.text()).toContain("Can we take them a meal?");
+    });
+
+    test("in a direct message, the card sits in the bubble under the note", () => {
+        const wrapper = draw({ message: forward(), position: "single" });
+
+        expect(wrapper.get(".chat-bubble").find("[data-testid='forward-card']").exists()).toBe(true);
+    });
+
+    test("in a channel, the card sits on the text column under the note", () => {
+        const wrapper = draw({ message: forward(), isChannel: true, position: "single" });
+
+        const card = wrapper.get(".chat-cm-main [data-testid='forward-card']");
+        expect(wrapper.get(".chat-cm-text").element.compareDocumentPosition(card.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    test("with no note, a direct message draws no empty bubble, the card in its place", () => {
+        const wrapper = draw({ message: forward({ body: null }), position: "single" });
+
+        expect(wrapper.find(".chat-bubble").exists()).toBe(false);
+        expect(wrapper.get(".chat-bub-anchor").find("[data-testid='forward-card']").exists()).toBe(true);
+    });
+
+    test("with no note, a channel draws no empty words line, the card right under the head", () => {
+        const wrapper = draw({ message: forward({ body: null }), isChannel: true, position: "single" });
+
+        expect(wrapper.find(".chat-cm-text").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='forward-card']").exists()).toBe(true);
+    });
+
+    test.each([false, true])("a forward deleted or hidden itself draws its own sentence and no card (Community: %s)", isChannel => {
+        for (const row of [forward({ deleted_at: nineOhTwo, body: null, quoted: null }), forward({ visibility: "hidden", visibility_notice: "Hidden.", body: null, quoted: null })]) {
+            expect(draw({ message: row, isChannel, position: "single" }).find("[data-testid='forward-card']").exists()).toBe(false);
+        }
+    });
+
+    test.each([false, true])("a reply in a direct message keeps today's quote, not the card (Community: %s)", isChannel => {
+        const wrapper = draw({ message: forward({}, forwarded({ kind: "reply_in_dm" })), isChannel, position: "single" });
+
+        expect(wrapper.find("[data-testid='forward-card']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='message-quote']").exists()).toBe(true);
+    });
+
+    test("a forward still sending draws its card from the first frame", () => {
+        const wrapper = draw({ pending: pendingRow({ body: "", quotedMessageId: 40, quoted: forwarded(), quoteKind: "forward" }), isOwn: true, position: "single" });
+
+        expect(wrapper.find("[data-testid='forward-card']").exists()).toBe(true);
+        expect(wrapper.find("[data-testid='message-quote']").exists()).toBe(false);
     });
 });
