@@ -41,10 +41,10 @@ export type ChatBot = {
     /** Whether the reader may edit the bot: its name, face, description and On. */
     canEdit: boolean;
 
-    /** When it last posted anywhere the reader can read, for the list's time; null before its first post. */
+    /** When it last posted in a channel the reader can read, for the list's time; null with none. */
     lastPostAt: string | null;
 
-    /** Its last post's words, one line, for the list; null before its first post. */
+    /** Its last post's words in a channel the reader can read, one line, for the list; null with none. */
     lastPostPreview: string | null;
 };
 

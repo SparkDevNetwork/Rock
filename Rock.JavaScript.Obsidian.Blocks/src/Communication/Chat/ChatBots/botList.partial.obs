@@ -178,12 +178,16 @@
         return day === "Today" ? timeLabel(at) : day;
     }
 
-    /** A turned-off bot says so in its last post's place, so the reason it is greyed is in words. */
+    /**
+     * A turned-off bot says so in its last post's place, so the reason it is greyed is in words.
+     * Otherwise its last post the reader can read, which the server picks from those channels
+     * alone; with none, the line is empty, since the bot may have posted where the reader cannot see.
+     */
     function previewOf(bot: ChatBot): string {
         if (!bot.isActive) {
             return "Turned off";
         }
 
-        return bot.lastPostPreview || "Nothing posted yet";
+        return bot.lastPostPreview ?? "";
     }
 </script>
