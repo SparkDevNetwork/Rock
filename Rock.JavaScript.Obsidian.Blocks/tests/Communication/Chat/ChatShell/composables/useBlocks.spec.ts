@@ -562,6 +562,9 @@ describe("block and unblock", () => {
         const note = blocks.state.notes[sam];
         expect(note.kind).toBe("error");
         expect(note.retry).toBeDefined();
+        // it carries its failure, so the note is not drawn while the whole chat's state explains it
+        expect(note.error).toEqual({ code: "rpc.unavailable", severity: "failed" });
+        expect(note.text).toBe("Chat is having trouble right now.");
 
         note.retry?.();
         await Promise.resolve();

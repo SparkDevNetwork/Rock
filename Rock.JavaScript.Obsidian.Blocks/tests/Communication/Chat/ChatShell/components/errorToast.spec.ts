@@ -20,6 +20,7 @@ import { mount } from "@vue/test-utils";
 import { nextTick, reactive } from "vue";
 import ErrorToast from "../../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { ChatError } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession } from "../sessionShapes";
 
 describe("the error toast", () => {
     test("dismissing the second of two errors under one code emits that error, its code and its text", async () => {
@@ -142,5 +143,31 @@ describe("the toast's pill", () => {
 
         expect(onPress).toHaveBeenCalledTimes(1);
         expect(wrapper.emitted("dismissNotice")).toEqual([[notice]]);
+    });
+});
+
+// A failure the whole chat's connection state explains is never a toast beside the strip: one
+// raised in the check's window, before the strip showed, is let go as it shows, failures and an
+// action's notice alike; one answered with a code of ours stays.
+describe("the error toast while chat cannot reach its server", () => {
+    test("lets go a failure and a notice the connection state explains, keeping the place's own", async () => {
+        const provide = providedSession({ connection: "ok" });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const held: ChatError = { code: "rpc.transport", severity: "failed" };
+        const own: ChatError = { code: "rpc.rate_limited", severity: "failed" };
+        const errors = reactive<ChatError[]>([held, own]);
+        const notices = reactive([{ code: "rpc.timeout", text: "Chat is having trouble right now. Try again in a moment.", icon: "alert", error: { code: "rpc.timeout", severity: "failed" as const } }]);
+        const wrapper = mount(ErrorToast, { props: { errors, notices }, global: { provide } });
+        await nextTick();
+        expect(wrapper.text()).toContain("Chat is having trouble right now.");
+
+        (session.connection as unknown as { value: unknown }).value = { cause: "offline", isFirstLoad: false, isTrying: false };
+        await nextTick();
+        await nextTick();
+
+        expect(wrapper.text()).not.toContain("Chat is having trouble right now.");
+        expect(wrapper.emitted("dismiss")).toEqual([[held]]);
+        expect(wrapper.emitted("dismissNotice")).toEqual([[notices[0]]]);
+        expect(wrapper.text()).toContain("You're sending messages too quickly.");
     });
 });

@@ -23,6 +23,9 @@ import Button from "../../../../../src/Communication/Chat/ChatShell/ui/button.pa
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import InlineNotice from "../../../../../src/Communication/Chat/ChatShell/ui/inlineNotice.partial.obs";
 import { partRuleBreaks, ruleOf, styleOf } from "./partStyle";
+import { nextTick } from "vue";
+import { providedSession } from "../sessionShapes";
+import type { SessionContext } from "../../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 
 describe("the inline notice", () => {
     test("a note says its words beside an info mark, with nothing to press", () => {
@@ -132,5 +135,34 @@ describe("the inline notice's look", () => {
 
     test("holds no motion, priority, reach or capitals of its own", () => {
         expect(partRuleBreaks("inlineNotice.partial.obs")).toEqual([]);
+    });
+});
+
+// A failure the whole chat's connection state explains is never drawn beside it: the strip says why
+// and holds the one Try again. One that failed in the check's window, before the strip showed,
+// goes as it shows; one answered with a code of ours stays the place's own.
+describe("the inline notice while chat cannot reach its server", () => {
+    function mountHeld(code: string, cause: "ok" | "offline"): { note: ReturnType<typeof mount>, session: SessionContext } {
+        const provide = providedSession({ connection: cause });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const note = mount(InlineNotice, {
+            props: { note: { kind: "error", text: "Chat is having trouble right now.", retry: () => undefined, error: { code, severity: "failed" } } },
+            global: { provide }
+        });
+        return { note, session };
+    }
+
+    test("a connection failure is not drawn while the state shows, and goes when the state shows after it", async () => {
+        expect(mountHeld("rpc.transport", "offline").note.find(".chat-set-note").exists()).toBe(false);
+
+        const { note, session } = mountHeld("rpc.timeout", "ok");
+        expect(note.find(".chat-set-note").exists()).toBe(true);
+        (session.connection as unknown as { value: { cause: string } }).value = { ...session.connection!.value, cause: "ourSide" } as never;
+        await nextTick();
+        expect(note.find(".chat-set-note").exists()).toBe(false);
+    });
+
+    test("a failure answered with one of our codes is still drawn under the state", () => {
+        expect(mountHeld("rpc.rate_limited", "offline").note.find(".chat-set-note").exists()).toBe(true);
     });
 });

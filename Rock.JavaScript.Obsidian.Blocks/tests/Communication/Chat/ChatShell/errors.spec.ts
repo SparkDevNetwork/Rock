@@ -312,8 +312,19 @@ describe("failureWords", () => {
         });
     });
 
+    // A failure that may be the connection, which the owner's check found reached (a blip), says
+    // chat had trouble, the words the platform's unavailable already has, never the last resort
+    // kept for an answered code this client has no words for; never offline, since the owner alone
+    // says so. Each carries its failure, so a place drawing the words can ask whether the whole
+    // chat's state explains it instead.
+    test.each(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable", "door.unreachable"])("%s is said as chat having trouble, carrying its failure", code => {
+        const error = { code, severity: "failed" as const };
+        expect(failureWords(error)).toEqual({ alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, error });
+        expect(messageForError(error)).toBe("Chat is having trouble right now. Try again in a moment.");
+    });
+
     test("a call that reached nothing is never called offline, since the connection owner alone says so", () => {
-        expect(failureWords(transport)).toEqual({ alone: "Something went wrong in chat. Try again in a moment.", besideRetry: "Something went wrong in chat.", canRetry: true });
+        expect(failureWords(transport).alone).not.toMatch(/offline/i);
     });
 
     test("a code this client does not know is said in the server's sentence alone, and in the client's beside Try again", () => {

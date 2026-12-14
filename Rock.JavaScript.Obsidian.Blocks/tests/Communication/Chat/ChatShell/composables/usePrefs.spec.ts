@@ -29,6 +29,7 @@
 // its refusals as the shell's one call path classifies them, and ChatPersonSettingResultBag's
 // {code, isPending, message}.
 /* eslint-disable @typescript-eslint/naming-convention */
+import type { ConnectionState } from "../../../../../src/Communication/Chat/ChatShell/connection.partial";
 import { computed, watch } from "vue";
 import { createPrefs, notifyOptionsFor, PersonSettingKey, PersonSettingResult, PrefsCallResult, StatusChoice } from "../../../../../src/Communication/Chat/ChatShell/composables/usePrefs.partial";
 import { StatusChange, statusSaveOutcome } from "../../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
@@ -139,7 +140,7 @@ type Setup = {
     channels: ReturnType<typeof createChannelStore>;
     prefCalls: Array<{ channelId: string | null, changes: Record<string, unknown>, answer: Deferred<PrefsCallResult> }>;
     doorCalls: Array<{ setting: PersonSettingKey, value: boolean, answer: Deferred<PersonSettingResult> }>;
-    toasts: Array<{ code: string, text: string, icon: string }>;
+    toasts: Array<{ code: string, text: string, icon: string, error?: unknown }>;
 
     /** How many times the settings asked the sidebar to be read again. */
     reloads: { count: number };
@@ -148,7 +149,7 @@ type Setup = {
     lastSaid: () => { text: string, isAssertive: boolean, count: number } | null;
 };
 
-function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name: "Prayer" })]): Setup {
+function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name: "Prayer" })], cause: ConnectionState["cause"] = "ok"): Setup {
     const prefCalls: Setup["prefCalls"] = [];
     const doorCalls: Setup["doorCalls"] = [];
     const toasts: Setup["toasts"] = [];
@@ -169,6 +170,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
             return answer.promise;
         },
         channels,
+        connection: () => ({ cause, isFirstLoad: false, isTrying: false }),
         notify: notice => toasts.push(notice),
         announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive", count: said.length + 1 }),
         reloadSidebar: () => {
@@ -506,7 +508,7 @@ describe("star and hide", () => {
         s.prefCalls[0].answer.resolve(refused("rpc.timeout", null));
         await settle();
 
-        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "Something went wrong in chat.", retry: expect.any(Function) });
+        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "Chat is having trouble right now.", retry: expect.any(Function), error: { code: "rpc.timeout", severity: "failed", text: null } });
     });
 
     test("a call that reached nothing while the connection holds is not called offline", async () => {
@@ -516,7 +518,23 @@ describe("star and hide", () => {
         s.prefCalls[0].answer.resolve(refused("rpc.transport", null));
         await settle();
 
-        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "Something went wrong in chat.", retry: expect.any(Function) });
+        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "Chat is having trouble right now.", retry: expect.any(Function), error: { code: "rpc.transport", severity: "failed", text: null } });
+        expect(s.lastSaid()?.text).toBe("Not saved. Chat is having trouble right now. Try again in a moment.");
+    });
+
+    // While the whole chat's state shows, it is what explains a change that could not reach the
+    // server: the star rolls back, and nothing is said aloud beside the strip; the note and the
+    // header's toast carry their failure, so where they are drawn holds them back too.
+    test("a star that reached nothing while the connection state shows rolls back and says nothing aloud", async () => {
+        const s = setup(undefined, "offline");
+
+        void s.prefs.setStarred(team, true, true);
+        s.prefCalls[0].answer.resolve(refused("rpc.transport", null));
+        await settle();
+
+        expect(rowOf(s, team)?.is_favorite).toBe(false);
+        expect(s.lastSaid()).toBeNull();
+        expect(s.toasts).toEqual([expect.objectContaining({ code: "starred", error: { code: "rpc.transport", severity: "failed", text: null } })]);
     });
 
     // Star and hide are one save's two halves, so what is known saved is both of them.

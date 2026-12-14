@@ -295,6 +295,19 @@ describe("a toggle", () => {
         expect(chipsOf(timelines)).toEqual([{ code: "heart", count: 4, mine: false }, { code: "pray", count: 1, mine: true }]);
     });
 
+    // The toast carries its failure, so the one place toasts are drawn lets it go while the whole
+    // chat's connection state explains it; said in chat's trouble words, never the last resort.
+    test("a reaction that reached nothing toasts chat's trouble words, carrying its failure", async () => {
+        const answer = deferred<CallResult>();
+        const { reactions, notices } = await setup([message(42, [rx("heart", 4)])], [answer]);
+
+        const toggling = reactions.toggle(channel, 42, glyph("joy"));
+        answer.resolve({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null });
+        await toggling;
+
+        expect(notices.mock.calls.map(([notice]) => notice)).toEqual([{ code: "rpc.transport", text: "Chat is having trouble right now. Try again in a moment.", icon: "alert", error: { code: "rpc.transport", severity: "failed" } }]);
+    });
+
     test("reaches the copy of the message the open thread holds as well", async () => {
         const root = message(42, [rx("heart", 4)]);
         const threads = { whenLoaded: (_channelId: string, change: () => void) => change(), state: { thread: { channelId: channel, rootId: 42, root: message(42, [rx("heart", 4)]), replies: [message(43, [], { parent_id: 42 })] } } };

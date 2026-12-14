@@ -209,7 +209,7 @@ describe("a tray's files", () => {
         await settle();
 
         expect(tray.files[0].status).toBe("failed");
-        expect(tray.files[0].failure).toEqual({ alone: "You're attaching files too quickly. Try again in a minute.", besideRetry: "You're sending messages too quickly.", canRetry: true });
+        expect(tray.files[0].failure).toEqual({ alone: "You're attaching files too quickly. Try again in a minute.", besideRetry: "You're sending messages too quickly.", canRetry: true, error: expect.objectContaining({ code: "rpc.rate_limited" }) });
         expect(h.requests).toEqual([]);
 
         tray.retry(tray.files[0].localId);
@@ -218,6 +218,19 @@ describe("a tray's files", () => {
         h.requests[0].respond(200);
         await settle();
         expect(tray.files[0].status).toBe("uploaded");
+    });
+
+    // A begin that may have met the connection says the chip's own words, as an upload cut short
+    // does, never the whole chat's, which a chip has no room for and the strip already says.
+    test.each(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable"])("a begin that failed for %s says \"Couldn't upload.\" with Try again", async code => {
+        const h = harness();
+        h.beginAnswers.push({ ok: false, status: 0, error: { code, severity: "failed" }, retryAfterSeconds: null });
+        const tray = createAttachments(h.dependencies).trayFor(channel, channel);
+
+        tray.add([picked("a.pdf", "application/pdf")]);
+        await settle();
+
+        expect(tray.files[0].failure).toEqual({ alone: "Couldn't upload. Try again in a moment.", besideRetry: "Couldn't upload.", canRetry: true });
     });
 
     // No upload waits forever: one whose bytes stop moving for 30 seconds while they send, or that
