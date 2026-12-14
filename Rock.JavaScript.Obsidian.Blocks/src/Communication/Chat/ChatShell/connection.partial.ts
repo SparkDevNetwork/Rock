@@ -93,7 +93,7 @@ export type Connection = {
     /** A call failed: one whose cause may be the connection starts the check. */
     note: (error: ChatError) => void;
 
-    /** A read of the database was answered: while the state shows, chat is reached again. */
+    /** A read of the database was answered: while the state shows, the owner's try comes now. */
     answered: () => void;
 
     /** The person's Try again: one try now, unless one is out or the platform's wait still holds. */
@@ -377,17 +377,13 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         },
 
         answered: (): void => {
-            // A try out settles itself; its own read is likely the answer.
-            if (!isOutage || isChecking || isStopped) {
+            // Only the owner's own try ends an outage: a light call answering while a heavier read
+            // fails says nothing of that read, and ending on it would flap the state. The answer
+            // brings the try forward; a try out settles itself, and the start makes its own tries.
+            if (!isOutage || isChecking || isStarting || isStopped) {
                 return;
             }
-            // With nothing drawn, reached is not recovered until the page load runs, which the
-            // try does, so the answer brings the try forward.
-            if (state.isFirstLoad && !isStarting) {
-                session.tryNow();
-                return;
-            }
-            recover();
+            session.tryNow();
         },
 
         retry: (): void => {
