@@ -737,7 +737,43 @@ namespace Rock.Checkr
                     return false;
                 }
 
-                return UpdateBackgroundCheckAndWorkFlow( invitationWebhook.Data.Object.CandidateId, genericWebhook.Type, invitationWebhook.Data.Object.Package, genericWebhook.Type.ConvertToString( false ) );
+                /*
+                    12/11/26 - JMH
+
+                    Rock applies a webhook event only after Checkr's API confirms it. The posted
+                    invitation or report is read back from Checkr with the stored access token, and
+                    the event is dropped unless Checkr's copy belongs to the same candidate and has
+                    the same status. For invitations the event type is what Rock stores, so Checkr's
+                    status must also be the one that event type means. The stored values then come
+                    from Checkr's copy, not the post.
+
+                    Reason: Webhook events must match Checkr before they change a background check.
+                */
+                var postedInvitation = invitationWebhook.Data?.Object;
+                if ( postedInvitation == null || !IsValidCheckrId( postedInvitation.Id ) || !IsValidCheckrId( postedInvitation.CandidateId ) )
+                {
+                    ExceptionLogService.LogException( new Exception( "Checkr webhook rejected: invalid invitation data." ), null );
+                    return false;
+                }
+
+                var invitationErrors = new List<string>();
+                if ( !CheckrApiUtility.GetInvitation( postedInvitation.Id, out var invitation, invitationErrors ) )
+                {
+                    LogErrors( invitationErrors );
+                    return false;
+                }
+
+                var isSameCandidate = string.Equals( invitation.CandidateId, postedInvitation.CandidateId, StringComparison.Ordinal );
+                var isSameStatus = string.Equals( invitation.Status, postedInvitation.Status, StringComparison.OrdinalIgnoreCase );
+                var isEventTypeConfirmed = string.Equals( invitation.Status, GetInvitationStatusForEvent( genericWebhook.Type ), StringComparison.OrdinalIgnoreCase );
+
+                if ( !isSameCandidate || !isSameStatus || !isEventTypeConfirmed )
+                {
+                    ExceptionLogService.LogException( new Exception( $"Checkr webhook rejected: invitation {postedInvitation.Id} does not match Checkr." ), null );
+                    return false;
+                }
+
+                return UpdateBackgroundCheckAndWorkFlow( invitation.CandidateId, genericWebhook.Type, invitation.Package, genericWebhook.Type.ConvertToString( false ) );
             }
             else if ( genericWebhook.Type == CheckrApi.Enums.WebhookTypes.ReportCreated ||
                 genericWebhook.Type == CheckrApi.Enums.WebhookTypes.ReportCompleted ||
@@ -758,17 +794,78 @@ namespace Rock.Checkr
                     return false;
                 }
 
+                var postedReport = reportWebhook.Data?.Object;
+                if ( postedReport == null || !IsValidCheckrId( postedReport.Id ) || !IsValidCheckrId( postedReport.CandidateId ) )
+                {
+                    ExceptionLogService.LogException( new Exception( "Checkr webhook rejected: invalid report data." ), null );
+                    return false;
+                }
+
+                var reportErrors = new List<string>();
+                if ( !CheckrApiUtility.GetReport( postedReport.Id, out var report, reportErrors ) )
+                {
+                    LogErrors( reportErrors );
+                    return false;
+                }
+
+                var isSameReportCandidate = string.Equals( report.CandidateId, postedReport.CandidateId, StringComparison.Ordinal );
+                var isSameReportStatus = string.Equals( report.Status, postedReport.Status, StringComparison.OrdinalIgnoreCase );
+
+                if ( !isSameReportCandidate || !isSameReportStatus )
+                {
+                    ExceptionLogService.LogException( new Exception( $"Checkr webhook rejected: report {postedReport.Id} does not match Checkr." ), null );
+                    return false;
+                }
+
                 string documentId = null;
                 if ( genericWebhook.Type == CheckrApi.Enums.WebhookTypes.ReportCompleted )
                 {
-                    documentId = GetDocumentIdFromReport( reportWebhook.Data.Object.Id ) ?? string.Empty;
-
+                    documentId = report.DocumentIds?.FirstOrDefault( id => id.IsNotNullOrWhiteSpace() ) ?? string.Empty;
+                    if ( documentId.IsNullOrWhiteSpace() )
+                    {
+                        LogErrors( new List<string> { "No document found" } );
+                    }
                 }
 
-                return UpdateBackgroundCheckAndWorkFlow( reportWebhook.Data.Object.CandidateId, genericWebhook.Type, reportWebhook.Data.Object.Package, reportWebhook.Data.Object.Status, documentId );
+                return UpdateBackgroundCheckAndWorkFlow( report.CandidateId, genericWebhook.Type, report.Package, report.Status, documentId );
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Determines whether a posted value has the shape of a Checkr object identifier.
+        /// </summary>
+        /// <param name="id">The posted identifier.</param>
+        /// <returns><c>true</c> if the value is 1 to 64 ASCII letters and digits; otherwise <c>false</c>.</returns>
+        private static bool IsValidCheckrId( string id )
+        {
+            if ( id.IsNullOrWhiteSpace() || id.Length > 64 )
+            {
+                return false;
+            }
+
+            return id.All( c => ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) );
+        }
+
+        /// <summary>
+        /// Gets the Checkr invitation status that an invitation webhook event reports.
+        /// </summary>
+        /// <param name="webhookType">The invitation webhook event type.</param>
+        /// <returns>The matching Checkr invitation status, or <c>null</c> for any other event type.</returns>
+        private static string GetInvitationStatusForEvent( CheckrApi.Enums.WebhookTypes webhookType )
+        {
+            switch ( webhookType )
+            {
+                case CheckrApi.Enums.WebhookTypes.InvitationCreated:
+                    return "pending";
+                case CheckrApi.Enums.WebhookTypes.InvitationCompleted:
+                    return "completed";
+                case CheckrApi.Enums.WebhookTypes.InvitationExpired:
+                    return "expired";
+                default:
+                    return null;
+            }
         }
 
         /// <summary>
