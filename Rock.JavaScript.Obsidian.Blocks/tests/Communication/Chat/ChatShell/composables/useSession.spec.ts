@@ -1694,9 +1694,10 @@ describe("one clock for every try", () => {
         expect(tries).toBe(2);
     });
 
-    // Rock or the platform failing a started chat's refresh may be the connection, so the owner is
-    // told and its check decides; the start's own failures are the first load's, told apart.
-    test("a started chat's refresh that fails in a way that may pass tells the connection owner, and a refusal does not", async () => {
+    // Rock or the platform failing a started chat's refresh once its token has expired may be the
+    // connection, so the owner is told and its check decides. Before then every call still answers
+    // with the token held; the start's own failures are the first load's, told apart.
+    test("a started chat's refresh that fails in a way that may pass once its token has expired tells the connection owner, and a refusal does not", async () => {
         let answer: "ok" | "down" | "refused" = "down";
         const told: string[] = [];
         const { f, clock } = live({
@@ -1717,10 +1718,15 @@ describe("one clock for every try", () => {
         answer = "down";
         clock.now = 200_000;
         await session.refresh("scheduled");
+        expect(told).toEqual([]);
+
+        // the token, exchanged at 0 for 300 s, has expired
+        clock.now = 300_000;
+        await session.refresh("retry");
         expect(told).toEqual(["unavailable"]);
 
         answer = "refused";
-        clock.now = 210_000;
+        clock.now = 310_000;
         await session.refresh("scheduled");
         expect(told).toEqual(["unavailable", "ended"]);
     });

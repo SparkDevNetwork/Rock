@@ -67,9 +67,10 @@ export type ShellSessionDependencies = {
 
     /**
      * The connection owner's side of signing in: the start beginning, each of its tries failing in
-     * a way that may pass, and its end; and the browser's word on the network.
+     * a way that may pass, and its end; a started chat's refresh that could not be had; and the
+     * browser's word on the network.
      */
-    connection: Pick<Connection, "starting" | "startFailed" | "started" | "wentOffline" | "cameOnline" | "stop">;
+    connection: Pick<Connection, "starting" | "startFailed" | "started" | "note" | "wentOffline" | "cameOnline" | "stop">;
 
     /**
      * The page shown again, restored from the back-forward cache or back online: a hidden page's
@@ -262,6 +263,8 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         setTimer: (callback, milliseconds) => setTimeout(callback, milliseconds),
         clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
         onEnded: () => end(),
+        // Rock or the platform not answering a started chat's refresh may be the connection.
+        onRefreshUnavailable: () => connection.note({ code: "rpc.unavailable", severity: "failed" }),
         onWaiting: () => onStartWaiting(),
         settled: (reason, ok) => status.settled(reason, ok),
         // Away is the page hidden or the browser offline: what coming back, the one reason to try

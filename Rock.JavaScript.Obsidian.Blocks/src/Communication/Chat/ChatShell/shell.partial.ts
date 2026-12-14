@@ -550,6 +550,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             starting: () => connection.starting(),
             startFailed: () => connection.startFailed(),
             started: () => connection.started(),
+            note: error => connection.note(error),
             wentOffline: () => connection.wentOffline(),
             cameOnline: () => connection.cameOnline(),
             stop: () => connection.stop()

@@ -378,8 +378,9 @@ export type SessionDependencies = {
     onEnded?: () => void;
 
     /**
-     * Called when a started chat's refresh failed in a way that may pass: Rock or the platform
-     * could not be had, which may be the connection, so the connection owner's check decides.
+     * Called when a started chat's refresh failed in a way that may pass once its token has
+     * expired: nothing reaches the platform until a refresh passes, which may be the connection,
+     * so the connection owner's check decides.
      */
     onRefreshUnavailable?: () => void;
 
@@ -728,6 +729,11 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
 
         isRefreshOwed = true;
         waitThen(() => void refresh("retry"));
+        // Only once the token has expired: before then every call still answers with it, so a
+        // refresh Rock could not serve says nothing of whether chat reaches its server.
+        if (now() >= expiresAt) {
+            dependencies.onRefreshUnavailable?.();
+        }
         return false;
     }
 

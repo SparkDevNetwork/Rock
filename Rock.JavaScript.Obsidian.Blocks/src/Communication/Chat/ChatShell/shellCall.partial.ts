@@ -17,8 +17,10 @@
 // The shell's one call path: every platform function and every one of the platform's own
 // functions goes through it with a fresh token, a refusal for read only or maintenance puts its
 // banner on the page at once, and every keyed message a page carries is told to the sender. The
-// modules the shell builds are handed this path; none calls the platform another way.
-import { CallResult, createPlatformCall, PlatformCall, PlatformCallOptions } from "./platformCall.partial";
+// modules the shell builds are handed this path; none calls the platform another way. The
+// connection owner is shown what each path answers its caller, after the session's refresh, so
+// it reads the same failure the caller does.
+import { CallKind, CallResult, createPlatformCall, PlatformCall, PlatformCallOptions } from "./platformCall.partial";
 import type { ChatSession } from "./composables/useSession.partial";
 import { TimelineMessage } from "./types.partial";
 
@@ -40,7 +42,7 @@ export type ShellCallDependencies = {
     /** Whether the shell has stopped or its session ended, after which nothing a page carries is settled. */
     isStopped: () => boolean;
 
-    /** Shown every answer, for the connection owner. */
+    /** Shown every answer as the caller gets it, for the connection owner. */
     observe?: PlatformCallOptions["observe"];
 };
 
@@ -72,14 +74,28 @@ export type ShellCall = {
 export function createShellCall(dependencies: ShellCallDependencies): ShellCall {
     const { session, showSettings, isStopped } = dependencies;
 
-    const platform = createPlatformCall({
+    // Not shown to the owner itself: what a call answers is settled only after the session's
+    // refresh, so each path below shows the owner its own answer.
+    const raw = createPlatformCall({
         fetch: dependencies.fetch,
         projectUrl: dependencies.projectUrl,
         publishableKey: dependencies.publishableKey,
         currentToken: session.currentToken,
-        routes: () => session.settings().routes,
-        observe: dependencies.observe
+        routes: () => session.settings().routes
     });
+
+    /** What a path answers its caller, shown to the connection owner as it is answered. */
+    function answer(result: CallResult, kind: CallKind): CallResult {
+        const settled = unendedSession(result);
+        dependencies.observe?.(settled, kind);
+        return settled;
+    }
+
+    // The direct path, for a call that must not wait on a token, with the same answer as the others.
+    const platform: PlatformCall = {
+        call: async (name, args, callOptions) => answer(await raw.call(name, args, callOptions), "database"),
+        callFunction: async (path, body, callOptions) => answer(await raw.callFunction(path, body, callOptions), "function")
+    };
 
     /**
      * Calls a platform function, refreshing once if the platform says the token has expired. A
@@ -87,10 +103,10 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
      * changed after the last exchange.
      */
     async function call(name: string, args: Record<string, unknown>, callOptions?: { keepalive?: boolean, signal?: AbortSignal }): Promise<CallResult> {
-        const result = unendedSession(await session.withFreshToken(
-            () => platform.call(name, args, callOptions),
-            answer => !answer.ok && answer.error.code === "auth.expired"
-        ));
+        const result = answer(await session.withFreshToken(
+            () => raw.call(name, args, callOptions),
+            isExpired
+        ), "database");
 
         if (!result.ok && (result.error.code === "rpc.read_only" || result.error.code === "rpc.maintenance")) {
             session.applyServiceRefusal(result.error);
@@ -141,16 +157,21 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
         return { ...result, error: { code: "rpc.unavailable", severity: "failed" } };
     }
 
+    /** Whether the platform refused the token as expired, which the session refreshes once for. */
+    function isExpired(result: CallResult): boolean {
+        return !result.ok && result.error.code === "auth.expired";
+    }
+
     /** A refusal in the shape the classifier reads, for callers that throw it on. */
     function thrown(result: Extract<CallResult, { ok: false }>): unknown {
         return { message: result.error.code, hint: result.error.text, status: result.status };
     }
 
     // The platform's own functions, through the same fresh token every other call has.
-    const callFunction: PlatformCall["callFunction"] = async (path, body, callOptions) => unendedSession(await session.withFreshToken(
-        () => platform.callFunction(path, body, callOptions),
-        answer => !answer.ok && answer.error.code === "auth.expired"
-    ));
+    const callFunction: PlatformCall["callFunction"] = async (path, body, callOptions) => answer(await session.withFreshToken(
+        () => raw.callFunction(path, body, callOptions),
+        isExpired
+    ), "function");
 
     return { platform, call, callFunction, thrown };
 }
