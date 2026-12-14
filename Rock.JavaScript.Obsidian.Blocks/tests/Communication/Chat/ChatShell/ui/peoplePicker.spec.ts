@@ -27,7 +27,7 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import PeoplePicker from "../../../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
 import Field from "../../../../../src/Communication/Chat/ChatShell/ui/field.partial.obs";
-import { PersonRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { PersonRow, RoomPick } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
 import { anna as statusAnna, badgesIn, ben as statusBen, carl as statusCarl, createStatusStore, provideStatus, fillsAndRings, setsBothRings, shellFolder, StatusStore, styleRules } from "../statusStore";
 
@@ -506,5 +506,81 @@ describe("suggestions for an empty field", () => {
         await focused(w);
 
         expect(w.find("[data-testid='pp-list']").exists()).toBe(false);
+    });
+});
+
+// Forward picks conversations, not only people: the channels the reader is in, which its owner
+// finds by name itself and hands down beside the people the search found. A channel is listed
+// before the people, marked "Channel" under its name with its mark for a face; chosen, its chip
+// carries its mark where a person's carries their face. The cap counts both.
+describe("channels beside people", () => {
+    const prayerTeam: RoomPick = { channel_id: "c0000001-0000-4000-8000-000000000000", name: "Prayer Team", is_public: false, icon_url: null };
+    const deckers: RoomPick = { channel_id: "c0000002-0000-4000-8000-000000000000", name: "Decker Group", is_public: true, icon_url: null };
+
+    test("lists the channels found before the people, each marked Channel with its mark", async () => {
+        const w = draw({ roomResults: [prayerTeam] });
+        input(w).focus();
+        await answer(w, "pe", [aaron]);
+
+        expect(optionNames(w)).toEqual(["Prayer Team", "Aaron Park"]);
+        const room = w.findAll("[data-testid='pp-option']")[0];
+        expect(room.text()).toContain("Channel");
+        expect(room.find(".chat-channel-mark").exists()).toBe(true);
+    });
+
+    test("a channel is picked with Enter, the first in the list, and asked for as a channel", async () => {
+        const w = draw({ roomResults: [prayerTeam] });
+        input(w).focus();
+        await answer(w, "pe", [aaron]);
+
+        await press(w, "Enter");
+
+        expect(w.emitted("chooseRoom")).toEqual([[prayerTeam]]);
+        expect(w.emitted("choose")).toBeUndefined();
+    });
+
+    test("the arrows reach a person past the channels", async () => {
+        const w = draw({ roomResults: [prayerTeam] });
+        input(w).focus();
+        await answer(w, "a", [aaron, andre]);
+
+        await press(w, "ArrowDown");
+        await press(w, "Enter");
+
+        expect(w.emitted("choose")).toEqual([[aaron]]);
+    });
+
+    test("a chosen channel's chip carries its mark and its name, and its x asks to take it out", async () => {
+        const w = draw({ chosenRooms: [deckers], chosen: [aaron] });
+
+        const chips = w.findAll("[data-testid='pp-chip']");
+        expect(chips.map(chip => chip.text())).toEqual(["Decker Group", "Aaron Park"]);
+        expect(chips[0].find(".chat-channel-mark").exists()).toBe(true);
+
+        await chips[0].get("[data-testid='pp-chip-remove']").trigger("click");
+        expect(w.emitted("unchooseRoom")).toEqual([[deckers]]);
+    });
+
+    test("a channel already chosen is not offered again", async () => {
+        const w = draw({ roomResults: [prayerTeam, deckers], chosenRooms: [deckers] });
+        input(w).focus();
+        await answer(w, "e", [aaron]);
+
+        expect(optionNames(w)).toEqual(["Prayer Team", "Aaron Park"]);
+    });
+
+    test("the cap counts channels and people together", async () => {
+        const w = draw({ max: 2, chosenRooms: [deckers], chosen: [aaron], isInline: true, capText: "You can forward to 2 at most." });
+
+        expect(w.find("[data-testid='pp-cap']").exists()).toBe(true);
+    });
+
+    test("Backspace on an empty field takes out the last chip, a channel once no person is left", async () => {
+        const w = draw({ chosenRooms: [deckers] });
+        input(w).focus();
+
+        await press(w, "Backspace");
+
+        expect(w.emitted("unchooseRoom")).toEqual([[deckers]]);
     });
 });
