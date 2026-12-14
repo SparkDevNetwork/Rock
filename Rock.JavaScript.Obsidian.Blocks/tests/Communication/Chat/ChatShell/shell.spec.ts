@@ -421,6 +421,9 @@ function build(options: {
             const blockCall = ["chat_list_blocks", "chat_block_person", "chat_unblock_person"].find(name => url.endsWith(`/rest/v1/rpc/${name}`));
             if (blockCall) {
                 blockCalls.push({ name: blockCall, body });
+                if (blocksAnswer.value instanceof Error) {
+                    throw blocksAnswer.value;
+                }
                 return fakeResponse(200, blocksAnswer.value);
             }
             const listCall = Object.keys(listAnswers).find(name => url.endsWith(`/rest/v1/rpc/${name}`));
@@ -2430,6 +2433,28 @@ describe("an outage", () => {
         expect(h.shell.state.connection.cause).toBe("offline");
         expect(h.shell.state.errors.filter(e => e.severity === "session")).toEqual([]);
         expect(h.shell.state.errors.map(e => e.code)).not.toContain("rt.token_expired");
+    });
+
+    // The blocked list's waiting line promises it will load when chat is back, so recovery reads
+    // a list the connection failed again, as it does the open panels.
+    test("chat back reads again a blocked list the connection failed", async () => {
+        const h = await startedWithOlder();
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.blocksAnswer.value = new TypeError("Failed to fetch");
+
+        await h.shell.blocks.load();
+        await settle();
+        expect(h.shell.blocks.state.listState).toBe("failed");
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        h.bootstrap.value = [];
+        h.blocksAnswer.value = { people: [], blocked_aliases: [] };
+        h.shell.connection.retry();
+        await settle();
+
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(h.blockCalls.map(c => c.name)).toEqual(["chat_list_blocks", "chat_list_blocks"]);
+        expect(h.shell.blocks.state.listState).toBe("loaded");
     });
 
     // While the whole chat's strip shows, it is what explains a failure the connection may have
