@@ -476,25 +476,32 @@ namespace Rock.Blocks.Communication
             {
                 try
                 {
-                    // Delete the test communication record we created to send the test.
-                    var communicationService = new CommunicationService( rockContext );
-
+                    // Make sure the test communication record we created to send the test gets cleaned up.
                     var testCommunicationId = testCommunication.Id;
-                    var pushMediumEntityTypeGuid = SystemGuid.EntityType.COMMUNICATION_MEDIUM_PUSH_NOTIFICATION.AsGuid();
 
-                    if ( testCommunication.GetMediums().Any( a => a.EntityType.Guid == pushMediumEntityTypeGuid ) )
-                    {
-                        // We can't actually delete the test communication since if it is an
-                        // action type of "Show Details" then they won't be able to view the
-                        // communication on their device to see how it looks. Instead we switch
-                        // the communication to be transient so the cleanup job will take care
-                        // of it later.
-                        testCommunication.Status = CommunicationStatus.Transient;
-                    }
-                    else
-                    {
-                        communicationService.Delete( testCommunication );
-                    }
+                    /*
+                        12/11/26 - ZK
+
+                        The test communication used to be deleted here for every medium
+                        except push notifications. Deleting a Communication cascades to
+                        CommunicationRecipient, and on databases with a very large
+                        CommunicationRecipient table SQL Server can choose a plan that
+                        scans the whole table. That made Send Test wait 5 to 30 seconds,
+                        and when the delete timed out the test communication was left
+                        behind as Approved. Now we always switch it to Transient, as was
+                        already done for push notifications (so a "Show Details" push can
+                        still be viewed on the device). Transient communications are hidden
+                        from the communication list and the Rock Cleanup job deletes them.
+
+                        The sample communication is saved with pre and post processing
+                        disabled, so CreatedDateTime is not filled in automatically. The
+                        cleanup job only deletes Transient communications created more than
+                        7 days ago, so we set it here or the record would never be removed.
+
+                        Reason: Send Test should not wait on, or depend on, a slow delete.
+                    */
+                    testCommunication.Status = CommunicationStatus.Transient;
+                    testCommunication.CreatedDateTime = testCommunication.CreatedDateTime ?? RockDateTime.Now;
 
                     rockContext.SaveChanges( disablePrePostProcessing: true );
 

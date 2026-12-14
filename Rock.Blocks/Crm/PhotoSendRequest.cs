@@ -373,13 +373,36 @@ namespace Rock.Blocks.Crm
                 MediumEntityTypeId = emailMediumEntityTypeId
             } );
 
-            // Persist so it can be sent, then remove the temporary test communication once delivery is queued.
+            // Persist so it can be sent, then mark the temporary test communication for cleanup once it has been sent.
             communicationService.Add( testCommunication );
             RockContext.SaveChanges();
 
-            Rock.Model.Communication.Send( testCommunication );
+            /*
+                12/11/26 - ZK
 
-            communicationService.Delete( testCommunication );
+                The test communication used to be sent with Communication.Send() and then
+                deleted. Deleting a Communication cascades to CommunicationRecipient, and on
+                databases with a very large CommunicationRecipient table SQL Server can choose
+                a plan that scans the whole table, so the delete could take 5 to 30 seconds or
+                time out after the test email had already been sent. Now the test is switched
+                to Transient instead, which hides it from the communication list until the
+                Rock Cleanup job deletes it.
+
+                Communication.Send() also sets the communication's SendDateTime, and the
+                Communication Saturation Report counts bulk communications by SendDateTime,
+                so a Transient test sent that way would show in that report until it is
+                cleaned up. Sending through each medium, as the other Send Test actions do,
+                delivers the same email without setting SendDateTime. The medium sends
+                synchronously, so it is safe to switch the communication to Transient after.
+
+                Reason: Send Test should not wait on a slow delete or show in the Communication Saturation Report.
+            */
+            foreach ( var medium in testCommunication.GetMediums() )
+            {
+                medium.Send( testCommunication );
+            }
+
+            testCommunication.Status = CommunicationStatus.Transient;
             RockContext.SaveChanges();
 
             return ActionOk( "Test communication has been sent." );

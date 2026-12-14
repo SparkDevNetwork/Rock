@@ -346,6 +346,20 @@ namespace Rock.Communication.Medium
 
             using ( var rockContext = new RockContext() )
             {
+                /*
+                    12/11/26 - ZK
+
+                    Send Test now leaves the test communication as Transient so the
+                    Rock Cleanup job removes it later, instead of deleting it while the
+                    user waits. A reply must not be linked to one of those, because
+                    CommunicationResponse.RelatedCommunicationId does not cascade on
+                    delete, so the link would make the cleanup job's delete fail every
+                    time it runs. Skipping Transient communications keeps the behavior
+                    replies had when the test communication was deleted right away.
+
+                    Reason: A reply to a test SMS must not block the Rock Cleanup job.
+                */
+
                 // Limit to SMS sent from this number so a later email or a
                 // text from another number doesn't hide the text being answered.
                 return new CommunicationRecipientService( rockContext )
@@ -353,6 +367,7 @@ namespace Rock.Communication.Medium
                     .AsNoTracking()
                     .Where( r => r.PersonAliasId == fromPersonAliasId
                         && r.MediumEntityTypeId == smsMediumEntityTypeId
+                        && r.Communication.Status != CommunicationStatus.Transient
                         && r.Communication.SmsFromSystemPhoneNumberId == fromPhone.Id
                         && r.CreatedDateTime >= DbFunctions.AddDays( RockDateTime.Now, -daysPastToSearch ) )
                     .OrderByDescending( r => r.CreatedDateTime )
