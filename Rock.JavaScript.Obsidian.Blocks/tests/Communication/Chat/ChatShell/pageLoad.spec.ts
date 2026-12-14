@@ -106,7 +106,6 @@ describe("openChannel", () => {
                 return history.promise;
             },
             isRefusal: () => false,
-            isUnreached: () => false,
             remember: id => log.push(`remember ${id}`)
         }, linked);
 
@@ -123,7 +122,6 @@ describe("openChannel", () => {
             join: () => undefined,
             loadNewest: () => Promise.reject({ message: "authz.not_readable" }),
             isRefusal: error => (error as { message: string }).message === "authz.not_readable",
-            isUnreached: () => false,
             remember: id => log.push(`remember ${id}`)
         }, remembered);
 
@@ -136,26 +134,24 @@ describe("openChannel", () => {
             join: () => undefined,
             loadNewest: () => Promise.reject(new TypeError("Failed to fetch")),
             isRefusal: () => false,
-            isUnreached: () => false,
             remember: () => undefined
         }, remembered);
 
         expect(outcome).toBe("failed");
     });
 
-    // The whole chat's state speaks for a history that may have met the connection, so the open
-    // says so rather than that the room failed, and the room it chose can wait for chat to be back.
-    test("a failure that may be the connection is unreached, and is not remembered", async () => {
+    // A history that may have met the connection is a failure like any other: the room stays
+    // chosen and its feed says what its own failure, which the timeline keeps, calls for.
+    test("a failure that may be the connection is a failure, and is not remembered", async () => {
         const log: string[] = [];
         const outcome = await openChannel({
             join: () => undefined,
             loadNewest: () => Promise.reject(new TypeError("Failed to fetch")),
             isRefusal: () => false,
-            isUnreached: error => error instanceof TypeError,
             remember: id => log.push(`remember ${id}`)
         }, remembered);
 
-        expect(outcome).toBe("unreached");
+        expect(outcome).toBe("failed");
         expect(log).toEqual([]);
     });
 });

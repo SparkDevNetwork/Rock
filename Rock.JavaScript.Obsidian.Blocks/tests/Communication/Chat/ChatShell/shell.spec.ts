@@ -2454,7 +2454,7 @@ describe("an outage", () => {
         await settle();
         facts.reject(new TypeError("Failed to fetch"));
         h.history[channelB]?.shift()?.reject(new TypeError("Failed to fetch"));
-        expect(await toB).toBe("unreached");
+        expect(await toB).toBe("failed");
         await settle();
         expect(h.shell.state.activeChannelId).toBe(channelB);
 
@@ -2578,6 +2578,191 @@ describe("an outage", () => {
         // the probe is asked beside the check, its answer unread once the check passes
         expect(h.probes).toHaveLength(1);
         expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+    });
+});
+
+// A room whose first page could not be read stays the room chosen, whatever the cause, unless the
+// platform refused it: its feed says why from the failure the timeline keeps, and one way reads it
+// again, shared by a second tap, the feed's Try again and chat coming back.
+describe("a room whose first page could not be read", () => {
+    const fetchFailed = (): TypeError => new TypeError("Failed to fetch");
+    const historyReads = (h: ReturnType<typeof build>, channelId: string): number => h.historyCalls.filter(c => c.p_channel_id === channelId).length;
+
+    test("one the connection may have failed while chat is reached stays chosen with its failure, and Try again draws its rows", async () => {
+        const h = await started();
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        h.history[channelB]?.shift()?.reject(fetchFailed());
+        expect(await toB).toBe("failed");
+        await settle();
+
+        // the owner's check read the sidebar and was answered, so no state shows for the whole chat
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.timelines.state(channelB).loadError).toEqual(expect.objectContaining({ code: "rpc.transport" }));
+
+        const again = h.shell.reloadChannel(channelB);
+        await settle();
+        expect(h.shell.timelines.state(channelB).loadError).toBeNull();
+        answerHistory(h, channelB, 20);
+
+        expect(await again).toBe("opened");
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+        expect(historyReads(h, channelB)).toBe(2);
+    });
+
+    test("a second tap on a room that failed reads it once and draws its rows; a tap while it is still opening reads nothing more", async () => {
+        const h = await started();
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        h.history[channelB]?.shift()?.reject(fetchFailed());
+        await toB;
+        await settle();
+
+        const tapped = h.shell.selectChannel(channelB);
+        await settle();
+        expect(historyReads(h, channelB)).toBe(2);
+
+        const tappedAgain = h.shell.selectChannel(channelB);
+        await settle();
+        expect(historyReads(h, channelB)).toBe(2);
+
+        answerHistory(h, channelB, 20);
+        expect(await tapped).toBe("opened");
+        expect(await tappedAgain).toBe("opened");
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+        expect(historyReads(h, channelB)).toBe(2);
+    });
+
+    test("chat coming back while a room is opening shares that open: one history read in all, and the room opens", async () => {
+        const h = await started();
+        h.bootstrap.value = fetchFailed();
+        h.fireOffline();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        expect(historyReads(h, channelB)).toBe(1);
+
+        h.bootstrap.value = { channels: [{ channel_id: channelA } as SidebarRow, { channel_id: channelB } as SidebarRow] };
+        h.shell.connection.retry();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(historyReads(h, channelB)).toBe(1);
+
+        answerHistory(h, channelB, 20);
+        expect(await toB).toBe("opened");
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+        expect(historyReads(h, channelB)).toBe(1);
+    });
+
+    test("one answered with our code stays chosen with the server's words, and Try again reads it again", async () => {
+        const h = await started();
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        h.history[channelB]?.shift()?.resolve(fakeResponse(429, { code: "PT429", message: "rpc.rate_limited", hint: "You're asking too quickly. Wait a moment and try again." }));
+        expect(await toB).toBe("failed");
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.timelines.state(channelB).loadError).toEqual(expect.objectContaining({ code: "rpc.rate_limited", text: "You're asking too quickly. Wait a moment and try again." }));
+
+        const again = h.shell.reloadChannel(channelB);
+        await settle();
+        answerHistory(h, channelB, 20);
+        expect(await again).toBe("opened");
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+    });
+
+    test("one the platform refuses falls back to no room", async () => {
+        const h = await started();
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        h.history[channelB]?.shift()?.resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+        expect(await toB).toBe("refused");
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBeNull();
+    });
+
+    test("the first load's own room that fails with the sidebar answered stays chosen with its failure, and Try again draws its rows", async () => {
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        h.history[channelA]?.shift()?.reject(fetchFailed());
+        await starting;
+        await settle();
+
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).loadError).toEqual(expect.objectContaining({ code: "rpc.transport" }));
+
+        const again = h.shell.reloadChannel(channelA);
+        await settle();
+        answerHistory(h, channelA, 10);
+        expect(await again).toBe("opened");
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
+    });
+
+    // The owner's tries during the first load are the page load itself, which reads the room again;
+    // each read that fails leaves the room chosen, never "Choose a conversation." under the state.
+    test("the first load's own room that fails under an outage stays chosen, waiting, and opens once chat is back", async () => {
+        const h = build();
+        h.bootstrap.value = fetchFailed();
+        const starting = h.shell.start();
+        await settle();
+        for (let reads = 0; reads < 5 && h.history[channelA]?.length; reads++) {
+            h.history[channelA].shift()?.reject(fetchFailed());
+            await settle();
+        }
+        await starting;
+        await settle();
+
+        expect(h.history[channelA] ?? []).toEqual([]);
+        expect(h.shell.state.connection).toEqual(expect.objectContaining({ cause: "offline", isFirstLoad: true }));
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).loadError).toEqual(expect.objectContaining({ code: "rpc.transport" }));
+
+        h.bootstrap.value = { channels: [{ channel_id: channelA } as SidebarRow] };
+        h.shell.connection.retry();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await settle();
+
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
+        expect(h.history[channelA] ?? []).toEqual([]);
+    });
+
+    test("choosing another room while a failed room reads again wins", async () => {
+        const h = await started();
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        h.history[channelB]?.shift()?.reject(fetchFailed());
+        await toB;
+        await settle();
+
+        const again = h.shell.reloadChannel(channelB);
+        await settle();
+        const toC = h.shell.selectChannel(channelC);
+        await settle();
+        answerHistory(h, channelC, 30);
+        answerHistory(h, channelB, 20);
+
+        expect(await toC).toBe("opened");
+        expect(await again).toBe("superseded");
+        await settle();
+        expect(h.shell.state.activeChannelId).toBe(channelC);
     });
 });
 

@@ -38,7 +38,7 @@ import { createMessageMotion, messageMotionKey } from "../../../../../src/Commun
 import { createSender, SendResult } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { createTimelines, FeedWindow, TimelineState } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
-import { ChannelFacts, PendingMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChannelFacts, ChatError, PendingMessage, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { Typing, typingWords, TypingWords } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresence.partial";
 import TypingBubble from "../../../../../src/Communication/Chat/ChatShell/components/typingBubble.partial.obs";
 import { playAnimations, tailPlayed } from "../tailStage";
@@ -209,6 +209,8 @@ function timeline(messages: TimelineMessage[], extra: Partial<TimelineState> = {
         firstUnreadId: null,
         isBehind: false,
         verifiedThrough: messages.length ? messages[messages.length - 1].id : null,
+        rev: null,
+        loadError: null,
         ...extra
     }) as TimelineState;
 }
@@ -440,6 +442,70 @@ describe("a room with nothing loaded while chat cannot reach its server", () => 
         const wrapper = draw({ timeline: timeline([], { isLoaded: false }) });
 
         expect(wrapper.find("[data-testid='history-waiting']").exists()).toBe(false);
+    });
+
+    test("a first page the connection may have failed waits quietly while the state shows, with no failure of its own", () => {
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: timeline([], { isLoaded: false, loadError: { code: "rpc.transport", severity: "failed" } }) },
+            global: { provide: providedSession({ connection: "offline" }) }
+        }));
+
+        expect(wrapper.get("[data-testid='history-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(wrapper.find("[data-testid='history-error']").exists()).toBe(false);
+        expect(wrapper.find("button[data-testid='history-retry']").exists()).toBe(false);
+    });
+});
+
+// A room whose first page failed has nothing to draw, so it says so in the skeleton's place, as a
+// panel does, with Try again, which reads the room again through the one open. Nothing waits for a
+// page that is not coming: no skeleton is left standing.
+describe("a room whose first page failed", () => {
+    function drawFailed(loadError: ChatError, connection: "ok" | "offline" = "ok"): { wrapper: VueWrapper, state: TimelineState } {
+        const state = timeline([], { isLoaded: false, loadError });
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: state },
+            global: { provide: providedSession({ connection }) },
+            attachTo: document.body
+        }));
+        return { wrapper, state };
+    }
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    test("one the connection may have caused with chat reached says it couldn't load, with Try again, said aloud, and no skeleton", async () => {
+        const { wrapper, state } = drawFailed({ code: "rpc.transport", severity: "failed" });
+        jest.advanceTimersByTime(1500);
+        await nextTick();
+
+        expect(wrapper.get("[data-testid='history-error']").text()).toContain("Couldn't load messages.");
+        expect(wrapper.find("[data-testid='history-skeleton']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='history-waiting']").exists()).toBe(false);
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toContain("Couldn't load messages.");
+
+        await wrapper.get("[data-testid='history-retry']").trigger("click");
+        expect(wrapper.emitted("reload")).toHaveLength(1);
+
+        state.loadError = null;
+        state.messages.push(message(1, anna, at(14, 50)));
+        state.isLoaded = true;
+        await nextTick();
+
+        expect(wrapper.find("[data-testid='history-error']").exists()).toBe(false);
+    });
+
+    test("one answered with our code says the server's words with Try again, even while the state shows", () => {
+        const refused = { code: "rpc.rate_limited", severity: "failed" as const, text: "You're asking too quickly. Wait a moment and try again." };
+
+        for (const connection of ["ok", "offline"] as const) {
+            const { wrapper } = drawFailed(refused, connection);
+
+            expect(wrapper.get("[data-testid='history-error']").text()).toContain("You're asking too quickly. Wait a moment and try again.");
+            expect(wrapper.find("[data-testid='history-retry']").exists()).toBe(true);
+            expect(wrapper.find("[data-testid='history-waiting']").exists()).toBe(false);
+            wrapper.unmount();
+        }
     });
 });
 

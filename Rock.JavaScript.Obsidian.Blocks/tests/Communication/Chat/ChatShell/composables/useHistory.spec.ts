@@ -56,12 +56,16 @@ function page(ids: number[], extra: Partial<HistoryPage> = {}): HistoryPage {
     return { messages: [...ids].sort((a, b) => b - a).map(id => message(id)), read_cursor: null, unread_count: 0, first_unread_id: null, has_more: false, ...extra };
 }
 
-type Deferred<T> = { promise: Promise<T>, resolve: (value: T) => void };
+type Deferred<T> = { promise: Promise<T>, resolve: (value: T) => void, reject: (reason: unknown) => void };
 
 function deferred<T>(): Deferred<T> {
     let resolve!: (value: T) => void;
-    const promise = new Promise<T>(r => resolve = r);
-    return { promise, resolve };
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((r, j) => {
+        resolve = r;
+        reject = j;
+    });
+    return { promise, resolve, reject };
 }
 
 /** A page of the platform's own rows, newest first as it answers. */
@@ -103,6 +107,42 @@ describe("createTimelines", () => {
         expect(state.unreadCount).toBe(1);
         expect(state.firstUnreadId).toBe(3);
         expect(state.hasMore).toBe(true);
+    });
+
+    // The feed says why a room has nothing to draw, so the timeline keeps the first page's failure
+    // as it keeps its rows: held from the failure until the next load starts, and never for a
+    // room whose rows are already drawn.
+    test("a first page that fails is kept as the load's failure, cleared as the next load starts", async () => {
+        const answers: Array<Deferred<HistoryPage>> = [];
+        const timelines = createTimelines({
+            motion: createMessageMotion(),
+            mask: platformMask,
+            limits,
+            fetchPage: () => {
+                const answer = deferred<HistoryPage>();
+                answers.push(answer);
+                return answer.promise;
+            }
+        });
+
+        expect(timelines.state(channel).loadError).toBeNull();
+        const first = timelines.loadNewest(channel).catch(() => undefined);
+        answers[0].reject({ message: "rpc.rate_limited", status: 429, hint: "You're asking too quickly. Wait a moment and try again." });
+        await first;
+
+        expect(timelines.state(channel).loadError).toEqual({ code: "rpc.rate_limited", severity: "failed", text: "You're asking too quickly. Wait a moment and try again." });
+
+        const second = timelines.loadNewest(channel);
+        expect(timelines.state(channel).loadError).toBeNull();
+        answers[1].resolve(page([1]));
+        await second;
+
+        // a room already drawn keeps no load failure: its rows are what it shows
+        const third = timelines.loadNewest(channel).catch(() => undefined);
+        answers[2].reject(new TypeError("Failed to fetch"));
+        await third;
+        expect(timelines.state(channel).isLoaded).toBe(true);
+        expect(timelines.state(channel).loadError).toBeNull();
     });
 
     test("pages ask for the size the platform's limits set, read as each page is asked", async () => {
