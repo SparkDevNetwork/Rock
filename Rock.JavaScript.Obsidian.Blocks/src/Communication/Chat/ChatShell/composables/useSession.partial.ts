@@ -541,6 +541,8 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
     let refreshReason: RefreshReason | null = null;
     // Set when a refresh fails in a way that may pass, until one succeeds: what the next try owes.
     let isRefreshOwed = false;
+    // Set when the scheduled refresh came due inside a wait and was not asked, until a try succeeds.
+    let isScheduledDue = false;
     // Read by components (a flag in it decides what the message box offers), so it is a ref: a
     // refresh that changes a flag must reach a reader made before it.
     const settings = shallowRef(readSettings(undefined));
@@ -911,6 +913,12 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             return Promise.resolve(false);
         }
         if (isStarting || (waiting !== null && now() < waiting.due)) {
+            // The scheduled refresh fires once: dropped here it would never be asked again, so it
+            // is kept for the next try that succeeds. It is not owed as a failed one is: the token
+            // still answers, so the tries go on reading rather than refreshing first.
+            if (reason === "scheduled" && !isStarting) {
+                isScheduledDue = true;
+            }
             return reason === "recheck" ? owe() : Promise.resolve(false);
         }
 
@@ -1001,6 +1009,11 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
         },
         succeeded: (): void => {
             failures = 0;
+            // the scheduled refresh the wait held back runs now, and schedules the next
+            if (isScheduledDue) {
+                isScheduledDue = false;
+                void refresh("scheduled");
+            }
         },
         owesRefresh: () => token !== null && (isRefreshOwed || now() >= expiresAt),
         settings: () => settings.value,
