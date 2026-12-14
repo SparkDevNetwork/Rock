@@ -1749,6 +1749,31 @@ describe("one clock for every try", () => {
         expect(told).toEqual(["unavailable", "ended"]);
     });
 
+    // The scheduled refresh is not asked inside the wait, whose try asks for the session; one that
+    // came due there is owed, so the next try refreshes first and schedules the one after.
+    test("a scheduled refresh that comes due inside the wait is owed, and the wait's try refreshes and schedules the next", async () => {
+        const { f, clock } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+        const scheduled = f.timers[0];
+        expect(scheduled.milliseconds).toBe(210_000);
+
+        clock.now = 209_900;
+        session.retryOn(() => void session.refresh("retry"));
+        clock.now = 210_000;
+        scheduled.callback();
+        await settle();
+        expect(f.mints).toBe(1);
+        expect(session.owesRefresh()).toBe(true);
+
+        clock.now = 210_650;
+        f.timers[f.timers.length - 1].callback();
+        await settle();
+        expect(f.mints).toBe(2);
+        expect(session.owesRefresh()).toBe(false);
+        expect(session.nextRefreshAt()).toBe(210_650 + 210_000);
+    });
+
     test("a refresh is owed after one failed and until one succeeds", async () => {
         let isDown = false;
         const { f, clock } = live({
