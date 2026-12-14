@@ -260,8 +260,10 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
     }
 
     // Set from the moment the state is decided on until recovery, so a probe that answers after
-    // recovery does not turn it back on.
+    // recovery does not turn it back on; and set once the network came back, until the next try
+    // asks the probe again.
     let isOutage = false;
+    let isCauseOwed = false;
 
     /**
      * Turns the state on once, whatever asked.
@@ -288,8 +290,16 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         state.isTrying = true;
         const isFirstLoad = state.isFirstLoad;
         let isReached = false;
+        let probing: Promise<ConnectionCause> | null = null;
         try {
-            isReached = (!session.owesRefresh() || await session.refresh("retry")) && await (isFirstLoad ? dependencies.loadFirst() : dependencies.check());
+            const trying = (async (): Promise<boolean> => (!session.owesRefresh() || await session.refresh("retry")) && await (isFirstLoad ? dependencies.loadFirst() : dependencies.check()))();
+            // Once the network came back the cause is owed, asked beside this try and read only if
+            // it fails: Rock answering says the network is back, not that chat is.
+            if (isCauseOwed) {
+                isCauseOwed = false;
+                probing = causeOf(null);
+            }
+            isReached = await trying;
         }
         finally {
             isChecking = false;
@@ -301,6 +311,13 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         if (isReached) {
             recover(isFirstLoad);
             return;
+        }
+        if (probing !== null) {
+            const cause = await probing;
+            if (!isOutage || isStopped) {
+                return;
+            }
+            state.cause = cause;
         }
         session.retryOn(attempt);
     }
@@ -440,11 +457,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             if (!isOutage || isStopped) {
                 return;
             }
-            void causeOf(null).then(cause => {
-                if (isOutage && !isStopped) {
-                    state.cause = cause;
-                }
-            });
+            // The state keeps its words until the try decides; that try asks the probe beside it.
+            isCauseOwed = true;
             // within a second, not at once: a church's devices all hear the network come back
             session.trySoon();
         },
