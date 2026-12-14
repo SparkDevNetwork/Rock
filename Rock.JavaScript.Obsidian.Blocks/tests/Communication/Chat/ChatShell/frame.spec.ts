@@ -218,6 +218,8 @@ function fakeShell(): Record<string, unknown> {
 
     mockShell = {
         state,
+        // the connection owner's one Try again, which the whole chat's state draws
+        connection: { retry: jest.fn() },
         // revealed from the start, so a test that is not about the first load sees the frame as it is after it
         reveal: {
             state: reactive({ kind: "channel", isSkeletonShown: false, isSidebarRevealed: true, isMainRevealed: true, isReleased: true }),
@@ -6494,30 +6496,30 @@ describe("message search", () => {
         expect(w.getComponent(SearchPanelComponent).props("fromPeople")).toEqual([]);
     });
 
-    // Being offline is one fact, so Download's offline press and Mark all as read's say it as one
-    // notice: a second press restarts it rather than stacking a copy beside it.
-    test("Download pressed offline, then Mark all as read offline, shows one You're offline notice", async () => {
+    // While chat cannot reach its server the whole chat's one state says why, so Download and Mark
+    // all as read wait in their places and raise no notice of their own beside it.
+    test("while the connection state shows, Search's Download and Mark all as read wait, and the one state is all that speaks", async () => {
         const w = await mountBlock(1200);
         await openRow(w, dmAnna.channel_id);
         await w.get("[data-testid='header-search']").trigger("click");
-        await settle();
-
-        w.getComponent(SearchPanelComponent).vm.$emit("offlineDownload");
+        (mockShell!.state as { connection: { cause: string } }).connection.cause = "offline";
         await settle();
 
         // Mark all as read as the shell builds it, speaking through the notices the block gave it
         const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
         channels.setSidebar([team, dmAnna]);
         const markAll = createMarkAll({
-            channels, view: () => ({ activeChannelId: dmAnna.channel_id, isActiveHidden: false, isActiveHeld: false }), isOffline: () => true,
+            channels, view: () => ({ activeChannelId: dmAnna.channel_id, isActiveHidden: false, isActiveHeld: false }), isConnectionDown: () => true,
             max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, reload: () => undefined,
             release: () => undefined, notify: mockShellOptions!.notify!
         });
         markAll.ask();
         await settle();
 
-        const offline = w.findAll("[data-testid='error-toast'] .chat-notice").filter(n => n.text().includes("You're offline"));
-        expect(offline).toHaveLength(1);
+        expect(markAll.state.isAsking).toBe(false);
+        expect(w.findAll("[data-testid='connection-state']")).toHaveLength(1);
+        expect(w.findAll("[data-testid='error-toast'] .chat-notice")).toHaveLength(0);
+        expect(w.getComponent(SearchPanelComponent).emitted("offlineDownload")).toBeUndefined();
     });
 });
 
