@@ -14,7 +14,13 @@
             {{ refusal }}
         </NotificationBox>
 
-        <div v-else
+        <!-- The whole chat's connection state, across the top of the chat once it has loaded. -->
+        <ConnectionState v-if="isConnectionStrip"
+                         :state="shell.state.connection"
+                         :isPhone="isPhone"
+                         @retry="shell.connection.retry" />
+
+        <div v-if="!isPromptShown && !isRefused"
              :key="shellBuild"
              class="chat-frame"
              :class="{ 'is-pane-motion-on': paneMove === 'slide' }"
@@ -53,7 +59,7 @@
                                 :isActivityOpen="panelKind === 'activity'"
                                 :hasMentionDot="shell.mentions.state.hasDot"
                                 :isOver="sidebarFold === 'over'"
-                                :isOffline="shell.state.connection !== null"
+                                :isOffline="shell.state.connection.cause !== 'ok'"
                                 :isMarkAllAsked="shell.markAll.state.isAsking"
                                 :isUnreadFirst="shell.channels.isUnreadFirst"
                                 :heldUnreadId="shell.channels.heldUnreadId"
@@ -118,7 +124,6 @@
                                 :iconUrl="activeRow?.icon_url ?? activeFacts?.icon_url ?? null"
                                 :people="activePeople"
                                 :otherCount="activeRow?.dm_other_count ?? null"
-                                :connection="shell.state.connection"
                                 :banner="shell.state.banner"
                                 :isUpdateRequired="shell.state.isUpdateRequired"
                                 :isBehind="isActiveBehind"
@@ -146,7 +151,6 @@
                                 @notify="onRoomChoice({ kind: 'notify', mode: $event })"
                                 @star="onRoomChoice({ kind: 'star' })"
                                 @back="stepBack"
-                                @backOnline="onBackOnline"
                                 @details="isDetailsOpen = true" />
 
                     <!-- Drawn afresh when a window far back opens or closes, never when scrolling down joins it to the newest. -->
@@ -464,7 +468,7 @@
                                      :roomTitles="roomTitles"
                                      :roomKinds="roomKinds"
                                      :searchPeople="shell.directMessages.search"
-                                     :isOffline="shell.state.connection !== null"
+                                     :isOffline="shell.state.connection.cause !== 'ok'"
                                      :fromPeople="fromPeople"
                                      @offlineDownload="onDownloadOffline"
                                      @query="shell.search.setQuery"
@@ -709,6 +713,13 @@
                           @pushOff="shell.turnOffPush" />
         </div>
 
+        <!-- A chat that never loaded shows the connection state centred over its frame, in its place. -->
+        <ConnectionState v-if="isConnectionCentred"
+                         class="chat-conn-over"
+                         :state="shell.state.connection"
+                         :isPhone="isPhone"
+                         @retry="shell.connection.retry" />
+
         <!-- A phone shows one pane at a time, so its toasts sit over the whole block; so do those of a block with no frame. -->
         <ErrorToast v-if="isPhone || isPromptShown || isRefused" :errors="shell.state.errors" :notices="notices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
@@ -729,6 +740,14 @@
     display: flex;
     flex-direction: column;
     height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
+}
+
+/* Over the whole frame, on its surface, in the place of a chat that never loaded. */
+.chat-conn-over {
+    position: absolute;
+    inset: 0;
+    z-index: var(--chat-z-raised);
+    background: var(--chat-surface);
 }
 
 .chat-frame {
@@ -1071,6 +1090,7 @@
     import ChannelDirectory from "./ChatShell/components/channelDirectory.partial.obs";
     import ChannelSidebar from "./ChatShell/components/channelSidebar.partial.obs";
     import PageVeil from "./ChatShell/components/pageVeil.partial.obs";
+    import ConnectionState from "./ChatShell/components/connectionState.partial.obs";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
     import ChatSettings from "./ChatShell/components/chatSettings.partial.obs";
     import Composer from "./ChatShell/components/composer.partial.obs";
@@ -1406,7 +1426,9 @@
         // who may pin in any channel they have joined, which a message's menu offers
         isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator),
         // the church's campuses by name, which name a person's campus wherever people are listed
-        campusNames: computed(() => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])))
+        campusNames: computed(() => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""]))),
+        // whether chat reaches its server, which pauses sending and keeps each place quiet while it shows
+        connection: computed(() => shell.value.state.connection)
     });
 
     /**
@@ -1536,12 +1558,20 @@
         }
     }
 
-    /** Says the outage is over, once, however many times the connection came and went. */
-    function onBackOnline(): void {
-        if (!notices.value.some(n => n.code === "back-online")) {
-            notices.value.push({ code: "back-online", text: "You're back online", icon: "check" });
+    /** Whether the connection state shows as a strip over a chat that has loaded. */
+    const isConnectionStrip = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && !shell.value.state.connection.isFirstLoad);
+
+    /** Whether the connection state shows centred, in place of a chat that never loaded. */
+    const isConnectionCentred = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && shell.value.state.connection.isFirstLoad);
+
+    // Says the outage is over once, politely, as the state closes over a chat that had loaded; a
+    // first load that opens says nothing, as any load that lands says nothing.
+    watch(() => [shell.value.state.connection.cause, shell.value.state.connection.isFirstLoad] as const, ([cause], [wasCause, wasFirstLoad]) => {
+        if (cause === "ok" && wasCause !== "ok" && !wasFirstLoad) {
+            showNotice({ code: "back-online", text: "Chat is back online.", icon: "check" });
+            announcer?.announce("Chat is back online.");
         }
-    }
+    });
 
     /** Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast. */
     function showNotice(notice: ToastNotice): void {

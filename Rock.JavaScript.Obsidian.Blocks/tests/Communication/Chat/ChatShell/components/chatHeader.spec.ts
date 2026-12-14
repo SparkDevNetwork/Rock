@@ -24,14 +24,13 @@
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChatHeader from "../../../../../src/Communication/Chat/ChatShell/components/chatHeader.partial.obs";
-import { ChannelFacts, ChannelPerson, ChatError } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChannelFacts, ChannelPerson } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { join } from "path";
 import { away, busy } from "../statusShapes";
 import { anna, badgesIn, ben, carl, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, styleRules, swaps } from "../statusStore";
 import { providedSession } from "../sessionShapes";
 
-const lostConnection: ChatError = { code: "rt.disconnected", severity: "degraded", text: null };
 
 let wrapper: VueWrapper | null = null;
 
@@ -233,24 +232,22 @@ describe("the subtitle, from the room's facts", () => {
         expect(w.get("[data-testid='header-subtitle']").text()).toBe("5 people");
     });
 
-    test("still gives way to the connection's state", () => {
-        const w = mountHeader({ kind: "channel", facts: facts({ description: "Serve teams" }), connection: lostConnection });
+    test("keeps its place while the whole chat's connection state shows, which the header does not draw", () => {
+        const w = mountHeader({ kind: "channel", facts: facts({ description: "Serve teams" }) });
 
-        expect(w.find("[data-testid='header-subtitle']").exists()).toBe(false);
-        expect(w.get("[data-testid='connection-badge']").text()).toContain("Reconnecting");
+        expect(w.get("[data-testid='header-subtitle']").text()).toBe("Serve teams");
+        expect(w.find("[data-testid='connection-badge']").exists()).toBe(false);
     });
 });
 
 describe("the connection's states", () => {
-    test("say 'Reconnecting…' in the subtitle with the live dot while the connection is lost", () => {
-        const w = mountHeader({ subtitle: "3 people", connection: lostConnection });
-        const state = w.get("[data-testid='connection-badge']");
+    test("are no longer the header's: it draws no 'Reconnecting…', no dot and no banner of its own", () => {
+        const w = mountHeader({ subtitle: "3 people" });
 
-        expect(state.text()).toBe("Reconnecting…");
-        expect(state.attributes("data-tone")).toBe("warning");
-        expect(state.find("[data-testid='connection-dot']").exists()).toBe(true);
-        // The subtitle's own words give way while the connection speaks.
-        expect(w.find("[data-testid='header-subtitle']").exists()).toBe(false);
+        expect(w.find("[data-testid='connection-badge']").exists()).toBe(false);
+        expect(w.find("[data-testid='connection-dot']").exists()).toBe(false);
+        expect(w.find("[data-testid='connection-banner']").exists()).toBe(false);
+        expect(w.get("[data-testid='header-subtitle']").text()).toBe("3 people");
     });
 
     test("say 'Catching up on new messages…' once back and behind", () => {
@@ -261,29 +258,20 @@ describe("the connection's states", () => {
         expect(state.attributes("data-tone")).toBe("info");
     });
 
-    test("sweep a bar across the top while offline only", async () => {
-        const w = mountHeader({ connection: lostConnection });
-        expect(w.find("[data-testid='connection-sweep']").exists()).toBe(true);
+    test("sweep no bar across the top: the whole chat's strip says the outage", async () => {
+        const w = mountHeader({ isBehind: true });
 
-        await w.setProps({ connection: null, isBehind: true });
         expect(w.find("[data-testid='connection-sweep']").exists()).toBe(false);
     });
 
-    test("open the offline banner, then the back-online banner, then nothing", async () => {
-        const w = mountHeader({ connection: lostConnection });
+    test("say catching up in the header's line alone after an outage, with no back-online banner", async () => {
+        const w = mountHeader({ isBehind: true });
 
-        const offline = w.get("[data-testid='connection-banner']");
-        expect(offline.attributes("data-tone")).toBe("warning");
-        expect(offline.text()).toContain("You're offline.");
-        expect(offline.text()).toContain("Reconnecting now. You can send again once you're back.");
-
-        await w.setProps({ connection: null, isBehind: true });
-        const back = w.get("[data-testid='connection-banner']");
-        expect(back.attributes("data-tone")).toBe("info");
-        expect(back.text()).toContain("Back online. Catching up on new messages…");
+        expect(w.get("[data-testid='catching-up-badge']").text()).toBe("Catching up on new messages…");
+        expect(w.find("[data-testid='connection-banner']").exists()).toBe(false);
 
         await w.setProps({ isBehind: false });
-        expect(w.find("[data-testid='connection-banner']").exists()).toBe(false);
+        expect(w.find("[data-testid='catching-up-badge']").exists()).toBe(false);
     });
 });
 
@@ -671,14 +659,12 @@ describe("the details", () => {
 });
 
 describe("the end of an outage", () => {
-    test("is told once the connection is back and the catch-up after it is done, so the shell can say it", async () => {
-        const w = mountHeader({ connection: lostConnection });
-
-        await w.setProps({ connection: null, isBehind: true });
-        expect(w.emitted("backOnline")).toBeUndefined();
+    test("is no longer the header's to tell: the connection owner's state closing is what says chat is back", async () => {
+        const w = mountHeader({ isBehind: true });
 
         await w.setProps({ isBehind: false });
-        expect(w.emitted("backOnline")).toEqual([[]]);
+
+        expect(w.emitted("backOnline")).toBeUndefined();
     });
 
     test("is never told when the connection was never lost", async () => {
@@ -1213,13 +1199,10 @@ describe("the header is this conversation", () => {
 
     // The chat's one voice says the outage and the service's sentence, so no banner talks over it
     // from a live region of its own.
-    test("says the outage assertively and the service's sentence politely, through the chat's one voice", async () => {
+    test("says the service's sentence politely through the chat's one voice, and no outage of its own", async () => {
         const w = mountHeader({ title: "Staff", kind: "channel" });
-
-        await w.setProps({ connection: lostConnection });
         await settle();
-        expect(document.querySelector("[data-testid='announcer-assertive']")?.textContent).toBe("You're offline. Reconnecting now. You can send again once you're back.");
-        expect(w.get("[data-testid='connection-banner']").attributes("role")).toBeUndefined();
+        expect(document.querySelector("[data-testid='announcer-assertive']")?.textContent ?? "").toBe("");
 
         await w.setProps({ banner: "Chat is down for maintenance." });
         await settle();
@@ -1321,11 +1304,11 @@ describe("online status", () => {
         expect(mountHeader({ kind: "channel" }).find("[data-testid='header-status']").exists()).toBe(false);
     });
 
-    test("a lost connection takes the status line's place, as it does any line under the title", () => {
-        const w = mountHeader({ ...personHeader(anna), connection: lostConnection });
+    test("the status line keeps its place whatever the connection, which the header does not draw", () => {
+        const w = mountHeader({ ...personHeader(anna) });
 
-        expect(w.find("[data-testid='connection-badge']").exists()).toBe(true);
-        expect(w.find("[data-testid='header-status']").exists()).toBe(false);
+        expect(w.find("[data-testid='connection-badge']").exists()).toBe(false);
+        expect(w.find("[data-testid='header-status']").exists()).toBe(true);
     });
 
     test("a group's face and the members pile draw no badge", () => {

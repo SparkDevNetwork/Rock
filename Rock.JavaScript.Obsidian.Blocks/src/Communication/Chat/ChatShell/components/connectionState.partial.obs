@@ -1,0 +1,136 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <EmptyState v-if="isCentred"
+                class="chat-conn-centred"
+                tone="error"
+                :title="title"
+                :text="firstLoadLine"
+                actionLabel="Try again"
+                :actionAttrs="{ 'data-testid': 'connection-retry', disabled: state.isTrying || undefined }"
+                data-testid="connection-state"
+                :data-cause="state.cause"
+                @action="emit('retry')" />
+    <div v-else
+         class="chat-conn-strip"
+         data-testid="connection-state"
+         :data-cause="state.cause">
+        <div class="chat-conn-banner-row">
+            <span class="chat-conn-ic"><Icon :name="state.cause === 'offline' ? 'wifi-off' : 'alert'" size="sm" /></span>
+            <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone"> {{ line }}</span></span>
+            <Button kind="line"
+                    size="sm"
+                    data-testid="connection-retry"
+                    :disabled="state.isTrying"
+                    @click="emit('retry')">Try again</Button>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+/* The connection banner's look, moved up from the conversation's header to span the whole chat. */
+.chat-conn-strip {
+    flex: none;
+    overflow: hidden;
+    background: var(--chat-warning-soft);
+    animation: chat-conn-open var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-conn-banner-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 9px 20px;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text);
+    border-bottom: 1px solid var(--chat-conn-line-warning);
+}
+
+.chat-conn-ic {
+    display: inline-flex;
+    flex: none;
+    color: var(--chat-warning-ink);
+}
+
+.chat-conn-words {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The first load's form, centred in the frame in place of the chat that has not drawn yet. */
+.chat-conn-centred {
+    flex: 1 1 auto;
+    justify-content: center;
+}
+
+@keyframes chat-conn-open {
+    from {
+        max-height: 0;
+    }
+
+    to {
+        max-height: 120px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-conn-strip {
+        animation: none;
+    }
+}
+</style>
+
+<script setup lang="ts">
+    // The whole chat's one connection state, as the connection owner decides it: a strip across the
+    // top of the chat once it has loaded, so what is loaded stays readable under it, or centred in
+    // place of a chat that never loaded. One Try again; the owner keeps trying on its own.
+    import { computed, PropType, watch } from "vue";
+    import Button from "../ui/button.partial.obs";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import { useAnnouncer } from "../ui/announcer.partial";
+    import type { ConnectionState } from "../connection.partial";
+
+    const props = defineProps({
+        /** The owner's state; drawn only while chat cannot reach its server. */
+        state: {
+            type: Object as PropType<ConnectionState>,
+            required: true
+        },
+
+        /** On a phone the strip says its title alone, so it stays one line over the room; the whole sentence is announced. */
+        isPhone: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "retry"): void;
+    }>();
+
+    const announcer = useAnnouncer();
+
+    /** Centred while chat has never drawn, a strip once it has. */
+    const isCentred = computed((): boolean => props.state.isFirstLoad);
+
+    /** What is so, the same title in both forms. */
+    const title = computed((): string => props.state.cause === "offline" ? "You're offline." : "Chat is having trouble right now.");
+
+    /** The strip's sentence after its title. */
+    const line = computed((): string => props.state.cause === "offline"
+        ? "Reconnecting now. You can send again once you're back."
+        : "It's not your connection. Reconnecting now. You can send again once it's back.");
+
+    /** The centred form's line under its title. */
+    const firstLoadLine = computed((): string => props.state.cause === "offline"
+        ? "Chat opens when you're back."
+        : "It's not your connection. Chat opens as soon as it can.");
+
+    // Told once as the state turns on, and again only if its cause changes, assertively: it is the
+    // reason nothing she does reaches anyone.
+    watch(() => props.state.cause, cause => {
+        if (cause !== "ok") {
+            announcer?.announce(`${title.value} ${isCentred.value ? firstLoadLine.value : line.value}`, "assertive");
+        }
+    }, { immediate: true });
+</script>

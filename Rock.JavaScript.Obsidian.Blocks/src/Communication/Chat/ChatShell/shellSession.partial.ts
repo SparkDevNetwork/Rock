@@ -21,6 +21,7 @@
 // modules, so it lives beside the shell rather than inside it.
 import { classifyActionFailure } from "./errors.partial";
 import { exchangeChurchToken } from "./platformCall.partial";
+import type { Connection } from "./connection.partial";
 import type { PresenceStatus } from "./composables/usePresenceStatus.partial";
 import { ChatSession, ChurchTokenResult, createSession, ExchangeResult, RefreshReason } from "./composables/useSession.partial";
 import type { ShellOptions, ShellState } from "./shell.partial";
@@ -34,21 +35,6 @@ export const startQuietMs = 1000;
 
 /** How long a start whose first try has not answered at all stays quiet. An estimate. */
 export const startSilentMs = 2500;
-
-/**
- * When a start still waiting says so more gently: past the longest Retry-After the platform asks
- * for and about two backoffs after it. An estimate.
- */
-export const startSlowMs = 20000;
-
-/**
- * When a start still waiting points the person at their church: no outage of the platform's own
- * should run this long, and one that does is likely one that will not pass by itself. An estimate.
- */
-export const startLongMs = 120000;
-
-/** The words of a start that is still waiting, in the order it reaches them. */
-const startWaitStages: Array<NonNullable<ShellState["startWait"]>> = ["connecting", "slow", "long"];
 
 /** What the Rock token action answered. */
 export type MintActionResult = {
@@ -78,6 +64,12 @@ export type ShellSessionDependencies = {
 
     /** The session has ended: the shell leaves every topic and says why. */
     end: () => void;
+
+    /**
+     * The connection owner's side of signing in: the start beginning, each of its tries failing in
+     * a way that may pass, and its end; and the browser's word on the network.
+     */
+    connection: Pick<Connection, "starting" | "startFailed" | "started" | "wentOffline" | "cameOnline">;
 
     /**
      * The page shown again, restored from the back-forward cache or back online: a hidden page's
@@ -179,23 +171,15 @@ export function refusalMessage(phase: ShellState["phase"], gate: string | null):
 }
 
 /**
- * What a start still waiting says, on the first load's veil and once to a screen reader. No words
- * offer to try again: the session's wait is what honours the platform's Retry-After, and reload is
- * always the person's own.
+ * What a start still waiting says, on the first load's veil and once to a screen reader, until the
+ * connection owner's state takes its place with a Try again.
  *
- * @param stage How long the start has waited.
+ * @param _stage How long the start has waited.
  *
  * @returns The sentence.
  */
-export function startWaitMessage(stage: NonNullable<ShellState["startWait"]>): string {
-    switch (stage) {
-        case "connecting":
-            return "Connecting to chat…";
-        case "slow":
-            return "Still connecting. Chat will open as soon as it can.";
-        default:
-            return "Chat is still trying to connect. If this keeps happening, let your church know.";
-    }
+export function startWaitMessage(_stage: NonNullable<ShellState["startWait"]>): string {
+    return "Connecting to chat…";
 }
 
 /**
@@ -231,7 +215,7 @@ export function churchTokenFromAction(result: MintActionResult): ChurchTokenResu
  * @returns The session and the start's wait.
  */
 export function createShellSession(dependencies: ShellSessionDependencies): ShellSession {
-    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, pageBack, status } = dependencies;
+    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, pageBack, status, connection } = dependencies;
 
     /** Asks Rock for a church token, marking when it answered. */
     async function askRock(): Promise<MintActionResult> {
@@ -282,7 +266,9 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         settled: (reason, ok) => status.settled(reason, ok),
         // Away is the page hidden or the browser offline: what coming back, the one reason to try
         // sooner, is coming back from.
-        isAway: () => options.pageTargets.document.visibilityState !== "visible" || globalThis.navigator?.onLine === false
+        isAway: () => options.pageTargets.document.visibilityState !== "visible" || globalThis.navigator?.onLine === false,
+        // a hidden page tries nothing during an outage; its held try runs once it is shown
+        isHidden: () => options.pageTargets.document.visibilityState === "hidden"
     });
 
     /**
@@ -294,15 +280,15 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
     /** A try of the start failed in a way that may pass: past the quiet second, the page says it is connecting. */
     function onStartWaiting(): void {
         startWaited.tries++;
+        connection.startFailed();
         if (startWaited.isQuietOver) {
             showStartWait("connecting");
         }
     }
 
-    /** Moves the start's words on to a stage, never back, and only while it is still starting. */
+    /** Shows the start's words, only while it is still starting. */
     function showStartWait(stage: NonNullable<ShellState["startWait"]>): void {
-        const reached = state.startWait === null ? -1 : startWaitStages.indexOf(state.startWait);
-        if (state.phase === "starting" && startWaitStages.indexOf(stage) > reached) {
+        if (state.phase === "starting") {
             state.startWait = stage;
         }
     }
@@ -317,6 +303,15 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
             pageBack();
         }
     };
+
+    /** The browser's word that the network is back, which the connection owner hears too. */
+    const onOnline = (): void => {
+        connection.cameOnline();
+        onPageBack();
+    };
+
+    /** The browser's word that the network went: the connection owner shows it at once. */
+    const onOffline = (): void => connection.wentOffline();
 
     /**
      * A page restored from the back-forward cache kept its token and its topics while it ran
@@ -367,14 +362,16 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         waited: startWaited,
 
         start: async (): Promise<boolean> => {
-            options.pageTargets.window.addEventListener("online", onPageBack);
+            options.pageTargets.window.addEventListener("online", onOnline);
+            options.pageTargets.window.addEventListener("offline", onOffline);
             options.pageTargets.document.addEventListener("visibilitychange", onPageBack);
             options.pageTargets.window.addEventListener("pageshow", onPageRestored);
 
             // The start's words: quiet for its first second, so a start that only needs a second
             // try says nothing; then connecting, once a try has failed, or once the first has gone
-            // unanswered for longer; then gentler words the longer it waits.
+            // unanswered for longer, until the connection owner's state takes their place.
             startWaited.at = Date.now();
+            connection.starting();
             const stageTimers = [
                 setTimeout(() => {
                     startWaited.isQuietOver = true;
@@ -382,19 +379,21 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
                         showStartWait("connecting");
                     }
                 }, startQuietMs),
-                setTimeout(() => showStartWait("connecting"), startSilentMs),
-                setTimeout(() => showStartWait("slow"), startSlowMs),
-                setTimeout(() => showStartWait("long"), startLongMs)
+                setTimeout(() => showStartWait("connecting"), startSilentMs)
             ];
 
             const isSignedIn = await session.start();
             stageTimers.forEach(timer => clearTimeout(timer));
+            if (isSignedIn) {
+                connection.started();
+            }
 
             return isSignedIn;
         },
 
         detach: (): void => {
-            options.pageTargets.window.removeEventListener("online", onPageBack);
+            options.pageTargets.window.removeEventListener("online", onOnline);
+            options.pageTargets.window.removeEventListener("offline", onOffline);
             options.pageTargets.document.removeEventListener("visibilitychange", onPageBack);
             options.pageTargets.window.removeEventListener("pageshow", onPageRestored);
         }

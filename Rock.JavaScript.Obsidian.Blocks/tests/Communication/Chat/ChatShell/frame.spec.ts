@@ -200,7 +200,7 @@ function fakeShell(): Record<string, unknown> {
         startWait: null as string | null,
         isOpening: false,
         gate: "ok",
-        connection: null,
+        connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null as string | null,
         banner: null,

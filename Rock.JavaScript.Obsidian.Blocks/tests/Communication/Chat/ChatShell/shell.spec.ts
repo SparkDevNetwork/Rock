@@ -193,8 +193,15 @@ function build(options: {
     blockCalls: Array<{ name: string, body: Record<string, unknown> }>,
     blocksAnswer: { value: unknown },
     listCalls: Array<{ name: string, body: Record<string, unknown> }>,
-    listAnswers: Record<string, unknown>
+    listAnswers: Record<string, unknown>,
+    probes: Array<{ url: string, method: string }>,
+    isRockReached: { value: boolean }
 } {
+    // Every request to the church's own Rock asking whether it answers at all, and whether it
+    // does: by default it does not, as when the network is down, which is how a call here most
+    // often fails to reach the platform.
+    const probes: Array<{ url: string, method: string }> = [];
+    const isRockReached = { value: false };
     // Each call a test names here, as a thread page, the threads list or the mentions inbox, is
     // answered at once by its answer as it stands when asked; any other waits as a save does.
     const listCalls: Array<{ name: string, body: Record<string, unknown> }> = [];
@@ -391,6 +398,13 @@ function build(options: {
                     }
                 } as unknown as Response;
             }
+            if (url.endsWith("/Obsidian/Blocks/Communication/Chat/chatShell.obs.js")) {
+                probes.push({ url, method: init.method ?? "GET" });
+                if (!isRockReached.value) {
+                    throw new TypeError("Failed to fetch");
+                }
+                return fakeResponse(200, null);
+            }
             const body = JSON.parse(init.body as string);
             if (url.endsWith("/rest/v1/rpc/chat_report_problem")) {
                 reports.push(body);
@@ -558,7 +572,7 @@ function build(options: {
 
     return {
         shell, history, saves, joined, removed, stored, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
-        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls,
+        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
@@ -2182,13 +2196,23 @@ describe("what the platform may send a released client", () => {
     });
 
     test("an unknown error that comes back for every new token waits twice as long each time, up to five minutes, one exchange per wait", async () => {
+        // Drawn before the shell is made, since the connection owner takes its random draw then.
+        jest.spyOn(Math, "random").mockReturnValue(1);
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
-        jest.spyOn(Math, "random").mockReturnValue(1);
         // The list reads count the rechecks here, so the list's mend clock, which reads while
         // Realtime answers with these words, is set past the ten minutes this runs.
         h.exchangeSettings.value = { limits: { ...platformLimits, list_mend_ms: 3_600_000 } };
         const before = { ...h.counts };
+
+        // The room's live connection is down from the first burst on and never joins again here,
+        // so the page polls: at this draw its first sidebar read lands 35 s after the drop, then
+        // one every 60 s. Those reads are counted beside the rechecks, each by its own clock.
+        const droppedAt = Date.now();
+        const pollReads = (): number => {
+            const elapsed = Date.now() - droppedAt;
+            return elapsed < 35_000 ? 0 : 1 + Math.floor((elapsed - 35_000) / 60_000);
+        };
 
         // Each new token is answered with the same words at once, a burst of them each time, the
         // burst counting as one.
@@ -2204,11 +2228,11 @@ describe("what the platform may send a released client", () => {
             // never answers here, so only that nothing comes before the capped wait is counted.
             jest.advanceTimersByTime(waitMs - 1);
             await settle();
-            expect(h.counts.bootstraps).toBe(before.bootstraps + index);
+            expect(h.counts.bootstraps).toBe(before.bootstraps + index + pollReads());
             jest.advanceTimersByTime(1);
             await settle();
             if (index < waits.length - 1) {
-                expect(h.counts.bootstraps).toBe(before.bootstraps + index + 1);
+                expect(h.counts.bootstraps).toBe(before.bootstraps + index + 1 + pollReads());
             }
         }
     });

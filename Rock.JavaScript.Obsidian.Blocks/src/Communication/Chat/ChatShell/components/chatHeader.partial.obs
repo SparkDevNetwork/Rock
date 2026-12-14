@@ -46,10 +46,7 @@
                        :data-focus-stop="kind ? undefined : 'header'">{{ title }}</b>
                     <span v-if="kind" class="chat-header-chev"><Icon name="down" size="xs" /></span>
                 </component>
-                <span v-if="connection" class="chat-header-sub" data-testid="connection-badge" data-tone="warning">
-                    <Dot class="chat-header-live" tone="warning" pulse data-testid="connection-dot" />Reconnecting…
-                </span>
-                <span v-else-if="isBehind" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
+                <span v-if="isBehind" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
                     <Dot class="chat-header-live" tone="info" pulse />Catching up on new messages…
                 </span>
                 <!-- The title button's name already says the status, so the line is for the eye alone. -->
@@ -144,22 +141,6 @@
     <Tip :tip="titleTip">{{ detailsWords }}</Tip>
     <Tip :tip="pileTip">{{ membersButton?.tip }}</Tip>
 
-    <Transition name="chat-banner" @enter="onBannerEnter" @afterEnter="onBannerSettled" @leave="onBannerLeave">
-        <div v-if="connectionBanner"
-             class="chat-conn-banner"
-             data-testid="connection-banner"
-             :data-tone="connectionBanner">
-            <div v-if="connectionBanner === 'warning'" class="chat-conn-banner-row">
-                <span class="chat-conn-ic"><Icon name="wifi-off" size="sm" /></span>
-                <span><b>You're offline.</b> Reconnecting now. You can send again once you're back.</span>
-            </div>
-            <div v-else class="chat-conn-banner-row">
-                <span class="chat-spinner"></span>
-                <span>Back online. Catching up on new messages…</span>
-            </div>
-        </div>
-    </Transition>
-
     <div v-if="banner"
          class="chat-service-banner"
          data-testid="service-banner"
@@ -168,12 +149,6 @@
         <span>{{ banner }}</span>
     </div>
 
-    <div class="chat-conn-bar-host">
-        <!-- A line of no height at the feed's top, so the sweep sits over the messages rather than pushing them down. -->
-        <Transition name="chat-fade">
-            <div v-if="connection" class="chat-conn-bar" data-testid="connection-sweep"></div>
-        </Transition>
-    </div>
 </template>
 
 <style scoped>
@@ -375,46 +350,6 @@ button.chat-header-name-row:hover .chat-header-chev {
     box-shadow: 0 0 0 2px var(--chat-av-ring, var(--chat-surface));
 }
 
-/* The banner opens by its own height, which script measures, since grid rows do not animate in Safari 14. */
-.chat-conn-banner {
-    flex: none;
-    overflow: hidden;
-    background: var(--chat-warning-soft);
-}
-
-.chat-conn-banner[data-tone="info"] {
-    background: var(--chat-info-soft);
-}
-
-.chat-conn-banner-row {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 9px 20px;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-text);
-    border-bottom: 1px solid var(--chat-conn-line-warning);
-}
-
-.chat-conn-ic {
-    display: inline-flex;
-    color: var(--chat-warning-ink);
-}
-
-.chat-conn-banner[data-tone="info"] .chat-conn-banner-row {
-    color: var(--chat-text);
-    border-bottom-color: var(--chat-conn-line-info);
-}
-
-.chat-conn-banner[data-tone="info"] .chat-spinner {
-    color: var(--chat-info-ink);
-}
-
-.chat-banner-enter-active,
-.chat-banner-leave-active {
-    transition: height var(--chat-t-panel) var(--chat-ease-in);
-}
-
 .chat-service-banner {
     display: flex;
     flex: none;
@@ -441,50 +376,13 @@ button.chat-header-name-row:hover .chat-header-chev {
 .chat-service-banner[data-tone="info"] .chat-service-ic {
     color: var(--chat-info-ink);
 }
-
-.chat-conn-bar-host {
-    position: relative;
-    z-index: var(--chat-z-bar);
-    flex: none;
-    height: 0;
-}
-
-.chat-conn-bar {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: 2px;
-    overflow: hidden;
-}
-
-.chat-conn-bar::after {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 40%;
-    content: "";
-    background: linear-gradient(90deg, transparent, var(--chat-warning), transparent);
-    animation: var(--chat-loop-stop, chat-sweep) var(--chat-d-sweep) var(--chat-ease-state) infinite;
-}
-
-.chat-fade-enter-active,
-.chat-fade-leave-active {
-    transition: opacity var(--chat-t-base) var(--chat-ease-state);
-}
-
-.chat-fade-enter-from,
-.chat-fade-leave-to {
-    opacity: 0;
-}
 </style>
 
 <script setup lang="ts">
     import { computed, PropType, ref, watch } from "vue";
     import { NotifyMode, notifyIconFor, notifyOptionsFor } from "../composables/usePrefs.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
-    import { ChannelFacts, ChatError, ChatPerson, RoomKind } from "../types.partial";
+    import { ChannelFacts, ChatPerson, RoomKind } from "../types.partial";
     import { useChatSession } from "../chatSession.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -509,7 +407,6 @@ button.chat-header-name-row:hover .chat-header-chev {
     const emit = defineEmits<{
         (e: "turnOnPush"): void,
         (e: "back"): void,
-        (e: "backOnline"): void,
         (e: "threads"): void,
         (e: "pins"): void,
         /** Search in this conversation, from the header's button or a compact header's More. */
@@ -584,11 +481,6 @@ button.chat-header-name-row:hover .chat-header-chev {
             default: null
         },
 
-        /** The live connection's trouble, or null when it is healthy. */
-        connection: {
-            type: Object as PropType<ChatError | null>,
-            default: null
-        },
 
         /** The platform's sentence about the service, or about this Rock being too old; null for none. */
         banner: {
@@ -697,9 +589,6 @@ button.chat-header-name-row:hover .chat-header-chev {
     });
 
     // #region Values
-
-    /** Set while the connection is lost and kept until the catch-up after it is done, so "Back online" follows only an outage. */
-    const wasOffline = ref(!!props.connection);
 
     const { announce } = useAnnouncer();
 
@@ -889,15 +778,6 @@ button.chat-header-name-row:hover .chat-header-chev {
         { key: "details", label: detailsWords.value, icon: "settings", isSeparatorBefore: true }
     ]);
 
-    /** Which banner the connection opens: offline while lost, then back online while catching up after it. */
-    const connectionBanner = computed((): "warning" | "info" | null => {
-        if (props.connection) {
-            return "warning";
-        }
-
-        return wasOffline.value && props.isBehind ? "info" : null;
-    });
-
     // #endregion Computed Values
 
     // #region Functions
@@ -983,57 +863,14 @@ button.chat-header-name-row:hover .chat-header-chev {
         emit("members");
     }
 
-    /** Opens from no height to the banner's own, measured now since its text wraps to the width. */
-    function onBannerEnter(element: Element): void {
-        const box = element as HTMLElement;
-        box.style.height = "0px";
-        // Read once so the browser lays out the closed height before the open one is set.
-        void box.offsetHeight;
-        box.style.height = `${box.scrollHeight}px`;
-    }
-
-    /** Hands the height back to the content, so a banner whose text changes still fits it. */
-    function onBannerSettled(element: Element): void {
-        (element as HTMLElement).style.height = "";
-    }
-
-    function onBannerLeave(element: Element): void {
-        const box = element as HTMLElement;
-        box.style.height = `${box.scrollHeight}px`;
-        void box.offsetHeight;
-        box.style.height = "0px";
-    }
-
     // #endregion Event Handlers
 
     // #region Watchers
 
-    // The banners are said through the chat's one voice as they come: the outage assertively, its
-    // end and the service's sentence politely.
-    watch(connectionBanner, (banner, was) => {
-        if (banner === "warning" && was !== "warning") {
-            announce("You're offline. Reconnecting now. You can send again once you're back.", "assertive");
-        }
-        else if (banner === "info" && was !== "info") {
-            announce("Back online. Catching up on new messages…");
-        }
-    });
-
+    // The service's sentence is said through the chat's one voice as it comes, politely.
     watch(() => props.banner, banner => {
         if (banner) {
             announce(banner);
-        }
-    });
-
-    watch(() => [props.connection, props.isBehind] as const, ([connection, isBehind]) => {
-        if (connection) {
-            wasOffline.value = true;
-        }
-        else if (!isBehind && wasOffline.value) {
-            // The outage is over only once what was missed has been caught up, so the shell says
-            // so then and not while the catch-up banner still shows.
-            wasOffline.value = false;
-            emit("backOnline");
         }
     });
 

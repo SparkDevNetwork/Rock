@@ -37,7 +37,8 @@ import type { StatusChoice } from "../../../../../src/Communication/Chat/ChatShe
 import { readSettings } from "../../../../../src/Communication/Chat/ChatShell/composables/useSession.partial";
 import { classifyPlatformError } from "../../../../../src/Communication/Chat/ChatShell/errors.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
-import { ChatError, ChatPerson, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { ChatPerson, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import type { ConnectionState } from "../../../../../src/Communication/Chat/ChatShell/connection.partial";
 import { asOf, away, busy, exchangeAnswer, heldNothingMs, nothing, online, personWithoutStatus, pgTime, readerPerson, rowLifeMs, serverNow, serverNowSeconds, toldEntry, watchAnswer } from "../statusShapes";
 
 const me = "a0000007-0000-4000-8000-000000000000";
@@ -100,7 +101,7 @@ function build(rawSettings: Record<string, unknown> = {}) {
     // the page's switch as the shell holds it once an exchange has landed: the church's
     const state = reactive({
         activeChannelId: group as string | null,
-        connection: null as ChatError | null,
+        connection: { cause: "ok", isFirstLoad: false, isTrying: false } as ConnectionState,
         isComposerOpen: true,
         get isStatusShown(): boolean {
             return settings.value.flags.online === true;
@@ -587,7 +588,7 @@ describe("the person's own signals", () => {
                 return [group, "a"];
             },
             h => {
-                h.state.connection = { code: "rpc.transport", severity: "transient" } as ChatError;
+                h.state.connection = { cause: "offline", isFirstLoad: false, isTrying: false };
                 return [group, "a"];
             },
             h => {
@@ -612,7 +613,7 @@ describe("the person's own signals", () => {
     test("the connection lost when the first wait ends sends nothing then", async () => {
         const h = build();
         h.presence.typed(group, null, "a");
-        h.state.connection = { code: "rpc.transport", severity: "transient" } as ChatError;
+        h.state.connection = { cause: "offline", isFirstLoad: false, isTrying: false };
 
         await pass(700);
 

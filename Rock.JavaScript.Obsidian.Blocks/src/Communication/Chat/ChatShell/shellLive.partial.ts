@@ -20,7 +20,8 @@
 // over the read's answer, which may predate it. When neither is enough, resync reads everything on
 // screen again.
 
-import { classifyPlatformError, inRoomKind } from "./errors.partial";
+import { classifyPlatformError, inRoomKind, isConnectionCause } from "./errors.partial";
+import type { Connection } from "./connection.partial";
 import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
 import { isOwnMessage } from "./feedLayout.partial";
@@ -82,8 +83,8 @@ export type ShellLiveDependencies = {
     /** The person's favorite reactions, filled in place from each sidebar answer. */
     favorites: ReactionFavorite[];
 
-    /** Whether a failure is the connection itself, which its banner explains. */
-    isConnectionFailure: (error: ChatError) => boolean;
+    /** The connection owner's side of the live connection: it went down, and it joined again. */
+    connection: Pick<Connection, "liveDown" | "liveUp">;
 
     /** Asks again, with a new token, whether the person may still read what they have open. Answers whether the token came. */
     recheck: () => Promise<boolean>;
@@ -142,9 +143,21 @@ export type ShellLive = {
     /** What the live connection's hub calls as each word arrives. */
     handlers: Pick<RealtimeHubDependencies, "onChannelEvent" | "onPersonalEvent" | "onPersonalRejoined" | "onJoined" | "onUnknownError" | "onStatus" | "onBellLost">;
 
+    /**
+     * Chat is reached again after an outage: everything on screen is read again, taking the sidebar
+     * read that ended it, or one still out, as the sidebar step.
+     */
+    recovered: () => void;
+
+    /** The poll's read of the open room's newer messages, while the live connection is down. */
+    pollRoom: () => void;
+
     /** Cancels the recheck's and the rejoin's waits and the mend clock. */
     stop: () => void;
 };
+
+/** How recently a sidebar read must have landed for recovery to take it as its sidebar step. An estimate. */
+const recentSidebarMs = 5_000;
 
 /**
  * Creates what keeps the client's rooms, sidebar and settings current.
@@ -154,7 +167,7 @@ export type ShellLive = {
  * @returns The sidebar read, the live routes and the resync.
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
-    const { state, modules, call, report, thrown, applySave, favorites, isConnectionFailure, recheck, mendMs, personAliasGuid, closeActive, mark, isStopped } = dependencies;
+    const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, isStopped } = dependencies;
     const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
@@ -190,6 +203,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     // waiting on the sidebar, the page load above all, always gets the sidebar that landed.
     let sidebarAnswer: Promise<SidebarRow[]> = Promise.resolve([]);
     let isSidebarQueued = false;
+
+    /** When a sidebar read last landed, for recovery to take it rather than read again. */
+    let sidebarLandedAt = Number.NEGATIVE_INFINITY;
 
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
@@ -371,6 +387,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         mark("chat:sidebar");
 
         if (!result.ok) {
+            // A failure the connection may have caused is the connection owner's to tell, for the
+            // whole chat, so the list keeps what it holds and says nothing of its own.
+            if (isConnectionCause(result.error)) {
+                throw thrown(result);
+            }
+
             // The list's own line tells the failure, so the first load does not wait on it.
             reveal.sidebarAnswered();
             reveal.failed();
@@ -383,6 +405,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             channels.setLoadFailed();
             throw thrown(result);
         }
+        sidebarLandedAt = Date.now();
         isStatusRead ||= asksStatus;
 
         // the bootstrap's own key names
@@ -690,12 +713,14 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 void loadSidebar().catch(() => undefined);
                 return;
             }
-            state.connection = error;
-
-            // A call that failed just before the drop was noticed was the same outage, which the
-            // banner now explains.
-            if (error) {
-                state.errors = state.errors.filter(e => !isConnectionFailure(e));
+            // The live connection says nothing of whether chat reaches its server: the connection
+            // owner decides that from the calls. A drop only means nothing arrives live, so the
+            // owner polls; a refused read is a permission, not a drop.
+            if (error === null) {
+                connection.liveUp();
+            }
+            else if (error.severity !== "permission") {
+                connection.liveDown();
             }
         }
     };
@@ -722,6 +747,16 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         remask,
         handlers,
+        recovered: () => {
+            const isRecent = Date.now() - sidebarLandedAt < recentSidebarMs;
+            resync(sidebarRead ?? (isRecent ? Promise.resolve() : null));
+        },
+        pollRoom: () => {
+            const channelId = state.activeChannelId;
+            if (channelId) {
+                void timelines.onJoined(channelId).catch(() => undefined);
+            }
+        },
         stop: () => {
             cancelRecheck();
             cancelSidebarWait();

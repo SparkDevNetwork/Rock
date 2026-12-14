@@ -29,7 +29,7 @@
 // device: a room read in one tab is read in the others at once, with nothing added at the
 // platform. Another device learns at the save, as before.
 import { reactive, shallowRef } from "vue";
-import { CallResult, createPlatformCall } from "../platformCall.partial";
+import { CallResult, createPlatformCall, PlatformCallOptions } from "../platformCall.partial";
 import type { ChannelStore, ReadSave, RowView } from "../stores/channelStore.partial";
 import { isShownUnread } from "../stores/channelStore.partial";
 import { MarkReadResult, SidebarRow } from "../types.partial";
@@ -438,6 +438,9 @@ export type KeepaliveSaveOptions = {
 
     /** The current platform token, read at the moment of the save. */
     currentToken: () => string | null;
+
+    /** Shown every answer, for the connection owner, as every other call path's are. */
+    observe?: PlatformCallOptions["observe"];
 };
 
 /**

@@ -25,7 +25,9 @@
 // chat:join, chat:sidebar, chat:first-message), so the time from opening the page to the first
 // message on screen can be split into the steps that make it up.
 import { reactive } from "vue";
-import { classifyPlatformError, errorKey, isReportedRefusal, messageForError } from "./errors.partial";
+import { classifyPlatformError, errorKey, isConnectionCause, isReportedRefusal, messageForError } from "./errors.partial";
+import { Connection, ConnectionState, createConnection, probeRock } from "./connection.partial";
+import type { CallKind, CallResult } from "./platformCall.partial";
 import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
 import { createTimelines, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
@@ -188,12 +190,12 @@ export type ShellState = {
 
     /**
      * How long the start has waited, in the words the page shows on the first load's veil: null
-     * while it is quiet, then connecting, slow and long. Set only while the phase is starting, and
+     * while it is quiet, then connecting. Set only while the phase is starting, and
      * kept at ready so the leaving veil carries its words out. Drawing state only: the veil and
      * the page's one announcement read it, and everything that asks whether chat is ready reads
      * the phase.
      */
-    startWait: "connecting" | "slow" | "long" | null;
+    startWait: "connecting" | null;
 
     /**
      * Whether the page load is still choosing the first conversation, which it does after the
@@ -204,8 +206,8 @@ export type ShellState = {
     /** The gate that refused, when one did. */
     gate: string | null;
 
-    /** The live connection's trouble, or null when it is healthy. */
-    connection: ChatError | null;
+    /** Whether chat reaches its server, as the connection owner decides for the whole chat. */
+    connection: ConnectionState;
 
     /** Failures worth telling the person about, newest last, one per code. */
     errors: ChatError[];
@@ -262,6 +264,9 @@ export type ShellState = {
 /** The shell a block holds. */
 export type ChatShell = {
     state: ShellState;
+
+    /** The one decider of whether chat reaches its server, whose Try again the page offers. */
+    connection: Pick<Connection, "retry">;
 
     /** What the first load shows: the skeleton, then one reveal of every region. */
     reveal: PageReveal;
@@ -473,7 +478,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         startWait: null,
         isOpening: true,
         gate: options.session.gate ?? null,
-        connection: null,
+        connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null,
         banner: null,
@@ -510,21 +515,15 @@ export function createChatShell(options: ShellOptions): ChatShell {
         live.handlers.onPersonalEvent(event, payload);
     }
 
-    /**
-     * Whether a failure is the connection itself: a call that never reached the platform. While
-     * the connection is lost the banner already says so, and a toast beside it would outlive it.
-     */
-    function isConnectionFailure(error: ChatError): boolean {
-        return error.code === "rpc.transport";
-    }
-
     /** Tells the person about a failure, once per sentence until it is dismissed. */
     function report(error: ChatError): void {
         // a code this release was not built to know, or a request the platform could not read
         if (isReportedRefusal(error)) {
             problems.report("refusal", error.code);
         }
-        if (state.connection && isConnectionFailure(error)) {
+        // While the whole chat's state shows, it is what explains a failure the connection caused,
+        // and a toast beside it would outlive it.
+        if (state.connection.cause !== "ok" && isConnectionCause(error)) {
             return;
         }
 
@@ -546,6 +545,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
             await client?.realtime.setAuth();
         },
         end: () => void end(),
+        // made below; each reaches it only once the start runs
+        connection: {
+            starting: () => connection.starting(),
+            startFailed: () => connection.startFailed(),
+            started: () => connection.started(),
+            wentOffline: () => connection.wentOffline(),
+            cameOnline: () => connection.cameOnline()
+        },
         // made below, and called only once the page's listeners are on, after the start
         pageBack: () => live.mendIfDue(),
         // presence is made below, and these run only once the session asks
@@ -615,6 +622,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         blocks.stop();
         reports.stop();
         presence.stop();
+        connection.stop();
         session.stop();
         // Chat has ended for this tab as a sign-out ends it: her other tabs' reads are no longer
         // heard, and the tab takes Rock's own title back now, not when it is next seen.
@@ -635,8 +643,23 @@ export function createChatShell(options: ShellOptions): ChatShell {
         session,
         showSettings,
         landed: message => sender.landed(message),
-        isStopped: () => isStopped
+        isStopped: () => isStopped,
+        observe: (result, kind) => observeCall(result, kind)
     });
+
+    /**
+     * Every call's answer, from every call path, reaches the connection owner: a failure that may
+     * be the connection starts its check, and a database read answered while the state shows ends it.
+     */
+    function observeCall(result: CallResult, kind: CallKind): void {
+        if (result.ok) {
+            if (kind === "database") {
+                connection.answered();
+            }
+            return;
+        }
+        connection.note(result.error);
+    }
 
     // Its own call goes straight through the call path, never through report, so a refused report
     // never reports itself.
@@ -736,7 +759,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
     }
 
-    const keepaliveSave = createKeepaliveSave({ fetch: options.fetch, projectUrl, publishableKey, currentToken: session.currentToken });
+    const keepaliveSave = createKeepaliveSave({ fetch: options.fetch, projectUrl, publishableKey, currentToken: session.currentToken, observe: (result, kind) => observeCall(result, kind) });
     // When each save set out, by its answer, so the row can tell a message that reached it since
     // from one the save already ran past
     const savesSentAt = new WeakMap<MarkReadResult, number>();
@@ -782,7 +805,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             isActiveHidden: state.hiddenPanes.conversation,
             isActiveHeld: state.activeChannelId !== null && tracker.isHeld(state.activeChannelId)
         }),
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {
@@ -804,7 +827,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         catchUp: () => ({ page: session.settings().limits.catch_up_page, max: session.settings().limits.catch_up_max }),
         ...heldTogether,
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         mask: message => blocks.mask(message),
         isBlocked: personAliasGuid => blocks.isBlocked(personAliasGuid),
         motion
@@ -835,7 +858,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // a message's link is written on the page the person is on, the chat's own
         pageHref: globalThis.location ? () => globalThis.location.href : undefined,
         mask: message => blocks.mask(message),
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         // Mark unread moves the visit's place back to just before the message: the line at once,
         // the visit holding the position, which bolds the row; undone together for a refusal.
         unread: {
@@ -988,7 +1011,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         activeChannelId: () => state.activeChannelId,
         // a lost connection is told by its banner, and a door asked then would not be reached
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
@@ -1002,7 +1025,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             removeMember: removeMember && (async (channelId, person, replacement) => inRoomWords(channelId, await removeMember(channelId, person, replacement)))
         },
         // a lost connection is told by its banner, and a door asked then would not be reached
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         notify: notice => options.notify?.(notice),
         titleOf: channelId => channels.rows.find(r => r.channel_id === channelId)?.title ?? "",
         isChatAdministrator: options.session.isChatAdministrator ?? false,
@@ -1037,7 +1060,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         savePersonSetting: options.savePersonSetting,
         channels,
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness),
         status: {
@@ -1074,7 +1097,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         call,
         block: person => blocks.block(person),
         notify: notice => options.notify?.(notice),
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         limits: () => session.settings().limits
     });
 
@@ -1153,7 +1176,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         statusSaving: prefs.statusSaving,
         newLocalId,
         motion,
-        isOffline: () => state.connection !== null,
+        isOffline: () => state.connection.cause !== "ok",
         roomKind: roomKindOf,
         onRoomRefused: (channelId, error) => channels.applyPosting(channelId, {
             can_post: false,
@@ -1337,7 +1360,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         thrown,
         applySave,
         favorites,
-        isConnectionFailure,
+        connection: {
+            liveDown: () => connection.liveDown(),
+            liveUp: () => connection.liveUp()
+        },
         recheck,
         mendMs: () => session.settings().limits.list_mend_ms,
         personAliasGuid,
@@ -1354,6 +1380,28 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // one flag for the whole shell, read at each step, so nothing of a stopped shell lands
         isStopped: () => isStopped
     });
+
+    // The one decider of whether chat reaches its server. Its check is the sidebar read, its tries
+    // ride the session's wait, and its recovery reads everything on screen again.
+    const connection = createConnection({
+        check: () => live.loadSidebar().then(() => true, () => false),
+        // nothing drawn yet: the page load is the try, opening the first room once its read is answered
+        loadFirst: () => opener.runPageLoad().then(() => channels.loadState === "loaded", () => false),
+        probe: () => probeRock(options.fetch),
+        isBrowserOffline: () => globalThis.navigator?.onLine === false,
+        isLoaded: () => channels.loadState === "loaded",
+        isShown: () => options.pageTargets.document.visibilityState === "visible",
+        session,
+        onOutage: () => {
+            // a call that failed just before the state showed was the same outage, which it explains
+            state.errors = state.errors.filter(e => !isConnectionCause(e));
+        },
+        onRecovered: () => live.recovered(),
+        pollRoom: () => live.pollRoom(),
+        pollSidebar: () => live.reloadSidebar(),
+        random: Math.random
+    });
+    state.connection = connection.state;
 
     // Browse's preview read, which keeps its own record of the visit.
     const preview = createShellPreview({ state, timelines, rooms, call, report, isStopped: () => isStopped });
@@ -1374,6 +1422,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     return {
         state,
+        connection,
         reveal,
         channels,
         timelines,
@@ -1642,6 +1691,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
             // Stopped before the last save, so no refresh starts while it goes out; the token is
             // kept, and the save still carries it.
+            connection.stop();
             session.stop();
             await Promise.all([tracker.leave(), threadSaved]);
             signIn.detach();

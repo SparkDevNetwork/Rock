@@ -302,7 +302,7 @@ export function createPresence(dependencies: PresenceDependencies): Presence {
             return false;
         }
         // nothing could come of a signal while the banner shows or the box cannot send
-        if (shellState.connection !== null || !shellState.isComposerOpen || row.can_post === false) {
+        if (shellState.connection.cause !== "ok" || !shellState.isComposerOpen || row.can_post === false) {
             return false;
         }
         return !refusedPlaces.has(channelId) && !refusedPlaces.has(place);
