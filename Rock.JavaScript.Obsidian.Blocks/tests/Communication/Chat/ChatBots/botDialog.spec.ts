@@ -1,0 +1,130 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// One small dialog makes a bot and edits one: its photo, its name, its description, and who can
+// post as it, which opens Rock's own security. New bot opens it empty, who can post naming the
+// defaults; Edit opens it filled. A bot needs a name; a refusal from the server shows in the dialog.
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import BotDialog from "../../../../src/Communication/Chat/ChatBots/botDialog.partial.obs";
+import { ChatBot } from "../../../../src/Communication/Chat/ChatBots/types.partial";
+
+const chip: ChatBot = { idKey: "b1", name: "Chip", photoUrl: "/chip.png", description: "Rock Solid Church's helper.", isActive: true, canPost: true, canEdit: true, lastPostAt: null, lastPostPreview: null };
+
+function draw(props: Record<string, unknown> = {}): VueWrapper {
+    return mount(BotDialog, {
+        props: { isOpen: true, bot: null, posterNames: ["Rock Administrators", "Chat Administrators"], canChangeSecurity: false, error: null, isSaving: false, upload: jest.fn(), ...props },
+        attachTo: document.body
+    });
+}
+
+const field = (wrapper: VueWrapper, testId: string): HTMLInputElement => wrapper.get(`[data-testid='${testId}']`).element as HTMLInputElement;
+
+describe("the bot dialog", () => {
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    test("opens empty as New bot, asking for each fact, who can post naming the defaults", () => {
+        const wrapper = draw();
+
+        expect(wrapper.get(".chat-dialog-title").text()).toBe("New bot");
+        expect(wrapper.find("[data-testid='bot-photo'] img").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='bot-photo-pick']").text()).toBe("Add photo");
+        expect(field(wrapper, "bot-name").value).toBe("");
+        expect(field(wrapper, "bot-name").placeholder).toBe("The name members see");
+        expect(field(wrapper, "bot-description").placeholder).toBe("What this bot posts about, shown on its card");
+        expect(wrapper.get("[data-testid='bot-dialog-posters']").text()).toContain("Who can post as this bot");
+        expect(wrapper.get("[data-testid='bot-dialog-posters']").text()).toContain("Rock Administrators, Chat Administrators");
+        expect(wrapper.get("[data-testid='dialog-confirm']").text()).toBe("Create");
+    });
+
+    test("makes the bot from what was typed", async () => {
+        const wrapper = draw();
+        await wrapper.get("[data-testid='bot-name']").setValue("  Missions ");
+        await wrapper.get("[data-testid='bot-description']").setValue("News from our mission partners.");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+
+        expect(wrapper.emitted("save")).toEqual([[{ name: "Missions", description: "News from our mission partners.", isPhotoChanged: false, photoFileGuid: null }]]);
+    });
+
+    test("asks for a name before it makes anything", async () => {
+        const wrapper = draw();
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+
+        expect(wrapper.emitted("save")).toBeUndefined();
+        expect(wrapper.text()).toContain("A bot needs a name.");
+    });
+
+    test("opens filled as Edit, with the photo to change or remove, and saves", async () => {
+        const wrapper = draw({ bot: chip, posterNames: ["Staff", "Chat Administrators"] });
+
+        expect(wrapper.get(".chat-dialog-title").text()).toBe("Edit Chip");
+        expect(wrapper.get("[data-testid='bot-photo'] img").attributes("src")).toBe("/chip.png");
+        expect(wrapper.get("[data-testid='bot-photo-pick']").text()).toBe("Change photo");
+        expect(field(wrapper, "bot-name").value).toBe("Chip");
+        expect(field(wrapper, "bot-description").value).toBe("Rock Solid Church's helper.");
+        expect(wrapper.get("[data-testid='dialog-confirm']").text()).toBe("Save");
+
+        await wrapper.get("[data-testid='bot-photo-remove']").trigger("click");
+        expect(wrapper.find("[data-testid='bot-photo'] img").exists()).toBe(false);
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        expect(wrapper.emitted("save")).toEqual([[{ name: "Chip", description: "Rock Solid Church's helper.", isPhotoChanged: true, photoFileGuid: null }]]);
+    });
+
+    test("uploads a picked photo and saves it as the new one", async () => {
+        const upload = jest.fn(async () => ({ isOk: true, value: "f9" }));
+        const wrapper = draw({ bot: chip, upload });
+        const input = wrapper.get("[data-testid='bot-photo-file']");
+        const file = new File(["x"], "chip.png", { type: "image/png" });
+        Object.defineProperty(input.element, "files", { value: [file] });
+        await input.trigger("change");
+        await flushPromises();
+
+        expect(upload).toHaveBeenCalledWith(file);
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        expect(wrapper.emitted("save")).toEqual([[{ name: "Chip", description: "Rock Solid Church's helper.", isPhotoChanged: true, photoFileGuid: "f9" }]]);
+    });
+
+    test("says why a photo could not be uploaded", async () => {
+        const upload = jest.fn(async () => ({ isOk: false, reason: "The photo could not be uploaded. Try another one." }));
+        const wrapper = draw({ upload });
+        const input = wrapper.get("[data-testid='bot-photo-file']");
+        Object.defineProperty(input.element, "files", { value: [new File(["x"], "chip.png")] });
+        await input.trigger("change");
+        await flushPromises();
+
+        expect(wrapper.text()).toContain("The photo could not be uploaded. Try another one.");
+    });
+
+    test("opens Rock security from who can post, for someone who may change it", async () => {
+        const wrapper = draw({ bot: chip, canChangeSecurity: true });
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        expect(wrapper.emitted("security")).toHaveLength(1);
+
+        const viewer = draw({ bot: chip, canChangeSecurity: false });
+        expect(viewer.get("[data-testid='bot-dialog-posters']").element.tagName).not.toBe("BUTTON");
+    });
+
+    test("shows the server's refusal in the dialog", () => {
+        expect(draw({ error: "A bot named Chip already exists." }).get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
+    });
+
+    test("cancels", async () => {
+        const wrapper = draw();
+        await wrapper.get("[data-testid='dialog-cancel']").trigger("click");
+        expect(wrapper.emitted("close")).toHaveLength(1);
+    });
+});
