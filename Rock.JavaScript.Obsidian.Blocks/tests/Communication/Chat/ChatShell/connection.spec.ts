@@ -128,10 +128,27 @@ describe("the connection owner decides", () => {
 
         o.connection.note(transport);
         o.checks[0].resolve(true);
+        o.probes[0].resolve(true);
         await settle();
 
         expect(o.connection.state.cause).toBe("ok");
-        expect(o.calls).toEqual(["check"]);
+        expect(o.calls).toEqual(["check", "probe"]);
+    });
+
+    // The probe is asked beside the check, so when the check fails the cause is already known: the
+    // state never begins with its cause still ok while places speak for themselves.
+    test("the probe is asked beside the check, so a failed check turns the state on with its cause at once", async () => {
+        const o = owner();
+
+        o.connection.note(transport);
+        expect(o.probes).toHaveLength(1);
+        o.probes[0].resolve(true);
+        await settle();
+        expect(o.connection.state.cause).toBe("ok");
+
+        o.checks[0].resolve(false);
+        await settle();
+        expect(o.connection.state.cause).toBe("ourSide");
     });
 
     test("a failed check with Rock answering the probe is trouble on our side", async () => {
