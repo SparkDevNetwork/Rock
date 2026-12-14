@@ -63,6 +63,19 @@ describe("the Not sent marker", () => {
         expect(only.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Delete"]);
     });
 
+    // No message is resent on its own, and while chat cannot reach its server its Try again would
+    // only fail again, so it is not offered until chat is back; Delete always is.
+    test("offers Delete alone while chat cannot reach its server, and Try again again once it can", async () => {
+        const paused = mount(FailedMarker, { props: {}, attachTo: document.body, global: { provide: providedSession({ connection: "offline" }) } });
+        await open(paused);
+        expect(paused.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Delete"]);
+        document.body.innerHTML = "";
+
+        const back = mount(FailedMarker, { props: {}, attachTo: document.body, global: { provide: providedSession({ connection: "ok" }) } });
+        await open(back);
+        expect(back.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Try again", "Delete"]);
+    });
+
     test("says which it chose, and nothing else", async () => {
         const wrapper = draw();
         await open(wrapper);

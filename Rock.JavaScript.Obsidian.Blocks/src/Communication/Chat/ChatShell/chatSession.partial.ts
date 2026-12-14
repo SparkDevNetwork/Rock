@@ -23,6 +23,7 @@ import type { PickerSource } from "./components/emojiPicker.partial.obs";
 import type { MentionPickerSource } from "./components/mentionPicker.partial.obs";
 import { SidebarRow } from "./types.partial";
 import { BackStack, noBackStack } from "./composables/useBackStack.partial";
+import type { ConnectionState } from "./connection.partial";
 
 export type ChatMe = {
     personAliasGuid: string;
@@ -69,6 +70,13 @@ export type SessionContext = {
      * campus wherever people are listed; absent, as for a part drawn alone, no campus is named.
      */
     campusNames?: Readonly<Ref<Readonly<Record<string, string>>>>;
+
+    /**
+     * Whether chat reaches its server, as the one connection owner decides for the whole chat: a
+     * place reads it to keep what it holds and say nothing of its own while the state shows, and
+     * sending pauses. Absent, as for a part drawn alone, chat reaches it.
+     */
+    connection?: Readonly<Ref<Readonly<ConnectionState>>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

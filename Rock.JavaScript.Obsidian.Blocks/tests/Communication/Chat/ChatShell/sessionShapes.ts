@@ -42,6 +42,9 @@ export type SessionShape = {
 
     /** The church's campus names by guid in lower case; none by default. */
     campusNames?: Record<string, string>;
+
+    /** Whether chat reaches its server, as the connection owner says; it does by default. */
+    connection?: "ok" | "offline" | "ourSide";
 };
 
 /**
@@ -66,7 +69,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             backStack: shape.backStack ?? noBackStack,
             highlightWords: ref(shape.highlightWords ?? []),
             isChatAdministrator: ref(shape.isChatAdministrator ?? false),
-            campusNames: ref(shape.campusNames ?? {})
+            campusNames: ref(shape.campusNames ?? {}),
+            connection: ref({ cause: shape.connection ?? "ok", isFirstLoad: false, isTrying: false })
         }
     };
 }

@@ -2119,3 +2119,33 @@ function composerSource(): string {
 }
 
 // #endregion Formatting
+
+// While chat cannot reach its server, sending pauses: there is no queue, so Send, and Enter with it,
+// does nothing, and the words typed stay in the box until chat is back. A message that already
+// failed is not offered Try again until then either; the whole chat's strip says why.
+describe("while chat cannot reach its server", () => {
+    test("Send is disabled, Enter sends nothing, and the words stay", async () => {
+        const told: string[] = [];
+        const wrapper = mountComposer({
+            props: { onSend: (body: string) => told.push(`send ${body}`) },
+            global: { provide: providedSession({ connection: "offline" }) }
+        });
+        await type(wrapper, "hello");
+
+        await wrapper.get("[data-testid='composer-input']").trigger("keydown", { key: "Enter" });
+        await wrapper.get("form").trigger("submit");
+
+        expect(told).toEqual([]);
+        expect(wrapper.get("[data-testid='composer-send']").attributes("disabled")).toBeDefined();
+        expect(boxText(wrapper)).toBe("hello");
+    });
+
+    test("the failed sends' strip offers no Try again until chat is back", async () => {
+        const failure = { count: 1, reason: null, canRetry: true, localIds: ["k1"] };
+        const paused = mountComposer({ props: { sendFailure: failure }, global: { provide: providedSession({ connection: "ourSide" }), stubs: { transition: false } } });
+        expect(paused.find("[data-testid='composer-failed-retry']").exists()).toBe(false);
+
+        const back = mountComposer({ props: { sendFailure: failure }, global: { provide: providedSession({ connection: "ok" }), stubs: { transition: false } } });
+        expect(back.find("[data-testid='composer-failed-retry']").exists()).toBe(true);
+    });
+});
