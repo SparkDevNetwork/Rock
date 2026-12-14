@@ -121,7 +121,7 @@ namespace Rock.Blocks.Finance
         @"
 <h1>Thank You!</h1>
 <p>
-{{Person.NickName}}, thank you for your commitment of ${{FinancialPledge.TotalAmount}} to {{Account.Name}}.  To make your commitment even easier, you might consider making a scheduled giving profile.
+{{Person.NickName}}, thank you for your commitment of {{ FinancialPledge.TotalAmount | FormatAsCurrency }} to {{Account.Name}}.  To make your commitment even easier, you might consider making a scheduled giving profile.
 </p>
 <p>
     <a href='~/page/186?PledgeId={{ FinancialPledge.Id }}' class='btn btn-default' >Setup a Giving Profile</a>
