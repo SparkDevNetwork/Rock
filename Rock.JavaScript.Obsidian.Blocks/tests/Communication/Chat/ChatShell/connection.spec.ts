@@ -264,6 +264,22 @@ describe("the owner's tries", () => {
         expect(o.checks).toHaveLength(2);
     });
 
+    // A check a failure started is out when the browser says it went offline: the wait's try finds
+    // it out and steps aside, so the check, once it settles, hands the try back to the wait.
+    test("a try that ends while a failure's check is out is handed back to the wait when that check settles, and Try again runs it", async () => {
+        const o = owner();
+        o.connection.note(transport);
+        o.connection.wentOffline();
+
+        o.waits.shift()!();
+        o.checks[0].resolve(false);
+        await settle();
+        expect(o.waits).toHaveLength(1);
+
+        o.connection.retry();
+        expect(o.checks).toHaveLength(2);
+    });
+
     test("the network back while offline probes once more and tries now", async () => {
         const o = owner();
         o.connection.wentOffline();
