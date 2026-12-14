@@ -1,0 +1,60 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <span class="chat-channel-pill">
+        <ChannelMark class="chat-channel-pill-mark" :isPublic="room.is_public" :imageUrl="room.icon_url" :tileName="room.name" iconSize="xs" />
+        <span class="chat-channel-pill-name">{{ room.name }}</span>
+    </span>
+</template>
+
+<style scoped>
+/*
+    A channel named as a pill, in the To field's chip family: its height, fill and words. It is
+    rounded-square, at the Bot tag's corner, where a person's chip is round, so a channel never
+    reads as a person; the padding is even around the mark, as a tag's is around its words.
+*/
+.chat-channel-pill {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 6px;
+    font-size: var(--chat-fs-ui);
+    font-weight: 600;
+    color: var(--chat-text);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-badge);
+}
+
+/* The sidebar's mark scaled from its 32px to 18px, its corner the inline one in proportion. */
+.chat-channel-pill-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    overflow: hidden;
+    border-radius: var(--chat-r-inline);
+}
+
+.chat-channel-pill-name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+</style>
+
+<script setup lang="ts">
+    import { PropType } from "vue";
+    import ChannelMark from "./channelMark.partial.obs";
+    import { RoomPick } from "../types.partial";
+
+    defineProps({
+        /** The channel named. */
+        room: {
+            type: Object as PropType<RoomPick>,
+            required: true
+        }
+    });
+</script>
