@@ -2341,6 +2341,14 @@ namespace Rock.Migrations.Migrations {
                 return ResourceManager.GetString("_202612021200000_RemoveGroupTypeRoleChatAnnouncements_spChat_SyncProjection", resourceCulture);
             }
         }
+        /// <summary>
+        ///   Looks up a localized string similar to the [spChat_SyncProjection] stored procedure sending each chat bot's person as a bot, with its on or off, and no membership..
+        /// </summary>
+        public static string _202612141500000_AddChatBots_spChat_SyncProjection {
+            get {
+                return ResourceManager.GetString("_202612141500000_AddChatBots_spChat_SyncProjection", resourceCulture);
+            }
+        }
 
         /// <summary>
         ///   Looks up a localized resource of type System.Byte[].

@@ -76,7 +76,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 foreach ( var column in new[] { "nick_name", "last_name", "avatar_url", "campus_id",
                     "show_profile_details", "is_open_dm_allowed", "is_globally_banned", "is_inactive",
-                    "is_chat_administrator" } )
+                    "is_chat_administrator", "is_bot", "bot_on" } )
                 {
                     Assert.AreEqual( JTokenType.Null, payload.Value( "aliases", extra, column ).Type,
                         string.Format( "the second alias row carries {0}, which belongs on the primary row alone", column ) );
