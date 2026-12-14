@@ -135,6 +135,30 @@ export function browserSignInMark(isSignInPersisted: boolean): NonNullable<Shell
 }
 
 /**
+ * How long one of Rock's doors may go unanswered before it is taken as unreached, an estimate: no
+ * call waits forever, and a door answers well inside it when Rock is up.
+ */
+export const doorTimeLimitMs = 15_000;
+
+/**
+ * Rock's block actions with a time limit: one unanswered past it answers as Rock not reached, with
+ * no status, so every door says what it says when nothing answered and may be asked again.
+ *
+ * @param invoke The block's own action call.
+ *
+ * @returns The same call, limited.
+ */
+function withDoorTimeLimit(invoke: InvokeBlockActionFunc): InvokeBlockActionFunc {
+    return (<T>(action: string, args?: Record<string, unknown>) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const unanswered = new Promise<Awaited<ReturnType<InvokeBlockActionFunc>>>(resolve => {
+            timer = setTimeout(() => resolve({ isSuccess: false, isError: true, statusCode: 0, errorMessage: null, data: null } as Awaited<ReturnType<InvokeBlockActionFunc>>), doorTimeLimitMs);
+        });
+        return Promise.race([invoke<T>(action, args), unanswered]).finally(() => clearTimeout(timer));
+    }) as InvokeBlockActionFunc;
+}
+
+/**
  * Makes the block's shell builder. A birthdate save replaces the shell with one for the session
  * it answers with, so the builder is kept for the block's life and every shell it builds shares
  * the one Firebase app, which Firebase refuses to make twice under its name.
@@ -144,7 +168,7 @@ export function browserSignInMark(isSignInPersisted: boolean): NonNullable<Shell
  * @returns A function that builds the shell for a session.
  */
 export function createBrowserShellBuilder(options: BrowserShellOptions): (session: ShellOptions["session"]) => ChatShell {
-    const { invokeBlockAction } = options;
+    const invokeBlockAction = withDoorTimeLimit(options.invokeBlockAction);
     let firebaseAppInstance: unknown = null;
 
     /** The block's one Firebase app, made on the first token and reused for every later one. */
