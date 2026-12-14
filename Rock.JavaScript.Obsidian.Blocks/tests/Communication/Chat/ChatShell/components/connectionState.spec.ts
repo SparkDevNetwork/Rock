@@ -42,8 +42,8 @@ describe("the connection state", () => {
 
         expect(strip.classes()).toContain("chat-conn-strip");
         expect(strip.attributes("data-cause")).toBe("offline");
-        expect(strip.text()).toContain("You're offline.");
-        expect(strip.text()).toContain("Reconnecting now. You can send again once you're back.");
+        // the whole sentence as it reads and is copied, the space after the title included
+        expect(w.get(".chat-conn-words").element.textContent).toBe("You're offline. Reconnecting now. You can send again once you're back.");
         expect(w.findAll("[data-testid='connection-retry']")).toHaveLength(1);
     });
 
@@ -51,16 +51,16 @@ describe("the connection state", () => {
         const w = draw({ cause: "ourSide" });
         const strip = w.get("[data-testid='connection-state']");
 
-        expect(strip.text()).toContain("Chat is having trouble right now.");
-        expect(strip.text()).toContain("It's not your connection. Reconnecting now. You can send again once it's back.");
+        expect(strip.attributes("data-cause")).toBe("ourSide");
+        expect(w.get(".chat-conn-words").element.textContent).toBe("Chat is having trouble right now. It's not your connection. Reconnecting now. You can send again once it's back.");
     });
 
     test("on a phone, the strip says its title alone so it stays one line over the room", () => {
         const w = draw({ cause: "ourSide" }, true);
         const strip = w.get("[data-testid='connection-state']");
 
-        expect(strip.text()).toContain("Chat is having trouble right now.");
-        expect(strip.text()).not.toContain("It's not your connection.");
+        expect(strip.exists()).toBe(true);
+        expect(w.get(".chat-conn-words").element.textContent).toBe("Chat is having trouble right now.");
     });
 
     test("before chat has ever drawn, is centred in its place, with the first load's line", () => {
