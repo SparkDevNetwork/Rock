@@ -372,6 +372,33 @@ describe("the search", () => {
         expect(searchStatus(members.state)).toBe("answered");
     });
 
+    // The panel says a search the connection failed will search once chat is back, so chat back
+    // asks it again; a search answered, or refused for another reason, is left as it is.
+    test("chat back asks again a search the connection failed, and leaves one refused for another reason", async () => {
+        const rateLimited: CallResult = { ok: false, status: 429, error: { code: "rpc.rate_limited", severity: "failed" }, retryAfterSeconds: null };
+        const { members, calls } = harness(page([tom, anna]), offline, page([tom, anna]), page([anna]), rateLimited, page([tom, anna]));
+        await members.open(channel);
+
+        members.setQuery("an");
+        jest.advanceTimersByTime(searchPause);
+        await settle();
+        expect(searchStatus(members.state)).toBe("failed");
+
+        members.rejoined();
+        await settle();
+        expect(calls.filter(c => c.args.p_query === "an")).toHaveLength(2);
+        expect(searchStatus(members.state)).toBe("answered");
+
+        members.setQuery("ann");
+        jest.advanceTimersByTime(searchPause);
+        await settle();
+        expect(searchStatus(members.state)).toBe("failed");
+
+        members.rejoined();
+        await settle();
+        expect(calls.filter(c => c.args.p_query === "ann")).toHaveLength(1);
+    });
+
     test("Load more under a query follows the search's own keyset", async () => {
         const matches = fullPage(10);
         const { members, calls } = harness(page([tom]), page(matches), page([anna]));

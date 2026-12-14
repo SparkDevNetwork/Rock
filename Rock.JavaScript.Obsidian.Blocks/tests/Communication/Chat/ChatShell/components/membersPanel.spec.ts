@@ -429,6 +429,23 @@ describe("the search", () => {
         expect(w.emitted("retrySearch")).toHaveLength(1);
     });
 
+    // While the whole chat's state shows, its one Try again is the only one: a search the
+    // connection failed keeps the matches held and says quietly it will search then.
+    test("while chat cannot reach its server, a search failed for the connection says it will load then, with no Try again", () => {
+        const w = draw({ query: "an", searchStatus: "failed", searchError: { code: "rpc.transport", severity: "failed" }, members: [anna], connection: "offline" });
+
+        expect(text(w, "members-hint")).toBe("This will load when chat is back online.");
+        expect(w.get("[data-testid='members-hint']").classes()).not.toContain("is-error");
+        expect(w.find("[data-testid='members-search-retry']").exists()).toBe(false);
+        expect(w.findAll("[data-testid='member-row']")).toHaveLength(1);
+    });
+
+    test("while chat cannot reach its server, a search refused for another reason keeps its own failure and Try again", () => {
+        const w = draw({ query: "an", searchStatus: "failed", searchError: { code: "rpc.rate_limited", severity: "failed" }, members: [anna], connection: "ourSide" });
+
+        expect(text(w, "members-hint")).toBe("Couldn't search right now. Try again");
+    });
+
     test("a full page of matches can load more under the query", () => {
         const w = draw({ query: "a", searchStatus: "answered", members: [tom, anna], hasMore: true });
 
