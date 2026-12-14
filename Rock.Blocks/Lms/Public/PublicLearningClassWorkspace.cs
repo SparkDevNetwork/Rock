@@ -389,6 +389,39 @@ namespace Rock.Blocks.Lms
         }
 
         /// <summary>
+        /// Determines whether the person has lost access to the class, so none of its content may be shown to them.
+        /// They lose access once they completed the class before today and historical access does not apply, either
+        /// because the course does not allow it or because the semester is over.
+        /// </summary>
+        /// <param name="person">The person to check.</param>
+        /// <param name="classId">The identifier of the <see cref="LearningClass"/>.</param>
+        /// <returns><c>true</c> if the person has lost access to the class; otherwise <c>false</c>.</returns>
+        private bool HasPersonLostClassAccess( Person person, int classId )
+        {
+            // Prefer the student record when the person is also a facilitator.
+            var participant = new LearningParticipantService( RockContext ).Queryable()
+                .Where( p => p.LearningClassId == classId && p.PersonId == person.Id )
+                .OrderBy( p => p.GroupRole.IsLeader )
+                .Select( p => new
+                {
+                    p.LearningCompletionDateTime,
+                    p.LearningClass.LearningCourse.AllowHistoricalAccess,
+                    SemesterEndDate = p.LearningClass.LearningSemester.EndDate
+                } )
+                .FirstOrDefault();
+
+            if ( participant == null || !participant.LearningCompletionDateTime.HasValue )
+            {
+                return false;
+            }
+
+            var canShowHistoricalAccess = participant.AllowHistoricalAccess
+                && ( !participant.SemesterEndDate.HasValue || participant.SemesterEndDate.Value.IsFuture() );
+
+            return !canShowHistoricalAccess && !participant.LearningCompletionDateTime.Value.IsToday();
+        }
+
+        /// <summary>
         /// Gets a populated <see cref="PublicLearningClassWorkspaceBox"/> for the block.
         /// </summary>
         /// <param name="course">The Course with it's details.</param>
@@ -499,14 +532,17 @@ namespace Rock.Blocks.Lms
 
             box.ShowCommunicationPreference = box.Activities.Any( a => a.ClassActivityBag.SendNotificationCommunication );
 
-            var participantIdKey = box.Activities.Select( a => a.Student.IdKey ).FirstOrDefault();
-            var participantData = participantService.GetSelect( participantIdKey, p => new
-            {
-                p.LearningGradingSystemScale,
-                p.LearningCompletionDateTime,
-                SemesterEndDate = p.LearningClass.LearningSemester.EndDate,
-                p.CommunicationPreference
-            } );
+            // Prefer the student record when the person is also a facilitator.
+            var participantData = participantService.Queryable()
+                .Where( p => p.LearningClassId == classId && p.PersonId == currentPerson.Id )
+                .OrderBy( p => p.GroupRole.IsLeader )
+                .Select( p => new
+                {
+                    p.LearningGradingSystemScale,
+                    p.LearningCompletionDateTime,
+                    p.CommunicationPreference
+                } )
+                .FirstOrDefault();
 
             box.ClassCompletionDate = participantData?.LearningCompletionDateTime;
 
@@ -519,16 +555,8 @@ namespace Rock.Blocks.Lms
                 box.CommunicationPreference = ( Rock.Enums.Communication.CommunicationType ) currentPerson.CommunicationPreference;
             }
 
-            // Allow historical access if the course allows it and the class is not over.
-            var canShowHistoricalAccess = course.AllowHistoricalAccess
-                && participantData != null
-                && ( !participantData.SemesterEndDate.HasValue
-                || participantData.SemesterEndDate.Value.IsFuture() );
-
-            var hasCompletedClass = participantData != null && participantData.LearningCompletionDateTime.HasValue;
-            if ( !canShowHistoricalAccess && hasCompletedClass && !participantData.LearningCompletionDateTime.Value.IsToday() )
+            if ( HasPersonLostClassAccess( currentPerson, classId ) )
             {
-                // If the class doesn't allow historical access and the student didn't complete today.
                 box.ErrorMessage = "This class has ended and is no longer available for viewing.";
 
                 // Send no class content, but keep empty lists so the header Lava still resolves.
@@ -684,6 +712,11 @@ namespace Rock.Blocks.Lms
             if ( !isStudent )
             {
                 return ActionBadRequest( $"Only active students may complete activities." );
+            }
+
+            if ( HasPersonLostClassAccess( currentPerson, classId ) )
+            {
+                return ActionBadRequest( "This class has ended and is no longer available for viewing." );
             }
 
             // Verify that the current person is the student for this activity completion.
@@ -932,6 +965,11 @@ namespace Rock.Blocks.Lms
             if ( classId == 0 || !IsPersonEnrolled( currentPerson, classId ) )
             {
                 return ActionBadRequest( "You must be enrolled to view the class workspace." );
+            }
+
+            if ( HasPersonLostClassAccess( currentPerson, classId ) )
+            {
+                return ActionBadRequest( "This class has ended and is no longer available for viewing." );
             }
 
             var isActivityAvailable = GetStudentActivities( currentPerson, classId, includeComponentConfiguration: false )
