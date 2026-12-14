@@ -288,3 +288,59 @@ describe("the quote's words", () => {
         expect(w.get("[data-testid='quote-body']").text()).toBe("🎉 see cedarhill.church/hike");
     });
 });
+
+// A reply to a channel message in a direct message with its author: the same ghost and reply
+// line, its label also naming the channel the original is in, but only as the platform names it,
+// a public channel alone. It opens the original where the platform names the original's room, as
+// a link to the message inside chat that the frame opens in place, and is no control elsewhere.
+describe("a reply in a direct message to a channel message", () => {
+    const room = "c0000001-0000-4000-8000-000000000000";
+    const inChannel = (extra: Record<string, unknown> = {}): Record<string, unknown> => quoted({ kind: "reply_in_dm", room_name: "Prayer Requests", channel_id: room, parent_id: null, ...extra });
+
+    test.each([
+        ["the reader's reply", me, inChannel(), "You replied to Anna in Prayer Requests"],
+        ["a reply to the reader", ben, inChannel({ person_alias_guid: me, sender_nick_name: "Jordan", sender_last_name: "Ellis" }), "Replied to you in Prayer Requests"],
+        ["a reply from a private group, never named", me, inChannel({ room_name: null }), "You replied to Anna"]
+    ])("%s names the room in its label as the platform names it", (_who, from, original, label) => {
+        const w = draw(reply(from, original));
+
+        expect(plain(w.get("[data-testid='quote-label']").text())).toBe(label);
+    });
+
+    test("where the platform names the original's room, the ghost is a link to the message there, and asks for no jump in this room", async () => {
+        const w = draw(reply(me, inChannel()));
+
+        expect(quote(w).element.tagName).toBe("A");
+        const href = new URL(quote(w).attributes("href")!, "http://localhost/");
+        expect(href.searchParams.get("ChannelGuid")).toBe(room);
+        expect(href.searchParams.get("Message")).toBe("40");
+        expect(plain(quote(w).attributes("aria-label") ?? "")).toBe("Open Anna Reyes's message in Prayer Requests: Morning all");
+
+        await quote(w).trigger("click");
+        expect(w.emitted("jump")).toBeUndefined();
+    });
+
+    test("where the platform names no room, the ghost is no link and no button", () => {
+        const w = draw(reply(me, inChannel({ channel_id: null })));
+
+        expect(w.find("a").exists()).toBe(false);
+        expect(w.find("button").exists()).toBe(false);
+        expect(plain(w.get("[data-testid='quote-body']").text())).toBe("Morning all");
+    });
+
+    test("in a channel's look, the reply line names the room after the person and links to the original", () => {
+        const w = draw(reply(me, inChannel()), { isCommunity: true });
+
+        expect(plain(w.get("[data-testid='quote-room']").text())).toBe("in Prayer Requests");
+        const link = w.get("a.chat-quote-line");
+        expect(new URL(link.attributes("href")!, "http://localhost/").searchParams.get("Message")).toBe("40");
+        expect(w.find("button").exists()).toBe(false);
+    });
+
+    test("an original gone since says so as any quote does, with no link", () => {
+        const w = draw(reply(me, inChannel({ deleted_at: "2026-12-08T10:00:00Z", body: null })));
+
+        expect(plain(w.get("[data-testid='quote-body']").text())).toBe("Original message was deleted.");
+        expect(w.find("a").exists()).toBe(false);
+    });
+});

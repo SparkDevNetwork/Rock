@@ -23,7 +23,8 @@ import {
     applyMessageChange,
     blockedCopy,
     isMessageChange,
-    linkPreviewOf
+    linkPreviewOf,
+    quotingTitle
 } from "../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { LinkPreview, MessageMetadata, TimelineMessage } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -126,5 +127,22 @@ describe("the card a message draws", () => {
         const preview = linkPreviewOf(message({ metadata: { v: 1, preview: { ...card, site: 3, description: {} } } as unknown as MessageMetadata }));
 
         expect(preview).toEqual({ ...card, site: null, description: null });
+    });
+});
+
+// The strip over the box while a quote waits to be sent names whom it quotes, and for a reply in a
+// direct message to a channel message, the channel too, as the platform names it: a public channel
+// alone, so a private group is never named, here or on the sent message.
+describe("the quote strip's title", () => {
+    const ted = { sender_nick_name: "Ted", sender_last_name: "Decker" };
+
+    test.each([
+        ["a quote in the same room", { ...ted }, false, "Quoting Ted Decker"],
+        ["a reply in a direct message to a public channel's message", { ...ted, room_name: "Prayer Requests" }, false, "Quoting Ted Decker in Prayer Requests"],
+        ["a reply to a private group's message", { ...ted, room_name: null }, false, "Quoting Ted Decker"],
+        ["the reader's own message", { ...ted }, true, "Quoting yourself"],
+        ["a message whose sender is not named", { sender_nick_name: null, sender_last_name: null }, false, "Quoting a message"]
+    ])("%s", (_what, quote, isOwn, title) => {
+        expect(quotingTitle(quote, isOwn)).toBe(title);
     });
 });
