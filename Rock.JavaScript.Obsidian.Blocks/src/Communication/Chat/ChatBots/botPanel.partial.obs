@@ -1,0 +1,154 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <PanelHost title="About" :subtitle="bot.name" :closeLabel="`Close About ${bot.name}`" :aria-label="`About ${bot.name}`" @close="emit('close')">
+        <div class="chat-bots-panel">
+            <div class="chat-bots-card" data-testid="bot-card">
+                <Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="64" />
+                <span class="chat-bots-card-name-line">
+                    <b class="chat-bots-card-name" data-testid="bot-card-name">{{ bot.name }}</b>
+                    <Badge tone="tag" label="Bot" isSpoken data-testid="bot-tag" />
+                </span>
+                <p v-if="bot.description" class="chat-bots-card-description" data-testid="bot-card-description">{{ bot.description }}</p>
+                <Button v-if="bot.canEdit" class="chat-bots-card-edit" kind="line" size="sm" icon="pencil" data-testid="bot-edit" @click="emit('edit')">Edit</Button>
+            </div>
+
+            <!-- Who may post and On are for the people who post as the bot; a viewer sees its card alone. -->
+            <SettingGroup v-if="isPosterShown">
+                <SettingRow icon="lock" :title="`Who can post as ${bot.name}`" :sub="detail.posterNames.join(', ')" data-testid="bot-posters" />
+                <SettingSwitch name="bot-on"
+                               icon="id-card"
+                               :title="bot.isActive ? 'On' : 'Off'"
+                               :description="bot.isActive ? `Off stops every post as ${bot.name}, from here and from workflows` : `Turn on to post as ${bot.name} again, from here and from workflows`"
+                               :isOn="bot.isActive"
+                               :isDisabled="!bot.canEdit"
+                               @toggle="emit('setActive', $event)" />
+            </SettingGroup>
+
+            <SettingGroup v-if="isPosterShown && detail.workflows.length > 0" label="Workflows" data-testid="bot-workflows">
+                <SettingRow v-for="workflow in detail.workflows"
+                            :key="workflow.url"
+                            icon="bolt"
+                            :title="workflow.name"
+                            :sub="lastPostedWords(workflow.lastPostedAt)"
+                            isLink
+                            data-testid="bot-workflow"
+                            @click="emit('openWorkflow', workflow.url)" />
+            </SettingGroup>
+            <SettingGroup v-else-if="isPosterShown" label="Workflows" isBare data-testid="bot-workflows">
+                <p class="chat-bots-panel-hint" data-testid="bot-workflows-hint">
+                    <Icon name="bolt" size="sm" class="chat-bots-panel-hint-ic" />
+                    <span>Workflows can post as {{ bot.name }} too, with the Chat Platform Channel Message Send action. <a v-if="workflowHelpUrl" :href="workflowHelpUrl" target="_blank" rel="noopener">How it works</a></span>
+                </p>
+            </SettingGroup>
+        </div>
+    </PanelHost>
+</template>
+
+<style scoped>
+.chat-bots-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 20px 16px;
+}
+
+/* The bot's card, centred: its face, its name and tag, what it posts about, then Edit. */
+.chat-bots-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    text-align: center;
+}
+
+.chat-bots-card-name-line {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.chat-bots-card-name {
+    font-size: var(--chat-fs-title);
+    line-height: 1.25;
+    color: var(--chat-text);
+}
+
+.chat-bots-card-description {
+    margin: 0;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text-2);
+    text-wrap: balance;
+}
+
+.chat-bots-card-edit {
+    margin-top: 6px;
+}
+
+.chat-bots-panel-hint {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0;
+    font-size: var(--chat-fs-small);
+    line-height: 1.45;
+    color: var(--chat-muted);
+}
+
+.chat-bots-panel-hint-ic {
+    flex: none;
+    margin-top: 2px;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import { BotDetail, ChatBot } from "./types.partial";
+    import { dayLabel, timeLabel } from "../ChatShell/feedLayout.partial";
+    import Avatar from "../ChatShell/ui/avatar.partial.obs";
+    import Badge from "../ChatShell/ui/badge.partial.obs";
+    import Button from "../ChatShell/ui/button.partial.obs";
+    import Icon from "../ChatShell/ui/icon.partial.obs";
+    import PanelHost from "../ChatShell/ui/panelHost.partial.obs";
+    import SettingGroup from "../ChatShell/ui/settingGroup.partial.obs";
+    import SettingRow from "../ChatShell/ui/settingRow.partial.obs";
+    import SettingSwitch from "../ChatShell/ui/settingSwitch.partial.obs";
+
+    const props = defineProps({
+        /** The open bot, who may post as it and the workflows posting as it. */
+        detail: {
+            type: Object as PropType<BotDetail>,
+            required: true
+        },
+
+        /** Where the send action's help explains how a workflow posts as a bot; null for none. */
+        workflowHelpUrl: {
+            type: String as PropType<string | null>,
+            default: null
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "close"): void;
+        (e: "edit"): void;
+        (e: "setActive", isActive: boolean): void;
+        (e: "openWorkflow", url: string): void;
+    }>();
+
+    const bot = computed((): ChatBot => props.detail.bot);
+
+    /** Who may post, On and the workflows are shown to the people who post as the bot or edit it, never to a viewer. */
+    const isPosterShown = computed((): boolean => bot.value.canPost || bot.value.canEdit);
+
+    /** "Last posted today at 8:00 AM", the day as the chat names one, lower case where it is a word in the sentence. */
+    function lastPostedWords(at: string | null): string {
+        if (!at) {
+            return "Not posted yet";
+        }
+
+        const when = new Date(at);
+        const day = dayLabel(when, new Date());
+        const spoken = day === "Today" || day === "Yesterday" ? day.toLowerCase() : day;
+        return `Last posted ${spoken} at ${timeLabel(when)}`;
+    }
+</script>
