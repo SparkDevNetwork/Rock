@@ -3232,7 +3232,7 @@ describe("a forwarded message", () => {
     });
 
     test.each([false, true])("a reply in a direct message keeps today's quote, not the card (Community: %s)", isChannel => {
-        const wrapper = draw({ message: forward({}, forwarded({ kind: "reply_in_dm" })), isChannel, position: "single" });
+        const wrapper = draw({ message: forward({}, forwarded({ kind: "reply" })), isChannel, position: "single" });
 
         expect(wrapper.find("[data-testid='forward-card']").exists()).toBe(false);
         expect(wrapper.find("[data-testid='message-quote']").exists()).toBe(true);

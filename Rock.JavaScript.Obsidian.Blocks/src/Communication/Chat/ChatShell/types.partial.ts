@@ -481,7 +481,7 @@ export type QuotedMessage = {
 };
 
 /** How a quote crossed from another room; see QuotedMessage.kind. */
-export type QuoteKind = "forward" | "reply_in_dm";
+export type QuoteKind = "forward" | "reply";
 
 /** One message of a channel's timeline, as chat_get_history returns it. */
 export type TimelineMessage = {

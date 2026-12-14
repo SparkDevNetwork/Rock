@@ -295,7 +295,7 @@ describe("the quote's words", () => {
 // a link to the message inside chat that the frame opens in place, and is no control elsewhere.
 describe("a reply in a direct message to a channel message", () => {
     const room = "c0000001-0000-4000-8000-000000000000";
-    const inChannel = (extra: Record<string, unknown> = {}): Record<string, unknown> => quoted({ kind: "reply_in_dm", room_name: "Prayer Requests", channel_id: room, parent_id: null, ...extra });
+    const inChannel = (extra: Record<string, unknown> = {}): Record<string, unknown> => quoted({ kind: "reply", room_name: "Prayer Requests", channel_id: room, parent_id: null, ...extra });
 
     test.each([
         ["the reader's reply", me, inChannel(), "You replied to Anna in Prayer Requests"],
