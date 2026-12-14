@@ -46,8 +46,8 @@ export type ConnectionDependencies = {
     check: () => Promise<boolean>;
 
     /**
-     * The first load's try once signed in: the page load itself, whose sidebar read is the check,
-     * answering whether the sidebar was drawn. Nothing was on screen, so nothing is read again after.
+     * The first load's try once signed in: the page load itself, whose reads are the check,
+     * answering whether the platform answered it. Nothing was on screen, so nothing is read again after.
      */
     loadFirst: () => Promise<boolean>;
 
@@ -57,8 +57,11 @@ export type ConnectionDependencies = {
     /** Whether the browser says it is offline. */
     isBrowserOffline: () => boolean;
 
-    /** Whether chat has drawn its sidebar once, so a later outage keeps what is loaded on screen. */
-    isLoaded: () => boolean;
+    /**
+     * Whether the platform has answered the first load, with its sidebar or a refusal of ours the
+     * list tells, or its first room; a later outage then keeps what is on screen.
+     */
+    isAnswered: () => boolean;
 
     /** Whether the page is shown, the only kind of page that polls. */
     isShown: () => boolean;
@@ -228,7 +231,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
     async function turnOn(): Promise<void> {
         stopPoll();
         dependencies.onOutage?.();
-        state.isFirstLoad = !dependencies.isLoaded();
+        state.isFirstLoad = !dependencies.isAnswered();
         const deciding = decideCause();
         if (!isStarting) {
             session.retryOn(attempt);
@@ -404,7 +407,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             isOutage = true;
             stopPoll();
             dependencies.onOutage?.();
-            state.isFirstLoad = !dependencies.isLoaded();
+            state.isFirstLoad = !dependencies.isAnswered();
             state.cause = "offline";
             if (!isStarting) {
                 session.retryOn(attempt);
@@ -422,11 +425,11 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         starting: (): void => {
             isStarting = true;
             startFailures = 0;
-            // Ten seconds without a drawn sidebar shows the state, whether the start or the first
-            // read is the one still waiting.
+            // Ten seconds with the first load unanswered shows the state, whether the start or the
+            // first read is the one still waiting.
             startTimer = setTimeout(() => {
                 startTimer = null;
-                if (!dependencies.isLoaded()) {
+                if (!dependencies.isAnswered()) {
                     beginOutage();
                 }
             }, firstLoadWaitMs);

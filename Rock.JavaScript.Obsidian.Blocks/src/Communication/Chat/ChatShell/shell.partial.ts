@@ -1396,12 +1396,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // The one decider of whether chat reaches its server. Its check is the sidebar read, its tries
     // ride the session's wait, and its recovery reads everything on screen again.
     const connection = createConnection({
-        check: () => live.loadSidebar().then(() => true, () => false),
-        // nothing drawn yet: the page load is the try, opening the first room once its read is answered
-        loadFirst: () => opener.runPageLoad().then(() => channels.loadState === "loaded", () => false),
+        // reached unless the read failed in a way the connection may have caused; a refusal of ours
+        // is the list's own to tell
+        check: () => live.loadSidebar().then(() => true, error => !isConnectionCause(classifyPlatformError(error))),
+        // nothing drawn yet: the page load is the try, opening the first room once it is answered
+        loadFirst: () => opener.runPageLoad().catch(() => false),
         probe: () => probeRock(options.fetch),
         isBrowserOffline: () => globalThis.navigator?.onLine === false,
-        isLoaded: () => channels.loadState === "loaded",
+        isAnswered: () => opener.isAnswered(),
         isShown: () => options.pageTargets.document.visibilityState === "visible",
         session,
         onOutage: () => {

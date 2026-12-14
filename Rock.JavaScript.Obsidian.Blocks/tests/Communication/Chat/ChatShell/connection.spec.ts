@@ -73,7 +73,7 @@ function owner(overrides: Partial<ConnectionDependencies> = {}): {
             return d.promise;
         },
         isBrowserOffline: () => flags.offline,
-        isLoaded: () => flags.loaded,
+        isAnswered: () => flags.loaded,
         isShown: () => flags.shown,
         session: {
             retryOn: run => {

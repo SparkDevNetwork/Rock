@@ -25,7 +25,7 @@
 // regions crossfade in together once the first screen is ready, rather than each popping in as
 // its own answer lands.
 import { InjectionKey, nextTick, reactive } from "vue";
-import { classifyPlatformError } from "./errors.partial";
+import { classifyPlatformError, isConnectionCause } from "./errors.partial";
 import type { ReadTracker } from "./composables/useMarkRead.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
 import { SidebarRow } from "./types.partial";
@@ -778,8 +778,17 @@ export type RoomOpener = {
     /** Takes the open channel off the screen. */
     closeActive: () => void;
 
-    /** Opens the first conversation, saying chat is opening until it settles. */
-    runPageLoad: () => Promise<void>;
+    /**
+     * Opens the first conversation, saying chat is opening until it settles. Answers whether the
+     * platform answered the first load, as isAnswered says.
+     */
+    runPageLoad: () => Promise<boolean>;
+
+    /**
+     * Whether the platform has answered the first load: its sidebar read, with rows or one of our
+     * codes, or its first room opened. A failure the connection may have caused is no answer.
+     */
+    isAnswered: () => boolean;
 
     /** A room asked for before sign-in becomes the room the page load opens; after it, nothing changes. */
     relink: (channelId: string) => void;
@@ -813,6 +822,9 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
      * for before sign-in, the last asked winning, as a link that arrived late.
      */
     let linkedChannelId = dependencies.linkedChannelId;
+
+    /** Set once the platform has answered the first load, and never unset. */
+    let isAnswered = false;
 
     /**
      * Puts a channel on screen, or none. Every switch passes through here, so a message's editor
@@ -926,9 +938,9 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
      * Opens the first conversation: the one a link names or this browser opened last, else the
      * first the sidebar can open. The page says chat is opening until it settles.
      */
-    async function runPageLoad(): Promise<void> {
+    async function runPageLoad(): Promise<boolean> {
         if (isStopped()) {
-            return;
+            return isAnswered;
         }
 
         state.isOpening = true;
@@ -938,15 +950,23 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
             const opened = await startPageLoad({
                 linkedChannelId: linkedChannelId?.toLowerCase() ?? null,
                 rememberedChannelId: readRememberedChannel(storage, storageKey),
-                loadSidebar: () => dependencies.loadSidebar(),
+                // A sidebar refused with one of our codes was answered, and the list tells it.
+                loadSidebar: () => dependencies.loadSidebar().then(rows => {
+                    isAnswered = true;
+                    return rows;
+                }, error => {
+                    isAnswered ||= !isConnectionCause(classifyPlatformError(error));
+                    throw error;
+                }),
                 // The load decides the opening room, so one it opens answers nothing to the reveal
                 // when refused: the next row may still open, and the column must not reveal empty.
                 open: async id => (last.outcome = await open(id, true))
             });
+            isAnswered ||= opened !== null;
 
             // The person opened a room themselves meanwhile, and that open answers the column.
             if (opened !== null || last.outcome === "superseded") {
-                return;
+                return isAnswered;
             }
 
             // Nothing could open: the column waits no longer, and a room that failed or was
@@ -955,6 +975,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
             if (last.outcome !== null) {
                 reveal.failed();
             }
+            return isAnswered;
         }
         finally {
             state.isOpening = false;
@@ -976,6 +997,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         select,
         closeActive,
         runPageLoad,
+        isAnswered: () => isAnswered,
         openingRoom: (): string | null => linkedChannelId?.toLowerCase() ?? readRememberedChannel(storage, storageKey),
         relink: (channelId: string): void => {
             // Read once the session has signed in; a tap after that opens the room itself. The
