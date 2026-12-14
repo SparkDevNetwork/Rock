@@ -207,6 +207,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** When a sidebar read last landed, for recovery to take it rather than read again. */
     let sidebarLandedAt = Number.NEGATIVE_INFINITY;
 
+    /** How many sidebar reads have been asked, for a rejoin to take one asked since rather than read again. */
+    let sidebarAsks = 0;
+
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
 
@@ -350,6 +353,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         // Set as the read is asked, not as it answers, so one that fails or hangs is asked again.
         mendAt = Date.now() + mendMs() * (mendWaitFloor + (1 - mendWaitFloor) * Math.random());
         armMendTimer(mendAt - Date.now());
+        sidebarAsks++;
         const read = readSidebar();
         sidebarRead = read;
         const settled = (): void => {
@@ -481,7 +485,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * Reads the sidebar again after the personal topic was joined again, after a random wait so a
      * Realtime restart that rejoins every client at once does not read every sidebar in the same
      * second. What the members hold of a room's rights may have missed a change too. A drop found
-     * as the page was shown again is this page's alone, so it reads at once.
+     * as the page was shown again is this page's alone, so it reads at once. A read asked since
+     * the rejoin, as recovery's when chat is reached again in the same moment, already holds
+     * everything missed, so the rejoin takes it rather than reading twice.
      *
      * @param isShown Whether the drop was found as the page was shown again.
      */
@@ -489,10 +495,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (isStopped() || (sidebarWait !== null && !isShown)) {
             return;
         }
+        const asksAtRejoin = sidebarAsks;
         const reload = (): void => {
             sidebarWait = null;
             members.rejoined();
-            void loadSidebar().catch(() => undefined);
+            if (sidebarAsks === asksAtRejoin) {
+                void loadSidebar().catch(() => undefined);
+            }
         };
         if (isShown) {
             cancelSidebarWait();
