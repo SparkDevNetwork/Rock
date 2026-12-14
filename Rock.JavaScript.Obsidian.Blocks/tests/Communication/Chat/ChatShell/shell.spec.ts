@@ -7260,6 +7260,55 @@ describe("typing", () => {
     });
 });
 
+// The owner's check asks whether the platform answered at all: a read answered with one of our
+// codes reached it, and that refusal is the place's own to tell, never the whole chat's.
+describe("the connection owner's check", () => {
+    beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"], now: 0 });
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    const maintenance = { status: 400, body: { code: "P0001", message: "rpc.maintenance", details: null, hint: "Chat is down for maintenance. Try again later." } };
+
+    async function advance(milliseconds: number): Promise<void> {
+        await jest.advanceTimersByTimeAsync(milliseconds);
+        await settle();
+    }
+
+    test("a first sidebar refused with one of our codes keeps the list's own failure: no state at 10 s, and no page load after", async () => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrapRefusal.value = sidebarRefused;
+
+        void h.shell.start();
+        await advance(60_000);
+
+        expect(h.shell.channels.loadState).toBe("failed");
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.counts.bootstraps).toBe(1);
+        expect(h.probes).toEqual([]);
+    });
+
+    test("in maintenance, the network coming back closes the state at the first try, whose read the maintenance refused", async () => {
+        const h = await started();
+        h.bootstrapRefusal.value = maintenance;
+
+        h.fireOffline();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        h.fireOnline();
+        await advance(2_000);
+
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        await h.shell.stop();
+    });
+});
+
 // A start the platform cannot answer yet stays on the first load's veil and keeps trying, saying it
 // is connecting once a try has failed and a second has passed, in gentler words the longer it
 // waits; only a refusal says chat could not start. The page load runs once, at sign-in.
