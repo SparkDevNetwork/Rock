@@ -4,6 +4,7 @@
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ConnectionState from "../../../../../src/Communication/Chat/ChatShell/components/connectionState.partial.obs";
+import EmptyState from "../../../../../src/Communication/Chat/ChatShell/ui/emptyState.partial.obs";
 import type { ConnectionState as State } from "../../../../../src/Communication/Chat/ChatShell/connection.partial";
 import { providedSession } from "../sessionShapes";
 
@@ -72,6 +73,20 @@ describe("the connection state", () => {
 
         const ourSide = draw({ cause: "ourSide", isFirstLoad: true });
         expect(ourSide.get("[data-testid='connection-state']").text()).toContain("It's not your connection. Chat opens as soon as it can.");
+    });
+
+    // The approved first-load picture: the shared empty state's tile over a body-size title, the
+    // mark saying which cause, as the strip's own icon does.
+    test.each([
+        ["offline", "wifi-off"],
+        ["ourSide", "alert"]
+    ] as const)("centred, draws the tile of the approved picture: %s with %s", (cause, icon) => {
+        const w = draw({ cause, isFirstLoad: true });
+        const empty = w.getComponent(EmptyState);
+
+        expect(empty.props("icon")).toBe(icon);
+        expect(empty.props("tone")).toBe("empty");
+        expect(w.find(".chat-empty-tile").exists()).toBe(true);
     });
 
     test("Try again asks the owner once, and waits while a try is out", async () => {

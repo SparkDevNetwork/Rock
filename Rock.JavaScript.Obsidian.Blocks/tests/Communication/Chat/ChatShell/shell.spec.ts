@@ -7329,6 +7329,19 @@ describe("the connection owner's check", () => {
         await h.shell.stop();
     });
 
+    // The centred state takes the chat's place on the first load, so the first load's veil and its
+    // skeleton yield to it as it turns on: its Try again is never under them.
+    test("the first load's veil yields to the centred state as it turns on", async () => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrap.value = new Error("offline");
+
+        await h.shell.start();
+        await settle();
+
+        expect(h.shell.state.connection.isFirstLoad).toBe(true);
+        expect(h.shell.reveal.state).toEqual(expect.objectContaining({ isSidebarRevealed: true, isMainRevealed: true, isSkeletonShown: false }));
+    });
+
     test("in maintenance, the network coming back closes the state at the first try, whose read the maintenance refused", async () => {
         const h = await started();
         h.bootstrapRefusal.value = maintenance;
