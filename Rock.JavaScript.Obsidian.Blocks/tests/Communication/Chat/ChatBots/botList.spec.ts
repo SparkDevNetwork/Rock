@@ -68,10 +68,12 @@ describe("the bots sidebar", () => {
         expect(rows[1].get("[data-testid='bot-row-time']").text()).toBe(dayLabel(yesterdayAt, new Date()));
     });
 
-    test("says a bot that never posted has nothing posted yet, and a turned-off bot is turned off and greyed", () => {
+    // The server sends a bot's last post only from channels the reader can read, so with nothing
+    // readable the line stays empty rather than claiming the bot never posted.
+    test("leaves the line empty for a bot with no post the reader can read, and says a turned-off bot is turned off, greyed", () => {
         const rows = draw().findAll("[data-testid='bot-row']");
 
-        expect(rows[2].get("[data-testid='bot-row-preview']").text()).toBe("Nothing posted yet");
+        expect(rows[2].get("[data-testid='bot-row-preview']").text()).toBe("");
         expect(rows[2].find("[data-testid='bot-row-time']").exists()).toBe(false);
         expect(rows[3].get("[data-testid='bot-row-preview']").text()).toBe("Turned off");
         expect(rows[3].classes()).toContain("is-dimmed");
