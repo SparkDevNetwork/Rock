@@ -60,6 +60,12 @@ function owner(overrides: Partial<ConnectionDependencies> = {}): {
             checks.push(d);
             return d.promise;
         },
+        loadFirst: () => {
+            calls.push("loadFirst");
+            const d = deferred<boolean>();
+            checks.push(d);
+            return d.promise;
+        },
         probe: () => {
             calls.push("probe");
             const d = deferred<boolean>();
@@ -328,7 +334,87 @@ describe("the first load", () => {
 
         expect(o.connection.state.cause).toBe("ok");
         expect(o.calls).not.toContain("recovered");
-        expect(jest.getTimerCount()).toBe(0);
+
+        // the first read then lands in time, so the 10 s mark shows nothing
+        o.flags.loaded = true;
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(o.connection.state.cause).toBe("ok");
+        expect(o.probes).toHaveLength(1);
+    });
+
+    test("a first read still unanswered 10 seconds after the start shows the state, and the owner's tries take over", async () => {
+        const o = owner();
+        o.flags.loaded = false;
+        o.connection.starting();
+        o.connection.started();
+
+        await jest.advanceTimersByTimeAsync(10_000);
+        o.probes[0].resolve(true);
+        await settle();
+
+        expect(o.connection.state.cause).toBe("ourSide");
+        expect(o.connection.state.isFirstLoad).toBe(true);
+        expect(o.waits).toHaveLength(1);
+    });
+
+    // Nothing was drawn, so there is nothing to read again: the try is the page load itself, whose
+    // sidebar read is the check, and once it is answered the page load has opened the first room.
+    test("an outage on the first load recovers by running the page load, not by reading what is on screen again", async () => {
+        const o = owner();
+        o.flags.loaded = false;
+        o.connection.starting();
+        o.connection.started();
+        await jest.advanceTimersByTimeAsync(10_000);
+        o.probes[0].resolve(true);
+        await settle();
+        o.calls.length = 0;
+
+        o.waits.shift()!();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.calls).toEqual(["loadFirst", "succeeded"]);
+        expect(o.connection.state).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+    });
+
+    test("an outage once chat has drawn recovers by its check and reads what is on screen again", async () => {
+        const o = owner();
+        await turnOn(o, true);
+        o.calls.length = 0;
+
+        o.waits.shift()!();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.calls).toEqual(["check", "succeeded", "recovered"]);
+    });
+});
+
+describe("a stopped owner", () => {
+    // A stopped shell reads nothing more: a late answer, or a try already out, lands nowhere.
+    test("an answer arriving after the stop recovers nothing and reads nothing", async () => {
+        const o = owner();
+        await turnOn(o, true);
+        o.calls.length = 0;
+
+        o.connection.stop();
+        o.connection.answered();
+
+        expect(o.calls).toEqual([]);
+        expect(o.connection.state.cause).toBe("ourSide");
+    });
+
+    test("a try answered after the stop recovers nothing and reads nothing", async () => {
+        const o = owner();
+        await turnOn(o, true);
+        o.waits.shift()!();
+        o.calls.length = 0;
+
+        o.connection.stop();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.calls).toEqual([]);
     });
 });
 
