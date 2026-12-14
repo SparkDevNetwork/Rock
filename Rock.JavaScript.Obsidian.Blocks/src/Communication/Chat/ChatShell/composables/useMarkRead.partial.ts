@@ -586,11 +586,19 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
 
     async function confirm(): Promise<void> {
         state.isAsking = false;
-        const view = dependencies.view();
-        const rows = unreadRows().slice(0, dependencies.max());
+        await mark(unreadRows().slice(0, dependencies.max()));
+    }
+
+    /**
+     * Clears the rows and asks the platform to read their rooms. A failure's Try again names the
+     * rooms the failed call named, as the reread that follows a failure may not have landed and
+     * until it does the rows still show cleared.
+     */
+    async function mark(rows: SidebarRow[]): Promise<void> {
         if (rows.length === 0) {
             return;
         }
+        const view = dependencies.view();
 
         // The open room's Mark unread ends first, as Mark as read ends it, so every row leaves its
         // place in the one pass that clears them.
@@ -617,7 +625,13 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             // the call was out, and the platform may hold the mark though its answer was lost, so
             // the sidebar is read again rather than a snapshot put back over either.
             dependencies.reload();
-            dependencies.notify({ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" });
+            const ids = new Set(rows.map(row => row.channel_id));
+            dependencies.notify({
+                code: "mark-all-failed",
+                text: "Couldn't mark them as read.",
+                icon: "alert",
+                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id))) }
+            });
             return;
         }
 

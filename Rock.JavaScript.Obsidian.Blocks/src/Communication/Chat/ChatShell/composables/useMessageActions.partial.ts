@@ -43,6 +43,7 @@ import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
+import type { NoticeAction } from "../ui/notices.partial";
 
 export type { MessageAction } from "../types.partial";
 
@@ -58,11 +59,12 @@ const copyUnavailableNotice: ActionNotice = { code: "copy-unavailable", text: "C
 /** What a removed message says in its place, for everyone in the room, as the platform writes it. */
 export const removedNotice = "Removed by a moderator.";
 
-/** A toast the actions ask the shell to show. */
+/** A toast the actions ask the shell to show; a failure another try can pass offers it as its button. */
 export type ActionNotice = {
     code: string;
     text: string;
     icon: string;
+    action?: NoticeAction;
 };
 
 /**

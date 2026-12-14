@@ -8,15 +8,19 @@
     import { errorKey, messageForError } from "../errors.partial";
     import { ChatError } from "../types.partial";
     import Notice from "../ui/notice.partial.obs";
-    import { NoticeItem, useNotices } from "../ui/notices.partial";
+    import { NoticeAction, NoticeItem, useNotices } from "../ui/notices.partial";
 
     // #region Types
 
-    /** A notice that is not a failure, such as being back online, with the icon it is drawn with. */
+    /**
+     * A notice that is not one of the shell's failures, such as being back online, with the icon it
+     * is drawn with, and the button of one that offers another try.
+     */
     export type ToastNotice = {
         code: string;
         text: string;
         icon: string;
+        action?: NoticeAction;
     };
 
     // #endregion Types
@@ -46,6 +50,28 @@
     /** The keys this part raised, so it takes back only its own when the shell lets one go. */
     let raised: string[] = [];
 
+    /**
+     * A notice offering another try waits for the person rather than passing, so it can also be
+     * let go untried; pressing its button lets it go as the try starts, since the try says how it
+     * went in its own notice.
+     */
+    function offered(notice: ToastNotice): Pick<NoticeItem, "action" | "isDismissible"> {
+        const action = notice.action;
+        if (!action) {
+            return {};
+        }
+        return {
+            action: {
+                label: action.label,
+                onPress: () => {
+                    emit("dismissNotice", notice);
+                    action.onPress();
+                }
+            },
+            isDismissible: true
+        };
+    }
+
     // Failures first. A failure stays until it is let go; a notice passes after the toast life.
     // Each mirrors the shell's own list, so it goes when the shell drops it, never before. The
     // shell grows and shrinks its lists in place, so the watch reads into them.
@@ -55,7 +81,7 @@
                 .filter(e => e.severity !== "degraded")
                 .map((e): NoticeItem => ({ key: `error ${errorKey(e)}`, code: e.code, text: messageForError(e), tone: "failure", isOwned: true, onDismiss: () => emit("dismiss", e) })),
             ...notices
-                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, isOwned: true, onDismiss: () => emit("dismissNotice", n) }))
+                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
         ];
         const keys = items.map(item => item.key);
 
