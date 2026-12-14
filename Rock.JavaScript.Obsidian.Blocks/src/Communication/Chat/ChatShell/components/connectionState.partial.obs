@@ -14,15 +14,17 @@
          class="chat-conn-strip"
          data-testid="connection-state"
          :data-cause="state.cause">
-        <div class="chat-conn-banner-row">
-            <span class="chat-conn-ic"><Icon :name="state.cause === 'offline' ? 'wifi-off' : 'alert'" size="sm" /></span>
-            <!-- The space is an expression, since the compiler drops a space that is all of a text node, which read "offline.Reconnecting". -->
-            <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone">{{ " " + line }}</span></span>
-            <Button kind="line"
-                    size="sm"
-                    data-testid="connection-retry"
-                    :busy="state.isTrying"
-                    @click="emit('retry')">Try again</Button>
+        <div class="chat-conn-fold">
+            <div class="chat-conn-banner-row">
+                <span class="chat-conn-ic"><Icon :name="state.cause === 'offline' ? 'wifi-off' : 'alert'" size="sm" /></span>
+                <!-- The space is an expression, since the compiler drops a space that is all of a text node, which read "offline.Reconnecting". -->
+                <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone">{{ " " + line }}</span></span>
+                <Button kind="line"
+                        size="sm"
+                        data-testid="connection-retry"
+                        :busy="state.isTrying"
+                        @click="emit('retry')">Try again</Button>
+            </div>
         </div>
     </div>
 </template>
@@ -30,13 +32,35 @@
 <style scoped>
 /*
     The connection banner's look, moved up from the conversation's header to span the whole chat.
-    It fades in where it stands with the token sheet's fade, which reduced motion keeps.
+    It takes its height from the whole frame, so it opens by its row and gives it back as it goes,
+    fading as it does, as the composer's strips do: nothing under the pointer jumps in one frame.
+    Reduced motion takes the row's timing to nothing in the token sheet, so the strip only fades,
+    then gives its space back.
 */
 .chat-conn-strip {
+    display: grid;
     flex: none;
-    overflow: hidden;
+    grid-template-rows: 1fr;
     background: var(--chat-warning-soft);
-    animation: chat-fade-in var(--chat-t-panel) var(--chat-ease-in);
+}
+
+.chat-conn-fold {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.chat-conn-strip.chat-conn-enter-active {
+    transition: grid-template-rows var(--chat-d-row-collapse) var(--chat-ease-in), opacity var(--chat-t-fast) var(--chat-ease-in);
+}
+
+.chat-conn-strip.chat-conn-leave-active {
+    transition: grid-template-rows var(--chat-d-row-collapse) var(--chat-ease-out), opacity var(--chat-t-fast) var(--chat-ease-out);
+}
+
+.chat-conn-strip.chat-conn-enter-from,
+.chat-conn-strip.chat-conn-leave-to {
+    grid-template-rows: 0fr;
+    opacity: 0;
 }
 
 .chat-conn-banner-row {

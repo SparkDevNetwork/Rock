@@ -14,10 +14,12 @@
             {{ refusal }}
         </NotificationBox>
 
-        <!-- The whole chat's connection state, across the top of the chat once it has loaded. -->
-        <ConnectionState v-if="isConnectionStrip"
-                         :state="shell.state.connection"
-                         @retry="shell.connection.retry" />
+        <!-- The whole chat's connection state, across the top of the chat once it has loaded, opening by its row. -->
+        <Transition name="chat-conn">
+            <ConnectionState v-if="isConnectionStrip"
+                             :state="shell.state.connection"
+                             @retry="shell.connection.retry" />
+        </Transition>
 
         <div v-if="!isPromptShown && !isRefused"
              :key="shellBuild"
