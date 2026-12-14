@@ -186,6 +186,29 @@ export function linkPreviewOf(message: TimelineMessage): LinkPreview | null {
 /** What stands in place of a message by someone the reader blocked. */
 export const blockedSentence = "Message from someone you blocked";
 
+/**
+ * The title of the strip over the box while a quote waits to be sent: whom it quotes, and for a
+ * reply in a direct message to a channel message, the channel too, as the platform names it, a
+ * public channel alone, so a private group is never named. The sent message's label says the same.
+ *
+ * @param quote The quoted message's sender and room name.
+ * @param isOwn Whether the quoted message is the reader's own.
+ *
+ * @returns The title, such as "Quoting Ted Decker in Prayer Requests".
+ */
+export function quotingTitle(quote: Pick<QuotedMessage, "sender_nick_name" | "sender_last_name" | "room_name">, isOwn: boolean): string {
+    if (isOwn) {
+        return "Quoting yourself";
+    }
+
+    const name = [quote.sender_nick_name, quote.sender_last_name].filter(part => !!part).join(" ");
+    if (!name) {
+        return "Quoting a message";
+    }
+
+    return quote.room_name ? `Quoting ${name} in ${quote.room_name}` : `Quoting ${name}`;
+}
+
 /** Why a quoted original no longer shows, with the glyph and sentence that say so in its place. */
 export type QuoteGone = { icon: "ban" | "eye-off" | "trash", text: string };
 

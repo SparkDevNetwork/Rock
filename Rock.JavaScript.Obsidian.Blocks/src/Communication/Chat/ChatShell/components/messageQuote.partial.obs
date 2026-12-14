@@ -8,12 +8,13 @@
             <Icon :name="goneIcon" size="xs" class="chat-quote-gone-ic" />
             <span class="chat-quote-text" data-testid="quote-body">{{ goneText }}</span>
         </span>
-        <button v-else type="button" class="chat-quote-line" :aria-label="`${label}: ${preview}. Jump to the original`" @click="onJump">
+        <component :is="tag" v-else v-bind="opener" class="chat-quote-line" :aria-label="opensElsewhere ? openLabel : tag === 'button' ? `${label}: ${preview}. Jump to the original` : undefined" @click="onJump">
             <Icon name="reply" size="xs" class="chat-quote-arrow" data-testid="quote-arrow" />
             <Avatar :people="[{ name: quotedName, photoUrl: quoted?.sender_avatar_url ?? null }]" :size="16" />
             <b data-testid="quote-name">{{ isQuoteOfReader ? "You" : quotedName }}</b>
+            <span v-if="roomName" class="chat-quote-room" data-testid="quote-room">in {{ roomName }}</span>
             <span class="chat-quote-text" data-testid="quote-body">{{ preview }}</span>
-        </button>
+        </component>
     </div>
 
     <span v-else-if="isGone" class="chat-quote is-gone" :class="{ 'is-own': isOwn }" data-testid="message-quote">
@@ -21,16 +22,17 @@
         <span class="chat-quote-label" data-testid="quote-label"><Icon name="reply" size="xs" class="chat-quote-label-ic" />{{ label }}</span>
         <span class="chat-quote-body" data-testid="quote-body"><Icon :name="goneIcon" size="xs" />{{ goneText }}</span>
     </span>
-    <button v-else
-            type="button"
-            class="chat-quote"
-            :class="{ 'is-own': isOwn, 'is-self': isQuoteOfReader }"
-            data-testid="message-quote"
-            :aria-label="`Jump to ${isQuoteOfReader ? 'your message' : `${quotedName}'s message`}: ${preview}`"
-            @click="onJump">
+    <component :is="tag"
+               v-else
+               v-bind="opener"
+               class="chat-quote"
+               :class="{ 'is-own': isOwn, 'is-self': isQuoteOfReader }"
+               data-testid="message-quote"
+               :aria-label="opensElsewhere ? `${openLabel}: ${preview}` : tag === 'button' ? `Jump to ${whose}: ${preview}` : undefined"
+               @click="onJump">
         <span class="chat-quote-label" data-testid="quote-label"><Icon name="reply" size="xs" class="chat-quote-label-ic" />{{ label }}</span>
         <span class="chat-quote-body" data-testid="quote-body"><span class="chat-quote-clamp">{{ preview }}</span></span>
-    </button>
+    </component>
 </template>
 
 <style scoped>
@@ -49,9 +51,15 @@
     color: inherit;
     text-align: left;
     white-space: normal;
+    text-decoration: none;
     cursor: pointer;
     background: none;
     border: 0;
+}
+
+/* A quote of a message in another room the reader is not shown opens nothing, so it is drawn as no control. */
+span.chat-quote {
+    cursor: default;
 }
 
 /* Another person's ghost starts at their bubble, past the face beside it. */
@@ -140,15 +148,18 @@
     --chat-quote-strength: .6;
 }
 
-button.chat-quote:hover .chat-quote-label {
+button.chat-quote:hover .chat-quote-label,
+a.chat-quote:hover .chat-quote-label {
     color: var(--chat-text-2);
 }
 
-button.chat-quote:hover .chat-quote-body::after {
+button.chat-quote:hover .chat-quote-body::after,
+a.chat-quote:hover .chat-quote-body::after {
     opacity: 1;
 }
 
-button.chat-quote:active .chat-quote-body {
+button.chat-quote:active .chat-quote-body,
+a.chat-quote:active .chat-quote-body {
     transform: scale(var(--chat-press-shallow));
 }
 
@@ -219,6 +230,19 @@ button.chat-quote:active .chat-quote-body {
     color: var(--chat-text-2);
 }
 
+/* The channel a reply in a direct message came from, after the person, in the line's own muted ink. */
+.chat-quote-room {
+    flex: none;
+}
+
+a.chat-quote-line {
+    text-decoration: none;
+}
+
+span.chat-quote-line {
+    cursor: default;
+}
+
 .chat-quote-text {
     min-width: 0;
     overflow: hidden;
@@ -227,8 +251,10 @@ button.chat-quote:active .chat-quote-body {
     transition: color var(--chat-t-fast) var(--chat-ease-state);
 }
 
-.chat-quote-line:hover .chat-quote-text,
-.chat-quote-line:hover b {
+button.chat-quote-line:hover .chat-quote-text,
+button.chat-quote-line:hover b,
+a.chat-quote-line:hover .chat-quote-text,
+a.chat-quote-line:hover b {
     color: var(--chat-text);
 }
 
@@ -250,6 +276,7 @@ button.chat-quote:active .chat-quote-body {
     import { attachmentsPreview } from "../composables/useAttachments.partial";
     import { useChatSession } from "../chatSession.partial";
     import { QuoteGone, quoteGone, quoteWords } from "../heldMessage.partial";
+    import { messageLinkOf } from "../messageLink.partial";
     import { TimelineMessage } from "../types.partial";
 
     const props = defineProps({
@@ -299,10 +326,41 @@ button.chat-quote:active .chat-quote-body {
     const isQuoteOfReader = computed((): boolean => !!quoted.value && !!session.me.value.personAliasGuid
         && (quoted.value.person_alias_guid ?? "").toLowerCase() === session.me.value.personAliasGuid.toLowerCase());
 
+    /**
+     * The original's room by name, for a quote that crossed from another room, as the platform
+     * names it: a public channel alone, so a private group is never named.
+     */
+    const roomName = computed((): string | null => quoted.value?.kind ? quoted.value.room_name ?? null : null);
+
+    /**
+     * A quote that crossed from another room opens the original there, as a link to the message
+     * inside chat that the frame opens in place, and only where the platform names the room, which
+     * it does for a reader in it; elsewhere it is no control. A quote in the same room jumps.
+     */
+    const href = computed((): string | null => {
+        const original = quoted.value;
+        if (!original?.kind || !original.channel_id || isGone.value) {
+            return null;
+        }
+
+        return messageLinkOf(globalThis.location.href, original.channel_id, { id: original.id, parent_id: original.parent_id ?? null });
+    });
+
+    const opensElsewhere = computed((): boolean => !!href.value);
+
+    const tag = computed((): "a" | "span" | "button" => href.value ? "a" : quoted.value?.kind ? "span" : "button");
+
+    /** What the drawn control takes beyond its look: a link's address, a button's type. */
+    const opener = computed((): Record<string, string> => href.value ? { href: href.value } : tag.value === "button" ? { type: "button" } : {});
+
+    const whose = computed((): string => isQuoteOfReader.value ? "your message" : `${quotedName.value}'s message`);
+
+    const openLabel = computed((): string => roomName.value ? `Open ${whose.value} in ${roomName.value}` : `Open ${whose.value}`);
+
     const quotedName = computed((): string => [quoted.value?.sender_nick_name, quoted.value?.sender_last_name].filter(part => !!part).join(" ") || "Someone");
 
     /** Who quoted whom, from the reader's side: "You replied to Anna", "Replied to you" and so on. */
-    const label = computed((): string => {
+    const whoReplied = computed((): string => {
         const original = quoted.value;
         if (!original) {
             return "Replied to a message";
@@ -321,6 +379,9 @@ button.chat-quote:active .chat-quote-body {
         return isSameSender ? "Replied to their message" : `Replied to ${firstName}`;
     });
 
+    /** The label, and for a quote from another room the room it is in, where the platform names it. */
+    const label = computed((): string => roomName.value ? `${whoReplied.value} in ${roomName.value}` : whoReplied.value);
+
     /** The original as one run of text, read as its body draws it. */
     const preview = computed((): string => {
         const original = quoted.value;
@@ -337,7 +398,7 @@ button.chat-quote:active .chat-quote-body {
     // #region Event Handlers
 
     function onJump(): void {
-        if (quoted.value && !isGone.value) {
+        if (quoted.value && !isGone.value && tag.value === "button") {
             emit("jump", quoted.value.id);
         }
     }
