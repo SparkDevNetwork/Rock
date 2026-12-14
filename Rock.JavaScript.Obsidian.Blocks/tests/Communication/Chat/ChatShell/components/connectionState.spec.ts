@@ -129,7 +129,8 @@ function source(file: string): string {
 /** The declarations a component's styles give a selector, comments left out. */
 function ruleOf(file: string, selector: string): Record<string, string> {
     const text = source(file);
-    const style = text.slice(text.indexOf("<style"), text.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
+    // from after the style tag, so the first rule's selector is not read with the tag
+    const style = text.slice(text.indexOf(">", text.indexOf("<style")) + 1, text.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
     const declarations: Record<string, string> = {};
     for (const match of style.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         if (match[1].split(",").some(part => part.trim() === selector)) {
