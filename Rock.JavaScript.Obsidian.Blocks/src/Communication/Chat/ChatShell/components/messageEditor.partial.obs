@@ -127,6 +127,7 @@
     import Icon from "../ui/icon.partial.obs";
     import { isMotionReduced } from "../ui/viewport.partial";
     import { messageForError } from "../errors.partial";
+    import { isHeldByConnection } from "../connection.partial";
     import { ChatError, DisplayPiece, TimelineMessage } from "../types.partial";
 
     const props = defineProps({
@@ -191,7 +192,8 @@
 
     // #region Computed Values
 
-    const errorSentence = computed((): string => props.error ? messageForError(props.error) : "");
+    /** Why the save failed; nothing while the whole chat's connection state explains it. */
+    const errorSentence = computed((): string => props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
 
     const isEmpty = computed((): boolean => text.value.trim() === "");
 

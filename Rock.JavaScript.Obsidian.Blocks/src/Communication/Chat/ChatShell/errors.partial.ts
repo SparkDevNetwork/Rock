@@ -257,6 +257,9 @@ export const conversationTexts: Record<string, string> = {
     "rt.read_revoked": "You no longer have access to this conversation."
 };
 
+/** What a failure that may be the connection says, where the owner's check found chat reached. */
+const troubleSentence = "Chat is having trouble right now.";
+
 /**
  * The client's own words beside a Try again for the failures another try can pass. The server's
  * sentence for these already asks the person to try again, which the button beside it does, so it
@@ -264,7 +267,6 @@ export const conversationTexts: Record<string, string> = {
  */
 const besideRetryWords: Record<string, string> = {
     "rpc.rate_limited": "You're sending messages too quickly.",
-    "rpc.unavailable": "Chat is having trouble right now.",
     "rpc.system_author_missing": "Chat is still being set up for this organization.",
     "authz.join_required": "Join this channel to post."
 };
@@ -334,7 +336,9 @@ function answeredWords(error: ChatError): FailureWords {
     // the server's words, else the client's own for a refusal it words itself
     const sentence = isSentence(error.text, error.code) ? error.text : refusalTexts[error.code] ?? null;
     if (!isServiceClosed(error) && !isRefusedForGood(error)) {
-        const words = failedWords(besideRetryWords[error.code] ?? refusalTexts[error.code] ?? wentWrong);
+        // A failure that may be the connection, which the owner's check found reached, had trouble
+        // on chat's side; the last resort is kept for an answered code this client has no words for.
+        const words = failedWords(isConnectionCause(error) ? troubleSentence : besideRetryWords[error.code] ?? refusalTexts[error.code] ?? wentWrong);
         return sentence ? { ...words, alone: sentence } : words;
     }
 
@@ -389,14 +393,16 @@ export function isReportedRefusal(error: ChatError): boolean {
 
 /**
  * A failure in words, wherever it is told: what the call was answered with. Whether chat reaches
- * its server is the connection owner's to say, never a place's.
+ * its server is the connection owner's to say, never a place's, so words for a failure that may
+ * be the connection carry it, and wherever they are drawn or said holds them back while the
+ * owner's state explains it.
  *
  * @param error The classified failure.
  *
  * @returns The words.
  */
 export function failureWords(error: ChatError): FailureWords {
-    return answeredWords(error);
+    return isConnectionCause(error) ? { ...answeredWords(error), connectionError: error } : answeredWords(error);
 }
 
 /**

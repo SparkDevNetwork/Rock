@@ -235,7 +235,7 @@ export function createReports(dependencies: ReportsDependencies): Reports {
                     state.error = words;
                 }
                 else {
-                    dependencies.notify({ code: result.error.code, text: words, icon: "alert" });
+                    dependencies.notify({ code: result.error.code, text: words, icon: "alert", error: result.error });
                 }
                 return "notSent";
             }

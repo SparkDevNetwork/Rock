@@ -209,7 +209,7 @@ describe("a tray's files", () => {
         await settle();
 
         expect(tray.files[0].status).toBe("failed");
-        expect(tray.files[0].failure).toEqual({ alone: "You're attaching files too quickly. Try again in a minute.", besideRetry: "You're sending messages too quickly.", canRetry: true, error: expect.objectContaining({ code: "rpc.rate_limited" }) });
+        expect(tray.files[0].failure).toEqual({ alone: "You're attaching files too quickly. Try again in a minute.", besideRetry: "You're sending messages too quickly.", canRetry: true });
         expect(h.requests).toEqual([]);
 
         tray.retry(tray.files[0].localId);

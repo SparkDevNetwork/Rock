@@ -533,7 +533,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
             state.notes[key(person)] = failureNote(failureWords(error), () => void change(name, person, true));
             return;
         }
-        dependencies.notify({ code: error.code, text: messageForError(error), icon: "alert" });
+        dependencies.notify({ code: error.code, text: messageForError(error), icon: "alert", error });
     }
 
     return {

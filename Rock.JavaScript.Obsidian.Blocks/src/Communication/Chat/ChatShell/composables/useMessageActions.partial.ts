@@ -65,6 +65,9 @@ export type ActionNotice = {
     text: string;
     icon: string;
     action?: NoticeAction;
+
+    /** The failure a toast tells, where it tells one, so the toast is let go while the whole chat's connection state explains it. */
+    error?: ChatError;
 };
 
 /**
@@ -644,7 +647,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
     /** Toasts a refusal: the server's sentence, or the client's own for its severity. */
     function notifyRefusal(channelId: string, error: ChatError): void {
-        dependencies.notify({ code: error.code, text: messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))), icon: "alert" });
+        dependencies.notify({ code: error.code, text: messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))), icon: "alert", error });
     }
 
     /**
@@ -960,7 +963,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
             if (!result.ok) {
                 undo();
-                dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert" });
+                dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert", error: result.error });
                 return false;
             }
 

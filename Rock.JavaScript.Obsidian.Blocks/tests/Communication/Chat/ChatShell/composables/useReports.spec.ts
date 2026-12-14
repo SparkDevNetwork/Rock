@@ -383,7 +383,8 @@ describe("a refused report", () => {
 
         await reports.confirm();
 
-        expect(reports.state.error).toBe("Something went wrong in chat. Try again in a moment.");
+        // chat's trouble words, as every failure that may be the connection says where chat was reached
+        expect(reports.state.error).toBe("Chat is having trouble right now. Try again in a moment.");
     });
 
     test("anything else in the server's words", async () => {

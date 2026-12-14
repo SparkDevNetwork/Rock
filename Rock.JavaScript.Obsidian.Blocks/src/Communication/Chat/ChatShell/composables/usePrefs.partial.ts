@@ -43,6 +43,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { failureWords, finalWords, isDoorUndecided } from "../errors.partial";
+import { ConnectionState, isHeldByConnection } from "../connection.partial";
 import { ChannelStore, RowPrefs } from "../stores/channelStore.partial";
 import { ChatError, FailureWords, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -210,6 +211,12 @@ export type PrefsDependencies = {
 
     /** Says a sentence to a screen reader in the chat's one voice; a refusal assertively. */
     announce: (text: string, politeness?: Politeness) => void;
+
+    /**
+     * The whole chat's connection state, which says why a change could not reach the server while
+     * it shows, so a refusal it explains is not said aloud beside it; absent, every refusal is said.
+     */
+    connection?: () => Readonly<ConnectionState>;
 
     /** Her status's own reach; without it a status choice is not saved. */
     status?: StatusDependencies;
@@ -473,7 +480,9 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             ...change,
             refused: failure => {
                 change.refused(failure);
-                dependencies.announce(`Not saved. ${failure.alone}`, "assertive");
+                if (!isHeldByConnection(failure.connectionError, dependencies.connection?.())) {
+                    dependencies.announce(`Not saved. ${failure.alone}`, "assertive");
+                }
             }
         });
     }
@@ -599,7 +608,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 },
                 refused: failure => {
                     if (isFromMenu) {
-                        dependencies.notify({ code: "notify-mode", text: failure.alone, icon: "alert" });
+                        dependencies.notify({ code: "notify-mode", text: failure.alone, icon: "alert", error: failure.connectionError });
                     }
                     else {
                         room(channelId).notes.notify = refusalNote(failure, () => prefs.setNotifyMode(channelId, mode, false));
@@ -635,7 +644,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 ask: () => askRoom(channelId, value),
                 refused: failure => {
                     if (isFromMenu) {
-                        dependencies.notify({ code: "starred", text: failure.alone, icon: "alert" });
+                        dependencies.notify({ code: "starred", text: failure.alone, icon: "alert", error: failure.connectionError });
                     }
                     else {
                         delete notes.hide;

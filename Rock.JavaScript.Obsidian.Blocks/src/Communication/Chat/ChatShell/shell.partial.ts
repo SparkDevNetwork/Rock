@@ -1079,6 +1079,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         channels,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness),
+        connection: () => state.connection,
         status: {
             tenantId,
             personAliasGuid,

@@ -23,6 +23,7 @@
 import { newGuid } from "@Obsidian/Utility/guid";
 import { reactive, shallowReactive, watch } from "vue";
 import { failureWords } from "../errors.partial";
+import { isHeldByConnection } from "../connection.partial";
 import { CallResult } from "../platformCall.partial";
 import { ChatError } from "../types.partial";
 import type { PageEventTargets } from "./useMarkRead.partial";
@@ -630,8 +631,11 @@ export function createStatusTabs(state: PrefsState, rule: SaveRule, dependencies
             return;
         }
         const words = failureWords(saved.error);
-        dependencies.notify({ code: "status", text: words.alone, icon: "alert" });
-        announce(`Not saved. ${words.alone}`, true);
+        dependencies.notify({ code: "status", text: words.alone, icon: "alert", error: saved.error });
+        // the whole chat's connection state already says why, and the toast is let go beside it
+        if (!isHeldByConnection(saved.error, dependencies.connection?.())) {
+            announce(`Not saved. ${words.alone}`, true);
+        }
     }
 
     /**

@@ -319,7 +319,7 @@ describe("failureWords", () => {
     // chat's state explains it instead.
     test.each(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable", "door.unreachable"])("%s is said as chat having trouble, carrying its failure", code => {
         const error = { code, severity: "failed" as const };
-        expect(failureWords(error)).toEqual({ alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, error });
+        expect(failureWords(error)).toEqual({ alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, connectionError: error });
         expect(messageForError(error)).toBe("Chat is having trouble right now. Try again in a moment.");
     });
 
@@ -342,7 +342,10 @@ describe("failureWords", () => {
     ])("%s keeps the server's sentence alone and never asks twice beside Try again", (code, hint, beside) => {
         const words = failureWords(classifyPlatformError({ message: code, hint }));
 
-        expect(words).toEqual({ alone: hint, besideRetry: beside, canRetry: true });
+        // the platform's unavailable may be the connection, so its words carry it
+        const { connectionError, ...said } = words;
+        expect(said).toEqual({ alone: hint, besideRetry: beside, canRetry: true });
+        expect(connectionError?.code === code).toBe(code === "rpc.unavailable");
         expect(words.besideRetry).not.toMatch(/try/i);
     });
 

@@ -30,7 +30,7 @@
 // This lives apart from the sender because its lifetime is not a send's: a tray outlives the
 // sends that take from it, and links outlive both.
 import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
-import { failedWords, failureWords, finalWords } from "../errors.partial";
+import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
 import { AttachmentItem, FailureWords, FileItem, GifItem, GifResult, isFileItem } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
@@ -723,8 +723,10 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             // A preview goes only where one was made, so a GIF's and a file's entries are as before.
             p_files: files.map(file => ({ name: file.name, type: file.type, size: file.blob.size, width: file.width, height: file.height, ...(file.preview ? { preview: file.preview } : {}) }))
         });
+        // A begin that may have met the connection says the chip's own words, as an upload cut
+        // short does; the whole chat's words are the strip's, and a chip has no room for them.
         if (!result.ok) {
-            return { ok: false, failure: failureWords(result.error) };
+            return { ok: false, failure: isConnectionCause(result.error) ? failedWords("Couldn't upload.") : failureWords(result.error) };
         }
 
         const answers = Array.isArray(result.data) ? result.data as BeginAnswer[] : [];

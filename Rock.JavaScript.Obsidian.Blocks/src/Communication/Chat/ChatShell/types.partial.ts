@@ -1384,6 +1384,12 @@ export type FailureWords = {
 
     /** Whether asking the same again can pass, which is when a Try again is offered at all. */
     canRetry: boolean;
+
+    /**
+     * The failure the words tell, where it may be the connection, so wherever they are drawn or
+     * said can ask whether the whole chat's connection state explains it instead.
+     */
+    connectionError?: ChatError;
 };
 
 // #region Sizes the shared parts take

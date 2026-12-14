@@ -715,7 +715,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
         }
 
         if (!result.ok) {
-            dependencies.notify({ code: result.error.code, text: messageForError(inRoomKind(result.error, dependencies.roomKind?.(channelId))), icon: "alert" });
+            dependencies.notify({ code: result.error.code, text: messageForError(inRoomKind(result.error, dependencies.roomKind?.(channelId))), icon: "alert", error: result.error });
 
             // Only the press is taken back, to where the server last left the reader's reaction,
             // so a reaction someone else made meanwhile stays; a press noted meanwhile was never

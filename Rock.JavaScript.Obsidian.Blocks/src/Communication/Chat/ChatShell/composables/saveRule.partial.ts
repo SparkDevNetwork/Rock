@@ -314,7 +314,8 @@ export function createSaveRule(isStopped: () => boolean): SaveRule {
  * @returns The note.
  */
 export function failureNote(failure: FailureWords, retry: () => void): Note {
+    // the failure goes with the note, so the note is not drawn while the connection state explains it
     return failure.canRetry
-        ? { kind: "error", text: failure.besideRetry, retry }
-        : { kind: "error", text: failure.alone };
+        ? { kind: "error", text: failure.besideRetry, retry, error: failure.connectionError }
+        : { kind: "error", text: failure.alone, error: failure.connectionError };
 }

@@ -1746,7 +1746,7 @@ describe("following", () => {
         expect(await threads.follow(40, false)).toBe(false);
 
         expect(threads.state.list.rows[0].following).toBe(true);
-        expect(threads.state.followError).toEqual({ rootId: 40, isFollowing: false, failure: { alone: "Something went wrong in chat. Try again in a moment.", besideRetry: "Something went wrong in chat.", canRetry: true } });
+        expect(threads.state.followError).toEqual({ rootId: 40, isFollowing: false, failure: { alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, connectionError: expect.objectContaining({ code: "rpc.transport" }) } });
     });
 
     test("a change that reached nothing while the connection holds is not called offline", async () => {
@@ -1757,7 +1757,7 @@ describe("following", () => {
 
         await threads.follow(40, false);
 
-        expect(threads.state.followError?.failure).toEqual({ alone: "Something went wrong in chat. Try again in a moment.", besideRetry: "Something went wrong in chat.", canRetry: true });
+        expect(threads.state.followError?.failure).toEqual({ alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, connectionError: expect.objectContaining({ code: "rpc.transport" }) });
     });
 
     test("following a thread whose root is gone offers no Try again, which would only be refused again", async () => {

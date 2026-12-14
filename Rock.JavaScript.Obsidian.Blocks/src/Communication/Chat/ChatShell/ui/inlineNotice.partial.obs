@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <span class="chat-set-note" :data-kind="note.kind">
+    <span v-if="!isHeld" class="chat-set-note" :data-kind="note.kind">
         <!-- A note or a failure inside a view: its mark, its words and, for a failure that can be
              asked again, Try again at the end. A save that lands has no notice, since the control
              already shows it. Kept inside the root, since a comment beside it makes a fragment that
@@ -75,12 +75,18 @@
 </style>
 
 <script setup lang="ts">
-    import { PropType } from "vue";
+    import { computed, PropType } from "vue";
     import Button from "./button.partial.obs";
     import Icon from "./icon.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection } from "../connection.partial";
+    import type { ChatError } from "../types.partial";
 
-    /** A note or a failure said in place, and for a failure a way to ask it again. */
-    export type Note = { kind: "info" | "error", text: string, retry?: () => void };
+    /**
+     * A note or a failure said in place, and for a failure a way to ask it again and the failure
+     * it tells, which the whole chat's connection state may explain instead.
+     */
+    export type Note = { kind: "info" | "error", text: string, retry?: () => void, error?: ChatError };
 
     const props = defineProps({
         /** What the notice says: its kind, its words and, when it can be asked again, how. */
@@ -100,6 +106,15 @@
         /** Try again was pressed, which takes the button away, so the control it is under takes focus. */
         (e: "retry"): void;
     }>();
+
+    const { connection } = useChatSession();
+
+    /**
+     * Whether the whole chat's connection state explains this failure: then the strip says why and
+     * holds the one Try again, so the note is not drawn; one that failed before the strip showed
+     * goes as it shows, and comes back if the strip closes with the failure still kept.
+     */
+    const isHeld = computed((): boolean => isHeldByConnection(props.note.error, connection?.value));
 
     // #region Event Handlers
 
