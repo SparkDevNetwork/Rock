@@ -908,7 +908,7 @@ namespace Rock.Blocks.Workflow
 
             if ( workflow.IsPersisted )
             {
-                new WorkflowService( RockContext ).PersistImmediately( lastAction );
+                PersistWaitingWorkflow( lastAction );
             }
             else if ( lastActionTypeGuid.HasValue && actionTypeGuid.HasValue && lastActionTypeGuid != actionTypeGuid )
             {
@@ -917,11 +917,11 @@ namespace Rock.Blocks.Workflow
                 // types. It will not catch two back to back entry forms. This
                 // check may not even be needed since we now have the check that
                 // comes next.
-                new WorkflowService( RockContext ).PersistImmediately( lastAction );
+                PersistWaitingWorkflow( lastAction );
             }
             else if ( processedMultipleInteractiveActions )
             {
-                new WorkflowService( RockContext ).PersistImmediately( lastAction );
+                PersistWaitingWorkflow( lastAction );
             }
 
             WriteInteraction( false, workflow, lastAction?.ActionTypeId, RockDateTime.Now );
@@ -1109,6 +1109,28 @@ namespace Rock.Blocks.Workflow
             }
 
             return workflow.GetNextInteractiveAction( RequestContext.CurrentPerson, actionId, BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) );
+        }
+
+        /// <summary>
+        /// Saves the workflow so it can resume at the interactive action on a later request, and leaves it marked as not processing.
+        /// </summary>
+        /// <param name="action">The interactive action the workflow is waiting at.</param>
+        private void PersistWaitingWorkflow( WorkflowAction action )
+        {
+            new WorkflowService( RockContext ).PersistImmediately( action );
+
+            /*
+                12/14/26 - JMH
+
+                PersistImmediately marks the workflow as processing and relies on WorkflowService.Process to clear the flag when it finishes.
+                This save runs after Process has returned, so nothing else would clear it,
+                and the Process Workflows job skips any workflow marked as processing.
+                Clearing it here lets the job keep running the workflow's other activities, such as a Delay, while it waits at this action.
+
+                Reason: The Process Workflows job never picked up a workflow waiting at an interactive action.
+            */
+            action.Activity.Workflow.IsProcessing = false;
+            RockContext.SaveChanges();
         }
 
         /// <summary>
@@ -2075,8 +2097,6 @@ namespace Rock.Blocks.Workflow
         [BlockAction]
         public WorkflowForm GetNextForm( Guid? workflowGuid = null, string formAction = null, List<MobileField> formFields = null, WorkflowFormPersonEntryValues personEntryValues = null, List<string> supportedFeatures = null )
         {
-            var workflowService = new WorkflowService( RockContext );
-
             var workflow = LoadWorkflow( null, workflowGuid, out var errorMessage );
             var currentPerson = RequestContext.CurrentPerson;
 
@@ -2162,7 +2182,7 @@ namespace Rock.Blocks.Workflow
                 }
 
                 // If there is a second interactive action, we need to persist.
-                workflowService.PersistImmediately( action );
+                PersistWaitingWorkflow( action );
             }
 
             WriteInteraction( false, workflow, action.ActionTypeId, RockDateTime.Now );
