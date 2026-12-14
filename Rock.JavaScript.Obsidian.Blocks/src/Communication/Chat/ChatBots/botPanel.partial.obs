@@ -12,19 +12,19 @@
                 <Button v-if="bot.canEdit" class="chat-bots-card-edit" kind="line" size="sm" icon="pencil" data-testid="bot-edit" @click="emit('edit')">Edit</Button>
             </div>
 
-            <!-- Who may post and On are for the people who post as the bot; a viewer sees its card alone. -->
+            <!-- Who may post is for the people who post as the bot; On and the workflows for those who may edit it. A viewer sees its card alone. -->
             <SettingGroup v-if="isPosterShown">
                 <SettingRow icon="lock" :title="`Who can post as ${bot.name}`" :sub="detail.posterNames.join(', ')" data-testid="bot-posters" />
-                <SettingSwitch name="bot-on"
+                <SettingSwitch v-if="bot.canEdit"
+                               name="bot-on"
                                icon="id-card"
                                :title="bot.isActive ? 'On' : 'Off'"
                                :description="bot.isActive ? `Off stops every post as ${bot.name}, from here and from workflows` : `Turn on to post as ${bot.name} again, from here and from workflows`"
                                :isOn="bot.isActive"
-                               :isDisabled="!bot.canEdit"
                                @toggle="emit('setActive', $event)" />
             </SettingGroup>
 
-            <SettingGroup v-if="isPosterShown && detail.workflows.length > 0" label="Workflows" data-testid="bot-workflows">
+            <SettingGroup v-if="bot.canEdit && detail.workflows.length > 0" label="Workflows" data-testid="bot-workflows">
                 <SettingRow v-for="workflow in detail.workflows"
                             :key="workflow.url"
                             icon="bolt"
@@ -34,7 +34,7 @@
                             data-testid="bot-workflow"
                             @click="emit('openWorkflow', workflow.url)" />
             </SettingGroup>
-            <SettingGroup v-else-if="isPosterShown" label="Workflows" isBare data-testid="bot-workflows">
+            <SettingGroup v-else-if="bot.canEdit" label="Workflows" isBare data-testid="bot-workflows">
                 <p class="chat-bots-panel-hint" data-testid="bot-workflows-hint">
                     <Icon name="bolt" size="sm" class="chat-bots-panel-hint-ic" />
                     <span>Workflows can post as {{ bot.name }} too, with the Chat Platform Channel Message Send action. <a v-if="workflowHelpUrl" :href="workflowHelpUrl" target="_blank" rel="noopener">How it works</a></span>
@@ -137,7 +137,7 @@
 
     const bot = computed((): ChatBot => props.detail.bot);
 
-    /** Who may post, On and the workflows are shown to the people who post as the bot or edit it, never to a viewer. */
+    /** Who may post is shown to the people who post as the bot or edit it, never to a viewer. */
     const isPosterShown = computed((): boolean => bot.value.canPost || bot.value.canEdit);
 
     /** "Last posted today at 8:00 AM", the day as the chat names one, lower case where it is a word in the sentence. */
