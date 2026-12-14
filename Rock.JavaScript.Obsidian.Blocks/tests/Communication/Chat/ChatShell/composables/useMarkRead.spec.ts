@@ -910,7 +910,30 @@ describe("mark all read", () => {
 
         expect(h.reloads()).toBe(1);
         expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: false, read_cursor: 30, mention_count: 0 });
-        expect(h.notices).toEqual([{ code: "mark-all-failed", text: "Couldn't mark them as read. Try again.", icon: "alert" }]);
+        // The sentence no longer asks for another try: the toast's own Try again button offers it.
+        expect(h.notices).toEqual([{ code: "mark-all-failed", text: "Couldn't mark them as read.", icon: "alert", action: { label: "Try again", onPress: expect.any(Function) } }]);
+    });
+
+    // The reread that follows a failure may not have landed when Try again is pressed, and until it
+    // does the rows still show cleared, so the try names the rooms the failed call named.
+    test("marks the same rooms again from the failure's Try again, though the reread has not landed, and toasts what moved", async () => {
+        const h = harness();
+        h.markAll.ask();
+        const failed = h.markAll.confirm();
+        h.answer({ ok: false, status: 0, error: { code: "rpc.timeout", message: "slow" } as ChatError, retryAfterSeconds: null });
+        await failed;
+
+        h.notices[0].action?.onPress();
+        expect(h.calls).toEqual([
+            { name: "chat_mark_all_read", args: { p_channel_ids: [youth, anna] } },
+            { name: "chat_mark_all_read", args: { p_channel_ids: [youth, anna] } }
+        ]);
+        h.answer(answered([youth, 30, 30], [anna, 41, 41]));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(h.saved).toEqual([`${youth}:30`, `${anna}:41`]);
+        expect(h.notices.map(notice => notice.text)).toEqual(["Couldn't mark them as read.", "Marked 2 conversations as read"]);
     });
 
     test("keeps a sidebar that landed while the call was out when the call is refused, never counting its mentions twice", async () => {

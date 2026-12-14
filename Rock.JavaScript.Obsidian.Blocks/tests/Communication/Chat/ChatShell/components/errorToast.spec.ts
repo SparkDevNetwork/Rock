@@ -123,4 +123,24 @@ describe("the toast's pill", () => {
         jest.advanceTimersByTime(1);
         expect(wrapper.emitted("dismissNotice")).toEqual([[notice]]);
     });
+
+    // A notice that offers another try, as a failed Mark all as read does, waits for the person:
+    // its button runs the try and lets the notice go, and its own Dismiss lets it go untried.
+    test("draws a notice's action as its button, which stays past 2.6 seconds, runs the action and lets the notice go, beside its own Dismiss", async () => {
+        jest.useFakeTimers();
+        const onPress = jest.fn();
+        const notice = { code: "mark-all-failed", text: "Couldn't mark them as read.", icon: "alert", action: { label: "Try again", onPress } };
+        const wrapper = mount(ErrorToast, { props: { errors: [], notices: [notice] } });
+
+        jest.advanceTimersByTime(5000);
+        expect(wrapper.emitted("dismissNotice")).toBeUndefined();
+        const pill = wrapper.get("[data-code='mark-all-failed']");
+        expect(pill.find("button[aria-label='Dismiss']").exists()).toBe(true);
+
+        const tryAgain = pill.findAll("button").find(button => button.text() === "Try again");
+        await tryAgain?.trigger("click");
+
+        expect(onPress).toHaveBeenCalledTimes(1);
+        expect(wrapper.emitted("dismissNotice")).toEqual([[notice]]);
+    });
 });
