@@ -2,7 +2,7 @@
 <template>
     <div class="chat-empty" :class="`is-${tone}`">
         <span v-if="icon" class="chat-empty-tile" aria-hidden="true"><Icon :name="icon" /></span>
-        <p class="chat-empty-title">{{ title }}</p>
+        <p v-if="title" class="chat-empty-title">{{ title }}</p>
         <p v-if="text" class="chat-empty-text">{{ text }}</p>
         <Button v-if="actionLabel"
                 v-bind="actionAttrs"
@@ -93,10 +93,10 @@
             default: ""
         },
 
-        /** The one line that says what is so, in sentence case. */
+        /** The one line that says what is so, in sentence case; none where the words alone say it quietly. */
         title: {
             type: String as PropType<string>,
-            required: true
+            default: ""
         },
 
         /** A muted line under it, saying what to do; none by default. */

@@ -470,6 +470,20 @@ export function messageOrOffline(error: ChatError, offline: string = offlineSent
 }
 
 /**
+ * What a place says for its failure: its own words, as "Couldn't load files.", for a failure that
+ * may be the connection when the owner's check found chat reached, since nothing answered with a
+ * reason; the server's or the client's words for any failure that was answered.
+ *
+ * @param error The classified failure.
+ * @param failed The place's own words for what failed.
+ *
+ * @returns The sentence.
+ */
+export function placeSentence(error: ChatError, failed: string): string {
+    return isConnectionCause(error) && !isSentence(error.text, error.code) ? failed : messageForError(error);
+}
+
+/**
  * Which failure this is to the person: its code and the sentence they are shown. Two failures
  * under one code that read differently, as two refused messages or a lost read from a channel and
  * one from a conversation, are each told and each closed on their own; the same one twice is one.

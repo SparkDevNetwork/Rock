@@ -4,7 +4,7 @@
                :subtitle="subtitle"
                :entranceKeys="entranceKeys"
                @close="emit('close')">
-        <template v-if="isRefreshable" #actions>
+        <template v-if="isRefreshable && !isConnectionDown" #actions>
             <IconButton :label="`Refresh ${name}`"
                         :data-testid="`${name}-refresh`"
                         :aria-busy="isRefreshing ? 'true' : undefined"
@@ -17,13 +17,15 @@
         </template>
 
         <div ref="bodyElement" v-bind="bodyAttrs" :aria-busy="isLoading ? 'true' : 'false'">
-            <div v-if="error" class="chat-ls-err" :data-testid="`${name}-error`">
+            <div v-if="failure" class="chat-ls-err" :data-testid="`${name}-error`">
                 <Icon name="alert" size="sm" />
-                <span>{{ error }}</span>
+                <span>{{ failure }}</span>
                 <Button class="chat-lp-retry" size="sm" @click="emit('refresh')">Try again</Button>
             </div>
 
-            <template v-if="isLoading">
+            <EmptyState v-if="isWaiting" :text="waitingSentence" :data-testid="`${name}-waiting`" />
+
+            <template v-else-if="isLoading">
                 <span class="chat-sr-only">Loading {{ name }}</span>
                 <ul class="chat-lp-skeleton" aria-hidden="true">
                     <Skeleton v-for="index in skeletonCount"
@@ -81,7 +83,7 @@
 </style>
 
 <script setup lang="ts">
-    import { onMounted, onUpdated, PropType, ref, watch } from "vue";
+    import { computed, onMounted, onUpdated, PropType, ref, watch } from "vue";
     import Button from "./button.partial.obs";
     import EmptyState from "./emptyState.partial.obs";
     import Icon from "./icon.partial.obs";
@@ -89,11 +91,18 @@
     import PanelHost from "./panelHost.partial.obs";
     import Skeleton from "./skeleton.partial.obs";
     import { useAnnouncer } from "./announcer.partial";
+    import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { placeSentence } from "../errors.partial";
+    import { ChatError } from "../types.partial";
 
     // The one frame the panel's lists are drawn in, the Mentions inbox, the Threads list and the
     // Pinned list: the panel host and its Refresh where the list has one, a failed refresh's strip over the rows it kept, skeleton rows
     // while a first page loads, the empty state, what a screen reader hears as the list changes
     // under it, and the drawn rows' links kept out of the tab order. A list draws only its rows.
+    // While the whole chat's connection state shows, that state speaks for a failure the
+    // connection caused and holds the one Try again: the list keeps its rows, hides Refresh, and
+    // with nothing loaded says quietly that it will load then.
 
     const props = defineProps({
         /** The panel's name, in its header. */
@@ -138,10 +147,16 @@
             default: false
         },
 
-        /** Why the last fetch failed, as a sentence; null for none. */
+        /** Why the last fetch failed; null for none. */
         error: {
-            type: String as PropType<string | null>,
+            type: Object as PropType<ChatError | null>,
             default: null
+        },
+
+        /** The list's own words for a failure that may be the connection, as "Couldn't refresh."; the server's words otherwise. */
+        failedText: {
+            type: String as PropType<string>,
+            default: "Couldn't refresh."
         },
 
         /** How many skeleton rows stand in for a first page. */
@@ -218,6 +233,17 @@
 
     const bodyElement = ref<HTMLElement>();
 
+    const { connection } = useChatSession();
+
+    /** Whether the whole chat's connection state shows. */
+    const isConnectionDown = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
+
+    /** The strip's sentence: none for a failure the state speaks for. */
+    const failure = computed((): string | null => props.error && !isHeldByConnection(props.error, connection?.value) ? placeSentence(props.error, props.failedText) : null);
+
+    /** Nothing loaded while the state shows: a first page on its way, or one that failed with no rows to keep. */
+    const isWaiting = computed((): boolean => isConnectionDown.value && (props.isLoading || (props.isEmpty && isHeldByConnection(props.error, connection?.value))));
+
     // #endregion Values
 
     // #region Event Handlers
@@ -249,7 +275,7 @@
     // #region Watchers
 
     watch(() => props.isLoading, (isLoading, wasLoading) => {
-        if (wasLoading && !isLoading && !props.error && props.loadedSentence) {
+        if (wasLoading && !isLoading && !props.error && !isWaiting.value && props.loadedSentence) {
             announce(props.loadedSentence);
         }
     });
@@ -261,9 +287,9 @@
     });
 
     // The strip is seen; a screen reader hears it as it comes.
-    watch(() => props.error, error => {
-        if (error) {
-            announce(error);
+    watch(failure, sentence => {
+        if (sentence) {
+            announce(sentence);
         }
     });
 

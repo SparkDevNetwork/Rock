@@ -7,7 +7,7 @@
                :entranceKeys="entranceKeys"
                :isLoading="isLoading"
                :isRefreshing="isRefreshing"
-               :error="error ? messageOrOffline(error, offlineRefresh) : null"
+               :error="error"
                :skeletonCount="4"
                :isEmpty="rows.length === 0"
                emptyIcon="at"
@@ -85,8 +85,8 @@
                      label="Load older mentions"
                      :load="loadOlder"
                      :isLoading="isLoadingOlder"
-                     :isFailed="!!olderError"
-                     :failure="olderError ? messageOrOffline(olderError, offlineOlder) : ''" />
+                     :isFailed="isOlderFailed"
+                     :failure="olderError ? placeSentence(olderError, olderFailed) : ''" />
     </ListPanel>
 </template>
 
@@ -161,7 +161,8 @@
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { messageOrOffline } from "../errors.partial";
+    import { placeSentence } from "../errors.partial";
+    import { isHeldByConnection } from "../connection.partial";
     import { dayLabel, timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
     import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind, TimelineMessage } from "../types.partial";
@@ -298,11 +299,13 @@
     /** Ties the rows to their hint, unique per panel drawn. */
     const uid = `chat-ls-${newGuid()}`;
 
-    const offlineRefresh = "Couldn't refresh. You're offline, so this list may be out of date.";
-    const offlineOlder = "Couldn't load older mentions. You're offline.";
+    const olderFailed = "Couldn't load more.";
 
     // The reader, whose mention leading a row's words is left off; on a phone the list's own spacing.
-    const { isPhone, me } = useChatSession();
+    const { isPhone, me, connection } = useChatSession();
+
+    /** An older page failed in a way the list says itself: one the whole chat's connection state speaks for is not. */
+    const isOlderFailed = computed((): boolean => !!props.olderError && !isHeldByConnection(props.olderError, connection?.value));
     const { announce } = useAnnouncer();
 
     // The list is one tab stop, and the arrows move between rows across the day headings.
@@ -491,7 +494,9 @@
 
         olderFrom = null;
         if (props.olderError) {
-            announce(messageOrOffline(props.olderError, offlineOlder));
+            if (isOlderFailed.value) {
+                announce(placeSentence(props.olderError, olderFailed));
+            }
             return;
         }
 

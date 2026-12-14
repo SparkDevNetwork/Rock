@@ -7,7 +7,7 @@
                :entranceKeys="entranceKeys"
                :isLoading="isLoading"
                :isRefreshing="isRefreshing"
-               :error="error ? messageOrOffline(error, offlineRefresh) : null"
+               :error="error"
                :isEmpty="rows.length === 0"
                :emptyIcon="tab === 'all' ? 'bell' : 'thread'"
                :emptyTitle="emptyTitle"
@@ -199,7 +199,6 @@
     import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { messageOrOffline } from "../errors.partial";
     import { dayLabel, replyCountText, timeLabel } from "../feedLayout.partial";
     import { failureNote } from "../composables/saveRule.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
@@ -351,7 +350,6 @@
     /** Ties the rows to their hint, unique per panel drawn. */
     const uid = `chat-ls-${newGuid()}`;
 
-    const offlineRefresh = "Couldn't refresh. You're offline, so this list may be out of date.";
 
     // The reader, whose own root is named You; on a phone a row draws no follow switch.
     const { isPhone, me } = useChatSession();

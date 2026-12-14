@@ -140,6 +140,26 @@ export const pollRoomMs = { min: 12_000, max: 15_000 };
 /** How often the poll reads the sidebar, a random point in this range. An estimate. */
 export const pollSidebarMs = { min: 48_000, max: 60_000 };
 
+/**
+ * What a place with nothing loaded says while chat cannot reach its server: quietly, with no Try
+ * again, since the whole chat's state holds the one.
+ */
+export const waitingSentence = "This will load when chat is back online.";
+
+/**
+ * Whether a place's failure is the whole chat's state's to explain: the state shows and the
+ * failure may be the connection. The place then keeps what it holds and says nothing of its own;
+ * a failure answered with one of our codes is still the place's.
+ *
+ * @param error The place's failure, or none.
+ * @param state The whole chat's connection state; absent for a part drawn alone, which reaches it.
+ *
+ * @returns True when the state speaks for the failure.
+ */
+export function isHeldByConnection(error: ChatError | null | undefined, state: Readonly<ConnectionState> | null | undefined): boolean {
+    return !!error && !!state && state.cause !== "ok" && isConnectionCause(error);
+}
+
 /** The church's own Rock, asked whether it answers at all: the block's own bundle, which every Rock carrying the block serves. */
 const probePath = "/Obsidian/Blocks/Communication/Chat/chatShell.obs.js";
 

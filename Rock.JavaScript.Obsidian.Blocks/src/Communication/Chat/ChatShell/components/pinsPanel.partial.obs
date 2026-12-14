@@ -7,7 +7,8 @@
                :isRefreshable="false"
                :entranceKeys="entranceKeys"
                :isLoading="isLoading"
-               :error="error ? messageOrOffline(error, offlineRead) : null"
+               :error="error"
+               failedText="Couldn't load pinned messages."
                :isEmpty="rows.length === 0"
                emptyIcon="pushpin"
                :emptyTitle="emptyTitle"
@@ -109,7 +110,6 @@
     import ListRow from "../ui/listRow.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { messageOrOffline } from "../errors.partial";
     import { dayLabel, timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
@@ -201,7 +201,6 @@
     /** Ties the rows to their hint, unique per panel drawn. */
     const uid = `chat-ls-${newGuid()}`;
 
-    const offlineRead = "Couldn't load pinned messages. You're offline.";
 
     // The reader, whose own message is named You; on a phone the list's own spacing, and no Unpin.
     const { isPhone, me } = useChatSession();

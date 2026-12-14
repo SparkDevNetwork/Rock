@@ -7,8 +7,9 @@
                :entranceKeys="entranceKeys"
                :isLoading="isFiles ? files.isLoading : search.isLoading"
                :error="failure"
+               :failedText="failedText"
                :skeletonCount="3"
-               :isEmpty="isFiles ? files.rows.length === 0 && !files.error : search.rows.length === 0"
+               :isEmpty="isFiles ? files.rows.length === 0 && (!files.error || isHeldByConnection(files.error, connection)) : search.rows.length === 0"
                :emptyIcon="isFiles ? 'file' : 'search'"
                :emptyTitle="empty.title"
                :emptyText="empty.text"
@@ -162,7 +163,7 @@
                                     :tooltip="downloadTip"
                                     :href="drawn.downloadUrl"
                                     :rel="drawn.downloadUrl ? 'noopener' : undefined"
-                                    :aria-disabled="isOffline ? 'true' : undefined"
+                                    :aria-disabled="isConnectionDown ? 'true' : undefined"
                                     data-testid="file-download"
                                     :data-download-of="drawn.id"
                                     tabindex="-1"
@@ -180,8 +181,8 @@
                          label="Load more files"
                          :load="() => emit('loadMore')"
                          :isLoading="files.isLoadingMore"
-                         :isFailed="!!files.moreError"
-                         :failure="files.moreError ? messageOrOffline(files.moreError, offlineFiles) : ''" />
+                         :isFailed="!!files.moreError && !isHeldByConnection(files.moreError, connection)"
+                         :failure="files.moreError ? placeSentence(files.moreError, filesFailed) : ''" />
             <p v-else-if="files.rows.length > 0" class="chat-sp-end" data-testid="search-end">That's every file in {{ conversationTitle }}</p>
 
             <PhotoViewer ref="viewer" :photos="photos" />
@@ -234,8 +235,8 @@
                          :label="search.isShortPage ? 'Search older messages' : 'Load more results'"
                          :load="() => emit('loadMore')"
                          :isLoading="search.isLoadingMore"
-                         :isFailed="!!search.moreError"
-                         :failure="search.moreError ? messageOrOffline(search.moreError, offlineSearch) : ''" />
+                         :isFailed="!!search.moreError && !isHeldByConnection(search.moreError, connection)"
+                         :failure="search.moreError ? placeSentence(search.moreError, searchFailed) : ''" />
             <div v-else>
                 <p class="chat-sp-end" data-testid="search-end">{{ isAll ? "That's every result" : `That's every result in ${conversationTitle}` }}</p>
                 <!-- A conversation's results end with the same words searched across every conversation, Activity's search. -->
@@ -431,10 +432,11 @@
     import MessageBody from "./messageBody.partial.obs";
     import PhotoViewer from "./photoViewer.partial.obs";
     import SearchField from "./searchField.partial.obs";
-    import { messageOrOffline } from "../errors.partial";
+    import { placeSentence } from "../errors.partial";
+    import { isHeldByConnection } from "../connection.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
-    import { ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
+    import { ChatError, ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
     import { FilesState, FileType, SearchDate, SearchState, SearchSubject } from "../composables/useSearch.partial";
     import { attachmentViewsKey, formatFileSize, isStoredPreview, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
@@ -540,12 +542,6 @@
         fromPeople: {
             type: Array as PropType<ChatPerson[]>,
             default: () => []
-        },
-
-        /** Whether the live connection is lost, when nothing can be downloaded. */
-        isOffline: {
-            type: Boolean,
-            default: false
         }
     });
 
@@ -563,15 +559,20 @@
         (e: "fileQuery", text: string): void;
         (e: "type", type: FileType): void;
         (e: "openFile", fileId: string): void;
-        (e: "offlineDownload"): void;
     }>();
 
     // #region Values
 
     const uid = `chat-sp-${newGuid()}`;
-    const offlineSearch = "Couldn't search. You're offline.";
-    const offlineFiles = "Couldn't load files. You're offline.";
-    const { isPhone, me } = useChatSession();
+    const searchFailed = "Couldn't search right now.";
+    const filesFailed = "Couldn't load files.";
+    const { isPhone, me, connection: session } = useChatSession();
+
+    /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
+    const connection = computed(() => session?.value);
+
+    /** Whether the state shows, when nothing can be downloaded: Download waits, and the state says why. */
+    const isConnectionDown = computed((): boolean => (connection.value?.cause ?? "ok") !== "ok");
     const listKeys = useListKeys(() => props.search.rows.map(row => row.message.id));
 
     // Files is its own list of rows, one tab stop, with Right and Left between a row and its Download.
@@ -671,17 +672,14 @@
 
     const typeWords = computed((): string => files.value.type === "any" ? "Type" : typeChoices.find(choice => choice.key === files.value.type)?.label ?? "Type");
 
-    /** The failure over the list shown, in its own words, or null. */
-    const failure = computed((): string | null => {
-        if (isFiles.value) {
-            return files.value.error ? messageOrOffline(files.value.error, offlineFiles) : null;
-        }
+    /** The failure of the list shown, or null. */
+    const failure = computed((): ChatError | null => isFiles.value ? files.value.error : props.search.error);
 
-        return props.search.error ? messageOrOffline(props.search.error, offlineSearch) : null;
-    });
+    /** The list shown's own words for a failure that may be the connection. */
+    const failedText = computed((): string => isFiles.value ? filesFailed : searchFailed);
 
-    /** Download's tooltip: what it does, or offline why it cannot. */
-    const downloadTip = computed((): string => props.isOffline ? "You're offline" : "Download");
+    /** Download's tooltip. */
+    const downloadTip = "Download";
 
     /** The list's photos, in its order, which the viewer steps through. */
     const photos = computed((): FileItem[] => files.value.rows.filter(row => row.kind === "image"));
@@ -822,14 +820,11 @@
         }
     }
 
-    /** A click or middle click on Download: offline it says so, since a touch has no tooltip; else followed as a file card's link is. */
+    /** A click or middle click on Download: it waits while the connection state shows; else followed as a file card's link is. */
     function onDownload(event: MouseEvent, fileId: string): void {
         const row = fileOf(fileId);
-        if (props.isOffline || !row) {
+        if (isConnectionDown.value || !row) {
             event.preventDefault();
-            if (props.isOffline) {
-                emit("offlineDownload");
-            }
             return;
         }
 
@@ -839,7 +834,7 @@
     /** Download is reached by the pointer, focus or a touch: its link is renewed before it is used. */
     function renewLink(fileId: string): void {
         const row = fileOf(fileId);
-        if (!props.isOffline && row) {
+        if (!isConnectionDown.value && row) {
             downloads.renew(row);
         }
     }
@@ -909,7 +904,7 @@
             time,
             // a phone draws no time beside the name, so the date joins the line under it
             foot: isPhone.value && time ? `${size} · ${who} · ${time}` : `${size} · ${who}`,
-            downloadUrl: props.isOffline ? null : link?.downloadUrl ?? "",
+            downloadUrl: isConnectionDown.value ? null : link?.downloadUrl ?? "",
             isUnavailable,
             isCurrent: files.value.currentId === row.id,
             label: `${row.name}, ${size}, ${who}${isReply ? ", in a thread" : ""}, ${time}. ${isReply ? "Open thread" : "Go to message"}`
