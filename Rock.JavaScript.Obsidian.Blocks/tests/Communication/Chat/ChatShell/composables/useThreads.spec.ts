@@ -187,7 +187,7 @@ type Call = { name: string, args: Record<string, unknown> };
  * result or a deferred the test resolves by hand; a function with nothing queued answers an
  * empty success.
  */
-async function setup(historyPage?: HistoryPage, onLanded?: (message: TimelineMessage) => void, isOffline?: () => boolean, catchUp = { page: 19, max: 40 }, blocked: string[] = [], typing?: Parameters<typeof createThreads>[0]["typing"]): Promise<{
+async function setup(historyPage?: HistoryPage, onLanded?: (message: TimelineMessage) => void, _unused?: () => boolean, catchUp = { page: 19, max: 40 }, blocked: string[] = [], typing?: Parameters<typeof createThreads>[0]["typing"]): Promise<{
     threads: ReturnType<typeof createThreads>,
     timelines: ReturnType<typeof createTimelines>,
     calls: Call[],
@@ -221,8 +221,7 @@ async function setup(historyPage?: HistoryPage, onLanded?: (message: TimelineMes
         catchUp: () => catchUp,
         isBlocked: guid => guid !== null && blocked.includes(guid.toLowerCase()),
         onLanded,
-        typing,
-        ...(isOffline ? { isOffline } : {})
+        typing
     });
 
     return { threads, timelines, calls, answers, callsTo: (name: string) => calls.filter(c => c.name === name) };
@@ -1747,7 +1746,7 @@ describe("following", () => {
         expect(await threads.follow(40, false)).toBe(false);
 
         expect(threads.state.list.rows[0].following).toBe(true);
-        expect(threads.state.followError).toEqual({ rootId: 40, isFollowing: false, failure: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } });
+        expect(threads.state.followError).toEqual({ rootId: 40, isFollowing: false, failure: { alone: "Something went wrong in chat. Try again in a moment.", besideRetry: "Something went wrong in chat.", canRetry: true } });
     });
 
     test("a change that reached nothing while the connection holds is not called offline", async () => {

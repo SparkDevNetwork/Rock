@@ -174,7 +174,6 @@ type Setup = {
     opened: string[];
     toasts: Array<{ code: string, text: string, icon: string }>;
     active: { value: string | null };
-    offline: { value: boolean };
 
     /** What the rooms said through the chat's announcer, in order. */
     said: Array<{ text: string, isAssertive: boolean }>;
@@ -194,7 +193,6 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
     const opened: string[] = [];
     const toasts: Setup["toasts"] = [];
     const active = { value: null as string | null };
-    const offline = { value: false };
     const said: Array<{ text: string, isAssertive: boolean }> = [];
     const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
 
@@ -238,7 +236,6 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
         },
         channels,
         activeChannelId: () => active.value,
-        isOffline: () => offline.value,
         isCampusLimited: options.isCampusLimited ?? false,
         notify: notice => toasts.push(notice),
         announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive" })
@@ -246,7 +243,7 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
 
     const lastSaid = (): { text: string, isAssertive: boolean } | null => said[said.length - 1] ?? null;
 
-    return { rooms, channels, directoryCalls, channelCalls, joinCalls, leaveCalls, renameCalls, rightsCalls, reloads, opened, toasts, active, offline, said, lastSaid };
+    return { rooms, channels, directoryCalls, channelCalls, joinCalls, leaveCalls, renameCalls, rightsCalls, reloads, opened, toasts, active, said, lastSaid };
 }
 
 /** Opens Browse channels and answers its first page. */
@@ -883,29 +880,19 @@ describe("Join", () => {
         expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "refused", text: "You can't join this channel." });
     });
 
-    test("offline asks no door, says so politely and leaves Join to press again", async () => {
-        const s = await previewing();
-        s.offline.value = true;
-
-        await s.rooms.join(volunteers);
-
-        expect(s.joinCalls).toEqual([]);
-        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "You're offline. Try again when you're back." });
-        expect(s.lastSaid()).toEqual(expect.objectContaining({ text: "You're offline. Try again when you're back.", isAssertive: false }));
-
-        s.offline.value = false;
-        void s.rooms.join(volunteers);
-        expect(s.joinCalls).toHaveLength(1);
-    });
-
-    test("a door that cannot be reached once the connection is lost is offline too", async () => {
+    // Whether chat reaches its server is the connection owner's to decide and say: Join always asks
+    // its door, and one not reached says Join's own words.
+    test("a door that cannot be reached says Join's own words politely, never that the person is offline, and Join may be pressed again", async () => {
         const s = await previewing();
         void s.rooms.join(volunteers);
-        s.offline.value = true;
         s.joinCalls[0].answer.reject(new Error("network"));
         await settle();
 
-        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "You're offline. Try again when you're back." });
+        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "Couldn't join. Try again in a moment." });
+        expect(s.lastSaid()).toEqual(expect.objectContaining({ text: "Couldn't join. Try again in a moment.", isAssertive: false }));
+
+        void s.rooms.join(volunteers);
+        expect(s.joinCalls).toHaveLength(2);
     });
 
     test("Rock failing to answer while online is a failure to press Join again after, not a refusal", async () => {
@@ -1127,21 +1114,15 @@ describe("Leave", () => {
         expect(s.leaveCalls).toHaveLength(2);
     });
 
-    test("offline asks no door, and a door that cannot be reached once the connection is lost is offline too", async () => {
+    test("a Leave always asks its door, and one not reached failed, never that the person is offline", async () => {
         const s = setup();
         sidebarOfThree(s);
-        s.offline.value = true;
 
-        await s.rooms.leave(volunteers);
-        expect(s.leaveCalls).toEqual([]);
-        expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "offline" });
-
-        s.offline.value = false;
         void s.rooms.leave(volunteers);
-        s.offline.value = true;
+        expect(s.leaveCalls).toHaveLength(1);
         s.leaveCalls[0].answer.reject(new Error("network"));
         await settle();
-        expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "offline" });
+        expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "failed" });
     });
 
     test("a door that throws while online failed, and says so without saying the person is offline", async () => {
@@ -1153,18 +1134,6 @@ describe("Leave", () => {
         await settle();
 
         expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "failed" });
-    });
-
-    test("a door Rock answered without its result once the connection is lost is offline", async () => {
-        const s = setup();
-        sidebarOfThree(s);
-
-        void s.rooms.leave(volunteers);
-        s.offline.value = true;
-        s.leaveCalls[0].answer.resolve(door("door.unavailable"));
-        await settle();
-
-        expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "offline" });
     });
 
     test("a door Rock answered without its result while online failed, and may be asked again", async () => {
@@ -1267,7 +1236,7 @@ describe("Join and Leave in one visit", () => {
         expect(s.joinCalls.map(c => c.channelId)).toEqual([volunteers, volunteers]);
     });
 
-    test("a leave, then a join while offline: the leave holds and Join may be pressed again once back", async () => {
+    test("a leave, then a join whose door is not reached: the leave holds and Join may be pressed again", async () => {
         const s = setup();
         sidebarOfThree(s);
 
@@ -1275,15 +1244,14 @@ describe("Join and Leave in one visit", () => {
         s.leaveCalls[0].answer.resolve(door("ok", null, true));
         await settle();
 
-        s.offline.value = true;
         void s.rooms.join(volunteers);
+        s.joinCalls[0].answer.reject(new Error("network"));
         await settle();
-        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "You're offline. Try again when you're back." });
+        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "Couldn't join. Try again in a moment." });
         expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "left" });
 
-        s.offline.value = false;
         void s.rooms.join(volunteers);
-        expect(s.joinCalls.map(c => c.channelId)).toEqual([volunteers]);
+        expect(s.joinCalls.map(c => c.channelId)).toEqual([volunteers, volunteers]);
     });
 
     test("a room on screen as a stand-in, joined then left, turns not joined again, so its join bar comes back", async () => {
@@ -1468,21 +1436,15 @@ describe("Rename", () => {
         expect(s.rooms.renameOf(group)).toEqual({ kind: "refused", text: "Chat is read only for a few minutes while Cedar Hill updates it. Try again soon." });
     });
 
-    test("offline asks no door, and a door that cannot be reached once the connection is lost is offline too", async () => {
+    test("a Rename always asks its door, and one not reached failed, never that the person is offline", async () => {
         const s = setup();
         sidebarOfThree(s);
-        s.offline.value = true;
 
-        await s.rooms.rename(group, "Trail crew");
-        expect(s.renameCalls).toEqual([]);
-        expect(s.rooms.renameOf(group)).toEqual({ kind: "offline" });
-
-        s.offline.value = false;
         void s.rooms.rename(group, "Trail crew");
-        s.offline.value = true;
+        expect(s.renameCalls).toHaveLength(1);
         s.renameCalls[0].answer.reject(new Error("network"));
         await settle();
-        expect(s.rooms.renameOf(group)).toEqual({ kind: "offline" });
+        expect(s.rooms.renameOf(group)).toEqual({ kind: "failed" });
     });
 
     test("a door that throws while online failed, and says so without saying the person is offline", async () => {
@@ -1494,18 +1456,6 @@ describe("Rename", () => {
         await settle();
 
         expect(s.rooms.renameOf(group)).toEqual({ kind: "failed" });
-    });
-
-    test("a door Rock answered without its result once the connection is lost is offline", async () => {
-        const s = setup();
-        sidebarOfThree(s);
-
-        void s.rooms.rename(group, "Trail crew");
-        s.offline.value = true;
-        s.renameCalls[0].answer.resolve(door("door.unavailable"));
-        await settle();
-
-        expect(s.rooms.renameOf(group)).toEqual({ kind: "offline" });
     });
 
     test("a door Rock answered without its result while online failed", async () => {

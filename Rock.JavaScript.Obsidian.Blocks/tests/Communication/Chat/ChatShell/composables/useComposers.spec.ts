@@ -183,7 +183,7 @@ test("the conversation and the open thread are each given who else is typing in 
 // The drawer's reply composer, which the block fills as it fills the conversation's.
 describe("the drawer's reply composer", () => {
     const failed = (localId: string, extra: Record<string, unknown> = {}): PendingMessage =>
-        ({ localId, channelId: otherRoom, body: localId, status: "failed", errorCode: "rpc.transport", reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true }, parentId: 40, isShownInChannel: false, ...extra }) as unknown as PendingMessage;
+        ({ localId, channelId: otherRoom, body: localId, status: "failed", errorCode: "rpc.transport", reason: { alone: "Chat is busy. Try again in a minute.", besideRetry: "Chat is busy.", canRetry: true }, parentId: 40, isShownInChannel: false, ...extra }) as unknown as PendingMessage;
     const refusal = { code: "authz.no_mention_all_right", severity: "permission", text: "You can't mention everyone in this channel." };
 
     test("sends a reply to the thread alone unless the switch is on", () => {
@@ -216,7 +216,7 @@ describe("the drawer's reply composer", () => {
         h.pending.push(failed("a"), failed("b"), failed("elsewhere", { parentId: 99 }), failed("plain", { parentId: null }));
 
         expect(h.composers.threadFailure.value?.count).toBe(2);
-        expect(h.composers.threadFailure.value?.reason?.besideRetry).toBe("You're offline.");
+        expect(h.composers.threadFailure.value?.reason?.besideRetry).toBe("Chat is busy.");
     });
 
     // The strip speaks only for sends that can still go, so its Delete drops only those: a reply

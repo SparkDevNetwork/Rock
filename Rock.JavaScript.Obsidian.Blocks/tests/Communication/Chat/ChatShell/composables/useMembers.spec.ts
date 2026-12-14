@@ -476,10 +476,10 @@ describe("stopping", () => {
 // success the row leaves and a toast names the person, and a leader removed in favour of someone
 // named to lead next makes that person the room's leader on the roster. A refusal stays under the
 // row in the door's own words, and a row whose person had already gone leaves once its refusal is
-// dismissed. A door not reached is told as offline or as failed, as a Leave is. Adding searches
+// dismissed. A door not reached is the row's own failure, as a Leave's is. Adding searches
 // the people the room may take, marking who is in it already, and adds up to eight at a time.
 //
-//   createMembers({ call, doors?: { getRights, addMembers, removeMember }, isOffline?, notify?,
+//   createMembers({ call, doors?: { getRights, addMembers, removeMember }, notify?,
 //                   titleOf?, isChatAdministrator?, campusOnly? })
 //   state += canManageMembers, isChatAdministrator, removals: { [guid]: { kind: "removing" } |
 //            { kind: "refused", text, isStale } }, confirming: RosterMember | null,
@@ -503,9 +503,8 @@ function doorHarness(options: {
     calls?: Array<CallResult | Deferred<CallResult>>,
     rights?: Array<Rights | Deferred<Rights>>,
     answers?: Array<Answer | Deferred<Answer> | Error>,
-    isOffline?: boolean,
     isChatAdministrator?: boolean
-}): { members: ReturnType<typeof createMembers>, calls: Call[], doorCalls: DoorCall[], notices: Array<{ code: string, text: string, icon: string }>, offline: { value: boolean }, told: { people: unknown[][], onTold: (() => void) | null } } {
+}): { members: ReturnType<typeof createMembers>, calls: Call[], doorCalls: DoorCall[], notices: Array<{ code: string, text: string, icon: string }>, told: { people: unknown[][], onTold: (() => void) | null } } {
     const calls: Call[] = [];
     // every answer's people the status store was told, and what a test runs as each is told
     const told: { people: unknown[][], onTold: (() => void) | null } = { people: [], onTold: null };
@@ -514,7 +513,6 @@ function doorHarness(options: {
     const callQueue = [...(options.calls ?? [])];
     const rightsQueue = [...(options.rights ?? [])];
     const answerQueue = [...(options.answers ?? [])];
-    const offline = { value: options.isOffline ?? false };
 
     const answerNext = (): Promise<Answer> => {
         const next = answerQueue.shift() ?? { code: "ok", message: null, isPending: false };
@@ -546,7 +544,6 @@ function doorHarness(options: {
                 return answerNext();
             }
         },
-        isOffline: () => offline.value,
         notify: notice => notices.push(notice),
         titleOf: id => id === channel ? "young-adults" : "Hike planning",
         isChatAdministrator: options.isChatAdministrator ?? false,
@@ -558,7 +555,7 @@ function doorHarness(options: {
         }
     });
 
-    return { members, calls, doorCalls, notices, offline, told };
+    return { members, calls, doorCalls, notices, told };
 }
 
 /** The door's answers, as ChatMembershipResultBag carries them. */
@@ -1012,19 +1009,10 @@ describe("removing someone", () => {
         expect(names(members.state.rows)).toEqual(["Tom"]);
     });
 
-    test("offline, the door is not asked and the row says so", async () => {
-        const { members, doorCalls } = doorHarness({ calls: [page([tom, anna])], isOffline: true });
-        await members.open(channel);
-
-        members.askRemove(guid(2));
-        await members.remove();
-
-        expect(doorCalls.filter(c => c.door === "removeMember")).toEqual([]);
-        expect(members.state.removals[guid(2)]).toEqual({ kind: "refused", text: "You're offline. Try again when you're back.", isStale: false });
-    });
-
-    test("a door Rock answered without, or one that threw, is offline once the connection is lost and otherwise a failure", async () => {
-        const { members, offline } = doorHarness({ calls: [page([tom, anna, ben])], answers: [unreached, new Error("lost")] });
+    // Whether chat reaches its server is the connection owner's to decide and say, never the
+    // roster's: the door is always asked, and one not reached is the row's own failure.
+    test("a door Rock answered without, or one that threw, is the row's own failure, never called offline", async () => {
+        const { members, doorCalls } = doorHarness({ calls: [page([tom, anna, ben])], answers: [unreached, new Error("lost")] });
         await members.open(channel);
 
         members.askRemove(guid(2));
@@ -1032,10 +1020,9 @@ describe("removing someone", () => {
         expect(members.state.removals[guid(2)]).toEqual({ kind: "refused", text: "Couldn't remove Anna. Try again in a moment.", isStale: false });
 
         members.askRemove(guid(3));
-        const removing = members.remove();
-        offline.value = true;
-        await removing;
-        expect(members.state.removals[guid(3)]).toEqual({ kind: "refused", text: "You're offline. Try again when you're back.", isStale: false });
+        await members.remove();
+        expect(members.state.removals[guid(3)]).toEqual({ kind: "refused", text: "Couldn't remove Ben. Try again in a moment.", isStale: false });
+        expect(doorCalls.filter(c => c.door === "removeMember")).toHaveLength(2);
     });
 
     test("an answer that comes after the panel stopped reaches nothing", async () => {
@@ -1292,9 +1279,9 @@ describe("adding people", () => {
         expect(notices).toEqual([]);
     });
 
-    test("any other refusal is the door's sentence, and a door not reached says offline or failed", async () => {
+    test("any other refusal is the door's sentence, and a door not reached says Add people's own words", async () => {
         const full: Answer = { code: "door.bad_request", message: "A conversation holds at most nine people.", isPending: false };
-        const { members, offline } = doorHarness({ calls: [page([tom])], answers: [full, unreached] });
+        const { members } = doorHarness({ calls: [page([tom])], answers: [full, unreached, new Error("lost")] });
         await members.open(channel);
         members.openAdd();
 
@@ -1304,9 +1291,8 @@ describe("adding people", () => {
         await members.add([aaron]);
         expect(members.state.adding.refusal?.text).toBe("Couldn't add people. Try again in a moment.");
 
-        offline.value = true;
         await members.add([aaron]);
-        expect(members.state.adding.refusal?.text).toBe("You're offline. Try again when you're back.");
+        expect(members.state.adding.refusal?.text).toBe("Couldn't add people. Try again in a moment.");
     });
 
     test("nothing resolves after stop", async () => {

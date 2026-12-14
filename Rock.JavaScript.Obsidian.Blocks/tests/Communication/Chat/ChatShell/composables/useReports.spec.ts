@@ -61,7 +61,7 @@ const platformLimits = { report_reasons: ["harassment", "inappropriate", "spam",
 
 const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
 
-function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: { isOffline?: boolean, blockAnswer?: boolean | Deferred<boolean>, limits?: { report_reasons: string[], report_note_max_length: number } } = {}): {
+function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: { blockAnswer?: boolean | Deferred<boolean>, limits?: { report_reasons: string[], report_note_max_length: number } } = {}): {
     reports: ReturnType<typeof createReports>,
     calls: Array<{ name: string, args: Record<string, unknown> }>,
     notices: string[],
@@ -90,7 +90,6 @@ function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: 
             notices.push(notice.text);
             order.push("notify");
         },
-        isOffline: () => options.isOffline ?? false,
         limits: () => options.limits ?? platformLimits
     });
     return { reports, calls, notices, blocked, order };
@@ -377,14 +376,14 @@ describe("a refused report", () => {
         expect(reports.state.error).toBe("This person is no longer available.");
     });
 
-    test("offline, it says so as every save does", async () => {
-        const { reports } = build([unreached], { isOffline: true });
+    test("a report that reached nothing says so as every save does, never that the person is offline", async () => {
+        const { reports } = build([unreached]);
         reports.ask(aboutMessage);
         reports.state.reason = "spam";
 
         await reports.confirm();
 
-        expect(reports.state.error).toBe("You're offline. Try again when you're back.");
+        expect(reports.state.error).toBe("Something went wrong in chat. Try again in a moment.");
     });
 
     test("anything else in the server's words", async () => {

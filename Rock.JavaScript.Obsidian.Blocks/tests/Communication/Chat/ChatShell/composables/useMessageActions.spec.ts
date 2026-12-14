@@ -1233,7 +1233,8 @@ describe("marking a message unread", () => {
     });
 
     test.each([
-        ["offline", { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult, "Couldn't mark unread. You're offline."],
+        ["nothing reached", { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult, "Couldn't mark unread. Try again in a moment."],
+        ["no answer in time", { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null } as CallResult, "Couldn't mark unread. Try again in a moment."],
         ["over the cap", { ok: false, status: 429, error: { code: "rpc.rate_limited", severity: "failed", text: "Too many requests." }, retryAfterSeconds: 30 } as CallResult, "Couldn't mark unread. Try again in a moment."],
         ["refused for good", refused("rpc.not_markable", "This message can't be marked unread."), "This message can't be marked unread."]
     ])("refused (%s), puts the line, the position and the bold back and toasts why", async (_case, refusal, words) => {
@@ -1248,16 +1249,15 @@ describe("marking a message unread", () => {
         expect(noticeTexts(notices)).toEqual([words]);
     });
 
-    // The one offline rule: a call that reached nothing says offline only while the shell's live
-    // connection is lost too; with it holding, it was a blip another try can pass.
+    // Whether chat reaches its server is the connection owner's to say: Mark unread never says
+    // the person is offline, only its own words.
     test.each([
-        ["lost", true, "Couldn't mark unread. You're offline."],
-        ["holding", false, "Couldn't mark unread. Try again in a moment."]
-    ])("a call that reached nothing with the connection %s toasts by the one offline rule", async (_case, isOffline, words) => {
+        ["once", "Couldn't mark unread. Try again in a moment."]
+    ])("a call that reached nothing toasts Mark unread's own words %s, never that the person is offline", async (_case, words) => {
         const { unread } = position();
         const target = message(42);
         const unreached = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult;
-        const { actions, notices } = await setup([target], [unreached], { unread, isOffline: () => isOffline } as never);
+        const { actions, notices } = await setup([target], [unreached], { unread } as never);
 
         expect(await actions.markUnread(channel, target)).toBe(false);
 

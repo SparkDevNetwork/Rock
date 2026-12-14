@@ -140,7 +140,6 @@ type Setup = {
     prefCalls: Array<{ channelId: string | null, changes: Record<string, unknown>, answer: Deferred<PrefsCallResult> }>;
     doorCalls: Array<{ setting: PersonSettingKey, value: boolean, answer: Deferred<PersonSettingResult> }>;
     toasts: Array<{ code: string, text: string, icon: string }>;
-    offline: { value: boolean };
 
     /** How many times the settings asked the sidebar to be read again. */
     reloads: { count: number };
@@ -153,7 +152,6 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
     const prefCalls: Setup["prefCalls"] = [];
     const doorCalls: Setup["doorCalls"] = [];
     const toasts: Setup["toasts"] = [];
-    const offline = { value: false };
     const reloads = { count: 0 };
     const said: Array<{ text: string, isAssertive: boolean, count: number }> = [];
     const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
@@ -171,7 +169,6 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
             return answer.promise;
         },
         channels,
-        isOffline: () => offline.value,
         notify: notice => toasts.push(notice),
         announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive", count: said.length + 1 }),
         reloadSidebar: () => {
@@ -181,7 +178,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
 
     const lastSaid = (): { text: string, isAssertive: boolean, count: number } | null => said[said.length - 1] ?? null;
 
-    return { prefs, channels, prefCalls, doorCalls, toasts, offline, reloads, lastSaid };
+    return { prefs, channels, prefCalls, doorCalls, toasts, reloads, lastSaid };
 }
 
 function rowOf(s: Setup, channelId: string): SidebarRow | undefined {
@@ -501,15 +498,15 @@ describe("star and hide", () => {
         expect(rowOf(s, team)?.is_favorite).toBe(false);
     });
 
-    test("a lost connection's refusal says the person is offline", async () => {
+    // Whether chat reaches its server is the connection owner's to say; a setting never says it.
+    test("a call that reached nothing, or answered nothing in time, is never called offline", async () => {
         const s = setup();
-        s.offline.value = true;
 
         void s.prefs.setStarred(team, true, false);
-        s.prefCalls[0].answer.resolve(refused("rpc.transport", null));
+        s.prefCalls[0].answer.resolve(refused("rpc.timeout", null));
         await settle();
 
-        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "You're offline.", retry: expect.any(Function) });
+        expect(s.prefs.roomOf(team).notes.star).toEqual({ kind: "error", text: "Something went wrong in chat.", retry: expect.any(Function) });
     });
 
     test("a call that reached nothing while the connection holds is not called offline", async () => {
@@ -751,7 +748,7 @@ describe("the person's own switches", () => {
         expect(s.lastSaid()?.text).toBe("Not saved. Chat is not available to you right now.");
     });
 
-    test("goes back when Rock answered without its door, saying to try again, or offline while the connection is lost", async () => {
+    test("goes back when Rock answered without its door, saying to try again, never that the person is offline", async () => {
         const s = setup();
         s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true });
 
@@ -762,17 +759,16 @@ describe("the person's own switches", () => {
         expect(s.prefs.state.me.is_open_dm_allowed).toBe(false);
         expect(s.prefs.state.meNotes.open_dm).toEqual({ kind: "error", text: "Couldn't save.", retry: expect.any(Function) });
 
-        s.offline.value = true;
         void s.prefs.setPersonSetting("open_dm", true);
         s.doorCalls[1].answer.resolve(door("door.unavailable"));
         await settle();
 
-        expect(s.prefs.state.meNotes.open_dm).toEqual({ kind: "error", text: "You're offline.", retry: expect.any(Function) });
+        expect(s.prefs.state.meNotes.open_dm).toEqual({ kind: "error", text: "Couldn't save.", retry: expect.any(Function) });
     });
 
     test("a page with no door refuses a privacy switch and leaves it as it was", async () => {
         const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
-        const prefs = createPrefs({ setPrefs: async () => writtenMe({}), channels, isOffline: () => false, notify: () => undefined, announce: () => undefined });
+        const prefs = createPrefs({ setPrefs: async () => writtenMe({}), channels, notify: () => undefined, announce: () => undefined });
         prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true });
 
         await prefs.setPersonSetting("open_dm", true);
@@ -1128,7 +1124,7 @@ function statusBrowser(options: { hasLocks?: boolean, locksRefuse?: boolean, pos
         const prefs = createPrefs({
             setPrefs: () => new Promise(() => undefined),
             channels: store,
-            isOffline: () => false,
+
             notify: notice => toasts.push(notice),
             announce: () => undefined,
             status: {

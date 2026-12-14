@@ -36,7 +36,7 @@ function deferred<T>(): Deferred<T> {
     return { promise, resolve };
 }
 
-async function setup(answers: Array<SendResult | Deferred<SendResult>>, isOffline?: () => boolean, extra: Partial<SenderDependencies> = {}): Promise<{
+async function setup(answers: Array<SendResult | Deferred<SendResult>>, extra: Partial<SenderDependencies> = {}): Promise<{
     sender: ReturnType<typeof createSender>,
     timelines: ReturnType<typeof createTimelines>,
     sent: string[]
@@ -56,7 +56,6 @@ async function setup(answers: Array<SendResult | Deferred<SendResult>>, isOfflin
         timelines,
         personAliasGuid: me,
         newLocalId: () => `local-${++next}`,
-        ...(isOffline ? { isOffline } : {}),
         ...extra
     });
 
@@ -85,13 +84,13 @@ describe("createSender", () => {
         expect(confirmed.person_alias_guid).toBe(me);
     });
 
-    test("a failed send keeps its text on a failed row with the reason", async () => {
+    test("a failed send that reached nothing keeps its text on a failed row, with no reason of its own, since the whole chat's state says why", async () => {
         const { sender, timelines } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }]);
 
         expect(await sender.send(channel, "keep me")).toBe(false);
 
         expect(sender.pending(channel)).toEqual([
-            { localId: "local-1", channelId: channel, body: "keep me", status: "failed", errorCode: "rpc.transport", startedAt: expect.any(Number), reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }
+            { localId: "local-1", channelId: channel, body: "keep me", status: "failed", errorCode: "rpc.transport", startedAt: expect.any(Number) }
         ]);
         expect(timelines.state(channel).messages).toEqual([]);
     });
@@ -110,7 +109,7 @@ describe("createSender", () => {
         expect(await sender.send(channel, "keep me")).toBe(false);
 
         expect(sender.pending(channel)).toEqual([
-            { localId: "local-1", channelId: channel, body: "keep me", status: "failed", errorCode: "rpc.transport", startedAt: expect.any(Number), reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }
+            { localId: "local-1", channelId: channel, body: "keep me", status: "failed", errorCode: "rpc.transport", startedAt: expect.any(Number) }
         ]);
         sender.discard("local-1");
         expect(sender.pending(channel)).toEqual([]);
@@ -572,7 +571,7 @@ describe("a send refused for good", () => {
         const newestHeldAt = jest.fn(() => Date.parse(heldAt));
         const { sender } = await setup([
             { ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: "Not allowed." } }
-        ], undefined, { newestHeldAt });
+        ], { newestHeldAt });
 
         await sender.send(channel, "a listed word", undefined, { parentId: 7, isShownInChannel: true });
 
@@ -583,7 +582,7 @@ describe("a send refused for good", () => {
     test("in a place that holds nothing yet is stamped before every message", async () => {
         const { sender } = await setup([
             { ok: false, error: { code: "authz.no_mention_all_right", severity: "permission", text: "No." } }
-        ], undefined, { newestHeldAt: () => null });
+        ], { newestHeldAt: () => null });
 
         await sender.send(channel, "<@all>");
 
@@ -592,7 +591,7 @@ describe("a send refused for good", () => {
 
     test("a failure that can be tried again is not stamped, so its row stays at the tail", async () => {
         const newestHeldAt = jest.fn(() => 1);
-        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed", text: "Not now." } }], undefined, { newestHeldAt });
+        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed", text: "Not now." } }], { newestHeldAt });
 
         await sender.send(channel, "again");
 
@@ -842,7 +841,7 @@ describe("a send's identity", () => {
             { ok: true, id: 41, createdAt: "2026-10-14T10:00:00Z" },
             { ok: false, error: { code: "rpc.transport", severity: "failed" } },
             { ok: false, error: { code: "rpc.transport", severity: "failed" } }
-        ], undefined, { motion });
+        ], { motion });
 
         await sender.send(channel, "one");
         await sender.send(channel, "two");
@@ -1224,12 +1223,14 @@ describe("a send settles on the first copy of its message", () => {
 });
 
 // Why a send failed, in words, is kept on its row for the strip over the composer: the refusal's
-// sentence when it ended for good, "You're offline." when nothing could be reached, the server's
-// own sentence for any other failure that brought one, and nothing where nothing was said.
+// sentence when it ended for good, the server's own sentence for any other failure that brought
+// one, and nothing where nothing was said; a failure that may be the connection says nothing of its
+// own, since the whole chat's one connection state is what explains it.
 describe("a failed send's reason", () => {
     test.each([
-        ["nothing reached", { code: "rpc.transport", severity: "failed" as const }, "You're offline. Try again when you're back."],
-        ["Rock's door unreached", { code: "door.unreachable", severity: "failed" as const }, "You're offline. Try again when you're back."],
+        ["nothing reached", { code: "rpc.transport", severity: "failed" as const }, undefined],
+        ["Rock's door unreached", { code: "door.unreachable", severity: "failed" as const }, undefined],
+        ["no answer in time", { code: "rpc.timeout", severity: "failed" as const }, undefined],
         ["the server's sentence", { code: "rpc.read_only", severity: "failed" as const, text: "Chat is read only for a few minutes." }, "Chat is read only for a few minutes."],
         ["a refusal for good", { code: "authz.no_mention_all_right", severity: "permission" as const, text: "You can't mention everyone in this channel." }, "You can't mention everyone in this channel."],
         ["a session ended", { code: "auth.expired", severity: "session" as const }, "Your chat session has ended. Refresh the page to continue."]
@@ -1241,43 +1242,15 @@ describe("a failed send's reason", () => {
         expect(sender.pending(channel)[0].reason?.alone).toBe(reason);
     });
 
-    test("nothing reached while the connection is lost is the person offline", async () => {
-        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }], () => true);
-
-        await sender.send(channel, "hello");
-
-        expect(sender.pending(channel)[0].reason).toEqual({ alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true });
-    });
-
-    // The words follow the connection now, not as it was at the failure: offline words only
-    // while offline, and once back the plain failure, which offers Try again. Nothing resends
-    // by itself, since a send the person did not ask for again could surprise them.
-    test("nothing reached while offline says offline only while the connection stays lost", async () => {
-        const connection = ref<"lost" | "healthy">("lost");
-        const { sender, sent } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }], () => connection.value === "lost");
+    test("nothing reached says nothing of its own and is never called offline, however often it is read", async () => {
+        const { sender, sent } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }]);
         await sender.send(channel, "hello");
         const strip = computed(() => sendFailure(sender.pending(channel)));
-        const marker = computed(() => sender.pending(channel)[0].reason?.alone ?? null);
-        expect(strip.value?.reason?.besideRetry).toBe("You're offline.");
-        expect(marker.value).toBe("You're offline. Try again when you're back.");
-
-        connection.value = "healthy";
-
-        expect(strip.value).toEqual({ count: 1, reason: null, canRetry: true, localIds: [sender.pending(channel)[0].localId] });
-        expect(marker.value).toBeNull();
-        expect(sent).toHaveLength(1);
-
-        connection.value = "lost";
-
-        expect(strip.value?.reason?.besideRetry).toBe("You're offline.");
-    });
-
-    test("nothing reached while the connection holds is not called offline", async () => {
-        const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }], () => false);
-
-        await sender.send(channel, "hello");
 
         expect(sender.pending(channel)[0].reason).toBeUndefined();
+        expect(strip.value).toEqual({ count: 1, reason: null, canRetry: true, localIds: [sender.pending(channel)[0].localId] });
+        // nothing resends by itself, since a send the person did not ask for again could surprise them
+        expect(sent).toHaveLength(1);
     });
 
     test("a failure that said nothing keeps no reason", async () => {
@@ -1316,12 +1289,12 @@ describe("sendFailure", () => {
     });
 
     test("one failed send that can be tried again, with its reason", () => {
-        expect(sendFailure([row("a", { reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }), row("b", { status: "sending", errorCode: null })]))
-            .toEqual({ count: 1, reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true }, canRetry: true, localIds: ["a"] });
+        expect(sendFailure([row("a", { reason: { alone: "Chat is busy. Try again in a minute.", besideRetry: "Chat is busy.", canRetry: true } }), row("b", { status: "sending", errorCode: null })]))
+            .toEqual({ count: 1, reason: { alone: "Chat is busy. Try again in a minute.", besideRetry: "Chat is busy.", canRetry: true }, canRetry: true, localIds: ["a"] });
     });
 
     test("several, counted, with the newest one's reason", () => {
-        expect(sendFailure([row("a", { reason: { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true } }), row("b")])).toEqual({ count: 2, reason: null, canRetry: true, localIds: ["a", "b"] });
+        expect(sendFailure([row("a", { reason: { alone: "Chat is busy. Try again in a minute.", besideRetry: "Chat is busy.", canRetry: true } }), row("b")])).toEqual({ count: 2, reason: null, canRetry: true, localIds: ["a", "b"] });
     });
 
     test("ones refused for good alone count none and say nothing, their keys still known", () => {
@@ -1336,8 +1309,8 @@ describe("sendFailure", () => {
     });
 
     // Each refusal says why on its own row; the strip's reason is the newest send it can try again.
-    test("two refused for good and one nothing reached: one counted, the offline words, Try again", () => {
-        const offline = { alone: "You're offline. Try again when you're back.", besideRetry: "You're offline.", canRetry: true };
+    test("two refused for good and one another try can pass: one counted, its words, Try again", () => {
+        const offline = { alone: "Chat is busy. Try again in a minute.", besideRetry: "Chat is busy.", canRetry: true };
         const refused = { refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } };
 
         expect(sendFailure([row("r1", refused), row("a", { reason: offline }), row("r2", refused)])).toEqual({ count: 1, reason: offline, canRetry: true, localIds: ["r1", "a", "r2"] });
@@ -1440,8 +1413,8 @@ describe("retryAll", () => {
 
         expect(sent.slice(3)).toEqual(["one", "two"]);
         expect(sender.pending(channel).map(r => [r.body, r.status, r.reason?.alone])).toEqual([
-            ["two", "failed", "You're offline. Try again when you're back."],
-            ["three", "failed", "You're offline. Try again when you're back."]
+            ["two", "failed", undefined],
+            ["three", "failed", undefined]
         ]);
     });
 
@@ -1539,7 +1512,7 @@ describe("lastFailure", () => {
         const { sender } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }, { ok: false, error: refusal }]);
 
         await sender.send(channel, "one");
-        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 1, reason: "You're offline. Try again when you're back.", isRefused: false });
+        expect(sender.lastFailure()).toEqual({ localId: "local-1", count: 1, reason: null, isRefused: false });
 
         await sender.send(channel, "hello <@all>");
         expect(sender.lastFailure()).toEqual({ localId: "local-2", count: 2, reason: refusal.text, isRefused: true });
@@ -1834,7 +1807,7 @@ describe("a stopped sender", () => {
 describe("a send while her status choice is being saved", () => {
     test("shows at once as sending, and goes once the save is answered", async () => {
         const saving = deferred<void>();
-        const { sender, sent } = await setup([{ ok: true, id: 71, createdAt: "2026-11-11T10:00:00Z" }], undefined, { statusSaving: () => saving.promise });
+        const { sender, sent } = await setup([{ ok: true, id: 71, createdAt: "2026-11-11T10:00:00Z" }], { statusSaving: () => saving.promise });
 
         const sending = sender.send(channel, "hello");
         await Promise.resolve();
@@ -1848,7 +1821,7 @@ describe("a send while her status choice is being saved", () => {
     });
 
     test("with nothing pending goes as it always did, in the same turn", async () => {
-        const { sender, sent } = await setup([{ ok: true, id: 72, createdAt: "2026-11-11T10:00:00Z" }], undefined, { statusSaving: () => null });
+        const { sender, sent } = await setup([{ ok: true, id: 72, createdAt: "2026-11-11T10:00:00Z" }], { statusSaving: () => null });
 
         const sending = sender.send(channel, "hello");
         expect(sent).toEqual(["hello"]);
@@ -1860,7 +1833,7 @@ describe("a send while her status choice is being saved", () => {
         const { sender, sent } = await setup([
             { ok: false, error: { code: "rpc.transport", severity: "failed" } },
             { ok: true, id: 73, createdAt: "2026-11-11T10:00:00Z" }
-        ], undefined, { statusSaving: () => saving.value?.promise ?? null });
+        ], { statusSaving: () => saving.value?.promise ?? null });
         await sender.send(channel, "again");
 
         saving.value = deferred<void>();
@@ -1876,7 +1849,7 @@ describe("a send while her status choice is being saved", () => {
 
     test("a sender stopped during the wait sends nothing", async () => {
         const saving = deferred<void>();
-        const { sender, sent } = await setup([{ ok: true, id: 74, createdAt: "2026-11-11T10:00:00Z" }], undefined, { statusSaving: () => saving.promise });
+        const { sender, sent } = await setup([{ ok: true, id: 74, createdAt: "2026-11-11T10:00:00Z" }], { statusSaving: () => saving.promise });
 
         const sending = sender.send(channel, "hello");
         sender.stop();
@@ -2028,7 +2001,7 @@ describe("a send with a word chat does not allow", () => {
 
     test("a text message stays a failed row that can only be deleted, with the server's sentence, and is told once as a failure", async () => {
         const onHandBack = jest.fn();
-        const { sender } = await setup([wordRefused], undefined, { onHandBack });
+        const { sender } = await setup([wordRefused], { onHandBack });
 
         await sender.send(channel, "a listed word");
 
@@ -2042,7 +2015,7 @@ describe("a send with a word chat does not allow", () => {
 
     test("a message with files stays a failed row that can only be deleted, with the server's sentence", async () => {
         const onHandBack = jest.fn();
-        const { sender } = await setup([wordRefused], undefined, { onHandBack });
+        const { sender } = await setup([wordRefused], { onHandBack });
 
         await sender.send(channel, "a listed word", undefined, undefined, undefined, [photo]);
 
@@ -2056,7 +2029,7 @@ describe("a send with a word chat does not allow", () => {
     test("being slowed after such refusals stays a failed row with Try again, and is never handed back", async () => {
         const onHandBack = jest.fn();
         const slowed: SendResult = { ok: false, error: { code: "rpc.rate_limited", severity: "failed", text: "You're sending messages too quickly. Wait a moment and try again." } };
-        const { sender, sent } = await setup([slowed, { ok: true, id: 90, createdAt: "2026-12-02T10:00:00Z" }], undefined, { onHandBack });
+        const { sender, sent } = await setup([slowed, { ok: true, id: 90, createdAt: "2026-12-02T10:00:00Z" }], { onHandBack });
 
         await sender.send(channel, "a listed word");
 
@@ -2078,7 +2051,7 @@ describe("a send refused in a room of a kind", () => {
     const refused = (code: string, text = channelWords): SendResult => ({ ok: false, error: { code, severity: "permission", text } });
 
     test.each(["person", "group"] as const)("a refusal in a %s conversation says conversation on the row and in its news", async roomKind => {
-        const { sender } = await setup([refused("authz.not_member")], undefined, { roomKind: () => roomKind });
+        const { sender } = await setup([refused("authz.not_member")], { roomKind: () => roomKind });
 
         await sender.send(channel, "hello");
 
@@ -2089,11 +2062,11 @@ describe("a send refused in a room of a kind", () => {
     });
 
     test("a refusal in a channel, or in a room of no known kind, keeps the server's words", async () => {
-        const inChannel = await setup([refused("authz.not_member")], undefined, { roomKind: () => "channel" });
+        const inChannel = await setup([refused("authz.not_member")], { roomKind: () => "channel" });
         await inChannel.sender.send(channel, "hello");
         expect(inChannel.sender.pending(channel)[0].reason?.alone).toBe(channelWords);
 
-        const unknown = await setup([refused("authz.not_member")], undefined, { roomKind: () => null });
+        const unknown = await setup([refused("authz.not_member")], { roomKind: () => null });
         await unknown.sender.send(channel, "hello");
         expect(unknown.sender.pending(channel)[0].reason?.alone).toBe(channelWords);
 
@@ -2104,7 +2077,7 @@ describe("a send refused in a room of a kind", () => {
 
     test("a refusal that closes the room is told to the shell with the room, once, and the row stays final", async () => {
         const told: Array<[string, string]> = [];
-        const { sender, sent } = await setup([refused("authz.dm_unavailable", "This person can't be messaged.")], undefined, {
+        const { sender, sent } = await setup([refused("authz.dm_unavailable", "This person can't be messaged.")], {
             roomKind: () => "person",
             onRoomRefused: (channelId, error) => told.push([channelId, error.code])
         });
@@ -2120,7 +2093,7 @@ describe("a send refused in a room of a kind", () => {
     test("any other refusal, not a member among them, leaves the room as it was", async () => {
         const told: string[] = [];
         for (const code of ["authz.not_member", "authz.no_mention_all_right", "rpc.bad_body", "rpc.rate_limited"]) {
-            const { sender } = await setup([refused(code)], undefined, { onRoomRefused: (_c, error) => told.push(error.code) });
+            const { sender } = await setup([refused(code)], { onRoomRefused: (_c, error) => told.push(error.code) });
             await sender.send(channel, "hello");
         }
 
@@ -2153,7 +2126,7 @@ describe("a send's row carries what it was sent with", () => {
 
     test("a quoted send's row carries the quote at once, and its confirmed copy keeps it", async () => {
         const answer = deferred<SendResult>();
-        const { sender, timelines } = await setup([answer], undefined, { quoteTaken: () => original });
+        const { sender, timelines } = await setup([answer], { quoteTaken: () => original });
 
         const sending = sendQuoting(sender, "count me in", 40);
 
@@ -2176,7 +2149,7 @@ describe("a send's row carries what it was sent with", () => {
     });
 
     test("a quote taken for another message is not carried", async () => {
-        const { sender } = await setup([deferred<SendResult>()], undefined, { quoteTaken: () => original });
+        const { sender } = await setup([deferred<SendResult>()], { quoteTaken: () => original });
 
         void sendQuoting(sender, "count me in", 41);
 
@@ -2185,7 +2158,7 @@ describe("a send's row carries what it was sent with", () => {
 
     test("a send's row carries the chips picked into it", async () => {
         const chip = { type: "mention", text: "@Anna Avery", person_alias_guid: anna };
-        const { sender } = await setup([deferred<SendResult>()], undefined, { mentionsTyped: () => [chip] });
+        const { sender } = await setup([deferred<SendResult>()], { mentionsTyped: () => [chip] });
 
         void sender.send(channel, `hi <@${anna}>`);
 
