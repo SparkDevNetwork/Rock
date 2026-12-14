@@ -113,11 +113,14 @@ describe("the bot's side panel", () => {
         expect(hint.get("a").attributes("href")).toBe("/help/bot");
     });
 
-    test("shows someone who may post but not edit the switch they cannot change, and no Edit", () => {
+    // Edit, On and the workflows are for the people who may edit the bot; a poster sees who posts.
+    test("shows someone who may post but not edit who can post, and no Edit, no switch and no workflows", () => {
         const wrapper = draw(detail({ ...chip, canEdit: false }));
 
         expect(wrapper.find("[data-testid='bot-edit']").exists()).toBe(false);
-        expect(wrapper.get("[data-testid='switch-bot-on']").classes()).toContain("is-disabled");
+        expect(wrapper.find("[data-testid='bot-posters']").exists()).toBe(true);
+        expect(wrapper.find("[data-testid='switch-bot-on']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-workflows']").exists()).toBe(false);
     });
 
     test("shows someone who may only view the bot its card alone", () => {
