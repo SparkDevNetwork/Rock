@@ -88,8 +88,8 @@ export type BotDetail = {
     /** Who may post as it, by the names Rock security gives them. */
     posterNames: string[];
 
-    /** Where Rock security for the bot opens; null for a reader who may not change it. */
-    securityUrl: string | null;
+    /** The bot's entity type, which Rock's security dialog opens the bot by; null for a reader who may not change who posts. */
+    securityEntityTypeIdKey: string | null;
 
     /** The workflows posting as it; empty for a reader who may not post as it. */
     workflows: BotWorkflow[];
@@ -101,7 +101,10 @@ export type BotFacts = {
 
     description: string;
 
-    /** The uploaded photo's file, as Rock's uploader names it; null keeps none. */
+    /** Whether the photo changed: a new one uploaded, or the old one removed; false keeps it. */
+    isPhotoChanged: boolean;
+
+    /** The uploaded photo's file, as Rock's uploader names it, once changed; null for no photo. */
     photoFileGuid: string | null;
 };
 

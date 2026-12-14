@@ -33,7 +33,7 @@ function detail(bot: ChatBot, extra: Partial<BotDetail> = {}): BotDetail {
         bot,
         posts: [],
         posterNames: ["Staff", "Chat Administrators"],
-        securityUrl: "/secure/1",
+        securityEntityTypeIdKey: "et1",
         workflows: [
             { name: "Monday staff note", lastPostedAt: todayAt8.toISOString(), url: "/workflow/1" },
             { name: "Weekly leader questions", lastPostedAt: null, url: "/workflow/2" }

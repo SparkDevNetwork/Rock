@@ -38,8 +38,8 @@ describe("the bots page's requests", () => {
         ["editPost", (d: ReturnType<typeof createBotData>) => d.editPost("b1", 42, "Hi"), "EditPost", { botIdKey: "b1", messageId: 42, body: "Hi" }],
         ["removePost", (d: ReturnType<typeof createBotData>) => d.removePost("b1", 42), "RemovePost", { botIdKey: "b1", messageId: 42 }],
         ["setActive", (d: ReturnType<typeof createBotData>) => d.setActive("b1", false), "SetActive", { botIdKey: "b1", isActive: false }],
-        ["saveBot, a new one", (d: ReturnType<typeof createBotData>) => d.saveBot(null, { name: "Chip", description: "Helper", photoFileGuid: null }), "SaveBot", { botIdKey: null, name: "Chip", description: "Helper", photoFileGuid: null }],
-        ["saveBot, an edit", (d: ReturnType<typeof createBotData>) => d.saveBot("b1", { name: "Chip", description: "", photoFileGuid: "f1" }), "SaveBot", { botIdKey: "b1", name: "Chip", description: "", photoFileGuid: "f1" }]
+        ["saveBot, a new one", (d: ReturnType<typeof createBotData>) => d.saveBot(null, { name: "Chip", description: "Helper", isPhotoChanged: false, photoFileGuid: null }), "SaveBot", { botIdKey: null, name: "Chip", description: "Helper", isPhotoChanged: false, photoFileGuid: null }],
+        ["saveBot, an edit", (d: ReturnType<typeof createBotData>) => d.saveBot("b1", { name: "Chip", description: "", isPhotoChanged: true, photoFileGuid: "f1" }), "SaveBot", { botIdKey: "b1", name: "Chip", description: "", isPhotoChanged: true, photoFileGuid: "f1" }]
     ])("%s is one block action naming the bot by its key", async (_name, request, action, payload) => {
         const { invoke, calls } = fakeInvoke(ok({}));
         await request(createBotData(invoke, jest.fn()));
@@ -47,7 +47,7 @@ describe("the bots page's requests", () => {
     });
 
     test("an answer comes back as its value", async () => {
-        const detail = { bot: { idKey: "b1" }, posts: [], posterNames: [], securityUrl: null, workflows: [] };
+        const detail = { bot: { idKey: "b1" }, posts: [], posterNames: [], securityEntityTypeIdKey: null, workflows: [] };
         const { invoke } = fakeInvoke(ok(detail));
         expect(await createBotData(invoke, jest.fn()).openBot("b1")).toEqual({ isOk: true, value: detail });
     });

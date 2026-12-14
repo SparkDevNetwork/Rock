@@ -86,7 +86,7 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
         postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
         editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
-        saveBot: (botIdKey, facts) => ask<ChatBot>("SaveBot", { botIdKey, name: facts.name, description: facts.description, photoFileGuid: facts.photoFileGuid }),
+        saveBot: (botIdKey, facts) => ask<ChatBot>("SaveBot", { botIdKey, name: facts.name, description: facts.description, isPhotoChanged: facts.isPhotoChanged, photoFileGuid: facts.photoFileGuid }),
         setActive: (botIdKey, isActive) => ask<ChatBot>("SetActive", { botIdKey, isActive }),
 
         async uploadPhoto(file: File): Promise<BotAnswer<string>> {
