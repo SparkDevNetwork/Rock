@@ -370,6 +370,35 @@ describe("createRealtimeHub", () => {
         expect(seen).toEqual(["status rt.not_readable"]);
     });
 
+    // Someone removed while their socket was down is refused when the library rejoins the open
+    // room; kept, the library would ask the join pool again and again. The room is left as a lost
+    // bell is, and the list read says whether the person is still in it.
+    test("the open room refused on a rejoin is left, not joined again, and the list is read", async () => {
+        const f = fakeClient();
+        const seen: string[] = [];
+        let lists = 0;
+        const hub = createRealtimeHub({
+            client: f.client,
+            tenantId: tenant,
+            personAliasGuid: alias,
+            onChannelEvent: () => undefined,
+            onPersonalEvent: () => undefined,
+            onJoined: channelId => seen.push(`joined ${channelId}`),
+            onStatus: error => seen.push(`status ${error ? error.code : "healthy"}`),
+            onBellLost: () => lists++
+        });
+        await hub.start();
+        hub.openChannel(channelOne);
+        const open = f.channels[1];
+
+        open.status?.("CHANNEL_ERROR", new Error("Unauthorized: You do not have permissions to read from this Channel topic: x"));
+        open.status?.("SUBSCRIBED");
+
+        expect(f.removed).toEqual([channelTopic(tenant, channelOne)]);
+        expect(lists).toBe(1);
+        expect(seen).toEqual(["status rt.not_readable"]);
+    });
+
     test("a channel whose read was revoked is left and not joined again, and the personal topic stays", async () => {
         const f = fakeClient();
         const { hub, seen } = hubWith(f.client);
