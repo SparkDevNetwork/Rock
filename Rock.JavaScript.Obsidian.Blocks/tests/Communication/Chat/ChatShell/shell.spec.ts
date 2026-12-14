@@ -2413,6 +2413,25 @@ describe("an outage", () => {
         return result;
     }
 
+    // A started session keeps its token through an outage, so Realtime may say the token has
+    // expired while the owner waits; only a refusal ends the session, never Realtime's words.
+    test("Realtime's \"Token has expired\" during the outage's wait does not end the session or say so", async () => {
+        const h = await startedWithOlder();
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.fireOffline();
+        await settle();
+        const personalTopicOf = topicOf(h, personalTopic(tenant, person));
+
+        personalTopicOf.listeners["system"]?.({ status: "error", message: "Token has expired 1 seconds ago" });
+        personalTopicOf.status?.("CHANNEL_ERROR", new Error("Token has expired 1 seconds ago"));
+        await settle();
+
+        expect(h.shell.state.phase).toBe("ready");
+        expect(h.shell.state.connection.cause).toBe("offline");
+        expect(h.shell.state.errors.filter(e => e.severity === "session")).toEqual([]);
+        expect(h.shell.state.errors.map(e => e.code)).not.toContain("rt.token_expired");
+    });
+
     // While the whole chat's strip shows, it is what explains a failure the connection may have
     // caused, so such a failure adds no toast beside it, and none is left once chat is back.
     test("a call that cannot reach the platform while the strip shows the outage adds no toast, during it or after", async () => {
