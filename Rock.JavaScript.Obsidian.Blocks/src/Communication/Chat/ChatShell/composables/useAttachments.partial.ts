@@ -94,6 +94,12 @@ const previewForm = /^data:image\/(?:webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 const beginLifetimeMs = 110 * 60 * 1000;
 
 /**
+ * How long an upload's bytes may stop moving, or Storage stay silent after the last one, before
+ * the upload is stopped, an estimate: a slow phone still moves bytes well inside it.
+ */
+const uploadStallMs = 30_000;
+
+/**
  * The type each extension declares. The browser's own type is not trusted for these: Windows
  * with Excel reports a CSV as Excel's, Windows reports a zip under a type of its own that the
  * platform does not list, and a phone's HEIC photo often reports nothing. A .md or .log file is
@@ -763,7 +769,15 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             if (holder) {
                 holder.request = request;
             }
+            // No upload waits forever: bytes that stop moving while they send, or Storage silent
+            // after the last byte, stop the request, which fails as one not reached.
+            let stall: ReturnType<typeof setTimeout> | undefined;
+            const waitForProgress = (): void => {
+                clearTimeout(stall);
+                stall = setTimeout(() => request.abort(), uploadStallMs);
+            };
             const finish = (isUp: boolean): void => {
+                clearTimeout(stall);
                 uploading.delete(request);
                 if (holder?.request === request) {
                     holder.request = null;
@@ -779,6 +793,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             request.setRequestHeader("content-type", type);
             request.setRequestHeader("cache-control", "max-age=3600");
             request.upload.onprogress = event => {
+                waitForProgress();
                 if (event.lengthComputable && event.total > 0) {
                     onProgress(event.loaded / event.total);
                 }
@@ -787,6 +802,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             request.onerror = () => finish(false);
             request.onabort = () => finish(false);
             request.send(blob);
+            waitForProgress();
         });
     }
 
