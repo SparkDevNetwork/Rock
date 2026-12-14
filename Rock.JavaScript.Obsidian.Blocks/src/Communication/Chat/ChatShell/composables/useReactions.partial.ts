@@ -31,7 +31,7 @@
 import { reactive } from "vue";
 import { inRoomKind, messageForError } from "../errors.partial";
 import { CallResult } from "../platformCall.partial";
-import { CatalogEmoji, EmojiGlyph, Reaction, ReactionAnswer, ReactionEvent, ReactionFavorite, Reactor, ReactorsAnswer, ReactorsCursor, ReactorsPage, RoomKind, TimelineMessage } from "../types.partial";
+import { CatalogEmoji, ChatError, EmojiGlyph, Reaction, ReactionAnswer, ReactionEvent, ReactionFavorite, Reactor, ReactorsAnswer, ReactorsCursor, ReactorsPage, RoomKind, TimelineMessage } from "../types.partial";
 import type { AvatarPerson } from "../ui/avatar.partial.obs";
 import { personFace, personName } from "../ui/face.partial";
 import { Timelines } from "./useHistory.partial";
@@ -46,6 +46,9 @@ export type ReactionNotice = {
     code: string;
     text: string;
     icon: string;
+
+    /** The failure, when it may be the connection, so the toast is held while the connection state explains it. */
+    error?: ChatError;
 };
 
 /** A reaction an event says was added: its emoji, the chip's count after it, and whether it was the reader's. */

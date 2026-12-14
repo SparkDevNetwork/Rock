@@ -652,7 +652,7 @@
      */
     const isSearchHeld = computed((): boolean => {
         const error = search.error;
-        return error instanceof Error && isHeldByConnection(error.cause as ChatError | undefined, session.connection?.value);
+        return isHeldByConnection(searchFailure(error), session.connection?.value);
     });
 
     /** Why the newest search failed, in the platform's words, or null. */
@@ -762,6 +762,11 @@
     function onInput(typed: string): void {
         query.value = typed;
         search.set(typed.trim());
+    }
+
+    /** The failure a people search threw carries as its cause, when it carries one. */
+    function searchFailure(error: unknown): ChatError | undefined {
+        return error instanceof Error ? (error as Error & { cause?: ChatError }).cause : undefined;
     }
 
     /** The failed search, asked again for the same name at once. */
@@ -901,7 +906,7 @@
 
     // A search the state held is searched again once chat is back, as its waiting line promised.
     watch(() => session.connection?.value.cause, (cause, was) => {
-        const failure = search.error instanceof Error ? search.error.cause as ChatError | undefined : undefined;
+        const failure = searchFailure(search.error);
         if (cause === "ok" && was !== "ok" && failure && isConnectionCause(failure)) {
             retrySearch();
         }
