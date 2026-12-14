@@ -116,8 +116,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         {
             return new BotRights
             {
-                CanView = mayView,
-                CanPost = mayPost,
+                CanView = mayView || mayPost || mayEdit,
+                CanPost = mayPost && posterGate == ChatMintGate.Ok,
                 CanEdit = mayEdit
             };
         }
@@ -262,6 +262,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             {
                 Bot = bot,
                 Posts = timeline.Posts
+                    .OrderBy( p => p.MessageId )
                     .Select( p => ToPostBag( p, rights.CanPost, names ) )
                     .ToList(),
                 PosterNames = posterNames,
@@ -281,7 +282,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             {
                 poster = new ChatBotPosterBag { Kind = "workflow", Name = WorkflowTypeCache.Get( post.WorkflowTypeId.Value )?.Name ?? "A workflow" };
             }
-            else if ( post.ActorAlias.HasValue )
+            else if ( showsPoster && post.ActorAlias.HasValue )
             {
                 poster = new ChatBotPosterBag { Kind = "person", Name = personNames.TryGetValue( post.ActorAlias.Value, out var name ) ? name : "Someone no longer in Rock" };
             }
@@ -304,7 +305,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             var configured = configuredWorkflowTypeIds.Distinct().ToList();
 
             return configured
-                .Where( id => lastPosted.ContainsKey( id ) )
+                .Concat( lastPosted.Keys.Where( id => !configured.Contains( id ) ) )
                 .Select( id => new { Id = id, Described = describe( id ), IsConfigured = configured.Contains( id ) } )
                 .Where( w => w.Described.HasValue )
                 .OrderByDescending( w => w.IsConfigured )
@@ -590,7 +591,7 @@ WHERE av.[AttributeId] = @AttributeId
         /// <returns>The refusal, or null.</returns>
         internal static string RefusalOfSenderAndBot( bool hasSender, bool hasBot )
         {
-            return null;
+            return hasSender && hasBot ? SenderAndBotMessage : null;
         }
 
         #endregion The workflow's post
@@ -602,14 +603,19 @@ WHERE av.[AttributeId] = @AttributeId
         /// </summary>
         internal static BotAnswer<object> RefusalToPost( ChatBot bot, BotRights rights )
         {
-            if ( !rights.CanPost || !rights.CanEdit )
+            if ( !rights.CanView )
+            {
+                return BotAnswer<object>.NotFound();
+            }
+
+            if ( !rights.CanPost )
             {
                 return BotAnswer<object>.Forbidden();
             }
 
             if ( !bot.IsActive )
             {
-                return BotAnswer<object>.Forbidden();
+                return BotAnswer<object>.Refused( string.Format( BotOffMessageFormat, bot.Person?.LastName ) );
             }
 
             if ( bot.Person?.PrimaryAliasGuid == null )

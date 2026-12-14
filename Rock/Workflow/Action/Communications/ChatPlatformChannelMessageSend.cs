@@ -58,7 +58,17 @@ namespace Rock.Workflow.Action.Communications
         FieldTypeClassNames = new string[] { "Rock.Field.Types.PersonFieldType" },
         Order = 1 )]
 
-    [WorkflowAttribute( "Bot", "Posts as this bot. Leave Sender blank when a bot is chosen.", false, "", "", 2, AttributeKey.Bot )]
+    [CustomDropdownListField( "Bot",
+        "Posts as this bot. Leave Sender blank when a bot is chosen.",
+        @"SELECT b.[Guid] AS [Value], p.[LastName] AS [Text]
+FROM [ChatBot] b
+INNER JOIN [Person] p ON p.[Id] = b.[PersonId]
+ORDER BY p.[LastName]",
+        false,
+        "",
+        "",
+        2,
+        AttributeKey.Bot )]
 
     [WorkflowTextOrAttribute( "Message", "Attribute Value",
         Description = "The message to send. Lava runs in text typed here; a message taken from an attribute is posted exactly as it is and never run as Lava. <span class='tip tip-lava'></span>",

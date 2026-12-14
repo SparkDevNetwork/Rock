@@ -53,7 +53,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         {
             return new ChatProfileDetailsBag
             {
-                BotDescription = bot.Description
+                IsBot = true,
+                BotDescription = bot.Description.IsNullOrWhiteSpace() ? null : bot.Description.Trim()
             };
         }
 

@@ -36,7 +36,6 @@ namespace Rock.Model
     /// update a REST caller could send.
     /// </remarks>
     [RockDomain( "Communication" )]
-    [CodeGenerateRest]
     [Table( "ChatBot" )]
     [DataContract]
     [Rock.SystemGuid.EntityTypeGuid( "38B9A8A1-82AC-4B76-AFCD-6828731BF216" )]

@@ -118,7 +118,7 @@ namespace Rock.Communication.Chat.Platform.Session
             // A bot's person posts only through the Chat Bots page and the send action, each
             // under the sync credential after its own check, so no session is ever minted for it,
             // whatever its record says. Asked through the unique index on the bot's person.
-            if ( false )
+            if ( new ChatBotService( rockContext ).IsBotPerson( person.Id ) )
             {
                 return Fail( ChatMintGate.Bot );
             }

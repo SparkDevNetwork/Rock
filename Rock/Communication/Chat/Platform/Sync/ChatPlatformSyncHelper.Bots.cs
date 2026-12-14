@@ -378,7 +378,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             var message = row?["message"] as JObject;
             var channel = row?["channel"] as JObject;
 
-            if ( message == null || message["id"]?.Type != JTokenType.Integer )
+            if ( message == null || channel == null || message["id"]?.Type != JTokenType.Integer )
             {
                 return null;
             }
@@ -389,6 +389,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 Message = message,
                 Channel = channel,
                 Source = ( string ) row["source"],
+                ActorAlias = Guid.TryParse( ( string ) row["actor_alias"], out var actor ) ? actor : ( Guid? ) null,
                 WorkflowTypeId = row["workflow_type_id"]?.Type == JTokenType.Integer ? ( int? ) row["workflow_type_id"] : null
             };
         }

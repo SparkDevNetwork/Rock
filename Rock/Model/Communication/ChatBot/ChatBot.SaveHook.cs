@@ -54,7 +54,7 @@ namespace Rock.Model
         /// <returns><c>true</c> where the person differs.</returns>
         internal static bool IsPersonChanged( object originalPersonId, int personId )
         {
-            return false;
+            return originalPersonId?.ToString().AsIntegerOrNull() != personId;
         }
     }
 }

@@ -47,6 +47,7 @@ namespace Rock.Model
             get
             {
                 var supportedActions = base.SupportedActions;
+                supportedActions.AddOrReplace( PostAction, "The roles and/or users that may post as this bot from the Chat Bots page." );
 
                 return supportedActions;
             }

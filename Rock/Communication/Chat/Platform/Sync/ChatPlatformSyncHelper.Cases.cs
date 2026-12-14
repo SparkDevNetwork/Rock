@@ -266,7 +266,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         .ToList(),
 
                     // Who really posted a bot's post, which the platform tells Rock's case reads alone.
-                    BotPost = false && row["bot_post"] is JObject botPost
+                    BotPost = row["bot_post"] is JObject botPost
                         ? new ModerationBotPost
                         {
                             ActorAlias = ReadGuid( botPost["actor_alias"] ),
@@ -503,7 +503,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <returns>True where the case is about them.</returns>
             public bool IsAbout( ICollection<Guid> aliases )
             {
-                if ( aliases.Contains( SubjectAlias ) )
+                if ( aliases.Contains( SubjectAlias ) || Writers.Any( aliases.Contains ) )
                 {
                     return true;
                 }
