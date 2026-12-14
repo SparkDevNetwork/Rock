@@ -409,7 +409,16 @@ namespace Rock.Blocks.Reporting
         {
             var box = new DynamicDataInitializationBox();
 
-            var dataResults = GetDataResultsForDisplay();
+            /*
+                12/10/26 - ZK
+
+                The initialization box only needs the columns and settings. The GetDynamicData
+                action loads the rows (once) when the header, footer, page title or Lava
+                template needs them.
+
+                Reason: Keep the query from running an extra time while the page renders (#7185).
+            */
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Skip );
             if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 box.ErrorMessage = dataResults.ErrorMessage;
@@ -426,9 +435,9 @@ namespace Rock.Blocks.Reporting
         /// <summary>
         /// Gets the data results for display.
         /// </summary>
-        /// <param name="forceLoadDataRows">Whether to force the data rows to load, regardless of other settings.</param>
+        /// <param name="dataRowLoading">When to load the data rows. <see cref="DataRowLoading.Auto"/> loads them only when the settings need them.</param>
         /// <returns>The data results for display.</returns>
-        private DynamicDataResults GetDataResultsForDisplay( bool forceLoadDataRows = false )
+        private DynamicDataResults GetDataResultsForDisplay( DataRowLoading dataRowLoading = DataRowLoading.Auto )
         {
             // Load the schema first, to ensure we don't encounter an error processing the query.
             var config = new DynamicDataConfig
@@ -482,10 +491,14 @@ namespace Rock.Blocks.Reporting
             }
 
             // Do we need to ensure the data rows are loaded?
-            if ( forceLoadDataRows
-                || config.PageTitleLava.IsNotNullOrWhiteSpace()
+            var areDataRowsNeededBySettings = config.PageTitleLava.IsNotNullOrWhiteSpace()
                 || ( config.IsLavaTemplateDisplayMode && config.LavaTemplate.IsNotNullOrWhiteSpace() )
-                || ( !config.IsLavaTemplateDisplayMode && ( config.GridHeaderContent.IsNotNullOrWhiteSpace() || config.GridFooterContent.IsNotNullOrWhiteSpace() ) ) )
+                || ( !config.IsLavaTemplateDisplayMode && ( config.GridHeaderContent.IsNotNullOrWhiteSpace() || config.GridFooterContent.IsNotNullOrWhiteSpace() ) );
+
+            var areDataRowsNeeded = dataRowLoading == DataRowLoading.Force
+                || ( dataRowLoading == DataRowLoading.Auto && areDataRowsNeededBySettings );
+
+            if ( areDataRowsNeeded )
             {
                 // Even though we specified to load only the schema above, it's possible the full data
                 // set was already loaded as a fallback. If so, there is no need to load the data again.
@@ -1526,6 +1539,20 @@ namespace Rock.Blocks.Reporting
                 LavaTemplateResults = dataResults.LavaTemplateResults
             };
 
+            /*
+                12/10/26 - ZK
+
+                When the rows were already loaded (for the grid header or footer, the page
+                title, or a query that can't load its schema alone), send them with this
+                response so the client doesn't call GetGridRowData and run the query again.
+
+                Reason: Run the query once per load when grid header or footer content is set (#7185).
+            */
+            if ( dataResults.WasFullDataSetLoaded && dataResults.GridResults != null )
+            {
+                response.GridData = GetGridDataBag( dataResults );
+            }
+
             if ( GetAttributeValue( AttributeKey.EnableQuickReturn ).AsBoolean() )
             {
                 SetDynamicPageTitle( dataResults );
@@ -1553,12 +1580,22 @@ namespace Rock.Blocks.Reporting
                 ApplyPageParameterOverrides( bag.PageParameterOverrides );
             }
 
-            var dataResults = GetDataResultsForDisplay( forceLoadDataRows: true );
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Force );
             if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 return ActionInternalServerError( dataResults.ErrorMessage );
             }
 
+            return ActionOk( GetGridDataBag( dataResults ) );
+        }
+
+        /// <summary>
+        /// Builds the grid row data from the rows in the first table of the provided dynamic data results.
+        /// </summary>
+        /// <param name="dataResults">The dynamic data results whose rows should be built into grid row data.</param>
+        /// <returns>The grid row data.</returns>
+        private GridDataBag GetGridDataBag( DynamicDataResults dataResults )
+        {
             var dataRows = new List<DataRow>();
             if ( dataResults.DataSet != null && dataResults.DataSet.Tables.Count > 0 )
             {
@@ -1566,9 +1603,8 @@ namespace Rock.Blocks.Reporting
             }
 
             var gridBuilder = GetGridBuilder( dataResults );
-            var gridDataBag = gridBuilder.Build( dataRows );
 
-            return ActionOk( gridDataBag );
+            return gridBuilder.Build( dataRows );
         }
 
         /// <summary>
@@ -1586,7 +1622,7 @@ namespace Rock.Blocks.Reporting
 
             ApplyPageParameterOverrides( pageParameterOverrides );
 
-            var dataResults = GetDataResultsForDisplay( forceLoadDataRows: true );
+            var dataResults = GetDataResultsForDisplay( DataRowLoading.Force );
             if ( dataResults.ErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 errorResult = ActionInternalServerError( dataResults.ErrorMessage );
@@ -1957,6 +1993,27 @@ namespace Rock.Blocks.Reporting
             /// Load the schema and data.
             /// </summary>
             LoadSchemaAndData = 1
+        }
+
+        /// <summary>
+        /// When <see cref="GetDataResultsForDisplay(DataRowLoading)"/> should load the data rows.
+        /// </summary>
+        private enum DataRowLoading
+        {
+            /// <summary>
+            /// Load the rows only when the settings need them (page title, grid header or footer, or Lava template).
+            /// </summary>
+            Auto = 0,
+
+            /// <summary>
+            /// Always load the rows.
+            /// </summary>
+            Force = 1,
+
+            /// <summary>
+            /// Never load the rows, even if the settings would need them. Lava that uses the rows renders without them.
+            /// </summary>
+            Skip = 2
         }
 
         /// <summary>
