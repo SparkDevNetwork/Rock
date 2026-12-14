@@ -15,7 +15,7 @@
                     @update:text="onType"
                     @send="onSave"
                     @escape="emit('cancel')" />
-        <div v-if="error" class="chat-editor-error" role="alert" data-testid="edit-error">
+        <div v-if="errorSentence" class="chat-editor-error" role="alert" data-testid="edit-error">
             <Icon name="alert" size="xs" />
             <span>{{ errorSentence }}</span>
         </div>
