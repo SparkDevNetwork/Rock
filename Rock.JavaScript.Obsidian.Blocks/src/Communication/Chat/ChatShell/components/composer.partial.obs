@@ -183,10 +183,10 @@
                 <button ref="sendElement"
                         type="submit"
                         class="chat-composer-send"
-                        :class="{ 'is-ready': isReady }"
+                        :class="{ 'is-ready': canSend }"
                         aria-label="Send"
                         data-testid="composer-send"
-                        :disabled="isDisabled || !isReady || isSendPaused"
+                        :disabled="isDisabled || !canSend"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
                         @pointerdown="sendTip.onPointerDown"
@@ -1019,6 +1019,12 @@
         return props.text.trim() !== "" || hasFiles.value || !!props.tray?.gif;
     });
 
+    /**
+     * Whether Send can send now: something to send, and chat reaching its server. The one rule for
+     * the button's fill, its disabled and the submit, so a paused Send never looks ready.
+     */
+    const canSend = computed((): boolean => isReady.value && !isSendPaused.value);
+
     /** The emoji button, which the picker is placed above and hands focus back to. */
     const emojiAnchor = computed((): HTMLElement | null => emojiButton.value?.buttonElement ?? null);
 
@@ -1051,7 +1057,7 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
-        if (!isReady.value || isSendPaused.value) {
+        if (!canSend.value) {
             return;
         }
 
