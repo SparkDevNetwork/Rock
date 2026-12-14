@@ -52,7 +52,7 @@ namespace Rock.Jobs
     [LavaField( "Text to Give Failure Message",
         Key = AttributeKey.TextToGiveFailureMessage,
         Description = "The response message to send to text givers when a transaction fails.  This message will be sent to the giver via SMS (if possible).",
-        DefaultValue = "{{Person.FirstName}}, your gift for {{Transaction.TotalAmount}} could not be processed.  Please try your gift again or contact us for assistance.",
+        DefaultValue = "{{Person.FirstName}}, your gift for {{ Transaction.TotalAmount | FormatAsCurrency }} could not be processed.  Please try your gift again or contact us for assistance.",
         Order = 1 )]
 
     [SystemPhoneNumberField( "Send SMS Response From",
