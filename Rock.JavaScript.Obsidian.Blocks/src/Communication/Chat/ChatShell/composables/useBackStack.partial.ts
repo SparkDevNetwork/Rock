@@ -21,8 +21,9 @@
 // shared link is the page as it was. A popstate means only "be at this depth": the layers above it
 // close newest first, each by its own owner, then the frame steps back the rest. A step closed by
 // code (an item chosen, Escape, an on-screen Back) changes the number, and one flush after the
-// patch goes back to match, so its popstate closes nothing more. Off a phone it writes nothing, so
-// the browser's Back keeps its meaning on a desktop.
+// patch goes back to match, so its popstate closes nothing more. Off a phone it adds no entry, so
+// the browser's Back keeps its meaning on a desktop. On any layout it is also the one writer of the
+// page's address, rewritten in place, so nothing else touches history.
 
 import { computed, nextTick, onScopeDispose, shallowReactive, shallowRef, watch } from "vue";
 import { useChatSession } from "../chatSession.partial";
@@ -51,6 +52,14 @@ export type BackStack = {
      * @returns Lets the layer go, once it has closed.
      */
     hold: (back: () => void) => () => void;
+
+    /**
+     * Rewrites the page's address in the entry it is at, on any layout, its state and depth mark
+     * kept and no entry added, so Back takes the same steps it did.
+     *
+     * @param address The address the entry takes.
+     */
+    rewriteAddress: (address: string) => void;
 };
 
 /** What the back stack reads of the window, a fake for a spec. */
@@ -77,7 +86,8 @@ type Screens = { count: () => number, back: (steps: number, options: BackStepOpt
 /** The stack a part drawn alone reads: nothing is held and nothing is written. */
 export const noBackStack: BackStack = {
     screens: () => undefined,
-    hold: () => () => undefined
+    hold: () => () => undefined,
+    rewriteAddress: () => undefined
 };
 
 /**
@@ -238,6 +248,10 @@ export function createBackStack(isActive: () => boolean, host: BackStackHost = w
         };
     }
 
+    function rewriteAddress(address: string): void {
+        write(() => host.history.replaceState(host.history.state, "", address));
+    }
+
     // A page reloaded at a depth from its last life goes back to its base before anything is
     // pushed, so no stale entry stays below the new ones for Forward to bounce off.
     const startDepth = depthOf(host.history.state);
@@ -255,7 +269,7 @@ export function createBackStack(isActive: () => boolean, host: BackStackHost = w
         }
     });
 
-    return { screens, hold };
+    return { screens, hold, rewriteAddress };
 }
 
 /**

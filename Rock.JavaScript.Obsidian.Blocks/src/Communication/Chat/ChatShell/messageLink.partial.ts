@@ -122,25 +122,26 @@ export function linkedPlaceOf(href: string, pageHref: string): LinkedPlace | nul
 }
 
 /**
- * Lets go of the place a page was opened at from its address, once the page has read it: the
- * conversation, the root and the message go, the page's own parameters and its hash stay. A reload,
- * or a phone's tab the browser discarded and restores, then opens chat as the person left it,
- * rather than landing on the message again or saying again that it isn't available. The entry is
- * rewritten in place with its state kept, never added to, so Back still leaves the page in one
- * step and the chat's own steps of Back keep their marks.
+ * The page's address without the place it was opened at, once the page has read it: the
+ * conversation, the root and the message go, the page's own parameters and its hash stay. The back
+ * stack writes it over the entry in place, so a reload, or a phone's tab the browser discarded and
+ * restores, opens chat as the person left it rather than landing on the message again or saying
+ * again that it isn't available, and Back still leaves the page in one step.
  *
- * @param host The page's address and its history.
+ * @param href The page's address.
+ *
+ * @returns The address without the place, or null when it names none.
  */
-export function forgetLinkedPlace(host: { location: Pick<Location, "href">, history: Pick<History, "state" | "replaceState"> }): void {
-    const url = new URL(host.location.href);
+export function unlinkedAddressOf(href: string): string | null {
+    const url = new URL(href);
     const named = Array.from(url.searchParams.keys()).filter(name => placeParameters.includes(name.toLowerCase()));
     if (named.length === 0) {
-        return;
+        return null;
     }
 
     for (const name of named) {
         url.searchParams.delete(name);
     }
 
-    host.history.replaceState(host.history.state, "", url.toString());
+    return url.toString();
 }

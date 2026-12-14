@@ -37,7 +37,7 @@
 
 import { computed, ComputedRef, nextTick, onBeforeUnmount, ref, Ref, shallowRef, ShallowRef, StyleValue, watch, watchEffect } from "vue";
 import { ToastNotice } from "../components/errorToast.partial.obs";
-import { forgetLinkedPlace, linkedPlaceOf } from "../messageLink.partial";
+import { linkedPlaceOf } from "../messageLink.partial";
 import { ChatShell } from "../shell.partial";
 import { FocusStop, PersonRow } from "../types.partial";
 import { tokenDuration, tokenLength } from "../ui/brand.partial";
@@ -496,13 +496,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /** The message a link to this page named in its conversation, held as the reply is, until the first conversation opens. */
     let linkedMessage = dependencies.linkedMessage;
-
-    // The page holds the link now, so its address lets it go at once: a reload opens chat as the
-    // person left it rather than landing again. At once, before a phone's first step of Back is
-    // written over the page's own entry, so no entry Back returns to still names the link.
-    if ((linkedReply || linkedMessage) && globalThis.location && globalThis.history) {
-        forgetLinkedPlace({ location: globalThis.location, history: globalThis.history });
-    }
 
     // Made from the drawer's open and close below, which are hoisted, and read by them in turn.
     const landings = useLandings({ shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, uncoverConversation, threadOpenCount: () => threadOpenCount, showNotice: dependencies.showNotice });

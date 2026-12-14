@@ -1111,6 +1111,7 @@
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { provideChatSession } from "./ChatShell/chatSession.partial";
     import { createBackStack } from "./ChatShell/composables/useBackStack.partial";
+    import { unlinkedAddressOf } from "./ChatShell/messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ChatShell/ui/announcer.partial";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
@@ -1240,17 +1241,23 @@
 
     const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
 
+    /** The reply a link to this page named, which the frame opens over its conversation. */
+    const linkedReply = config.channelGuid && config.threadRootId
+        ? { channelId: config.channelGuid.toLowerCase(), rootId: config.threadRootId, messageId: config.messageId ?? null }
+        : null;
+
+    /** The message a link to this page named in its conversation, which the frame lands on. */
+    const linkedMessage = config.channelGuid && !config.threadRootId && config.messageId
+        ? { channelId: config.channelGuid.toLowerCase(), messageId: config.messageId }
+        : null;
+
     // Created here rather than with the values, since it reads the open conversation above.
     const frame = useFrameView({
         shell,
         activeChannelId,
         rootElement,
-        linkedReply: config.channelGuid && config.threadRootId
-            ? { channelId: config.channelGuid.toLowerCase(), rootId: config.threadRootId, messageId: config.messageId ?? null }
-            : null,
-        linkedMessage: config.channelGuid && !config.threadRootId && config.messageId
-            ? { channelId: config.channelGuid.toLowerCase(), messageId: config.messageId }
-            : null,
+        linkedReply,
+        linkedMessage,
         campuses,
         showNotice
     });
@@ -1272,6 +1279,14 @@
     // through the session, so the system Back takes one step.
     const backStack = createBackStack(() => isPhone.value);
     backStack.screens(frame.screenCount, frame.backScreens);
+
+    // The frame holds the link now, so the address lets it go at once: a reload opens chat as the
+    // person left it rather than landing again. At once, before a phone's first step of Back is
+    // pushed over the page's own entry, so no entry Back returns to still names the link.
+    const unlinkedAddress = linkedReply || linkedMessage ? unlinkedAddressOf(window.location.href) : null;
+    if (unlinkedAddress) {
+        backStack.rewriteAddress(unlinkedAddress);
+    }
 
     /** The pane under the one in front, which a phone draws a quarter left, out of reach. */
     const paneUnder = computed((): string | undefined => paneOrder.value[paneOrder.value.length - 2]);

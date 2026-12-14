@@ -100,7 +100,8 @@ export function recordingBackStack(): RecordedBackStack {
                     held.splice(at, 1);
                 }
             };
-        }
+        },
+        rewriteAddress: () => undefined
     };
     return { stack, held, back: () => held[held.length - 1]?.back() };
 }
