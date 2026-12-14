@@ -70,6 +70,16 @@ describe("the link icon", () => {
     });
 });
 
+// Forward's glyph: the reply arrow turned to point on, so the two read as a pair and never as one.
+describe("the forward icon", () => {
+    test("is an arrow pointing on, drawn apart from the reply arrow", () => {
+        const forward = drawn("forward");
+
+        expect(forward).toHaveLength(1);
+        expect(drawn("reply")).not.toEqual(forward);
+    });
+});
+
 describe("the quote icon", () => {
     test("is its own quotation mark, drawn apart from the reply arrow and the thread glyph", () => {
         const quote = drawn("quote");
