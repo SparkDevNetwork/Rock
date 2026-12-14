@@ -207,6 +207,7 @@
     import { ChatError, DisplayPiece, MessageBlock, RoomKind, ThreadListRow, TimelineMessage } from "../types.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection } from "../connection.partial";
 
     // #region Types
 
@@ -352,7 +353,7 @@
 
 
     // The reader, whose own root is named You; on a phone a row draws no follow switch.
-    const { isPhone, me } = useChatSession();
+    const { isPhone, me, connection } = useChatSession();
     const { announce } = useAnnouncer();
 
     // The list is one tab stop; Up, Down, Home and End move between rows, Right and Left are the row's own.
@@ -557,9 +558,10 @@
     // #region Watchers
 
     // A refused follow is said at once through the chat's one voice, in the words that stand
-    // alone; its row shows them beside Try again.
+    // alone; its row shows them beside Try again. One the whole chat's connection state explains
+    // is said by the state, as its row's note is held.
     watch(() => props.followError, followError => {
-        if (followError) {
+        if (followError && !isHeldByConnection(followError.failure.connectionError, connection?.value)) {
             announce(followError.failure.alone, "assertive");
         }
     }, { immediate: true });

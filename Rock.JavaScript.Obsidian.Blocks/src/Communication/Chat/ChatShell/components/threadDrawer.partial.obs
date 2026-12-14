@@ -780,8 +780,9 @@
         }
     });
 
+    // one the whole chat's connection state explains is said by the state, as its note is held
     watch(() => followNote.value?.text, text => {
-        if (text) {
+        if (text && !isHeldByConnection(followNote.value?.error, session.connection?.value)) {
             announcer.announce(text, "assertive");
         }
     }, { immediate: true });
