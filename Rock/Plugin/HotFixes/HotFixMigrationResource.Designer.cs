@@ -1220,5 +1220,23 @@ namespace Rock.Plugin.HotFixes {
                 return ResourceManager.GetString("_334_FixSpouseFunctionBibleStrictSetting7117_ufnCrm_GetSpousePersonIdFromPersonId", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   ALTER PROCEDURE script that stops the Family Analytics attendance procedure from flagging unchanged "Times Checked In" values as dirty.
+        /// </summary>
+        public static string _363_FixFamilyAnalyticsCountDirtyFlags7189_spCrm_FamilyAnalyticsAttendance {
+            get {
+                return ResourceManager.GetString("_363_FixFamilyAnalyticsCountDirtyFlags7189_spCrm_FamilyAnalyticsAttendance", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   ALTER PROCEDURE script that stops the Family Analytics giving procedure from flagging unchanged "Times Given" values as dirty.
+        /// </summary>
+        public static string _363_FixFamilyAnalyticsCountDirtyFlags7189_spCrm_FamilyAnalyticsGiving {
+            get {
+                return ResourceManager.GetString("_363_FixFamilyAnalyticsCountDirtyFlags7189_spCrm_FamilyAnalyticsGiving", resourceCulture);
+            }
+        }
     }
 }
