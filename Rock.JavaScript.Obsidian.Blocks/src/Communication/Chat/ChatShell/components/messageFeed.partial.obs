@@ -186,6 +186,15 @@
         -->
         <!-- A room with nothing loaded while chat cannot reach its server says so quietly, as a panel does; the strip holds the one Try again. -->
         <EmptyState v-if="isWaiting" class="chat-feed-waiting" :text="waitingSentence" data-testid="history-waiting" />
+        <!-- A first page that is not coming says why in the skeleton's place, with Try again, so nothing waits on it. -->
+        <EmptyState v-else-if="loadFailure"
+                    class="chat-feed-waiting"
+                    tone="error"
+                    :title="loadFailure"
+                    actionLabel="Try again"
+                    :actionAttrs="{ 'data-testid': 'history-retry' }"
+                    data-testid="history-error"
+                    @action="emit('reload')" />
         <div v-else-if="isSkeletonShown" class="chat-feed-skeleton" data-testid="history-skeleton" aria-hidden="true">
             <template v-if="layout === 'community'">
                 <!-- Every other row shorter, so the column reads as messages rather than stripes. -->
@@ -641,7 +650,8 @@
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import EmptyState from "../ui/emptyState.partial.obs";
-    import { waitingSentence } from "../connection.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { placeSentence } from "../errors.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { FeedWindow, TimelineState } from "../composables/useHistory.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -872,7 +882,9 @@
         /** Leave the window far back for the newest messages: Jump to latest pressed in one, saying whether it had focus. */
         (e: "leaveWindow", isFocusKept: boolean): void,
         /** Open the conversation at its first unread, older than every message held: the unread strip pressed. */
-        (e: "jumpToUnread", firstUnreadId: number): void
+        (e: "jumpToUnread", firstUnreadId: number): void,
+        /** Read the room again after its first page failed: the failure's Try again pressed. */
+        (e: "reload"): void
     }>();
 
     // #region Values
@@ -1095,7 +1107,31 @@
     const slowSendKeys = useSlowSend(() => channelPending.value);
 
     /** Whether the room has nothing loaded while chat cannot reach its server, which it then says in place of the skeleton. */
-    const isWaiting = computed((): boolean => !props.timeline.isLoaded && (session.connection?.value.cause ?? "ok") !== "ok");
+    const isWaiting = computed((): boolean => {
+        const connection = session.connection?.value;
+        if (props.timeline.isLoaded || (connection?.cause ?? "ok") === "ok") {
+            return false;
+        }
+        // a failure the state explains waits with it; one answered with our code is the room's own
+        const loadError = props.timeline.loadError;
+        return !loadError || isHeldByConnection(loadError, connection);
+    });
+
+    /**
+     * Why the room's first page did not come, in the skeleton's place: the server's words for a
+     * failure it answered, else the room's own. Null while it loads, once loaded, and while waiting.
+     */
+    const loadFailure = computed((): string | null => {
+        const loadError = props.timeline.loadError;
+        return !loadError || props.timeline.isLoaded || isWaiting.value ? null : placeSentence(loadError, "Couldn't load messages.");
+    });
+
+    // said once as it appears, politely, as a panel's failure is; the room is still the person's
+    watch(loadFailure, sentence => {
+        if (sentence) {
+            announcer.announce(sentence, "polite");
+        }
+    }, { immediate: true });
 
     /** The skeleton: the first load's final frame at once, a later feed's only once its page is slow. */
     const isSkeletonShown = computed((): boolean => !isDrawn.value && (isFirstLoad || isPageSlow.value));

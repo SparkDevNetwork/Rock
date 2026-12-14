@@ -193,7 +193,8 @@
                                  @retry="onRetry"
                                  @discard="onDiscardRow($event, 'main')"
                                  @leaveWindow="leaveWindow(activeChannelId, $event)"
-                                 @jumpToUnread="landOnUnread(activeChannelId, $event)" />
+                                 @jumpToUnread="landOnUnread(activeChannelId, $event)"
+                                 @reload="shell.reloadChannel(activeChannelId)" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
                         {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}

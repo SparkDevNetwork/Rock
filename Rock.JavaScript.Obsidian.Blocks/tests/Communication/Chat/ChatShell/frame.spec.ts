@@ -323,6 +323,8 @@ function fakeShell(): Record<string, unknown> {
             state.activeChannelId = channelId;
             return "opened";
         }),
+        // the feed's Try again, which the shell reads through its one open
+        reloadChannel: jest.fn(async () => "opened"),
         relink: jest.fn(),
         // the room the page load opens first, known before sign-in: here the link's
         openingRoom: () => (mockConfig.channelGuid as string | null)?.toLowerCase() ?? null,
