@@ -16,7 +16,8 @@
          :data-cause="state.cause">
         <div class="chat-conn-banner-row">
             <span class="chat-conn-ic"><Icon :name="state.cause === 'offline' ? 'wifi-off' : 'alert'" size="sm" /></span>
-            <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone"> {{ line }}</span></span>
+            <!-- The space is an expression, since the compiler drops a space that is all of a text node, which read "offline.Reconnecting". -->
+            <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone">{{ " " + line }}</span></span>
             <Button kind="line"
                     size="sm"
                     data-testid="connection-retry"
