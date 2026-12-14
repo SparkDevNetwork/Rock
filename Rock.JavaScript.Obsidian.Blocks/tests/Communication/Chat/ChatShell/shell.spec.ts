@@ -47,15 +47,19 @@ const mentionPieces = [
     { type: "mention", text: "@Ada Member", person_alias_guid: "a0000001-0000-4000-8000-000000000000" }
 ];
 
-type Deferred<T> = { promise: Promise<T>, resolve: (value: T) => void };
+type Deferred<T> = { promise: Promise<T>, resolve: (value: T) => void, reject: (reason: unknown) => void };
 
 /** What one token exchange answers instead of passing: a status, or a request that reaches nothing. */
 type ExchangeAnswer = { status: number, retryAfter?: number, code?: string } | "unreachable";
 
 function deferred<T>(): Deferred<T> {
     let resolve!: (value: T) => void;
-    const promise = new Promise<T>(r => resolve = r);
-    return { promise, resolve };
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((r, j) => {
+        resolve = r;
+        reject = j;
+    });
+    return { promise, resolve, reject };
 }
 
 async function settle(): Promise<void> {
@@ -2444,14 +2448,17 @@ describe("an outage", () => {
         await settle();
         expect(h.shell.state.connection.cause).toBe("offline");
 
+        // offline, the room's facts and its history both reach nothing
+        const facts = h.heldFacts[channelB] = deferred<Response>();
         const toB = h.shell.selectChannel(channelB);
         await settle();
-        // the server faults with no code of ours, a failure that may be the connection
-        h.history[channelB]?.shift()?.resolve(fakeResponse(500, { message: "down" }));
+        facts.reject(new TypeError("Failed to fetch"));
+        h.history[channelB]?.shift()?.reject(new TypeError("Failed to fetch"));
         expect(await toB).toBe("unreached");
         await settle();
         expect(h.shell.state.activeChannelId).toBe(channelB);
 
+        delete h.heldFacts[channelB];
         h.bootstrap.value = { channels: [{ channel_id: channelA } as SidebarRow, { channel_id: channelB } as SidebarRow] };
         h.shell.connection.retry();
         await settle();
