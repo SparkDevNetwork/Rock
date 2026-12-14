@@ -28,7 +28,7 @@
 //          isSearching, searchError, note, noteLimit, isSending, max (5), returnFocus
 //   emits: close, confirm, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
 //   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
-//          fw-option, fw-note, fw-confirm
+//          fw-option, fw-message, fw-confirm
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
 import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
@@ -97,14 +97,14 @@ describe("the question", () => {
         expect(plain(preview.get("b").text())).toBe("Linda Hayes");
         expect(plain(preview.text())).toContain("Bob has a hearing appointment Monday.");
         expect(preview.element.compareDocumentPosition(w.get("[data-testid='fw-input']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(w.get("[data-testid='fw-input']").element.compareDocumentPosition(w.get("[data-testid='fw-note']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(w.get("[data-testid='fw-input']").element.compareDocumentPosition(w.get("[data-testid='fw-message']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     test("labels the picker To and the note Add a message (optional), the note no longer than the platform takes", () => {
         const w = draw();
 
         expect(plain(w.get(".chat-pk-label").text())).toBe("To:");
-        const note = w.get("[data-testid='fw-note']");
+        const note = w.get("[data-testid='fw-message']");
         expect(note.attributes("placeholder")).toBe("Add a message (optional)");
         expect(note.attributes("maxlength")).toBe("2000");
     });
@@ -179,7 +179,7 @@ describe("the choices and the note, the owner's", () => {
         const w = draw();
 
         await w.get("[data-testid='fw-input']").setValue("pe");
-        await w.get("[data-testid='fw-note']").setValue("Can we help?");
+        await w.get("[data-testid='fw-message']").setValue("Can we help?");
 
         expect(w.emitted("query")).toEqual([["pe"]]);
         expect(w.emitted("update:note")).toEqual([["Can we help?"]]);

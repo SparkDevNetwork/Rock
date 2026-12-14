@@ -50,10 +50,11 @@
                     </div>
                     <h3 v-else :id="titleId" class="chat-dialog-title">{{ title }}</h3>
                     <p v-if="body" class="chat-dialog-body">{{ body }}</p>
-                    <slot />
+                    <!-- What the question is about, before the question's own fields. -->
                     <div v-if="$slots.preview" class="chat-dialog-preview" data-testid="dialog-preview">
                         <slot name="preview" />
                     </div>
+                    <slot />
                     <div class="chat-dialog-actions">
                         <slot name="actions">
                             <Button ref="cancelElement" kind="line" size="lg" data-testid="dialog-cancel" @click="emit('close')">Cancel</Button>
@@ -246,9 +247,10 @@
     color: var(--chat-muted);
 }
 
+/* Box to box is 12px; sitting on the actions, with no fields after it, it stands 16px clear of them. */
 .chat-dialog-preview {
     padding: 10px 12px;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
     font-size: var(--chat-fs-ui);
     background: var(--chat-sidebar);
     border: 1px solid var(--chat-line);
@@ -260,6 +262,10 @@
     display: flex;
     gap: 8px;
     justify-content: flex-end;
+}
+
+.chat-dialog-preview + .chat-dialog-actions {
+    margin-top: 4px;
 }
 </style>
 

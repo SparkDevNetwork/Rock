@@ -1,0 +1,294 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-fw" data-testid="forward-dialog">
+        <!-- No box of its own, so the frame's grid never gives it a column; the dialog places itself over the frame. -->
+        <Dialog :isOpen="!!message"
+                title="Forward message"
+                :body="line"
+                isWide
+                sheet="phone"
+                :returnFocus="returnFocus"
+                @close="emit('close')">
+            <template v-if="shown" #preview>
+                <b class="chat-fw-author">{{ authorName }}</b>
+                <span class="chat-fw-words">{{ words }}</span>
+            </template>
+
+            <PeoplePicker class="chat-fw-to"
+                          :chosen="chosen"
+                          :chosenRooms="chosenRooms"
+                          :query="query"
+                          :results="results"
+                          :roomResults="roomResults"
+                          :isSearching="isSearching"
+                          :searchError="searchError"
+                          :retry="retry"
+                          :max="max"
+                          :isDisabled="isSending"
+                          label="To:"
+                          placeholder="Add a channel or a person"
+                          isAutofocus
+                          :noneText="query.trim() ? `No conversation matches “${query.trim()}”.` : ''"
+                          :campusNames="campusNames"
+                          prefix="fw"
+                          inputTestId="fw-input"
+                          listTestId="fw-list"
+                          @input="emit('query', $event)"
+                          @choose="emit('choose', $event)"
+                          @unchoose="emit('unchoose', $event)"
+                          @chooseRoom="emit('chooseRoom', $event)"
+                          @unchooseRoom="emit('unchooseRoom', $event)"
+                          @full="announcer.announce(capText)"
+                          @announce="announcer.announce($event)" />
+
+            <Field class="chat-fw-message"
+                   placeholder="Add a message (optional)"
+                   aria-label="Message to send with it"
+                   autocomplete="off"
+                   :maxlength="noteLimit"
+                   data-testid="fw-message"
+                   :modelValue="note"
+                   @update:modelValue="emit('update:note', $event)" />
+
+            <template #actions>
+                <Button kind="line" size="lg" data-testid="dialog-cancel" @click="emit('close')">Cancel</Button>
+                <Button kind="brand"
+                        size="lg"
+                        data-testid="fw-confirm"
+                        :disabled="!hasChoice"
+                        :busy="isSending"
+                        @click="onConfirm">{{ isSending ? "Forwarding" : "Forward" }}</Button>
+            </template>
+        </Dialog>
+    </div>
+</template>
+
+<style scoped>
+/* Report's and the delete confirm's gaps: box to box 12px, the last box 16px clear of the buttons. */
+.chat-fw {
+    display: contents;
+}
+
+.chat-fw-author {
+    display: block;
+    font-weight: 600;
+    color: var(--chat-text);
+}
+
+.chat-fw-words {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+.chat-fw-to {
+    margin-bottom: 12px;
+}
+
+.chat-fw-message {
+    margin: 0 0 16px;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref, watch } from "vue";
+    import Button from "../ui/button.partial.obs";
+    import Dialog from "../ui/dialog.partial.obs";
+    import Field from "../ui/field.partial.obs";
+    import PeoplePicker from "../ui/peoplePicker.partial.obs";
+    import { useAnnouncer } from "../ui/announcer.partial";
+    import { useChatSession } from "../chatSession.partial";
+    import { quoteWords } from "../heldMessage.partial";
+    import { attachmentsPreview } from "../composables/useAttachments.partial";
+    import { PersonRow, RoomPick, TimelineMessage } from "../types.partial";
+
+    // Forward's question: where to, and an optional note. What it holds is its owner's, which runs
+    // the search and the sends; the dialog only draws it and asks to change it.
+    const props = defineProps({
+        /** The message being forwarded; null while none is, which closes the dialog. */
+        message: {
+            type: Object as PropType<TimelineMessage | null>,
+            default: null
+        },
+
+        /** The people chosen, each forwarded to in their direct message, one started where there is none. */
+        chosen: {
+            type: Array as PropType<PersonRow[]>,
+            required: true
+        },
+
+        /** The channels chosen, drawn before the people. */
+        chosenRooms: {
+            type: Array as PropType<RoomPick[]>,
+            required: true
+        },
+
+        query: {
+            type: String,
+            default: ""
+        },
+
+        /** The people search's answer for what is typed, or null before one comes. */
+        results: {
+            type: Array as PropType<PersonRow[] | null>,
+            default: null
+        },
+
+        /** The reader's channels whose names match what is typed, listed before the people. */
+        roomResults: {
+            type: Array as PropType<RoomPick[]>,
+            default: () => []
+        },
+
+        isSearching: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Why the last people search failed, or null. */
+        searchError: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Asks the failed search again. */
+        retry: {
+            type: Function as PropType<() => void>,
+            default: null
+        },
+
+        /** The note being written. */
+        note: {
+            type: String,
+            default: ""
+        },
+
+        /** The most characters the note holds, as the platform takes a message. */
+        noteLimit: {
+            type: Number,
+            required: true
+        },
+
+        /** The forwards are out; Forward is busy and nothing can be chosen or taken out. */
+        isSending: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The most conversations one forward reaches. */
+        max: {
+            type: Number,
+            default: 5
+        },
+
+        /** The church's campus names, which name each person's campus in the list. */
+        campusNames: {
+            type: Object as PropType<Record<string, string>>,
+            default: () => ({})
+        },
+
+        /** What focus goes back to as the dialog closes, for an opener that has gone, as a menu. */
+        returnFocus: {
+            type: Function as PropType<() => HTMLElement | null>,
+            default: null
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "close"): void;
+        (e: "confirm"): void;
+        (e: "query", text: string): void;
+        (e: "choose", person: PersonRow): void;
+        (e: "unchoose", person: PersonRow): void;
+        (e: "chooseRoom", room: RoomPick): void;
+        (e: "unchooseRoom", room: RoomPick): void;
+        (e: "update:note", note: string): void;
+    }>();
+
+    // #region Values
+
+    const { me } = useChatSession();
+
+    /** The message last asked about, kept while the dialog plays its close. */
+    const shown = ref<TimelineMessage | null>(props.message);
+
+    /** The chat's one voice, which speaks from inside the open dialog. */
+    const announcer = useAnnouncer();
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const hasChoice = computed((): boolean => props.chosen.length + props.chosenRooms.length > 0);
+
+    const isReaders = computed((): boolean => !!shown.value?.person_alias_guid && !!me.value.personAliasGuid
+        && shown.value.person_alias_guid.toLowerCase() === me.value.personAliasGuid.toLowerCase());
+
+    const authorName = computed((): string => isReaders.value
+        ? "You"
+        : [shown.value?.sender_nick_name, shown.value?.sender_last_name].filter(part => !!part).join(" ") || "Someone");
+
+    /** The original as one run of text, a message of files alone read as its files. */
+    const words = computed((): string => shown.value ? quoteWords(shown.value) || attachmentsPreview(shown.value.attachments) : "");
+
+    /**
+     * Who will see it and that its author is named, following the choices, so the person knows
+     * before Forward that the author goes with the words.
+     */
+    const line = computed((): string => {
+        const author = isReaders.value ? "you" : authorName.value;
+        const rooms = props.chosenRooms.map(room => room.name);
+        const people = props.chosen.map(person => [person.nick_name, person.last_name].filter(part => !!part).join(" "));
+        if (rooms.length + people.length === 0) {
+            return `Choose up to ${props.max} conversations. Everyone in them will see this message and that ${author} wrote it.`;
+        }
+
+        const parts: string[] = [];
+        if (rooms.length > 0) {
+            parts.push(`Everyone in ${joined(rooms)}`);
+        }
+        if (people.length > 0) {
+            parts.push(`your direct ${people.length === 1 ? "message" : "messages"} with ${joined(people)}`);
+        }
+
+        const who = parts.join(" and ");
+        return `${who.charAt(0).toUpperCase()}${who.slice(1)} will see this message and that ${author} wrote it.`;
+    });
+
+    const capText = computed((): string => `You can forward to ${props.max} conversations at most.`);
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /** A press before a choice, or while the forwards are out, asks nothing. */
+    function onConfirm(): void {
+        if (hasChoice.value && !props.isSending) {
+            emit("confirm");
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    /** Names joined as a sentence reads them: "A", "A and B", "A, B and C". */
+    function joined(names: string[]): string {
+        return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    }
+
+    // #endregion Functions
+
+    // #region Watchers
+
+    watch(() => props.message, message => {
+        if (message) {
+            shown.value = message;
+        }
+    });
+
+    // #endregion Watchers
+</script>
