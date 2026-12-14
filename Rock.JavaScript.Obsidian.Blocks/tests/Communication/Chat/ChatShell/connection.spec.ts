@@ -450,9 +450,10 @@ describe("the first load", () => {
         expect(o.waits).toHaveLength(1);
     });
 
-    // Nothing was drawn, so there is nothing to read again: the try is the page load itself, whose
-    // sidebar read is the check, and once it is answered the page load has opened the first room.
-    test("an outage on the first load recovers by running the page load, not by reading what is on screen again", async () => {
+    // The first load is the sidebar's, read from its owner. Every try is the owner's check, a sidebar
+    // read, and every recovery reads the chat again, whose sidebar step is that read and whose room
+    // step opens the room chosen; only the page load's own start skips it, as the page load follows.
+    test("an outage on the first load recovers by the owner's check and reads the chat again", async () => {
         const o = owner();
         o.flags.loaded = false;
         o.connection.starting();
@@ -466,13 +467,13 @@ describe("the first load", () => {
         o.checks[o.checks.length - 1].resolve(true);
         await settle();
 
-        expect(o.calls).toEqual(["loadFirst", "succeeded"]);
+        expect(o.calls).toEqual(["check", "succeeded", "recovered"]);
         expect(o.connection.state).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
     });
 
-    // Any read answered says chat is reached, but with nothing drawn the page load must still run:
-    // the answer brings the try forward, and the try's own read answering is the try's to settle.
-    test("a read answered during an outage on the first load runs the page load now, and its own read reads nothing more", async () => {
+    // A room's answer never counts for the first load, which is the sidebar's: it brings the try
+    // forward, the centred state stays until the check answers, and the recovery reads the chat once.
+    test("a room answered during an outage on the first load keeps the centred state, its try the check, recovering once", async () => {
         const o = owner();
         o.flags.loaded = false;
         o.connection.starting();
@@ -484,10 +485,15 @@ describe("the first load", () => {
 
         o.connection.answered();
         o.connection.answered();
+        await settle();
+
+        expect(o.connection.state.isFirstLoad).toBe(true);
+        expect(o.connection.state.cause).not.toBe("ok");
+
         o.checks[o.checks.length - 1].resolve(true);
         await settle();
 
-        expect(o.calls).toEqual(["tryNow", "loadFirst", "succeeded"]);
+        expect(o.calls).toEqual(["tryNow", "check", "succeeded", "recovered"]);
     });
 
     test("the try's own read answering first ends the state once, reading what is on screen again once", async () => {
