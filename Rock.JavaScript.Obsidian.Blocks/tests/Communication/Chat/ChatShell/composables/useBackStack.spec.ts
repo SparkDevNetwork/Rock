@@ -321,6 +321,35 @@ describe("the back stack", () => {
         expect(history.entries[0].state).toEqual({ a: 1, rockChat: { depth: 0 } });
     });
 
+    // A page opened at a message's link lets the link go from its address, on a desktop as on a
+    // phone: the entry it is at is rewritten in place, its state and depth mark kept, so a reload
+    // opens chat as the person left it and Back still takes the same steps.
+    test("the page's address is rewritten in place, on any layout, its entry's state kept and no entry added", async () => {
+        history.entries[0] = { state: { kept: true }, url: "/page/1?Message=8" };
+        const stack = make(ref(false));
+
+        stack.rewriteAddress("/page/1");
+        await settle();
+
+        expect(history.calls).toEqual(["replace"]);
+        expect(history.length).toBe(1);
+        expect(history.entries[0]).toEqual({ state: { kept: true }, url: "/page/1" });
+    });
+
+    test("an address rewritten over a step deep keeps that step's mark, and Back still closes its layer", async () => {
+        const stack = make();
+        const held = layer(stack);
+        await settle();
+
+        stack.rewriteAddress("/page/2");
+        history.userGo(-1);
+        await settle();
+
+        expect(history.entries[1]).toEqual({ state: { rockChat: { depth: 1 } }, url: "/page/2" });
+        expect(held.isOpen.value).toBe(false);
+        expect(history.index).toBe(0);
+    });
+
     test("the frame's screens step back after every layer above them is closed", async () => {
         const stack = make();
         const count = ref(2);
