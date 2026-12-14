@@ -143,7 +143,8 @@ namespace Rock.Blocks.Lms
             }
 
             var isAuthorizedToEditGrades = entity.IsAuthorized( Authorization.EDIT_GRADES, RequestContext.CurrentPerson );
-            var isViewable = isAuthorizedToEditGrades;
+            // This page presents the completion the way a facilitator sees it, so viewing requires View Grades (Edit Grades and facilitators count) rather than the student's own view rule.
+            var isViewable = entity.IsAuthorized( Authorization.VIEW_GRADES, RequestContext.CurrentPerson );
             box.IsEditable = isAuthorizedToEditGrades;
 
             if ( entity.Id != 0 )
