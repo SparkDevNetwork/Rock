@@ -195,13 +195,17 @@ function build(options: {
     listCalls: Array<{ name: string, body: Record<string, unknown> }>,
     listAnswers: Record<string, unknown>,
     probes: Array<{ url: string, method: string }>,
-    isRockReached: { value: boolean }
+    isRockReached: { value: boolean },
+    bootstrapRefusal: { value: { status: number, body: unknown } | null }
 } {
     // Every request to the church's own Rock asking whether it answers at all, and whether it
     // does: by default it does not, as when the network is down, which is how a call here most
     // often fails to reach the platform.
     const probes: Array<{ url: string, method: string }> = [];
     const isRockReached = { value: false };
+    // Set, every sidebar read is answered with this refusal: a failure answered with one of our
+    // codes, which is the list's own to tell, unlike one the connection may have caused.
+    const bootstrapRefusal: { value: { status: number, body: unknown } | null } = { value: null };
     // Each call a test names here, as a thread page, the threads list or the mentions inbox, is
     // answered at once by its answer as it stands when asked; any other waits as a save does.
     const listCalls: Array<{ name: string, body: Record<string, unknown> }> = [];
@@ -451,6 +455,9 @@ function build(options: {
                 if (bootstrap.value instanceof Error) {
                     throw bootstrap.value;
                 }
+                if (bootstrapRefusal.value) {
+                    return fakeResponse(bootstrapRefusal.value.status, bootstrapRefusal.value.body);
+                }
                 if (heldBootstraps.value) {
                     const answer = deferred<Response>();
                     heldBootstraps.value.push(answer);
@@ -572,7 +579,7 @@ function build(options: {
 
     return {
         shell, history, saves, joined, removed, stored, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
-        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached,
+        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
@@ -1236,6 +1243,12 @@ function personal(h: ReturnType<typeof build>, event: string, payload: unknown):
     topicOf(h, personalTopic(tenant, person)).listeners["broadcast"]?.({ event, payload });
 }
 
+/**
+ * A sidebar read refused with one of our codes: the list's own failure, which its own line tells,
+ * where a failure the connection may have caused is the whole chat's to tell.
+ */
+const sidebarRefused = { status: 429, body: { code: "PT429", message: "rpc.rate_limited", details: "42", hint: "You're asking too quickly. Wait a moment and try again." } };
+
 // The block draws a loading state, never "Choose a conversation.", until the page load has chosen
 // the first conversation or found none it can open.
 describe("the page load", () => {
@@ -1286,21 +1299,32 @@ describe("the page load", () => {
         expect(h.shell.state.isOpening).toBe(false);
     });
 
-    test("a first sidebar that fails leaves the list failed, not loading, and the page no longer opening", async () => {
+    // A first sidebar the connection may have failed is the whole chat's to tell: the owner checks
+    // with one more read, then shows its state centred in place of the chat, offline here as Rock
+    // does not answer either, and the list keeps loading under it with no line of its own.
+    test("a first sidebar that cannot reach the platform leaves the list loading under the whole chat's centred state, and the page no longer opening", async () => {
         const h = build({ linkedChannelId: null });
         h.bootstrap.value = new Error("offline");
 
         await h.shell.start();
 
-        expect(h.shell.channels.loadState).toBe("failed");
+        expect(h.shell.channels.loadState).toBe("loading");
         expect(h.shell.state.isOpening).toBe(false);
+        expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: true, isTrying: false });
+        expect(h.counts.bootstraps).toBe(2);
+        expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
+        expect(h.shell.state.errors).toEqual([]);
     });
 
+    // The list's own Try again is for a failure answered with one of our codes; a failure the
+    // connection may have caused has the whole chat's Try again instead.
     test("a Try again that loads the first sidebar goes on with the page load, opening what it would have", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
         await h.shell.start();
+        expect(h.shell.channels.loadState).toBe("failed");
 
+        h.bootstrapRefusal.value = null;
         h.bootstrap.value = { channels: [{ channel_id: channelB } as SidebarRow] };
         h.shell.channels.retryLoad();
         await settle();
@@ -1314,25 +1338,33 @@ describe("the page load", () => {
         expect(h.shell.state.isOpening).toBe(false);
     });
 
+    // The list's own Try again is for a failure answered with one of our codes, so it is one that
+    // fails again here.
     test("a Try again that fails again leaves the list failed and the page no longer opening", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
         await h.shell.start();
+        const asked = h.counts.bootstraps;
 
         h.shell.channels.retryLoad();
         await settle();
 
+        expect(h.counts.bootstraps).toBe(asked + 1);
         expect(h.shell.channels.loadState).toBe("failed");
         expect(h.shell.state.isOpening).toBe(false);
     });
 
+    // The list's own Try again is for a failure answered with one of our codes, the one that
+    // shows it.
     test("a Try again after the shell stops opens nothing and reads no sidebar", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
         await h.shell.start();
+        expect(h.shell.channels.loadState).toBe("failed");
         const asked = h.counts.bootstraps;
 
         await h.shell.stop();
+        h.bootstrapRefusal.value = null;
         h.bootstrap.value = { channels: [{ channel_id: channelB } as SidebarRow] };
         h.shell.channels.retryLoad();
         expect(h.shell.state.isOpening).toBe(false);
@@ -1368,14 +1400,17 @@ describe("the page load", () => {
         expect(h.shell.state.isOpening).toBe(false);
     });
 
+    // The list's own line tells a failure answered with one of our codes; one the connection may
+    // have caused is told once by the whole chat's state instead.
     test("a first sidebar that fails is told once, by the list's own line, not also by the error toast", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
 
         await h.shell.start();
 
         expect(h.shell.channels.loadState).toBe("failed");
         expect(h.shell.state.errors).toEqual([]);
+        expect(h.shell.state.connection.cause).toBe("ok");
     });
 
     // The toast says why; the feed that asked learns it failed, so it offers Try again rather than
@@ -1560,16 +1595,19 @@ describe("the page load", () => {
         await opening;
     });
 
+    // A failure answered with one of our codes is the place's own to tell; one the connection may
+    // have caused is told by the whole chat's strip, as the outage cells show.
     test("a reload that fails once the list is drawn is still told by the error toast, as nothing else shows it", async () => {
         const h = build({ linkedChannelId: null });
         await h.shell.start();
 
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
         personal(h, "membership.changed", { channel_id: channelB });
         await settle();
 
         expect(h.shell.channels.loadState).toBe("loaded");
-        expect(h.shell.state.errors).toHaveLength(1);
+        expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.rate_limited"]);
+        expect(h.shell.state.connection.cause).toBe("ok");
     });
 
     test("a reload in flight after the first sidebar never takes the list back to loading", async () => {
@@ -1776,9 +1814,11 @@ describe("the page load's reveal", () => {
         expect(h.shell.reveal.state.isMainRevealed).toBe(true);
     });
 
+    // The list's own Try again line is for a failure answered with one of our codes; one the
+    // connection may have caused shows the whole chat's centred state instead.
     test("a sidebar that fails reveals the list at once, with its Try again line", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
 
         await h.shell.start();
 
@@ -1786,9 +1826,10 @@ describe("the page load's reveal", () => {
         expect(h.shell.reveal.state.isSidebarRevealed).toBe(true);
     });
 
+    // A failure answered with one of our codes, which the list's own line tells.
     test("a sidebar that fails releases the page at once, without waiting for a face still decoding", async () => {
         const h = build({ linkedChannelId: null });
-        h.bootstrap.value = new Error("offline");
+        h.bootstrapRefusal.value = sidebarRefused;
         h.shell.reveal.holdFace(new Promise(() => undefined));
 
         await h.shell.start();
@@ -2196,23 +2237,14 @@ describe("what the platform may send a released client", () => {
     });
 
     test("an unknown error that comes back for every new token waits twice as long each time, up to five minutes, one exchange per wait", async () => {
-        // Drawn before the shell is made, since the connection owner takes its random draw then.
-        jest.spyOn(Math, "random").mockReturnValue(1);
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(1);
         // The list reads count the rechecks here, so the list's mend clock, which reads while
         // Realtime answers with these words, is set past the ten minutes this runs.
         h.exchangeSettings.value = { limits: { ...platformLimits, list_mend_ms: 3_600_000 } };
         const before = { ...h.counts };
-
-        // The room's live connection is down from the first burst on and never joins again here,
-        // so the page polls: at this draw its first sidebar read lands 35 s after the drop, then
-        // one every 60 s. Those reads are counted beside the rechecks, each by its own clock.
-        const droppedAt = Date.now();
-        const pollReads = (): number => {
-            const elapsed = Date.now() - droppedAt;
-            return elapsed < 35_000 ? 0 : 1 + Math.floor((elapsed - 35_000) / 60_000);
-        };
+        const open = topicOf(h, channelTopic(tenant, channelA));
 
         // Each new token is answered with the same words at once, a burst of them each time, the
         // burst counting as one.
@@ -2222,17 +2254,20 @@ describe("what the platform may send a released client", () => {
             for (let i = 0; i < 10; i++) {
                 unknownError(h);
             }
+            // The room's topic joins again after each burst: a live connection left down has the
+            // page poll the list on a clock of its own, which is not what this counts.
+            open.status?.("SUBSCRIBED");
             await settle();
             // A good renewal reads the sidebar, which counts the rechecks. In the last round the
             // fixture's session starts a renewal of its own, which the recheck joins and which
             // never answers here, so only that nothing comes before the capped wait is counted.
             jest.advanceTimersByTime(waitMs - 1);
             await settle();
-            expect(h.counts.bootstraps).toBe(before.bootstraps + index + pollReads());
+            expect(h.counts.bootstraps).toBe(before.bootstraps + index);
             jest.advanceTimersByTime(1);
             await settle();
             if (index < waits.length - 1) {
-                expect(h.counts.bootstraps).toBe(before.bootstraps + index + 1 + pollReads());
+                expect(h.counts.bootstraps).toBe(before.bootstraps + index + 1);
             }
         }
     });
@@ -2357,33 +2392,57 @@ describe("what the platform may send a released client", () => {
 // While the connection is lost the banner says so, and a call that could not reach the platform
 // for the same reason is part of that outage, not a failure of its own worth a toast.
 describe("an outage", () => {
-    test("a call that cannot reach the platform while the banner shows the outage adds no toast, during it or after", async () => {
-        const h = await started();
+    /** Starts the shell with channel A open at a page that has older messages behind it. */
+    async function startedWithOlder(): Promise<ReturnType<typeof build>> {
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        h.history[channelA]?.shift()?.resolve(fakeResponse(200, { ...page(10), has_more: true }));
+        await starting;
+        await settle();
+        return h;
+    }
+
+    /** Asks the open room's older page and has the server fault with no code of ours. */
+    async function olderPageFaults(h: ReturnType<typeof build>): Promise<string> {
+        const outcome = h.shell.loadOlder().then(() => "landed", () => "failed");
+        await settle();
+        h.history[channelA]?.shift()?.resolve(fakeResponse(500, { message: "down" }));
+        const result = await outcome;
+        await settle();
+        return result;
+    }
+
+    // While the whole chat's strip shows, it is what explains a failure the connection may have
+    // caused, so such a failure adds no toast beside it, and none is left once chat is back.
+    test("a call that cannot reach the platform while the strip shows the outage adds no toast, during it or after", async () => {
+        const h = await startedWithOlder();
         h.bootstrap.value = new TypeError("Failed to fetch");
-        const open = topicOf(h, channelTopic(tenant, channelA));
-
-        // the open topic drops, and a sidebar read asked meanwhile cannot reach the platform
-        open.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
-        await settle();
         const before = h.counts.bootstraps;
-        personal(h, "resync", {});
+
+        // a sidebar read cannot reach the platform, and the owner's one check read cannot either
+        personal(h, "membership.changed", { channel_id: channelB });
         await settle();
 
-        expect(h.shell.state.connection).not.toBeNull();
-        expect(h.counts.bootstraps).toBe(before + 1);
+        expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: false, isTrying: false });
+        expect(h.counts.bootstraps).toBe(before + 2);
+        expect(h.probes).toHaveLength(1);
+        expect(h.shell.state.errors).toEqual([]);
+
+        expect(await olderPageFaults(h)).toBe("failed");
         expect(h.shell.state.errors).toEqual([]);
 
         h.bootstrap.value = [];
-        open.status?.("SUBSCRIBED");
+        h.shell.connection.retry();
         await settle();
 
-        expect(h.shell.state.connection).toBeNull();
+        expect(h.shell.state.connection.cause).toBe("ok");
         expect(h.shell.state.errors).toEqual([]);
     });
 
-    // The header says the outage is over only once the open room is no longer behind, so a room
-    // whose first join was still on its way when the line dropped is behind from the join that
-    // ends the outage until its catch-up is in: what was sent meanwhile is missing until then.
+    // A live connection that drops says nothing of whether chat reaches its server, so no state
+    // shows; the header's catch-up line says the room is behind from the join that follows until
+    // its catch-up is in, since what was sent meanwhile is missing until then.
     test("a drop before the open room's first join is confirmed leaves the room behind once back, until its catch-up is in", async () => {
         const h = build();
         const starting = h.shell.start();
@@ -2395,12 +2454,12 @@ describe("an outage", () => {
 
         open.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
         await settle();
-        expect(h.shell.state.connection).not.toBeNull();
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
 
         open.status?.("SUBSCRIBED");
         await settle();
 
-        expect(h.shell.state.connection).toBeNull();
+        expect(h.shell.state.connection.cause).toBe("ok");
         expect(h.shell.timelines.state(channelA).isBehind).toBe(true);
 
         answerHistory(h, channelA, 11);
@@ -2410,27 +2469,34 @@ describe("an outage", () => {
         expect(h.shell.timelines.state(channelA).isBehind).toBe(false);
     });
 
-    test("one that failed just before the drop was noticed is taken back once the banner explains it", async () => {
-        const h = await started();
-        h.bootstrap.value = new TypeError("Failed to fetch");
-        personal(h, "resync", {});
-        await settle();
-        expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.transport"]);
+    // A failure the connection may have caused whose check was answered stays the place's, its
+    // toast; once the whole chat's state turns on, the state explains it and the toast is taken back.
+    test("one that failed just before the outage was noticed is taken back once the strip explains it", async () => {
+        const h = await startedWithOlder();
 
-        topicOf(h, channelTopic(tenant, channelA)).status?.("CHANNEL_ERROR");
+        expect(await olderPageFaults(h)).toBe("failed");
+        expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.server_error"]);
+        expect(h.shell.state.connection.cause).toBe("ok");
+
+        h.fireOffline();
         await settle();
 
+        expect(h.shell.state.connection.cause).toBe("offline");
         expect(h.shell.state.errors).toEqual([]);
     });
 
+    // One failure is not an outage: the owner checks with one sidebar read, and when that is
+    // answered nothing is shown for the whole chat and the place keeps its own toast.
     test("with the connection healthy, a call that cannot reach the platform still toasts", async () => {
-        const h = await started();
-        h.bootstrap.value = new TypeError("Failed to fetch");
+        const h = await startedWithOlder();
+        const before = h.counts.bootstraps;
 
-        personal(h, "resync", {});
-        await settle();
+        expect(await olderPageFaults(h)).toBe("failed");
 
-        expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.transport"]);
+        expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.server_error"]);
+        expect(h.counts.bootstraps).toBe(before + 1);
+        expect(h.probes).toEqual([]);
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
     });
 });
 
@@ -3738,14 +3804,24 @@ describe("the live sidebar", () => {
 
     // The socket can stay open on a dead network until a heartbeat goes unanswered, so the
     // browser's own word is the first the person can be told.
+    // The browser's offline event turns the whole chat's state on at once, with no check and no
+    // probe; its online event probes the church's Rock and tries at once, and the try's answered
+    // read is what clears it.
     test("the browser going offline shows the connection lost at once, and coming back clears it", async () => {
         const h = await startedLive();
+        const before = h.counts.bootstraps;
 
         h.fireOffline();
-        expect(h.shell.state.connection).toEqual(expect.objectContaining({ code: "rt.closed" }));
+        expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: false, isTrying: false });
+        expect(h.counts.bootstraps).toBe(before);
+        expect(h.probes).toEqual([]);
 
+        h.isRockReached.value = true;
         h.fireOnline();
-        expect(h.shell.state.connection).toBeNull();
+        await settle();
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
+        expect(h.counts.bootstraps).toBe(before + 1);
     });
 
     test("a channel whose unread newest message was deleted is read once its save answers with the message before", async () => {
@@ -4355,16 +4431,18 @@ describe("the live sidebar", () => {
         });
 
         // The clock is set as the read is asked, not as it answers, so a read that fails is asked again.
+        // Refused with one of our codes: a read that cannot reach the platform is the connection
+        // owner's to check and try again, on its own clock, which the cells below follow.
         test("a clock read that fails is asked again 243 seconds after it was asked", async () => {
             const h = await startedClocked();
 
             await at(243 * s - 1);
             expect(h.counts.bootstraps).toBe(1);
-            h.bootstrap.value = new TypeError("Failed to fetch");
+            h.bootstrapRefusal.value = sidebarRefused;
             await at(243 * s);
             expect(h.counts.bootstraps).toBe(2);
 
-            h.bootstrap.value = snapshot();
+            h.bootstrapRefusal.value = null;
             await at(486 * s - 1);
             expect(h.counts.bootstraps).toBe(2);
 
@@ -4393,66 +4471,96 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(3);
         });
 
-        // A read offline fails at once and costs nothing; the clock runs from its ask, so the
-        // network back with the socket kept reads nothing more until the clock is due again.
-        test("a clock that fires offline still asks its read; the network back with the socket kept reads nothing until the clock is due", async () => {
+        /**
+         * The connection owner's tries while offline from 200 s, each a list read on the session's
+         * wait: at this draw three quarters of 1 s doubling each time, to three quarters of the
+         * 30 s cap, until 300 s.
+         */
+        const offlineTries = [200_750, 202_250, 205_250, 211_250, 223_250, 245_750, 268_250, 290_750];
+
+        // Offline, the whole chat's state is on and its tries, each a list read that fails at once,
+        // run on the session's wait; every read sets the clock from its ask, so the clock never
+        // comes due while they run. The network back probes Rock and tries at once: that read ends
+        // the state and moves the clock, and nothing more is read until it is due again.
+        test("a clock that falls due offline gives way to the tries; the network back with the socket kept reads once, then nothing until the clock is due", async () => {
             const h = await startedClocked();
+            const times = readTimes(h);
 
             await at(200 * s);
             h.fireOffline();
             h.bootstrap.value = new TypeError("Failed to fetch");
-            await at(243 * s);
-            expect(h.counts.bootstraps).toBe(2);
+            await at(300 * s - 1);
+            expect(times).toEqual([0, ...offlineTries]);
+            expect(h.shell.state.connection.cause).toBe("offline");
 
             h.bootstrap.value = snapshot();
+            h.isRockReached.value = true;
             await at(300 * s);
             h.fireOnline();
-            await at(486 * s - 1);
-            expect(h.counts.bootstraps).toBe(2);
+            await at(300 * s);
+            expect(times).toEqual([0, ...offlineTries, 300 * s]);
+            expect(h.shell.state.connection.cause).toBe("ok");
+            expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
 
-            await at(486 * s);
-            expect(h.counts.bootstraps).toBe(3);
+            await at(543 * s - 1);
+            expect(times).toEqual([0, ...offlineTries, 300 * s]);
+
+            await at(543 * s);
+            expect(times).toEqual([0, ...offlineTries, 300 * s, 543 * s]);
         });
 
-        test("a clock that fires offline still asks its read; the rejoin's read on return moves the clock, with no read doubled", async () => {
+        // Recovery takes the read that ended the state, so a socket's rejoin read and recovery are
+        // one read on return, not two, and the clock runs from it.
+        test("a clock that falls due offline gives way to the tries; the rejoin's read on return is recovery's too, with no read doubled", async () => {
             const h = await startedClocked();
+            const times = readTimes(h);
 
             await at(200 * s);
             h.fireOffline();
             personalStatus(h, "CHANNEL_ERROR");
             h.bootstrap.value = new TypeError("Failed to fetch");
-            await at(243 * s);
-            expect(h.counts.bootstraps).toBe(2);
+            await at(300 * s - 1);
+            expect(times).toEqual([0, ...offlineTries]);
 
             h.bootstrap.value = snapshot();
+            h.isRockReached.value = true;
             await at(300 * s);
             h.fireOnline();
             personalStatus(h, "SUBSCRIBED");
             await at(310 * s);
-            expect(h.counts.bootstraps).toBe(3);
+            expect(h.shell.state.connection.cause).toBe("ok");
+            expect(times).toHaveLength(offlineTries.length + 2);
 
-            await at(302_500 + 243 * s - 1);
-            expect(h.counts.bootstraps).toBe(3);
+            const returnRead = times[times.length - 1];
+            await at(returnRead + 243 * s - 1);
+            expect(times).toHaveLength(offlineTries.length + 2);
 
-            await at(302_500 + 243 * s);
-            expect(h.counts.bootstraps).toBe(4);
+            await at(returnRead + 243 * s);
+            expect(times).toHaveLength(offlineTries.length + 3);
         });
 
         // Rock and the platform may answer while Realtime does not: Realtime restarting, a church
         // at its cap of sockets, or a proxy that refuses WebSockets, so the list is still read.
+        // With the live connection down nothing arrives live, so a shown page polls the list, at
+        // this draw first 27.5 s after the drop and then every 54 s; each poll read sets the clock
+        // from its ask, so the clock itself never comes due while the poll runs.
         test.each([
             ["drops at 200 seconds", 200 * s],
             ["never joins after the page load", 1]
-        ])("with the network up and a socket that %s, the clock still reads the list every 243 seconds", async (_name, downAt) => {
+        ])("with the network up and a socket that %s, the list is still read, by the poll", async (_name, downAt) => {
             const h = await startedClocked();
+            const times = readTimes(h);
 
             await at(downAt);
             personalStatus(h, "CHANNEL_ERROR");
-            await at(243 * s);
-            expect(h.counts.bootstraps).toBe(2);
+            await at(700 * s);
 
-            await at(486 * s);
-            expect(h.counts.bootstraps).toBe(3);
+            const polls: number[] = [];
+            for (let time = downAt + 27_500; time <= 700 * s; time += 54_000) {
+                polls.push(time);
+            }
+            expect(times).toEqual([0, ...polls]);
+            expect(h.shell.state.connection.cause).toBe("ok");
         });
 
         // A hidden page's timers are throttled, and a frozen or sleeping page's do not run, so the
@@ -7119,8 +7227,12 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.activeChannelId).toBe(channelA);
     });
 
-    test("says it is connecting from a second after a failed try, then the slower words at 20 s and 2 min, and keeps the last words once ready", async () => {
+    // The start has one stage of words, connecting, from a second after a failed try; at 10 s
+    // with nothing drawn the whole chat's state shows centred in their place, trouble on our side
+    // here as Rock answers its probe, and the start's own tries go on until one passes.
+    test("says it is connecting from a second after a failed try, then the whole chat's centred state at 10 s, and keeps its words once ready", async () => {
         const h = build();
+        h.isRockReached.value = true;
         h.exchangeAnswers.value = [busy(30), busy(30), busy(30), busy(30), busy(30)];
 
         const starting = h.shell.start();
@@ -7129,24 +7241,26 @@ describe("a start the platform cannot answer yet", () => {
         await advance(1);
         expect(h.shell.state.startWait).toBe("connecting");
 
-        await advance(18999);
-        expect(h.shell.state.startWait).toBe("connecting");
+        await advance(8999);
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
         await advance(1);
-        expect(h.shell.state.startWait).toBe("slow");
+        expect(h.shell.state.connection).toEqual({ cause: "ourSide", isFirstLoad: true, isTrying: false });
+        expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
 
-        await advance(99999);
-        expect(h.shell.state.startWait).toBe("slow");
-        await advance(1);
-        expect(h.shell.state.startWait).toBe("long");
+        await advance(110000);
+        expect(h.shell.state.startWait).toBe("connecting");
+        expect(h.shell.state.connection.cause).toBe("ourSide");
+        expect(h.exchangeTimes).toEqual([0, 30000, 60000, 90000, 120000]);
 
         // the sixth try, at 150 s, passes
         await advance(30000);
         expect(h.shell.state.phase).toBe("ready");
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
         answerHistory(h, channelA, 10);
         await starting;
 
         // the veil leaving carries the words it had, so they never change just before it goes
-        expect(h.shell.state.startWait).toBe("long");
+        expect(h.shell.state.startWait).toBe("connecting");
     });
 
     test("a first try that fails after the first second says it is connecting then, not before", async () => {
@@ -7206,7 +7320,9 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.exchangeTimes).toEqual([0, 2000]);
     });
 
-    test("after a start that waited, a dropped connection is the banner's, and the start's words never change", async () => {
+    // A dropped live connection says nothing of whether chat reaches its server, so it turns no
+    // state on; the page polls instead, and its reads are answered here.
+    test("after a start that waited, a dropped connection shows no state, and the start's words never change", async () => {
         const h = build();
         h.exchangeAnswers.value = [busy(2)];
         const starting = h.shell.start();
@@ -7222,12 +7338,15 @@ describe("a start the platform cannot answer yet", () => {
         open.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
         await advance(30000);
 
-        expect(h.shell.state.connection).not.toBeNull();
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
         expect(h.shell.state.phase).toBe("ready");
         expect(h.shell.state.startWait).toBe("connecting");
     });
 
-    test("the network coming back brings the next try within a second, and the page shown does too, but not a page hidden", async () => {
+    // The network coming back is the one sign the try can pass now, so the whole chat's state,
+    // on since the second failed try, tries at once. A hidden page asks nothing of anyone: a wait
+    // that ends while it is hidden holds its try, which runs within a second of being shown.
+    test("the network coming back brings the next try at once, and the page shown brings it within a second, but a page hidden holds its try until shown", async () => {
         // waits of 0.75, 1.5 and 3 s, then a fourth failure at 5.25 s waits 6 s, to 11.25 s
         const failing = (): ReturnType<typeof build> => {
             const h = build();
@@ -7242,11 +7361,10 @@ describe("a start the platform cannot answer yet", () => {
         const online = failing();
         await advance(6250);
         onLine.mockReturnValue(true);
+        expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250]);
         online.fireOnline();
-        await advance(749);
-        expect(online.exchangeTimes).toHaveLength(4);
-        await advance(1);
-        expect(online.exchangeTimes.slice(-1)).toEqual([7000]);
+        await advance(0);
+        expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250, 6250]);
         await online.shell.stop();
 
         // hidden while the tries fail, then shown
@@ -7258,7 +7376,8 @@ describe("a start the platform cannot answer yet", () => {
         shown.fireShown();
         shown.fireShown();
         await advance(750);
-        expect(shown.exchangeTimes.slice(-1)).toEqual([start + 7000]);
+        // the first wait ended while hidden, so its try was held until the page was shown
+        expect(shown.exchangeTimes).toEqual([start, start + 7000]);
         await shown.shell.stop();
 
         const hidden = failing();
@@ -7266,26 +7385,40 @@ describe("a start the platform cannot answer yet", () => {
         await advance(6250);
         hidden.pageDocument.visibilityState = "hidden";
         hidden.fireShown();
-        await advance(4999);
+        await advance(5000);
+        expect(hidden.exchangeTimes.slice(-1)).toEqual([hiddenStart + 5250]);
+        await advance(600000);
+        expect(hidden.exchangeTimes.slice(-1)).toEqual([hiddenStart + 5250]);
+        hidden.pageDocument.visibilityState = "visible";
+        const shownAt = Date.now();
+        hidden.fireShown();
+        await advance(749);
         expect(hidden.exchangeTimes.slice(-1)).toEqual([hiddenStart + 5250]);
         await advance(1);
-        expect(hidden.exchangeTimes.slice(-1)).toEqual([hiddenStart + 11250]);
+        expect(hidden.exchangeTimes.slice(-1)).toEqual([shownAt + 750]);
         await hidden.shell.stop();
     });
 
+    // Being shown again never hurries a wait that began while the person watched. The network
+    // coming back is another thing: it is the one sign a try can pass now, so it tries at once.
     test("a page watched the whole time is not hurried by being shown again, so flicking tabs never shortens the backoff", async () => {
         const h = build();
-        h.exchangeAnswers.value = ["unreachable", "unreachable", "unreachable", "unreachable"];
+        h.exchangeAnswers.value = ["unreachable", "unreachable", "unreachable", "unreachable", "unreachable"];
         void h.shell.start();
         await advance(6250);
 
         h.fireShown();
-        h.fireOnline();
+        h.fireShown();
         await advance(4999);
 
         expect(h.exchangeTimes).toEqual([0, 750, 2250, 5250]);
         await advance(1);
         expect(h.exchangeTimes.slice(-1)).toEqual([11250]);
+
+        await advance(1000);
+        h.fireOnline();
+        await advance(0);
+        expect(h.exchangeTimes).toEqual([0, 750, 2250, 5250, 11250, 12250]);
         await h.shell.stop();
     });
 
@@ -7957,12 +8090,14 @@ describe("online status on the token exchange", () => {
             expect(h.bootstrapCalls.map(call => call.p_status)).toEqual([true, false]);
         });
 
+        // The list's own Try again, which a failure answered with one of our codes offers.
         test("a Try again after a failed first read still asks for status", async () => {
             jest.useRealTimers();
             const h = build({ linkedChannelId: null });
-            h.bootstrap.value = new Error("offline");
+            h.bootstrapRefusal.value = sidebarRefused;
             await h.shell.start();
 
+            h.bootstrapRefusal.value = null;
             h.bootstrap.value = { channels: [] };
             h.shell.channels.retryLoad();
             await settle();

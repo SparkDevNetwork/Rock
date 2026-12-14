@@ -8134,7 +8134,9 @@ describe("a start still signing in", () => {
         const observer = new MutationObserver(() => said.push(region(w).textContent?.trim() ?? ""));
         observer.observe(region(w), { childList: true, characterData: true, subtree: true });
 
-        for (const stage of ["connecting", "connecting", "slow", "long"]) {
+        // The start has one stage of words, connecting, which the whole chat's connection state
+        // follows with its own Try again; a try that fails again changes nothing said.
+        for (const stage of ["connecting", "connecting", "connecting"]) {
             stateOf().startWait = stage;
             await settle();
         }
@@ -8144,8 +8146,6 @@ describe("a start still signing in", () => {
 
         expect(said).toEqual([
             "Connecting to chat\u2026",
-            "Still connecting. Chat will open as soon as it can.",
-            "Chat is still trying to connect. If this keeps happening, let your church know.",
             "Chat could not start. Try again later, and let your church know if this keeps happening."
         ]);
         // the region outlives the frame's swap for the notice, so the sentence is heard
@@ -8154,7 +8154,7 @@ describe("a start still signing in", () => {
 
     test("says nothing once chat is ready, the start's words left for the leaving veil", async () => {
         const w = await mountStarting(1200);
-        stateOf().startWait = "slow";
+        stateOf().startWait = "connecting";
         await settle();
         const said: string[] = [];
         const observer = new MutationObserver(() => said.push(region(w).textContent?.trim() ?? ""));
