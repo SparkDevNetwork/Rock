@@ -1411,6 +1411,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onOutage: () => {
             // a call that failed just before the state showed was the same outage, which it explains
             state.errors = state.errors.filter(e => !isConnectionCause(e));
+            // centred in the chat's place, so the first load's veil gives way to it
+            if (connection.state.isFirstLoad) {
+                reveal.gaveWay();
+            }
         },
         onRecovered: () => live.recovered(),
         pollRoom: () => live.pollRoom(),

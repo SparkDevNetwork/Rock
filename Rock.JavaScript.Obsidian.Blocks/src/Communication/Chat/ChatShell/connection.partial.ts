@@ -69,7 +69,7 @@ export type ConnectionDependencies = {
     /** The session, whose one wait every try rides and whose refresh is the try once a token is owed. */
     session: Pick<ChatSession, "retryOn" | "tryNow" | "trySoon" | "succeeded" | "owesRefresh" | "refresh">;
 
-    /** The state turned on. */
+    /** The state turned on, its form already decided. */
     onOutage?: () => void;
 
     /** Chat is reached again after an outage once chat has drawn: everything on screen is read again. */
@@ -237,8 +237,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         if (isStopped || !isOutage) {
             return;
         }
-        dependencies.onOutage?.();
         state.isFirstLoad = !dependencies.isAnswered();
+        dependencies.onOutage?.();
         state.cause = cause;
         if (!isStarting) {
             session.retryOn(attempt);
@@ -450,8 +450,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             }
             isOutage = true;
             stopPoll();
-            dependencies.onOutage?.();
             state.isFirstLoad = !dependencies.isAnswered();
+            dependencies.onOutage?.();
             state.cause = "offline";
             if (!isStarting) {
                 session.retryOn(attempt);

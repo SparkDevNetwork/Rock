@@ -437,6 +437,13 @@ export type PageReveal = {
     failed: () => void;
 
     /**
+     * The whole chat's connection state took the first screen's place, centred: nothing more is
+     * waited for, as at the ceiling, so no veil or skeleton is drawn over it; each region still
+     * waiting shows its own loading state once the state closes.
+     */
+    gaveWay: () => void;
+
+    /**
      * Holds the reveal for a face on the first screen that is still decoding, up to the grace.
      * Ignored once the reveal has been released.
      *
@@ -510,6 +517,12 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
         }
     }
 
+    /** Waits for nothing more: every region is revealed now, one still waiting with its own loading state. */
+    function revealAll(): void {
+        answered.sidebar = answered.history = answered.facts = true;
+        release();
+    }
+
     function release(): void {
         graceTimer = clearTimer(graceTimer);
         state.isReleased = true;
@@ -580,9 +593,13 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
             }
             ceilingTimer = setTimeout(() => {
                 ceilingTimer = null;
-                answered.sidebar = answered.history = answered.facts = true;
-                release();
+                revealAll();
             }, revealCeilingMs);
+        },
+        gaveWay: (): void => {
+            if (!isStopped) {
+                revealAll();
+            }
         },
         failed: (): void => {
             if (!isStopped) {

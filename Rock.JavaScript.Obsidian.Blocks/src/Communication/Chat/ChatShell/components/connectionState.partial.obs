@@ -2,7 +2,7 @@
 <template>
     <EmptyState v-if="isCentred"
                 class="chat-conn-centred"
-                tone="error"
+                :icon="state.cause === 'offline' ? 'wifi-off' : 'alert'"
                 :title="title"
                 :text="firstLoadLine"
                 actionLabel="Try again"
