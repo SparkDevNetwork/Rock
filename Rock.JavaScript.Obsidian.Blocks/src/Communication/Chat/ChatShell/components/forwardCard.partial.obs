@@ -1,0 +1,154 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-card-slot" data-testid="forward-card">
+        <div class="chat-card chat-fwd-card">
+            <span class="chat-card-mark" data-testid="forward-card-mark" aria-hidden="true"><Icon name="forward" /></span>
+            <div class="chat-card-words">
+                <div class="chat-card-site" data-testid="forward-card-site">
+                    <a v-if="href" class="chat-card-cover chat-fwd-from" :href="href" :aria-label="openLabel" data-testid="forward-card-link">{{ siteWords }}</a>
+                    <template v-else>{{ siteWords }}</template>
+                </div>
+                <div v-if="authorName" class="chat-fwd-author">
+                    <Avatar :people="[{ name: authorName, photoUrl: quoted.sender_avatar_url ?? null }]" :size="16" />
+                    <b data-testid="forward-card-author">{{ authorName }}</b>
+                </div>
+                <div v-if="gone" class="chat-fwd-gone" data-testid="forward-card-gone"><Icon :name="gone.icon" size="xs" class="chat-fwd-gone-ic" />{{ gone.text }}</div>
+                <template v-else>
+                    <div v-if="hasWords" class="chat-fwd-body" dir="auto" data-testid="forward-card-body">
+                        <MessageBody :text="quoted.body ?? ''" :pieces="quoted.pieces ?? null" />
+                    </div>
+                    <Attachments v-if="files.length > 0" class="chat-fwd-files" data-testid="forward-card-files" :items="files" :isOwn="isOwn" />
+                </template>
+            </div>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+/*
+    A message forwarded from another conversation, in the token sheet's card shell shared with a
+    link's preview: the forward glyph in the mark, where it came from and when, the author's face
+    and name as a reply line draws them, then the words whole at a message's size and its files.
+*/
+.chat-fwd-from {
+    color: inherit;
+    text-decoration: none;
+}
+
+.chat-fwd-card:hover .chat-fwd-from {
+    text-decoration: underline;
+}
+
+.chat-fwd-author {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+
+.chat-fwd-author b {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The words at a message's own size, never clamped: a forward carries the whole message. */
+.chat-fwd-body {
+    margin-top: 2px;
+    font-size: var(--chat-fs-body);
+    line-height: 1.45;
+}
+
+.chat-fwd-files {
+    margin-top: 6px;
+}
+
+/* An original gone since: today's italic sentence in the words' place, quiet in the muted ink. */
+.chat-fwd-gone {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 2px;
+    font-style: italic;
+    color: var(--chat-muted);
+}
+
+.chat-fwd-gone-ic {
+    color: var(--chat-icon);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import Attachments from "./attachments.partial.obs";
+    import MessageBody from "./messageBody.partial.obs";
+    import Avatar from "../ui/avatar.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import { shortDate } from "../feedLayout.partial";
+    import { QuoteGone, quoteGone } from "../heldMessage.partial";
+    import { messageLinkOf } from "../messageLink.partial";
+    import { AttachmentItem, QuotedMessage } from "../types.partial";
+
+    const props = defineProps({
+        /** The original as the forward carries it: its words and files frozen as forwarded, its author and state drawn live. */
+        quoted: {
+            type: Object as PropType<QuotedMessage>,
+            required: true
+        },
+
+        /** The forward is the reader's, so the original's files take the own side as a sent file does. */
+        isOwn: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    // #region Computed Values
+
+    /** Deleted, hidden, removed or by someone the reader blocked: the words and files give way to the sentence. */
+    const gone = computed((): QuoteGone | null => quoteGone(props.quoted));
+
+    /**
+     * The author by name, as the platform sends it. None for someone the reader blocked, whose
+     * mask says nothing of who wrote it, nor for an original whose room is gone whole.
+     */
+    const authorName = computed((): string => props.quoted.blocked
+        ? ""
+        : [props.quoted.sender_nick_name, props.quoted.sender_last_name].filter(part => !!part).join(" "));
+
+    const hasWords = computed((): boolean => !!props.quoted.body?.trim() || (props.quoted.pieces?.length ?? 0) > 0);
+
+    const files = computed((): AttachmentItem[] => props.quoted.attachments ?? []);
+
+    /**
+     * Where it came from and when. A room is named only as the platform names it, a public channel
+     * alone, since a private group's name would tell a reader outside it that the group exists.
+     */
+    const siteWords = computed((): string => {
+        const from = props.quoted.room_name ? `Forwarded from ${props.quoted.room_name}` : "Forwarded";
+        const at = props.quoted.created_at ? new Date(props.quoted.created_at) : null;
+        return at && !Number.isNaN(at.getTime()) ? `${from} · ${shortDate(at, new Date())}` : from;
+    });
+
+    /**
+     * The link to the original inside chat, which the frame opens in place. Only where the platform
+     * names the original's room, which it does for a reader in it, and only while the original
+     * shows; anywhere else the card is no link at all.
+     */
+    const href = computed((): string | null => {
+        const { channel_id: channelId, id } = props.quoted;
+        if (!channelId || typeof id !== "number" || gone.value) {
+            return null;
+        }
+
+        return messageLinkOf(globalThis.location.href, channelId, { id, parent_id: props.quoted.parent_id ?? null });
+    });
+
+    const openLabel = computed((): string => props.quoted.room_name
+        ? `Open the original message in ${props.quoted.room_name}`
+        : "Open the original message");
+
+    // #endregion Computed Values
+</script>

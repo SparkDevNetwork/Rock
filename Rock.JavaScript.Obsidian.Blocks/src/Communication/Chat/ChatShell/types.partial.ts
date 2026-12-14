@@ -458,7 +458,30 @@ export type QuotedMessage = {
 
     /** True on a quote of someone the reader blocked, which says nothing of what it quotes; absent otherwise. */
     blocked?: boolean;
+
+    /**
+     * How the quote crossed from another room: a forward, or a reply to a channel message in a
+     * direct message with its author. Absent on a quote of a message in the same room. With a
+     * kind, the words, pieces and files are the ones frozen when it was sent, so a later edit of
+     * the original never reaches another room; its author, time and state are still the original's.
+     */
+    kind?: QuoteKind | null;
+
+    /** The original's room by name, given only while it is a public channel, so a private group is never named; null otherwise. */
+    room_name?: string | null;
+
+    /**
+     * The original's room, given only to a reader who is in it, so the quote can open the original
+     * there and a reader outside it learns nothing of the room; null otherwise.
+     */
+    channel_id?: string | null;
+
+    /** The thread the original replies in, so opening it lands in that thread; null for a message in the conversation. */
+    parent_id?: number | null;
 };
+
+/** How a quote crossed from another room; see QuotedMessage.kind. */
+export type QuoteKind = "forward" | "reply_in_dm";
 
 /** One message of a channel's timeline, as chat_get_history returns it. */
 export type TimelineMessage = {
@@ -1306,6 +1329,12 @@ export type PendingMessage = {
      * quote at once and its confirmed copy keeps it until a copy from the platform says otherwise.
      */
     quoted?: QuotedMessage;
+
+    /**
+     * How the quote crosses from another room, sent on every try with the quote so the platform
+     * lets it name a message outside this one; absent for a quote in the same room.
+     */
+    quoteKind?: QuoteKind;
 
     /**
      * The mention pieces of the chips picked into this send, with the names and photos the

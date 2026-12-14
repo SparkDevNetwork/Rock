@@ -35,7 +35,7 @@
 //   }
 //
 // The card is data-testid="forward-card", its mark forward-card-mark, its lines forward-card-site,
-// forward-card-author and forward-card-body, its gone sentence forward-card-gone and its link
+// forward-card-author (the author's name) and forward-card-body, its gone sentence forward-card-gone and its link
 // forward-card-link.
 import { mount, VueWrapper } from "@vue/test-utils";
 import { providedSession } from "../sessionShapes";
@@ -197,8 +197,8 @@ describe("opening the original", () => {
         const link = w.get("[data-testid='forward-card-link']");
         expect(link.element).toBe(links[0].element);
         const href = new URL(link.attributes("href")!, "http://localhost/");
-        expect(href.searchParams.get("channelguid")).toBe(room);
-        expect(href.searchParams.get("message")).toBe("40");
+        expect(href.searchParams.get("ChannelGuid")).toBe(room);
+        expect(href.searchParams.get("Message")).toBe("40");
         expect(link.attributes("target")).toBeUndefined();
         expect(link.attributes("aria-label")).toBe("Open the original message in Prayer Requests");
     });
@@ -207,8 +207,8 @@ describe("opening the original", () => {
         const w = draw(original({ parent_id: 31 }));
         const href = new URL(w.get("[data-testid='forward-card-link']").attributes("href")!, "http://localhost/");
 
-        expect(href.searchParams.get("threadroot")).toBe("31");
-        expect(href.searchParams.get("message")).toBe("40");
+        expect(href.searchParams.get("ThreadRoot")).toBe("31");
+        expect(href.searchParams.get("Message")).toBe("40");
     });
 
     test("where the platform names no room, as for a reader outside it, the card is no link and no button", () => {

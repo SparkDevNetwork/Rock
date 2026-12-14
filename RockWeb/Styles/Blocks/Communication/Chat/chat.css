@@ -1368,6 +1368,91 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 /*
+    The card a message carries from elsewhere, one shell for a link's preview and a forwarded
+    message, drawn as a sent file's tile is: the raised fill inside a line edge at the surface's
+    corners, a tinted mark holding the card's glyph, then its lines beside it. A link, a forward
+    and a file so read as one family, and the mark, not a quote's bar, says the card came from
+    elsewhere. Its cap is a fixed width, never a percentage: in a bubble sized by its content a
+    percentage cannot be resolved, so the cap would be dropped and the bubble grow to the card's
+    longest line; a block still fills a column narrower than the cap. The holder is one grid row,
+    so a card that leaves can give its height back as a row collapse.
+*/
+.chat-shell .chat-card-slot {
+    display: grid;
+    grid-template-rows: 1fr;
+    max-width: 420px;
+    margin-top: 6px;
+}
+
+.chat-shell .chat-card {
+    position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    min-width: 0;
+    min-height: 0;
+    padding: 10px 12px 10px 10px;
+    font-size: var(--chat-fs-ui);
+    font-style: normal;
+    line-height: 1.4;
+    color: var(--chat-text);
+    text-align: start;
+    overflow-wrap: anywhere;
+    background: var(--chat-raised);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-surface);
+    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
+}
+
+/* A card that opens something takes the hover wash over its raised fill, so it darkens as the file tile does and stays opaque in a bubble. */
+.chat-shell .chat-card:has(.chat-card-cover):hover {
+    background: linear-gradient(var(--chat-hover), var(--chat-hover)), var(--chat-raised);
+}
+
+/* The card's one link reaches over the whole card, as a file's tile is pressed anywhere, so the ring is the card's, at its own corners. */
+.chat-shell .chat-card-cover::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    border-radius: inherit;
+}
+
+.chat-shell .chat-card-cover:focus-visible {
+    outline: none;
+}
+
+.chat-shell .chat-card:has(.chat-card-cover:focus-visible) {
+    outline: var(--chat-focus-ring);
+    outline-offset: 1px;
+}
+
+/* The file tile's mark: its size, tint and corners, the card's glyph in place of the file's. */
+.chat-shell .chat-card-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-control);
+}
+
+.chat-shell .chat-card-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+/* The card's first line, where it came from, quiet at the small size. */
+.chat-shell .chat-card-site {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+/*
     The list's section heading, and the loading veil's stand-in for it, as one box, so the words
     stand still when the list takes over from the veil. Rock's theme styles every heading, so it
     states its margin and family; a whole-pixel line, so nothing below it sits on a fraction. Each

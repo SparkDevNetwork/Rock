@@ -395,6 +395,23 @@ export function dayLabel(day: Date, now: Date, locale?: string): string {
 }
 
 /**
+ * A day by its short month and day, such as Dec 7, with the year only when it is not this year:
+ * where a message came from is told by the date it was written, never by Today or a weekday,
+ * which would go stale in a card that keeps its words.
+ *
+ * @param day Any moment of the day.
+ * @param now The reader's clock.
+ * @param locale The reader's locale, or the browser's when not given.
+ *
+ * @returns The date.
+ */
+export function shortDate(day: Date, now: Date, locale?: string): string {
+    return day.toLocaleDateString(locale, day.getFullYear() === now.getFullYear()
+        ? { month: "short", day: "numeric" }
+        : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/**
  * A message's time as a person reads it, such as 9:02 AM.
  *
  * @param at The moment.

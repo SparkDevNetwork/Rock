@@ -17,7 +17,7 @@
 // A message as every holder keeps it: one shape whichever path brought the copy, its send's key in
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
-import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, TimelineMessage } from "./types.partial";
+import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, TimelineMessage } from "./types.partial";
 
 /** What a message row draws: what kind of row, and its text. */
 export type MessageDisplay = {
@@ -185,6 +185,31 @@ export function linkPreviewOf(message: TimelineMessage): LinkPreview | null {
 
 /** What stands in place of a message by someone the reader blocked. */
 export const blockedSentence = "Message from someone you blocked";
+
+/** Why a quoted original no longer shows, with the glyph and sentence that say so in its place. */
+export type QuoteGone = { icon: "ban" | "eye-off" | "trash", text: string };
+
+/**
+ * Whether a quoted original is gone, and how to say it: by someone the reader blocked, hidden or
+ * removed by a moderator, or deleted. One answer for a reply's quote and a forwarded message's
+ * card, so the same original reads the same wherever it is drawn. An original the platform no
+ * longer sends at all is taken as deleted, the likelier of the two.
+ *
+ * @param quoted The original as the quoting message carries it, or null when none is sent.
+ *
+ * @returns The glyph and sentence, or null while the original shows.
+ */
+export function quoteGone(quoted: Pick<QuotedMessage, "deleted_at" | "visibility" | "blocked"> | null): QuoteGone | null {
+    if (quoted?.blocked) {
+        return { icon: "ban", text: `${blockedSentence}.` };
+    }
+
+    if (quoted && !quoted.deleted_at && (quoted.visibility ?? "visible") !== "visible") {
+        return { icon: "eye-off", text: "Original message is unavailable." };
+    }
+
+    return !quoted || quoted.deleted_at ? { icon: "trash", text: "Original message was deleted." } : null;
+}
 
 /**
  * A message by someone the reader blocked, as the platform answers it on a page: its row, id, time
