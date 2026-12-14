@@ -798,6 +798,17 @@ describe("the Follow toggle", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='thread-follow']").element);
     });
 
+    // The whole chat's state was announced as it showed, and it explains a change the connection
+    // may have failed, so nothing more is said beside it, as the note under the header is held.
+    test("a change the connection state explains is not said aloud beside the strip", async () => {
+        const transport = { code: "rpc.transport", severity: "failed" as const };
+        const failure = { alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, connectionError: transport };
+        draw({ root: rootWith(3), replies: replies(3), isLoading: false, isFollowing: true, followError: { rootId: 40, isFollowing: false, failure } }, false, undefined, providedSession({ connection: "offline" }));
+        await nextTick();
+
+        expect(document.querySelector("[data-testid='announcer-assertive']")?.textContent ?? "").toBe("");
+    });
+
     test("a refusal another try cannot pass shows its sentence under the header with no Try again", async () => {
         const w = draw({ root: rootWith(3), replies: replies(3), isLoading: false, isFollowing: true, followError: { rootId: 40, isFollowing: false, failure: { alone: "You're no longer in this channel.", besideRetry: "You're no longer in this channel.", canRetry: false } } });
         await nextTick();

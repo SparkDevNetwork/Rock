@@ -430,6 +430,18 @@ describe("following from a row", () => {
         expect(other.find("[data-testid='thread-row-error']").exists()).toBe(false);
     });
 
+    // The whole chat's state was announced as it showed, and it explains a change the connection
+    // may have failed, so nothing more is said beside it, as the row's note is held.
+    test("a change the connection state explains is not said aloud beside the strip", async () => {
+        const transport = { code: "rpc.transport", severity: "failed" as const };
+        const failure = { alone: "Chat is having trouble right now. Try again in a moment.", besideRetry: "Chat is having trouble right now.", canRetry: true, connectionError: transport };
+        const w = draw({ rows: [row(40)], connection: "offline" });
+        await w.setProps({ followError: { rootId: 40, isFollowing: false, failure } });
+        await nextTick();
+
+        expect(document.querySelector("[data-testid='announcer-assertive']")?.textContent ?? "").toBe("");
+    });
+
     test("a refusal another try cannot pass shows its sentence alone, with no Try again", () => {
         const w = draw({ rows: [row(40)], followError: { rootId: 40, isFollowing: false, failure: { alone: "You're no longer in this channel.", besideRetry: "You're no longer in this channel.", canRetry: false } } });
 
