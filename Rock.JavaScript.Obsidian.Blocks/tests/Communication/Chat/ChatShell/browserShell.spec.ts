@@ -155,6 +155,34 @@ describe("Rock's doors", () => {
         expect(await ask(unanswered.options)).toEqual({ code: "door.unavailable", message: null, isPending: false });
     });
 
+    // No call waits forever: a door Rock has not answered in 15 seconds decided nothing the
+    // person can see, so it answers as unreached, which they may ask again.
+    test("a door Rock has not answered in 15 seconds answers as unreached, and not a moment before", async () => {
+        jest.useFakeTimers();
+        try {
+            const invokeBlockAction = jest.fn(() => new Promise(() => undefined));
+            const options = createBrowserShellBuilder({
+                linkedChannelId: null,
+                areSharedChannelsFilteredByCampus: false,
+                isSignInPersisted: false,
+                notify: jest.fn(),
+                invokeBlockAction,
+                mentionViews: {} as never
+            } as never)({} as never) as unknown as ShellOptions;
+            let answer: unknown = "waiting";
+            void options.joinChannel?.("c1").then(result => answer = result);
+
+            await jest.advanceTimersByTimeAsync(14_999);
+            expect(answer).toBe("waiting");
+
+            await jest.advanceTimersByTimeAsync(1);
+            expect(answer).toEqual({ code: "door.unavailable", message: null, isPending: false });
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
+
     test("a conversation Rock did not answer for leaves its words to the one error voice, which says Couldn't start the conversation", async () => {
         const { options } = optionsAnswering({ isSuccess: false, statusCode: 500, data: null, errorMessage: null });
 
