@@ -249,7 +249,7 @@ button.chat-quote:active .chat-quote-body {
     import Icon from "../ui/icon.partial.obs";
     import { attachmentsPreview } from "../composables/useAttachments.partial";
     import { useChatSession } from "../chatSession.partial";
-    import { blockedSentence, quoteWords } from "../heldMessage.partial";
+    import { QuoteGone, quoteGone, quoteWords } from "../heldMessage.partial";
     import { TimelineMessage } from "../types.partial";
 
     const props = defineProps({
@@ -286,23 +286,14 @@ button.chat-quote:active .chat-quote-body {
 
     const quoted = computed(() => props.message.quoted ?? null);
 
-    /**
-     * An original deleted or hidden since says so and offers no jump. One the platform no longer
-     * sends at all is taken as deleted, the likelier of the two.
-     */
-    const isGone = computed((): boolean => {
-        const original = quoted.value;
-        return !original || !!original.deleted_at || (original.visibility ?? "visible") !== "visible" || !!original.blocked;
-    });
+    /** An original deleted, hidden or by someone the reader blocked says so and offers no jump. */
+    const gone = computed((): QuoteGone | null => quoteGone(quoted.value));
 
-    const isHidden = computed((): boolean => !!quoted.value && !quoted.value.deleted_at && (quoted.value.visibility ?? "visible") !== "visible");
+    const isGone = computed((): boolean => !!gone.value);
 
-    /** An original by someone the reader blocked, which says no more of itself than its row would. */
-    const isBlocked = computed((): boolean => !!quoted.value?.blocked);
+    const goneIcon = computed((): string => gone.value?.icon ?? "trash");
 
-    const goneIcon = computed((): string => isBlocked.value ? "ban" : isHidden.value ? "eye-off" : "trash");
-
-    const goneText = computed((): string => isBlocked.value ? `${blockedSentence}.` : isHidden.value ? "Original message is unavailable." : "Original message was deleted.");
+    const goneText = computed((): string => gone.value?.text ?? "");
 
     /** Aliases are compared in lower case, since the platform and Rock write guids in either. */
     const isQuoteOfReader = computed((): boolean => !!quoted.value && !!session.me.value.personAliasGuid
