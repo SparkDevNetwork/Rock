@@ -7472,9 +7472,11 @@ describe("a start the platform cannot answer yet", () => {
     });
 
     // The network coming back is the one sign the try can pass now, so the whole chat's state,
-    // on since the second failed try, tries at once. A hidden page asks nothing of anyone: a wait
-    // that ends while it is hidden holds its try, which runs within a second of being shown.
-    test("the network coming back brings the next try at once, and the page shown brings it within a second, but a page hidden holds its try until shown", async () => {
+    // on since the second failed try, tries within a second, at a random point so a church's
+    // devices coming back together do not all ask in one moment. A hidden page asks nothing of
+    // anyone: a wait that ends while it is hidden holds its try, which runs within a second of
+    // being shown.
+    test("the network coming back brings the next try within a second, and so does the page shown, but a page hidden holds its try until shown", async () => {
         // waits of 0.75, 1.5 and 3 s, then a fourth failure at 5.25 s waits 6 s, to 11.25 s
         const failing = (): ReturnType<typeof build> => {
             const h = build();
@@ -7491,8 +7493,10 @@ describe("a start the platform cannot answer yet", () => {
         onLine.mockReturnValue(true);
         expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250]);
         online.fireOnline();
-        await advance(0);
-        expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250, 6250]);
+        await advance(749);
+        expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250]);
+        await advance(1);
+        expect(online.exchangeTimes).toEqual([0, 750, 2250, 5250, 7000]);
         await online.shell.stop();
 
         // hidden while the tries fail, then shown
@@ -7528,7 +7532,8 @@ describe("a start the platform cannot answer yet", () => {
     });
 
     // Being shown again never hurries a wait that began while the person watched. The network
-    // coming back is another thing: it is the one sign a try can pass now, so it tries at once.
+    // coming back is another thing: it is the one sign a try can pass now, so it tries within a
+    // second, however the wait began.
     test("a page watched the whole time is not hurried by being shown again, so flicking tabs never shortens the backoff", async () => {
         const h = build();
         h.exchangeAnswers.value = ["unreachable", "unreachable", "unreachable", "unreachable", "unreachable"];
@@ -7545,8 +7550,10 @@ describe("a start the platform cannot answer yet", () => {
 
         await advance(1000);
         h.fireOnline();
-        await advance(0);
-        expect(h.exchangeTimes).toEqual([0, 750, 2250, 5250, 11250, 12250]);
+        await advance(749);
+        expect(h.exchangeTimes).toEqual([0, 750, 2250, 5250, 11250]);
+        await advance(1);
+        expect(h.exchangeTimes).toEqual([0, 750, 2250, 5250, 11250, 13000]);
         await h.shell.stop();
     });
 
