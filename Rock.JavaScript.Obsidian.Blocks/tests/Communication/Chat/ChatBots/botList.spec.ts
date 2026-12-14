@@ -95,7 +95,7 @@ describe("the bots sidebar", () => {
 
     test("narrows the list by name as the search is typed, and says when none match", async () => {
         const wrapper = draw();
-        const search = wrapper.get("[data-testid='bots-search'] input");
+        const search = wrapper.get("[data-testid='bots-search']");
         expect(search.attributes("placeholder")).toBe("Search bots");
 
         await search.setValue("git");

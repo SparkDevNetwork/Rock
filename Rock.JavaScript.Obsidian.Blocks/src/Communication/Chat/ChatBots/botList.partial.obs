@@ -1,0 +1,189 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-bots-side" data-testid="bots-sidebar">
+        <div class="chat-bots-side-top">
+            <Field v-model="query"
+                   class="chat-bots-side-search"
+                   leadingIcon="search"
+                   placeholder="Search bots"
+                   aria-label="Find a bot"
+                   autocomplete="off"
+                   data-testid="bots-search" />
+            <IconButton v-if="canCreate"
+                        class="chat-bots-side-new"
+                        isOutlined
+                        icon="plus"
+                        label="New bot"
+                        :aria-pressed="isCreating ? 'true' : 'false'"
+                        data-testid="new-bot"
+                        @click="emit('create')" />
+        </div>
+
+        <nav class="chat-bots-side-list" aria-label="Bots">
+            <EmptyState v-if="isNoMatch" icon="search" title="No bots match" data-testid="bots-no-match" />
+            <div v-for="section in sections" :key="section.key" data-testid="bot-section">
+                <h3 class="chat-section-label chat-list-heading" data-testid="bot-section-heading">{{ section.title }}</h3>
+                <ListRow v-for="bot in section.bots"
+                         :key="bot.idKey"
+                         interactive
+                         :selected="bot.idKey === selectedIdKey"
+                         :dimmed="!bot.isActive"
+                         data-testid="bot-row"
+                         @press="emit('select', bot.idKey)">
+                    <template #lead>
+                        <Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="32" />
+                    </template>
+                    <span class="chat-bots-side-name" data-testid="bot-row-name">{{ bot.name }}</span>
+                    <template v-if="timeOf(bot)" #meta>
+                        <span class="chat-bots-side-time" data-testid="bot-row-time">{{ timeOf(bot) }}</span>
+                    </template>
+                    <template #detail>
+                        <span class="chat-bots-side-preview" data-testid="bot-row-preview">{{ previewOf(bot) }}</span>
+                    </template>
+                </ListRow>
+            </div>
+        </nav>
+    </div>
+</template>
+
+<style scoped>
+/*
+    The sidebar's column, as tall as the chat's own, its head the conversation header's 64px so
+    the two columns' tops line up. Its rows are the shared list row, stacked: the face beside both
+    lines, the name and time over the last post.
+*/
+.chat-bots-side {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--chat-sidebar);
+    border-right: 1px solid var(--chat-line);
+}
+
+.chat-bots-side-top {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+    height: 64px;
+    padding: 0 12px;
+}
+
+.chat-bots-side-search {
+    flex: 1;
+    min-width: 0;
+}
+
+/* The square beside the search, as tall as its field, so the head reads as one row. */
+.chat-bots-side-new {
+    --chat-icon-btn-s: 36px;
+    --chat-ic-size: 18px;
+}
+
+.chat-bots-side-list {
+    flex: 1;
+    min-height: 0;
+    padding: 4px 8px 12px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.chat-bots-side-name {
+    font-size: var(--chat-fs-body);
+    color: var(--chat-text);
+}
+
+.chat-bots-side-time {
+    font-size: var(--chat-fs-small);
+    font-variant-numeric: tabular-nums;
+}
+
+.chat-bots-side-preview {
+    display: block;
+    overflow: hidden;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import { ChatBot } from "./types.partial";
+    import { dayLabel, timeLabel } from "../ChatShell/feedLayout.partial";
+    import Avatar from "../ChatShell/ui/avatar.partial.obs";
+    import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
+    import Field from "../ChatShell/ui/field.partial.obs";
+    import IconButton from "../ChatShell/ui/iconButton.partial.obs";
+    import ListRow from "../ChatShell/ui/listRow.partial.obs";
+
+    const props = defineProps({
+        /** Every bot the reader may view, on and off, in the order the server lists them. */
+        bots: {
+            type: Array as PropType<ChatBot[]>,
+            required: true
+        },
+
+        /** The open bot's key; null with none open. */
+        selectedIdKey: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the reader may make a bot, which offers New bot. */
+        canCreate: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the New bot dialog is open, which New bot shows as pressed. */
+        isCreating: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "select", idKey: string): void;
+        (e: "create"): void;
+    }>();
+
+    /** What is typed in the search, which narrows the list by name. */
+    const query = ref("");
+
+    /** The bots whose names hold what is typed, case aside; every bot while nothing is. */
+    const shown = computed((): ChatBot[] => {
+        const typed = query.value.trim().toLocaleLowerCase();
+        return typed ? props.bots.filter(bot => bot.name.toLocaleLowerCase().includes(typed)) : props.bots;
+    });
+
+    /** Bots on, then those turned off; a group with no bot in it has no heading. */
+    const sections = computed(() => [
+        { key: "on", title: "Bots", bots: shown.value.filter(bot => bot.isActive) },
+        { key: "off", title: "Turned off", bots: shown.value.filter(bot => !bot.isActive) }
+    ].filter(section => section.bots.length > 0));
+
+    const isNoMatch = computed((): boolean => query.value.trim() !== "" && shown.value.length === 0);
+
+    /** The time of its last post today, otherwise the day, as the chat's sidebar says a conversation's. */
+    function timeOf(bot: ChatBot): string {
+        if (!bot.lastPostAt) {
+            return "";
+        }
+
+        const at = new Date(bot.lastPostAt);
+        const day = dayLabel(at, new Date());
+        return day === "Today" ? timeLabel(at) : day;
+    }
+
+    /** A turned-off bot says so in its last post's place, so the reason it is greyed is in words. */
+    function previewOf(bot: ChatBot): string {
+        if (!bot.isActive) {
+            return "Turned off";
+        }
+
+        return bot.lastPostPreview || "Nothing posted yet";
+    }
+</script>
