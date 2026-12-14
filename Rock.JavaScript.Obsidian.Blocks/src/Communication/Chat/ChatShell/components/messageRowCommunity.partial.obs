@@ -57,7 +57,7 @@
                            :isSaving="view.isEditSaving"
                            isCommunity
                            v-on="on.editor" />
-            <div v-else class="chat-cm-text" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">
+            <div v-else-if="isTextLineShown" class="chat-cm-text" :class="{ 'is-tomb': view.isTomb, 'is-jumbo': view.isJumbo, 'is-crossfading': view.isCrossfading }">
                 <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
                 <MessageBody :text="view.text" :pieces="view.pieces" :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" isInline @person="on.person" />
                 <span v-if="view.isEdited" class="chat-cm-edited" :class="{ 'is-swapping': view.isEditedNow }" data-testid="message-edited">(edited)</span>
@@ -72,6 +72,7 @@
             </div>
             <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :items="view.files" :isPending="view.isPending" />
             <LinkPreview v-if="view.isPreviewMounted && !view.isEditorShown" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
+            <ForwardCard v-if="view.forwarded && !view.isEditorShown" :quoted="view.forwarded" :isOwn="view.isOwn" />
             <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
             <!-- Why a send refused for good was refused, for the eye; the marker is where a screen reader hears it. -->
             <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
@@ -410,6 +411,7 @@
     import { computed, PropType, ref } from "vue";
     import Attachments from "./attachments.partial.obs";
     import LinkPreview from "./linkPreview.partial.obs";
+    import ForwardCard from "./forwardCard.partial.obs";
     import BlockCard from "./blockCard.partial.obs";
     import MessageBody from "./messageBody.partial.obs";
     import MessageEditor from "./messageEditor.partial.obs";
@@ -459,10 +461,22 @@
     const isPinShown = computed((): boolean => !!props.view.message?.pinned_at && !props.view.isTomb);
 
     /**
-     * A message of files alone, which has no text line: its sending state takes the time's place,
-     * in its head or its gutter, so no line is added above its files and then taken away.
+     * A message of files alone, or a forward with no note, which has no words: its sending state
+     * takes the time's place, in its head or its gutter, so no line is added above its files or
+     * card and then taken away.
      */
-    const isStateAtTime = computed((): boolean => props.view.files.length > 0 && !props.view.text?.trim() && !props.view.isTomb);
+    const isStateAtTime = computed((): boolean => (props.view.files.length > 0 || !!props.view.forwarded) && !props.view.text?.trim() && !props.view.isTomb);
+
+    /**
+     * The text line is drawn unless it would be empty: a forward with no note has its card right
+     * under the head. It stays for what rides at its end, a failed send's marker, Edited, and on
+     * a row with no head the Pinned and Mentioned tags.
+     */
+    const isTextLineShown = computed((): boolean => !props.view.forwarded
+        || !!props.view.text?.trim()
+        || props.view.state === "failed"
+        || props.view.isEdited
+        || (!props.view.isHead && (isPinShown.value || !!props.view.readerMention)));
 
     /** The head time's tooltip, such as "Today at 9:02 AM". */
     const longTime = computed((): string => `${dayLabel(props.view.at, new Date())} at ${props.view.time}`);

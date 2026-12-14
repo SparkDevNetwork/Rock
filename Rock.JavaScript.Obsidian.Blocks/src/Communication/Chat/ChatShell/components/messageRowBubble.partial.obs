@@ -48,7 +48,9 @@
                     <Icon v-if="view.isTomb" :name="view.tombIcon" size="sm" class="chat-tomb-icon" />
                     <MessageBody :text="view.text" :pieces="view.pieces" isConversation :isPersonOpenable="!!view.message" :isMarkable="!view.isOwn && !view.isTomb" @person="on.person" />
                     <LinkPreview v-if="view.isPreviewMounted" :preview="view.preview" :isRemovable="view.isPreviewRemovable" :isArriving="view.isPreviewArriving" @remove="on.removePreview" />
+                    <ForwardCard v-if="view.forwarded" :quoted="view.forwarded" :isOwn="view.isOwn" />
                 </div>
+                <ForwardCard v-else-if="view.forwarded" class="chat-msg-forward" data-tail="box" :quoted="view.forwarded" :isOwn="view.isOwn" />
                 <Attachments v-if="view.files.length > 0 && !view.isEditorShown" class="chat-msg-files" :data-tail="isBubbleShown ? undefined : 'box'" :items="view.files" :isOwn="view.isOwn" :isPending="view.isPending" />
                 <span v-if="view.isDockLent" :ref="on.setDock" class="chat-tools-dock"></span>
             </div>
@@ -520,6 +522,11 @@
     margin-left: 42px;
 }
 
+/* A forward with no note: its card is the box, flush in it as files alone are, so a focus ring is even. */
+.chat-bub-anchor > .chat-msg-forward {
+    margin-top: 0;
+}
+
 /* A message's files under its bubble, a little apart from it; with no bubble the files stand flush in the box, so a focus ring is even. */
 .chat-bubble + .chat-msg-files {
     margin-top: 4px;
@@ -530,6 +537,7 @@
     import { computed, PropType } from "vue";
     import Attachments from "./attachments.partial.obs";
     import LinkPreview from "./linkPreview.partial.obs";
+    import ForwardCard from "./forwardCard.partial.obs";
     import BlockCard from "./blockCard.partial.obs";
     import MessageBody from "./messageBody.partial.obs";
     import MessageEditor from "./messageEditor.partial.obs";
@@ -602,8 +610,8 @@
     /** The time line is drawn while it has something to say: the time, or Edited alone. */
     const isMetaDrawn = computed((): boolean => isMetaShown.value || isEditedShown.value || isPinShown.value);
 
-    /** A message of files alone draws no empty bubble; every other message draws its bubble. */
-    const isBubbleShown = computed((): boolean => props.view.files.length === 0 || !!props.view.text?.trim());
+    /** A message of files alone, or a forward with no note, draws no empty bubble; every other message draws its bubble. */
+    const isBubbleShown = computed((): boolean => (props.view.files.length === 0 && !props.view.forwarded) || !!props.view.text?.trim());
 
     // #endregion Computed Values
 </script>

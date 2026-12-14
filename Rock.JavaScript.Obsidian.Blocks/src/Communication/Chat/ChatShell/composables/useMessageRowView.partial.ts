@@ -28,7 +28,7 @@ import { RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
 import { problemReportKey } from "../problemReport.partial";
-import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, ReactorsAnswer, ReactorsCursor, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, QuotedMessage, ReactorsAnswer, ReactorsCursor, TimelineMessage } from "../types.partial";
 
 /** What the row is drawing, which is also the marker the styles and the screenshots key on. */
 export type RowState = "message" | "sending" | "sent" | "failed" | "deleted" | "hidden" | "removed" | "unknown" | "system" | "card" | "blocked";
@@ -438,9 +438,21 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
             : null;
     });
 
-    /** A message that quotes another draws the quote above it, unless it is a tombstone itself. */
-    const isQuoteShown = computed((): boolean => !!quoting.value?.quoted_message_id && !isTomb.value
-        && state.value !== "system" && state.value !== "card" && state.value !== "blocked");
+    /** Whether the row draws what it quotes at all: not on a tombstone, a system line, a card or a blocked row. */
+    const isQuoteDrawn = computed((): boolean => !isTomb.value && state.value !== "system" && state.value !== "card" && state.value !== "blocked");
+
+    /**
+     * The original a forward carries, drawn in its card under the note rather than in a quote's
+     * strip above it; null on any other message. A forward keeps the original it froze even where
+     * the source's room is gone and its pointer with it.
+     */
+    const forwarded = computed((): QuotedMessage | null => {
+        const quoted = quoting.value?.quoted;
+        return quoted?.kind === "forward" && isQuoteDrawn.value ? quoted : null;
+    });
+
+    /** A message that quotes another draws the quote above it, unless it is a tombstone itself or a forward, which draws its card. */
+    const isQuoteShown = computed((): boolean => !!quoting.value?.quoted_message_id && isQuoteDrawn.value && quoting.value.quoted?.kind !== "forward");
 
     const tombIcon = computed((): string => state.value === "deleted" ? "trash" : "eye-off");
 
@@ -478,6 +490,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         isThreadReply,
         isQuoteShown,
         quoting,
+        forwarded,
         isSendingShown,
         failedReason,
         canRetryFailed,
