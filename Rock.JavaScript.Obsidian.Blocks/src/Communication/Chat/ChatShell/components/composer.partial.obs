@@ -11,7 +11,7 @@
         -->
         <Transition name="chat-strip" :key="conversationKey">
             <div v-if="sendFailure && sendFailure.count > 0" ref="stripElement" class="chat-composer-failed-wrap">
-                <InlineNotice class="chat-composer-failed" :note="failedNote" :retryAttrs="{ 'data-testid': 'composer-failed-retry' }" data-testid="composer-failed">
+                <InlineNotice class="chat-composer-failed" :note="failedNote" :retryAttrs="{ 'data-testid': 'composer-failed-retry', disabled: isSendPaused }" data-testid="composer-failed">
                     <b data-testid="composer-failed-lead">{{ failedLead }}</b>
                     <span v-if="failedReason" class="chat-composer-failed-reason" data-testid="composer-failed-reason">{{ failedReason }}</span>
                     <template #end>
@@ -950,8 +950,7 @@
     const isClosed = computed((): boolean => props.isLocked || !!props.lockedReason);
 
     /** Whether the strip offers Try again: one of its sends can pass, and the box is open to send it. */
-    // A failed message is never resent on its own, and its Try again waits until chat is back.
-    const isRetryOffered = computed((): boolean => !!props.sendFailure?.canRetry && !isClosed.value && !isSendPaused.value);
+    const isRetryOffered = computed((): boolean => !!props.sendFailure?.canRetry && !isClosed.value);
 
     /** Why, in the words for beside Try again where the strip offers it, so the two never both ask. */
     const failedReason = computed((): string | null => {
@@ -1099,6 +1098,11 @@
     }
 
     function onRetryFailed(): void {
+        // A failed message is never resent on its own; its Try again stays, inert until chat is back.
+        if (isSendPaused.value) {
+            return;
+        }
+
         emit("retryFailed");
         void moveFocusOn();
     }
