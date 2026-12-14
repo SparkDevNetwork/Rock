@@ -7303,6 +7303,30 @@ describe("the connection owner's check", () => {
         expect(h.probes).toEqual([]);
     });
 
+    // A slow first sidebar outlasts the 10 s wait, so the state shows and its try is the page load:
+    // that try takes the page load already out rather than starting a second one beside it.
+    test("a first load still out when the state's try comes is shared by that try: one sidebar read and one history read", async () => {
+        const h = build({ linkedChannelId: null });
+        h.heldBootstraps.value = [];
+
+        void h.shell.start();
+        await advance(11_000);
+        expect(h.shell.state.connection.isFirstLoad).toBe(true);
+        expect(h.heldBootstraps.value).toHaveLength(1);
+
+        h.heldBootstraps.value[0].resolve(fakeResponse(200, { channels: [{ channel_id: channelB } as SidebarRow] }));
+        await settle();
+        // no second read was asked behind the first, so the page load opens the room now
+        expect(h.heldBootstraps.value).toHaveLength(1);
+        answerHistory(h, channelB, 10);
+        await advance(1_000);
+
+        expect(h.heldBootstraps.value).toHaveLength(1);
+        expect(h.historyCalls).toHaveLength(1);
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        await h.shell.stop();
+    });
+
     test("in maintenance, the network coming back closes the state at the first try, whose read the maintenance refused", async () => {
         const h = await started();
         h.bootstrapRefusal.value = maintenance;
