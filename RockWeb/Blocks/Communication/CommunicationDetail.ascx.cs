@@ -435,8 +435,13 @@ namespace RockWeb.Blocks.Communication
                 }
             }
 
-            breadCrumbs.Add( new BreadCrumb( pageTitle, pageReference ) );
-            RockPage.Title = pageTitle;
+            var encodedPageTitle = pageTitle.EncodeHtml();
+
+            breadCrumbs.Add( new BreadCrumb( encodedPageTitle, pageReference ) );
+            RockPage.PageTitle = encodedPageTitle;
+
+            // The page encodes the browser title when it writes it.
+            RockPage.BrowserTitle = pageTitle;
 
             return breadCrumbs;
         }
@@ -2227,8 +2232,8 @@ namespace RockWeb.Blocks.Communication
                     }
                     else
                     {
-                        lTitle.Text = "Email Analytics: " + ( communication.Name ?? communication.Subject );
-                        noDataMessageName = communication.Name ?? communication.Subject;
+                        lTitle.Text = "Email Analytics: " + ( communication.Name ?? communication.Subject ).EncodeHtml();
+                        noDataMessageName = ( communication.Name ?? communication.Subject ).EncodeHtml();
                     }
                 }
                 else
