@@ -517,7 +517,11 @@ describe("a send refused for good", () => {
     test.each([
         ["rpc.transport", "failed"],
         ["door.unreachable", "failed"],
+        // a 401 the fresh token did not cure while the session still holds one answers rpc.unavailable
         ["rpc.unavailable", "failed"],
+        // a call past its time limit, and a server error without one of our codes, may be the connection
+        ["rpc.timeout", "failed"],
+        ["rpc.server_error", "failed"],
         ["rpc.rate_limited", "failed"],
         ["rpc.unknown", "unknown"],
         ["rpc.read_only", "failed"],
