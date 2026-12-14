@@ -76,20 +76,18 @@
     import Icon from "../ui/icon.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
     import type { ConnectionState } from "../connection.partial";
+    import { useChatSession } from "../chatSession.partial";
 
     const props = defineProps({
         /** The owner's state; drawn only while chat cannot reach its server. */
         state: {
             type: Object as PropType<ConnectionState>,
             required: true
-        },
-
-        /** On a phone the strip says its title alone, so it stays one line over the room; the whole sentence is announced. */
-        isPhone: {
-            type: Boolean as PropType<boolean>,
-            default: false
         }
     });
+
+    /** On a phone the strip says its title alone, so it stays one line over the room; the whole sentence is announced. */
+    const { isPhone } = useChatSession();
 
     const emit = defineEmits<{
         (e: "retry"): void;

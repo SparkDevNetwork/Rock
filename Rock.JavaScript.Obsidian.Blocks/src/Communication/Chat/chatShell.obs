@@ -17,7 +17,6 @@
         <!-- The whole chat's connection state, across the top of the chat once it has loaded. -->
         <ConnectionState v-if="isConnectionStrip"
                          :state="shell.state.connection"
-                         :isPhone="isPhone"
                          @retry="shell.connection.retry" />
 
         <div v-if="!isPromptShown && !isRefused"
@@ -714,7 +713,6 @@
         <ConnectionState v-if="isConnectionCentred"
                          class="chat-conn-over"
                          :state="shell.state.connection"
-                         :isPhone="isPhone"
                          @retry="shell.connection.retry" />
 
         <!-- A phone shows one pane at a time, so its toasts sit over the whole block; so do those of a block with no frame. -->

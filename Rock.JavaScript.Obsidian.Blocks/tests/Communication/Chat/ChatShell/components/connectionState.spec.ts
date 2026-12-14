@@ -5,13 +5,16 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ConnectionState from "../../../../../src/Communication/Chat/ChatShell/components/connectionState.partial.obs";
 import type { ConnectionState as State } from "../../../../../src/Communication/Chat/ChatShell/connection.partial";
+import { providedSession } from "../sessionShapes";
 
 let wrapper: VueWrapper | null = null;
 
 function draw(state: Partial<State>, isPhone = false): VueWrapper {
     wrapper = mount(ConnectionState, {
-        props: { state: { cause: "offline", isFirstLoad: false, isTrying: false, ...state }, isPhone },
-        attachTo: document.body
+        props: { state: { cause: "offline", isFirstLoad: false, isTrying: false, ...state } },
+        attachTo: document.body,
+        // the phone flag is the session's, provided as the shell provides it
+        global: { provide: providedSession({ isPhone }) }
     });
     return wrapper;
 }
