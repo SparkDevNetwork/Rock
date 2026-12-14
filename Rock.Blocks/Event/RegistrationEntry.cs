@@ -6648,7 +6648,7 @@ namespace Rock.Blocks.Event
         /// <param name="rockContext">The rock context.</param>
         /// <param name="args">The arguments.</param>
         /// <param name="errorMessage">The error message.</param>
-        /// <param name="countDiscountCodeAttempt">If <c>true</c>, a discount code in <paramref name="args"/> that is not the registration's saved code counts toward the discount code attempt limit when it is not valid.</param>
+        /// <param name="countDiscountCodeAttempt">If <c>true</c>, a discount code in <paramref name="args"/> that is not the saved code of the current person's own registration for this instance counts toward the discount code attempt limit when it is not valid.</param>
         /// <returns></returns>
         private RegistrationContext GetContext( RockContext rockContext, RegistrationEntryArgsBag args, out string errorMessage, bool countDiscountCodeAttempt = true )
         {
@@ -6701,12 +6701,16 @@ namespace Rock.Blocks.Event
             */
             if ( countDiscountCodeAttempt && args.DiscountCode.IsNotNullOrWhiteSpace() )
             {
-                var savedDiscountCode = args.RegistrationGuid.HasValue
-                    ? registrationService.Queryable()
-                        .Where( r => r.Guid == args.RegistrationGuid.Value )
-                        .Select( r => r.DiscountCode )
-                        .FirstOrDefault()
+                var savedRegistration = args.RegistrationGuid.HasValue
+                    ? registrationService.Get( args.RegistrationGuid.Value )
                     : null;
+
+                // Another person's saved code is counted like any other guess.
+                var isOwnRegistration = savedRegistration != null
+                    && savedRegistration.RegistrationInstanceId == registrationInstanceId
+                    && IsRegistrationOwnedByPerson( savedRegistration, currentPerson );
+
+                var savedDiscountCode = isOwnRegistration ? savedRegistration.DiscountCode : null;
 
                 var isSavedDiscountCode = savedDiscountCode.IsNotNullOrWhiteSpace()
                     && string.Equals( args.DiscountCode.Trim(), savedDiscountCode.Trim(), StringComparison.OrdinalIgnoreCase );
