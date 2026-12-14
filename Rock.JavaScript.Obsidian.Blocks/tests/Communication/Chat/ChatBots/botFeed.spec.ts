@@ -1,0 +1,110 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The bot's feed shows what it said: every post exactly as members see it, drawn by chat's own
+// message row, under chat's day pills, oldest first. Each post carries one quiet line: the channel
+// it went to as a pill, and who posted it, a person or a workflow, for someone who may post as the
+// bot; someone who may only view it is never told who posted. A bot with no posts says so.
+import { mount, VueWrapper } from "@vue/test-utils";
+import BotFeed from "../../../../src/Communication/Chat/ChatBots/botFeed.partial.obs";
+import { BotPost } from "../../../../src/Communication/Chat/ChatBots/types.partial";
+import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
+import { pageRow } from "../ChatShell/messageShapes";
+
+const chipAlias = "b0000001-0000-4000-8000-000000000000";
+
+const now = new Date();
+const todayAt = (hour: number): string => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 0, 0).toISOString();
+const yesterdayAt = (hour: number): string => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, hour, 0, 0).toISOString();
+
+const staff = { channel_id: "ch-staff", name: "Staff", is_public: false, icon_url: null };
+const leaders = { channel_id: "ch-leaders", name: "Group Leaders", is_public: false, icon_url: null };
+const church = { channel_id: "ch-church", name: "Rock Solid Church", is_public: true, icon_url: "/church.png" };
+
+function post(id: number, body: string, createdAt: string, channel: BotPost["channel"], poster: BotPost["poster"]): BotPost {
+    return {
+        message: pageRow({ id, sender: chipAlias, body, createdAt }, { is_own: false, sender_nick_name: "", sender_last_name: "Chip", sender_avatar_url: "/chip.png" }),
+        channel,
+        poster
+    };
+}
+
+const posts: BotPost[] = [
+    post(1, "Leaders: this week's questions are pinned.", yesterdayAt(7), leaders, { kind: "workflow", name: "Weekly leader questions" }),
+    post(2, "Good morning, team!", todayAt(8), staff, { kind: "workflow", name: "Monday staff note" }),
+    post(3, "Serve Day is this Saturday!", todayAt(9), church, { kind: "person", name: "Ted Decker" })
+];
+
+function draw(props: Record<string, unknown> = {}): VueWrapper {
+    return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, ...props } });
+}
+
+describe("the bot's feed", () => {
+    test("groups the posts under chat's day pills, oldest first", () => {
+        const days = draw().findAll("[data-testid='bot-day']").map(day => ({
+            label: day.get("[data-testid='day-pill']").text(),
+            bodies: day.findAll("[data-testid='message-body']").map(body => body.text())
+        }));
+
+        expect(days).toEqual([
+            { label: dayLabel(new Date(yesterdayAt(7)), now), bodies: ["Leaders: this week's questions are pinned."] },
+            { label: "Today", bodies: ["Good morning, team!", "Serve Day is this Saturday!"] }
+        ]);
+    });
+
+    test("draws each post with chat's own message row, under the bot's name and face", () => {
+        const rows = draw().findAll("[data-testid='message-row']");
+
+        expect(rows).toHaveLength(3);
+        expect(rows[0].get("[data-testid='sender-name']").text()).toBe("Chip");
+        expect(rows[0].get("img").attributes("src")).toBe("/chip.png");
+    });
+
+    test("names each post's channel as a pill, and who posted it, a workflow or a person", () => {
+        const lines = draw().findAll("[data-testid='bot-post-line']").map(line => ({
+            channel: line.get(".chat-channel-pill-name").text(),
+            poster: line.find("[data-testid='bot-post-poster']").exists() ? line.get("[data-testid='bot-post-poster']").text() : null
+        }));
+
+        expect(lines).toEqual([
+            { channel: "Group Leaders", poster: "Posted by the Weekly leader questions workflow" },
+            { channel: "Staff", poster: "Posted by the Monday staff note workflow" },
+            { channel: "Rock Solid Church", poster: "Posted by Ted Decker" }
+        ]);
+    });
+
+    test("never names who posted to someone who may only view the bot", () => {
+        const viewOnly = posts.map(one => ({ ...one, poster: null }));
+        const wrapper = draw({ posts: viewOnly, canPost: false });
+
+        expect(wrapper.findAll("[data-testid='bot-post-line']")).toHaveLength(3);
+        expect(wrapper.find("[data-testid='bot-post-poster']").exists()).toBe(false);
+    });
+
+    test("says a bot with no posts has posted nothing yet, and asks a poster to pick a channel", () => {
+        const empty = draw({ posts: [] });
+        expect(empty.get("[data-testid='bot-feed-empty']").text()).toContain("Nothing posted yet");
+        expect(empty.get("[data-testid='bot-feed-empty']").text()).toContain("Pick a channel and say hello.");
+
+        const viewOnly = draw({ posts: [], canPost: false });
+        expect(viewOnly.get("[data-testid='bot-feed-empty']").text()).toContain("Nothing posted yet");
+        expect(viewOnly.get("[data-testid='bot-feed-empty']").text()).not.toContain("Pick a channel");
+    });
+
+    test("is the bot's feed by name, for a screen reader", () => {
+        expect(draw().get("[data-testid='bot-feed']").attributes("aria-label")).toBe("What Chip has posted");
+    });
+});
