@@ -137,6 +137,18 @@ describe("an empty editor", () => {
         expect(box(w).textContent).toBe("See you Monday at nine");
     });
 
+    // A save that may have met the connection while the whole chat's state shows is the state's
+    // to explain, so the editor draws no alert row for it: no icon standing alone without words.
+    test("a failed save the connection state explains draws no alert row; one answered with our code still does", async () => {
+        const w = draw(false, undefined, "offline");
+
+        await w.setProps({ error: { code: "rpc.transport", severity: "failed" } });
+        expect(w.find("[data-testid='edit-error']").exists()).toBe(false);
+
+        await w.setProps({ error: { code: "authz.not_editable", severity: "permission", text: "This message can't be edited." } });
+        expect(w.get("[data-testid='edit-error']").text()).toBe("This message can't be edited.");
+    });
+
     test("Escape still cancels", async () => {
         const w = draw(false);
         await typeOver(w, "");
