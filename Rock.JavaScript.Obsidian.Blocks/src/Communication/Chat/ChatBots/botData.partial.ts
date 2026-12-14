@@ -1,0 +1,102 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The Chat Bots page's one way to the server. Each request is one block action on the page's own
+// block, named for what it does, with the bot named by its key; the block checks the reader's
+// rights on the bot and makes the chat's call with the sync credential, so the page never holds a
+// session as the bot and never talks to chat directly. An answer is its value or the reason it was
+// refused, in the server's own words.
+
+import { InvokeBlockActionFunc } from "@Obsidian/Types/Utility/block";
+import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+import { RoomPick } from "../ChatShell/types.partial";
+import { BotAnswer, BotDetail, BotFacts, BotPost, ChatBot } from "./types.partial";
+
+/** Uploads one file as Rock's binary file of the type named, as Rock's own uploader does. */
+export type PhotoUpload = (file: File, binaryFileTypeGuid: string) => Promise<ListItemBag>;
+
+/** What the page asks of the server. */
+export type BotData = {
+    /** The bot, its posts, who may post as it and the workflows posting as it, in one answer. */
+    openBot(botIdKey: string): Promise<BotAnswer<BotDetail>>;
+
+    /** The channels the reader could post in themselves, which are the only ones they may post in as the bot. */
+    channels(botIdKey: string): Promise<BotAnswer<RoomPick[]>>;
+
+    /** Posts as the bot in the channel at once, under the reader's own right to post there. */
+    postNow(botIdKey: string, channelId: string, body: string): Promise<BotAnswer<BotPost>>;
+
+    editPost(botIdKey: string, messageId: number, body: string): Promise<BotAnswer<BotPost>>;
+
+    removePost(botIdKey: string, messageId: number): Promise<BotAnswer<null>>;
+
+    /** Makes a bot when no key is given, otherwise saves the bot's three facts. */
+    saveBot(botIdKey: string | null, facts: BotFacts): Promise<BotAnswer<ChatBot>>;
+
+    setActive(botIdKey: string, isActive: boolean): Promise<BotAnswer<ChatBot>>;
+
+    /** Uploads a photo for the dialog, answering its file. */
+    uploadPhoto(file: File): Promise<BotAnswer<string>>;
+};
+
+/** What the page says when a request has no reason of the server's to show. */
+const unreachable = "Chat could not be reached. Try again in a few minutes.";
+
+/**
+ * Builds the page's requests over the block's actions.
+ *
+ * @param invoke The block's action call, as Rock provides it.
+ * @param upload Rock's binary file upload.
+ * @param photoFileTypeGuid The binary file type a bot's photo is kept as, from the page's settings.
+ *
+ * @returns The page's requests.
+ */
+export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload, photoFileTypeGuid: string = ""): BotData {
+    /** One block action, its answer read as a value or the server's reason. */
+    async function ask<T>(action: string, payload: Record<string, unknown>): Promise<BotAnswer<T>> {
+        try {
+            const result = await invoke<T>(action, payload);
+            if (result.isSuccess) {
+                return { isOk: true, value: result.data as T };
+            }
+
+            return { isOk: false, reason: result.errorMessage || unreachable };
+        }
+        catch {
+            return { isOk: false, reason: unreachable };
+        }
+    }
+
+    return {
+        openBot: botIdKey => ask<BotDetail>("OpenBot", { botIdKey }),
+        channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
+        postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
+        editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
+        removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
+        saveBot: (botIdKey, facts) => ask<ChatBot>("SaveBot", { botIdKey, name: facts.name, description: facts.description, photoFileGuid: facts.photoFileGuid }),
+        setActive: (botIdKey, isActive) => ask<ChatBot>("SetActive", { botIdKey, isActive }),
+
+        async uploadPhoto(file: File): Promise<BotAnswer<string>> {
+            try {
+                const bag = await upload(file, photoFileTypeGuid);
+                return bag.value ? { isOk: true, value: bag.value } : { isOk: false, reason: "The photo could not be uploaded. Try another one." };
+            }
+            catch {
+                return { isOk: false, reason: "The photo could not be uploaded. Try another one." };
+            }
+        }
+    };
+}
