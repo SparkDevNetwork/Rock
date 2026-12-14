@@ -220,6 +220,62 @@ describe("a tray's files", () => {
         expect(tray.files[0].status).toBe("uploaded");
     });
 
+    // No upload waits forever: one whose bytes stop moving for 30 seconds while they send, or that
+    // Storage has not answered 30 seconds after the last byte, fails as one that was not reached.
+    describe("an upload that stalls", () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        test("with no progress for 30 seconds while the bytes send, is stopped and fails, each byte moved starting the wait again", async () => {
+            const h = harness();
+            const tray = createAttachments(h.dependencies).trayFor(channel, channel);
+            tray.add([picked("a.pdf", "application/pdf")]);
+            await settle();
+
+            await jest.advanceTimersByTimeAsync(20_000);
+            h.requests[0].progress(250, 1000);
+            await jest.advanceTimersByTimeAsync(29_999);
+            expect(tray.files[0].status).toBe("uploading");
+
+            await jest.advanceTimersByTimeAsync(1);
+            await settle();
+            expect(h.requests[0].isAborted).toBe(true);
+            expect(tray.files[0].status).toBe("failed");
+            expect(tray.files[0].failure).toEqual({ alone: "Couldn't upload. Try again in a moment.", besideRetry: "Couldn't upload.", canRetry: true });
+        });
+
+        test("unanswered 30 seconds after the last byte, is stopped and fails", async () => {
+            const h = harness();
+            const tray = createAttachments(h.dependencies).trayFor(channel, channel);
+            tray.add([picked("a.pdf", "application/pdf")]);
+            await settle();
+
+            h.requests[0].progress(1000, 1000);
+            await jest.advanceTimersByTimeAsync(29_999);
+            expect(tray.files[0].status).toBe("uploading");
+
+            await jest.advanceTimersByTimeAsync(1);
+            await settle();
+            expect(h.requests[0].isAborted).toBe(true);
+            expect(tray.files[0].status).toBe("failed");
+        });
+
+        test("answered in time, leaves no wait behind it", async () => {
+            const h = harness();
+            const tray = createAttachments(h.dependencies).trayFor(channel, channel);
+            tray.add([picked("a.pdf", "application/pdf")]);
+            await settle();
+
+            h.requests[0].progress(1000, 1000);
+            h.requests[0].respond(200);
+            await settle();
+            await jest.advanceTimersByTimeAsync(60_000);
+
+            expect(h.requests[0].isAborted).toBe(false);
+            expect(tray.files[0].status).toBe("uploaded");
+        });
+    });
+
     test("an upload that fails fails its file alone, and Try again uploads it again to the same key", async () => {
         const h = harness();
         const attachments = createAttachments(h.dependencies);
