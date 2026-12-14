@@ -630,7 +630,9 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
                 code: "mark-all-failed",
                 text: "Couldn't mark them as read.",
                 icon: "alert",
-                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id))) }
+                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id))) },
+                // carried so the toast is held while the whole chat's connection state explains it
+                error: result.ok ? undefined : result.error
             });
             return;
         }
