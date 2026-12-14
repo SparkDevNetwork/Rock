@@ -28,7 +28,7 @@ import { RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
 import { problemReportKey } from "../problemReport.partial";
-import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, ReactorsCursor, ReactorsPage, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, ReactorsAnswer, ReactorsCursor, TimelineMessage } from "../types.partial";
 
 /** What the row is drawing, which is also the marker the styles and the screenshots key on. */
 export type RowState = "message" | "sending" | "sent" | "failed" | "deleted" | "hidden" | "removed" | "unknown" | "system" | "card" | "blocked";
@@ -73,7 +73,7 @@ export type MessageRowReactionsProps = {
     message: TimelineMessage;
     isPreviewing: boolean;
     reader: ReactionReader;
-    listReactors: (code: string | null, after: ReactorsCursor | null) => Promise<ReactorsPage | null>;
+    listReactors: (code: string | null, after: ReactorsCursor | null) => Promise<ReactorsAnswer>;
     isCardDisabled: boolean;
     motion: ReactionMotion | null;
 };

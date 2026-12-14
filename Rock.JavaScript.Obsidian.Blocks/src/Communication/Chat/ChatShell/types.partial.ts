@@ -629,6 +629,12 @@ export type ReactorsPage = {
 };
 
 /**
+ * A page of who reacted; the failure that kept it, so the list can ask whether the connection's
+ * state speaks for it; or null when there is no page to have, the chat stopped or nothing to ask.
+ */
+export type ReactorsAnswer = ReactorsPage | ChatError | null;
+
+/**
  * A reaction added or removed, on a channel topic. Its alias is the one the reaction was made
  * under, which tells the reader's own from everyone else's.
  */

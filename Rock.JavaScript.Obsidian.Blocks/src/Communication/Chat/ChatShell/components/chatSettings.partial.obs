@@ -199,7 +199,8 @@
                             @choose="onStatusChosen" />
             </SurfacePage>
             <SurfacePage :isOpen="isBlockedOpen" title="Blocked people" @back="isBlockedOpen = false">
-                <EmptyState v-if="blocked.listState === 'failed'"
+                <EmptyState v-if="isBlockedWaiting" :text="waitingSentence" data-testid="blocked-waiting" />
+                <EmptyState v-else-if="blocked.listState === 'failed'"
                             tone="error"
                             title="Couldn't load the people you blocked."
                             actionLabel="Try again"
@@ -361,6 +362,8 @@
     import EmptyState from "../ui/emptyState.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { Note } from "../ui/inlineNotice.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
     import SettingSwitch from "../ui/settingSwitch.partial.obs";
@@ -494,8 +497,8 @@
 
         /** The people the person blocked, read as the dialog opens. */
         blocked: {
-            type: Object as PropType<Pick<BlocksState, "people" | "listState" | "busy" | "notes">>,
-            default: () => ({ people: [], listState: "idle", busy: {}, notes: {} })
+            type: Object as PropType<Pick<BlocksState, "people" | "listState" | "listError" | "busy" | "notes">>,
+            default: () => ({ people: [], listState: "idle", listError: null, busy: {}, notes: {} })
         }
     });
 
@@ -736,6 +739,21 @@
 
     /** At the limit the field is held, so no word is typed only to be refused. */
     const isWordsFull = computed((): boolean => props.notify.highlight_words.length >= wordMaxCount.value);
+
+    /** The whole chat's connection state, which speaks for a failure the connection caused while it shows. */
+    const connection = useChatSession().connection;
+
+    /**
+     * Nothing listed while the state shows: the list on its way, or failed for the connection. It
+     * waits quietly, as every panel does, and the state's one Try again is the only one.
+     */
+    const isBlockedWaiting = computed((): boolean => {
+        const state = connection?.value;
+        if (!state || state.cause === "ok" || props.blocked.listState === "loaded") {
+            return false;
+        }
+        return props.blocked.listState !== "failed" || isHeldByConnection(props.blocked.listError, state);
+    });
 
     /** The rows of blocked people, once the list is read and holds anyone. */
     const shownBlocked = computed((): ChatPerson[] => props.blocked.listState === "loaded" ? props.blocked.people : []);

@@ -457,7 +457,7 @@ img.chat-sheet-glyph {
     import { rowKey, sendKey } from "../heldMessage.partial";
     import { useRowMotion } from "../messageMotion.partial";
     import { useChatSession } from "../chatSession.partial";
-    import { ChatError, PendingMessage, ReactionFavorite, ReactorsCursor, ReactorsPage, SystemKind, TimelineMessage } from "../types.partial";
+    import { ChatError, PendingMessage, ReactionFavorite, ReactorsAnswer, ReactorsCursor, SystemKind, TimelineMessage } from "../types.partial";
 
     // #region Types
 
@@ -943,7 +943,7 @@ img.chat-sheet-glyph {
     };
 
     /** A page of who reacted to this message, asked of the reactions the shell holds. */
-    function listReactors(code: string | null, after: ReactorsCursor | null): Promise<ReactorsPage | null> {
+    function listReactors(code: string | null, after: ReactorsCursor | null): Promise<ReactorsAnswer> {
         return props.message && props.reactionHost ? props.reactionHost.listReactors(props.message.id, code, after) : Promise.resolve(null);
     }
 

@@ -31,7 +31,7 @@
 import { reactive } from "vue";
 import { inRoomKind, messageForError } from "../errors.partial";
 import { CallResult } from "../platformCall.partial";
-import { CatalogEmoji, EmojiGlyph, Reaction, ReactionAnswer, ReactionEvent, ReactionFavorite, Reactor, ReactorsCursor, ReactorsPage, RoomKind, TimelineMessage } from "../types.partial";
+import { CatalogEmoji, EmojiGlyph, Reaction, ReactionAnswer, ReactionEvent, ReactionFavorite, Reactor, ReactorsAnswer, ReactorsCursor, ReactorsPage, RoomKind, TimelineMessage } from "../types.partial";
 import type { AvatarPerson } from "../ui/avatar.partial.obs";
 import { personFace, personName } from "../ui/face.partial";
 import { Timelines } from "./useHistory.partial";
@@ -145,9 +145,10 @@ export type Reactions = {
 
     /**
      * A page of everyone who reacted to a message, newest first: with one emoji, or with every
-     * emoji when none is named, after the row given. Null when the page cannot be had.
+     * emoji when none is named, after the row given. A refused page answers its failure; null
+     * when the chat has stopped or the answer holds no page.
      */
-    listReactors: (messageId: number, code: string | null, after: ReactorsCursor | null) => Promise<ReactorsPage | null>;
+    listReactors: (messageId: number, code: string | null, after: ReactorsCursor | null) => Promise<ReactorsAnswer>;
 
     /** Ends the reactions for good. */
     stop: () => void;
@@ -810,7 +811,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
             }
         },
 
-        listReactors: async (messageId: number, code: string | null, after: ReactorsCursor | null): Promise<ReactorsPage | null> => {
+        listReactors: async (messageId: number, code: string | null, after: ReactorsCursor | null): Promise<ReactorsAnswer> => {
             if (isStopped) {
                 return null;
             }
@@ -824,8 +825,15 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
                 p_after_code: after?.code ?? null
             });
 
-            const page = result.ok ? result.data as Partial<ReactorsPage> | null : null;
-            if (isStopped || !Array.isArray(page?.reactors)) {
+            if (isStopped) {
+                return null;
+            }
+            if (!result.ok) {
+                return result.error;
+            }
+
+            const page = result.data as Partial<ReactorsPage> | null;
+            if (!Array.isArray(page?.reactors)) {
                 return null;
             }
 

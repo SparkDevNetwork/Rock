@@ -297,7 +297,7 @@
     import { useLongPress } from "../composables/useLongPress.partial";
     import { ReactionReader, whoReactedLine } from "../composables/useReactions.partial";
     import { useChatSession } from "../chatSession.partial";
-    import { Reaction, ReactorsCursor, ReactorsPage, TimelineMessage } from "../types.partial";
+    import { Reaction, ReactorsAnswer, ReactorsCursor, TimelineMessage } from "../types.partial";
     import type { ReactionMotion } from "../messageMotion.partial";
 
     const props = defineProps({
@@ -327,7 +327,7 @@
 
         /** A page of who reacted to the message, with one emoji or, for null, every emoji. */
         listReactors: {
-            type: Function as PropType<(code: string | null, after: ReactorsCursor | null) => Promise<ReactorsPage | null>>,
+            type: Function as PropType<(code: string | null, after: ReactorsCursor | null) => Promise<ReactorsAnswer>>,
             required: true
         },
 

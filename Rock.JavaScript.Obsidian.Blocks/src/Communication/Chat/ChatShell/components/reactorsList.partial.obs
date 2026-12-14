@@ -56,7 +56,8 @@
                       data-testid="reactors-reserved" />
             <!-- The next page is asked for as this comes near, under the rows held for it. -->
             <div ref="endElement" class="chat-rl-end" aria-hidden="true" data-testid="reactors-end"></div>
-            <EmptyState v-if="shown.isFailed"
+            <EmptyState v-if="isWaiting" :text="waitingSentence" data-testid="reactors-waiting" />
+            <EmptyState v-else-if="shown.isFailed && !isHeldFailure"
                         tone="error"
                         :title="failedText"
                         actionLabel="Try again"
@@ -155,8 +156,10 @@
     import { isHoverless } from "../ui/viewport.partial";
     import { usePagingTrigger } from "../composables/usePagingTrigger.partial";
     import { useChatSession } from "../chatSession.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { isConnectionCause } from "../errors.partial";
     import { ReactionReader } from "../composables/useReactions.partial";
-    import { EmojiGlyph, Reaction, Reactor, ReactorsCursor, ReactorsPage } from "../types.partial";
+    import { ChatError, EmojiGlyph, Reaction, Reactor, ReactorsAnswer, ReactorsCursor } from "../types.partial";
 
     // #region Types
 
@@ -166,6 +169,9 @@
         hasMore: boolean;
         isLoading: boolean;
         isFailed: boolean;
+
+        /** Why the last page failed, so the view can ask whether the connection's state speaks for it. */
+        error: ChatError | null;
     };
 
     /** One tab of the list: every emoji, or one chip's. */
@@ -212,7 +218,7 @@
 
         /** A page of who reacted to the message, with one emoji or, for null, every emoji. */
         listReactors: {
-            type: Function as PropType<(code: string | null, after: ReactorsCursor | null) => Promise<ReactorsPage | null>>,
+            type: Function as PropType<(code: string | null, after: ReactorsCursor | null) => Promise<ReactorsAnswer>>,
             required: true
         }
     });
@@ -264,7 +270,13 @@
         ...props.reactions.map((reaction): ReactionTab => ({ key: reaction.code, code: reaction.code, emoji: reaction.emoji, imageUrl: reaction.image_url, count: reaction.count, label: reaction.label }))
     ].map(option => ({ ...option, label: `${option.label}, ${option.count}` })));
 
-    const shown = computed((): TabList => lists.get(tab.value) ?? { reactors: [], hasMore: false, isLoading: false, isFailed: false });
+    const shown = computed((): TabList => lists.get(tab.value) ?? { reactors: [], hasMore: false, isLoading: false, isFailed: false, error: null });
+
+    /** A failed page the whole chat's connection state speaks for while it shows, so the list has no Try again of its own. */
+    const isHeldFailure = computed((): boolean => shown.value.isFailed && isHeldByConnection(shown.value.error, session.connection?.value));
+
+    /** Nothing drawn and the page held by the connection: the list says quietly it will load then. */
+    const isWaiting = computed((): boolean => isHeldFailure.value && shown.value.reactors.length === 0);
 
     const rows = computed((): Row[] => shown.value.reactors.map(reactor => {
         const isReader = reactor.person_alias_guid === props.reader.personAliasGuid || reactor.reactor_person_alias_guid === props.reader.personAliasGuid;
@@ -331,7 +343,7 @@
 
         const chip = props.reactions.find(reaction => reaction.code === key);
         const carried = (chip?.reactors ?? []).map((reactor): Reactor => ({ ...reactor, code: key }));
-        lists.set(key, { reactors: carried, hasMore: key === allTab || (chip?.count ?? 0) > carried.length, isLoading: false, isFailed: false });
+        lists.set(key, { reactors: carried, hasMore: key === allTab || (chip?.count ?? 0) > carried.length, isLoading: false, isFailed: false, error: null });
         loadMore(key);
     }
 
@@ -346,6 +358,7 @@
         const last = list.reactors[list.reactors.length - 1];
         list.isLoading = true;
         list.isFailed = false;
+        list.error = null;
 
         const page = await props.listReactors(key === allTab ? null : key, last ? { reacted_at: last.reacted_at, reactor_person_alias_guid: last.reactor_person_alias_guid, code: last.code } : null);
         if (asked !== opening) {
@@ -353,9 +366,13 @@
         }
 
         list.isLoading = false;
-        if (!page) {
+        if (!page || !("reactors" in page)) {
             list.isFailed = true;
-            announce(failedText);
+            list.error = page;
+            // the whole chat's state, when it shows, has already said why
+            if (!isHeldByConnection(page, session.connection?.value)) {
+                announce(failedText);
+            }
             return;
         }
 
@@ -374,6 +391,14 @@
     });
 
     // #region Watchers
+
+    // Chat back asks again for the page the connection kept, as the waiting line promised.
+    watch(() => session.connection?.value.cause, (cause, was) => {
+        const list = shown.value;
+        if (cause === "ok" && was !== "ok" && list.isFailed && list.error && isConnectionCause(list.error)) {
+            void loadMore(tab.value);
+        }
+    });
 
     // Each opening starts from what the chips carry now, on the chip it was opened from.
     watch(() => props.isOpen, isOpen => {

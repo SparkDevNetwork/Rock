@@ -533,6 +533,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         threads.resync();
         pins.resync();
         members.rejoined();
+        blocks.resync();
         if (channelId) {
             // The newest page redraws only the latest messages, so the channel then catches up from
             // it, but only while it is still on screen: one left meanwhile has nobody to catch up for.

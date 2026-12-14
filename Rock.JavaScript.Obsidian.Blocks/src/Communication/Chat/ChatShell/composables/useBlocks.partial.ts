@@ -73,6 +73,9 @@ export type BlocksState = {
     /** Where the list has got to: not asked, on its way, read, or failed. */
     listState: "idle" | "loading" | "loaded" | "failed";
 
+    /** Why the list last failed, kept so the view can ask whether the connection's state speaks for it. */
+    listError: ChatError | null;
+
     /** The person the block's confirmation is open for. */
     confirming: ChatPerson | null;
 
@@ -124,6 +127,9 @@ export type Blocks = {
 
     /** Reads the list Chat settings draws. */
     load: () => Promise<void>;
+
+    /** Chat is back: a list that failed is read again, as its waiting line promised; any other is left. */
+    resync: () => void;
 
     /** Opens the block's confirmation for a person. */
     ask: (person: ChatPerson) => void;
@@ -212,7 +218,7 @@ function withheldQuote(quoted: QuotedMessage): QuotedMessage {
  * @returns The blocks.
  */
 export function createBlocks(dependencies: BlocksDependencies): Blocks {
-    const state = reactive<BlocksState>({ aliases: [], people: [], listState: "idle", confirming: null, busy: {}, notes: {} }) as BlocksState;
+    const state = reactive<BlocksState>({ aliases: [], people: [], listState: "idle", listError: null, confirming: null, busy: {}, notes: {} }) as BlocksState;
     let set = new Set<string>();
     let isStopped = false;
 
@@ -463,6 +469,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         if (Array.isArray(answer?.people)) {
             state.people = answer.people;
             state.listState = "loaded";
+            state.listError = null;
         }
         takeSet(answer?.blocked_aliases, false, typeof answer?.as_of === "number" && Number.isSafeInteger(answer.as_of) ? answer.as_of : null);
     }
@@ -488,6 +495,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         }
         else if (number >= applied && state.listState !== "loaded") {
             state.listState = "failed";
+            state.listError = result.error;
         }
     }
 
@@ -586,6 +594,12 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         unblock: (person: ChatPerson, isFromList: boolean): Promise<boolean> => change("chat_unblock_person", person, isFromList),
 
         changed: load,
+
+        resync: (): void => {
+            if (state.listState === "failed") {
+                void load();
+            }
+        },
 
         stop: (): void => {
             isStopped = true;
