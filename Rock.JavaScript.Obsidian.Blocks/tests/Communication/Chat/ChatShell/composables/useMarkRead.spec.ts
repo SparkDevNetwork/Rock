@@ -911,7 +911,14 @@ describe("mark all read", () => {
         expect(h.reloads()).toBe(1);
         expect(h.channels.rowOf(youth)).toMatchObject({ is_unread: false, read_cursor: 30, mention_count: 0 });
         // The sentence no longer asks for another try: the toast's own Try again button offers it.
-        expect(h.notices).toEqual([{ code: "mark-all-failed", text: "Couldn't mark them as read.", icon: "alert", action: { label: "Try again", onPress: expect.any(Function) } }]);
+        // It carries its failure, so the toast holds it while the connection state explains it.
+        expect(h.notices).toEqual([{
+            code: "mark-all-failed",
+            text: "Couldn't mark them as read.",
+            icon: "alert",
+            action: { label: "Try again", onPress: expect.any(Function) },
+            error: expect.objectContaining({ code: "rpc.unavailable" })
+        }]);
     });
 
     // The reread that follows a failure may not have landed when Try again is pressed, and until it
