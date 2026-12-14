@@ -73,7 +73,7 @@ let wrapper: VueWrapper | null = null;
 
 /** Mounts the view; a phone's width comes from the session, as the shell provides it. */
 function mountView(props: Record<string, unknown> = {}): VueWrapper {
-    const { isPhone = false, ...rest } = props;
+    const { isPhone = false, connection = "ok", ...rest } = props;
     wrapper = mount(NewMessage, {
         props: {
             maxOthers: 8,
@@ -86,7 +86,7 @@ function mountView(props: Record<string, unknown> = {}): VueWrapper {
             refused: null,
             ...rest
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -610,6 +610,19 @@ describe("the body", () => {
         expect((mark.element as HTMLElement).style.getPropertyValue("--chat-gf-s")).toBe("56px");
         expect(w.get("[data-testid='nd-start-title']").text()).toBe("Caleb and Hannah");
         expect(plain(start.get("p").text())).toBe("Only the people here can see it.");
+    });
+
+    // Sending pauses while chat cannot reach its server, a new conversation's first message too:
+    // the words stay in the box, and the whole chat's state says why.
+    test("while chat cannot reach its server, the first message waits: Send is disabled, a submit sends nothing, and the words stay", async () => {
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb]), connection: "offline" });
+
+        await typeMessage(w, "hello");
+        await w.get("[data-testid='new-message-view'] form").trigger("submit");
+
+        expect(w.emitted("send")).toBeUndefined();
+        expect(w.get("[data-testid='composer-send']").attributes("disabled")).toBeDefined();
+        expect(editor(w).textContent).toBe("hello");
     });
 
     test("sends what is typed to the view's owner, which says where it goes", async () => {

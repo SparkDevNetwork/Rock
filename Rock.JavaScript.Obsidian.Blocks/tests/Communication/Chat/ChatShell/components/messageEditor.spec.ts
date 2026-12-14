@@ -32,10 +32,10 @@ const message = { id: 42, body: "See you Sunday", pieces: null } as unknown as T
 
 let wrapper: VueWrapper | null = null;
 
-function draw(isPhone: boolean, editTexts?: EditTexts): VueWrapper {
+function draw(isPhone: boolean, editTexts?: EditTexts, connection: "ok" | "offline" | "ourSide" = "ok"): VueWrapper {
     wrapper = mount(MessageEditor, {
         props: { message },
-        global: { provide: { ...providedSession({ isPhone }), ...(editTexts ? { [editTextsKey as symbol]: editTexts } : {}) } },
+        global: { provide: { ...providedSession({ isPhone, connection }), ...(editTexts ? { [editTextsKey as symbol]: editTexts } : {}) } },
         attachTo: document.body
     });
     return wrapper;
@@ -120,6 +120,21 @@ describe("an empty editor", () => {
 
         await typeOver(w, "See you Monday");
         expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeUndefined();
+    });
+
+    // Saving an edit pauses while chat cannot reach its server, as sending does: the words stay,
+    // and the whole chat's state says why.
+    test("while chat cannot reach its server, Save is disabled and Enter saves nothing, the new words kept", async () => {
+        const w = draw(false, undefined, "offline");
+        await typeOver(w, "See you Monday at nine");
+
+        expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
+        await enter(w);
+        await w.get("[data-testid='edit-save']").trigger("click");
+
+        expect(w.emitted("save")).toBeUndefined();
+        expect(w.emitted("cancel")).toBeUndefined();
+        expect(box(w).textContent).toBe("See you Monday at nine");
     });
 
     test("Escape still cancels", async () => {
