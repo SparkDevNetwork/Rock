@@ -1,0 +1,239 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Dialog :isOpen="isOpen"
+            :title="bot ? `Edit ${bot.name}` : 'New bot'"
+            :confirmLabel="bot ? 'Save' : 'Create'"
+            @close="emit('close')"
+            @confirm="onConfirm">
+        <div class="chat-bots-dialog">
+            <div class="chat-bots-dialog-photo" data-testid="bot-photo">
+                <Avatar v-if="photoUrl" :people="[{ name: name || 'Bot', photoUrl }]" :size="64" />
+                <span v-else class="chat-bots-dialog-photo-empty"><Icon name="id-card" /></span>
+                <Button kind="line" size="sm" :busy="isUploading" data-testid="bot-photo-pick" @click="fileInput?.click()">{{ photoUrl ? "Change photo" : "Add photo" }}</Button>
+                <Button v-if="photoUrl" kind="ghost" size="sm" data-testid="bot-photo-remove" @click="onRemovePhoto">Remove</Button>
+                <input ref="fileInput"
+                       type="file"
+                       accept="image/*"
+                       class="chat-sr-only"
+                       tabindex="-1"
+                       aria-hidden="true"
+                       data-testid="bot-photo-file"
+                       @change="onPhotoPicked" />
+            </div>
+            <InlineNotice v-if="photoError" :note="{ kind: 'error', text: photoError }" data-testid="bot-photo-error" />
+
+            <SettingGroup label="Name" labelFor="chat-bots-dialog-name" isBare>
+                <Field id="chat-bots-dialog-name"
+                       v-model="name"
+                       placeholder="The name members see"
+                       :invalid="isNameMissing"
+                       :helper="isNameMissing ? 'A bot needs a name.' : ''"
+                       maxlength="50"
+                       data-testid="bot-name" />
+            </SettingGroup>
+
+            <SettingGroup label="Description" labelFor="chat-bots-dialog-description" isBare>
+                <Field>
+                    <template #content>
+                        <textarea id="chat-bots-dialog-description"
+                                  v-model="description"
+                                  class="chat-field-input chat-bots-dialog-description"
+                                  rows="2"
+                                  maxlength="200"
+                                  placeholder="What this bot posts about, shown on its card"
+                                  data-testid="bot-description"></textarea>
+                    </template>
+                </Field>
+            </SettingGroup>
+
+            <SettingGroup>
+                <SettingRow icon="lock"
+                            :title="bot ? `Who can post as ${bot.name}` : 'Who can post as this bot'"
+                            :sub="posterNames.join(', ')"
+                            :isLink="canChangeSecurity"
+                            :value="canChangeSecurity ? 'Rock security' : null"
+                            data-testid="bot-dialog-posters"
+                            @click="canChangeSecurity && emit('security')" />
+            </SettingGroup>
+
+            <InlineNotice v-if="error" :note="{ kind: 'error', text: error }" data-testid="bot-dialog-error" />
+        </div>
+    </Dialog>
+</template>
+
+<style scoped>
+.chat-bots-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 4px 0 8px;
+}
+
+.chat-bots-dialog-photo {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+}
+
+/* A bot with no photo yet: a round 64px place for one, as its face will stand. */
+.chat-bots-dialog-photo-empty {
+    --chat-ic-size: 26px;
+
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    color: var(--chat-icon);
+    background: var(--chat-hover);
+    border-radius: var(--chat-r-full);
+    box-shadow: inset 0 0 0 1px var(--chat-line);
+}
+
+/* The description's lines inside the field's box, which grows around them. */
+.chat-bots-dialog-description {
+    min-height: 52px;
+    padding: 4px 0;
+    line-height: 1.45;
+    resize: none;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref, watch } from "vue";
+    import { BotAnswer, BotFacts, ChatBot } from "./types.partial";
+    import Avatar from "../ChatShell/ui/avatar.partial.obs";
+    import Button from "../ChatShell/ui/button.partial.obs";
+    import Dialog from "../ChatShell/ui/dialog.partial.obs";
+    import Field from "../ChatShell/ui/field.partial.obs";
+    import Icon from "../ChatShell/ui/icon.partial.obs";
+    import InlineNotice from "../ChatShell/ui/inlineNotice.partial.obs";
+    import SettingGroup from "../ChatShell/ui/settingGroup.partial.obs";
+    import SettingRow from "../ChatShell/ui/settingRow.partial.obs";
+
+    const props = defineProps({
+        isOpen: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The bot edited; null for New bot. */
+        bot: {
+            type: Object as PropType<ChatBot | null>,
+            default: null
+        },
+
+        /** Who can post as the bot, or as a new one by default, by Rock security's names. */
+        posterNames: {
+            type: Array as PropType<string[]>,
+            default: () => []
+        },
+
+        /** Whether the reader may change who posts, which opens Rock's security from the row. */
+        canChangeSecurity: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The server's refusal of the last save, in its words; null with none. */
+        error: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Uploads a picked photo, answering its file. */
+        upload: {
+            type: Function as PropType<(file: File) => Promise<BotAnswer<string>>>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "close"): void;
+        (e: "save", facts: BotFacts): void;
+        /** Who can post was pressed: Rock's security for the bot opens. */
+        (e: "security"): void;
+    }>();
+
+    const fileInput = ref<HTMLInputElement>();
+
+    const name = ref("");
+    const description = ref("");
+
+    /** The face shown: the bot's own, a picked photo once read, or none. */
+    const photoUrl = ref<string | null>(null);
+
+    const isPhotoChanged = ref(false);
+    const photoFileGuid = ref<string | null>(null);
+    const photoError = ref("");
+    const isUploading = ref(false);
+
+    /** A save was asked for with no name, which the field then says. */
+    const isNameAsked = ref(false);
+
+    const isNameMissing = computed((): boolean => isNameAsked.value && name.value.trim() === "");
+
+    /** Reads a picked file for the face shown while the dialog is open. */
+    function readPreview(file: File): Promise<string> {
+        return new Promise(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ""));
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function onPhotoPicked(event: Event): Promise<void> {
+        const file = (event.target as HTMLInputElement).files?.[0];
+        if (!file) {
+            return;
+        }
+
+        photoError.value = "";
+        isUploading.value = true;
+        try {
+            const answer = await props.upload(file);
+            if (!answer.isOk) {
+                photoError.value = answer.reason;
+                return;
+            }
+
+            photoFileGuid.value = answer.value;
+            isPhotoChanged.value = true;
+            photoUrl.value = await readPreview(file) || photoUrl.value;
+        }
+        finally {
+            isUploading.value = false;
+        }
+    }
+
+    function onRemovePhoto(): void {
+        photoUrl.value = null;
+        photoFileGuid.value = null;
+        isPhotoChanged.value = true;
+    }
+
+    function onConfirm(): void {
+        isNameAsked.value = true;
+        if (isNameMissing.value) {
+            return;
+        }
+
+        emit("save", { name: name.value.trim(), description: description.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value });
+    }
+
+    // Each opening starts from the bot as it is, or empty for New bot.
+    watch(() => [props.isOpen, props.bot] as const, ([isOpen, bot]) => {
+        if (!isOpen) {
+            return;
+        }
+
+        name.value = bot?.name ?? "";
+        description.value = bot?.description ?? "";
+        photoUrl.value = bot?.photoUrl ?? null;
+        isPhotoChanged.value = false;
+        photoFileGuid.value = null;
+        photoError.value = "";
+        isNameAsked.value = false;
+    }, { immediate: true });
+</script>
