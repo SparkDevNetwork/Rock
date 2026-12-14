@@ -89,13 +89,19 @@ describe("the connection state", () => {
         expect(w.find(".chat-empty-tile").exists()).toBe(true);
     });
 
-    test("Try again asks the owner once, and waits while a try is out", async () => {
-        const w = draw({ cause: "offline" });
+    // A try out shows as the shared Button's busy, in both forms: it keeps its focus, says it is
+    // working, and passes no press on, so presses while a try is out join it.
+    test.each([false, true])("Try again asks the owner once, and while a try is out is busy, keeping its focus and passing no press on (centred: %p)", async isFirstLoad => {
+        const w = draw({ cause: "offline", isFirstLoad });
         await w.get("[data-testid='connection-retry']").trigger("click");
         expect(w.emitted("retry")).toEqual([[]]);
 
-        await w.setProps({ state: { cause: "offline", isFirstLoad: false, isTrying: true } });
-        expect(w.get("[data-testid='connection-retry']").attributes("disabled")).toBeDefined();
+        await w.setProps({ state: { cause: "offline", isFirstLoad, isTrying: true } });
+        const retry = w.get("[data-testid='connection-retry']");
+        expect(retry.attributes("aria-busy")).toBe("true");
+        expect(retry.attributes("disabled")).toBeUndefined();
+        await retry.trigger("click");
+        expect(w.emitted("retry")).toEqual([[]]);
     });
 
     test("is told assertively as it turns on, and again only when its cause changes", async () => {
