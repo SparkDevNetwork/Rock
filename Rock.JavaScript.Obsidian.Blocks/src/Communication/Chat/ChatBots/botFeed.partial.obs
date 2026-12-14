@@ -1,0 +1,144 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div ref="scrollElement" class="chat-bots-feed" role="feed" :aria-label="`What ${botName} has posted`" data-testid="bot-feed">
+        <EmptyState v-if="posts.length === 0"
+                    class="chat-bots-feed-empty"
+                    icon="message"
+                    title="Nothing posted yet"
+                    :text="canPost ? 'Pick a channel and say hello.' : ''"
+                    data-testid="bot-feed-empty" />
+        <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
+            <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
+            <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
+                <MessageRow :message="post.message" :personAliasGuid="me.personAliasGuid" isChannel />
+                <div class="chat-bots-post-line" data-testid="bot-post-line">
+                    <ChannelPill :room="post.channel" />
+                    <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
+                </div>
+            </div>
+        </section>
+    </div>
+</template>
+
+<style scoped>
+/* The feed's column: it scrolls, its newest post at the foot by the box, as a conversation's does. */
+.chat-bots-feed {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: 12px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.chat-bots-feed-empty {
+    padding-top: 120px;
+}
+
+/* A day's pill on its ruled line, as Community draws a conversation's days. */
+.chat-bots-day {
+    background: linear-gradient(var(--chat-line), var(--chat-line)) no-repeat 20px 26px / calc(100% - 40px) 1px;
+}
+
+.chat-bots-day-pill {
+    display: flex;
+    justify-content: center;
+    margin: 14px 0 6px;
+}
+
+.chat-bots-day-pill span {
+    padding: 3px 12px;
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    color: var(--chat-muted);
+    background: var(--chat-surface);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-full);
+    box-shadow: var(--chat-shadow-day);
+}
+
+/* Each post stands apart, since its quiet line ends it: the space a new person's turn gets, and more. */
+.chat-bots-post + .chat-bots-post {
+    margin-top: 12px;
+}
+
+/*
+    The quiet line under a post's words, at the start of the text column of chat's Community row:
+    its side padding, its 36px face column and the 12px gap after it.
+*/
+.chat-bots-post-line {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 20px 0 calc(var(--chat-cm-column-pad, 20px) + 48px);
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { BotPost, BotPoster } from "./types.partial";
+    import { useChatSession } from "../ChatShell/chatSession.partial";
+    import MessageRow from "../ChatShell/components/messageRow.partial.obs";
+    import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
+    import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
+    import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
+
+    const props = defineProps({
+        /** The bot's posts, oldest first. */
+        posts: {
+            type: Array as PropType<BotPost[]>,
+            required: true
+        },
+
+        botName: {
+            type: String,
+            required: true
+        },
+
+        /** Whether the reader may post as the bot, which asks them to pick a channel while it has said nothing. */
+        canPost: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    /** The signed-in person, whom chat's row compares a message's sender with. */
+    const me = useChatSession().me;
+
+    const scrollElement = ref<HTMLElement>();
+
+    /** The posts by the reader's calendar day, each day named as the chat names a conversation's. */
+    const days = computed(() => {
+        const now = new Date();
+        const out: Array<{ key: number, label: string, posts: BotPost[] }> = [];
+        for (const post of props.posts) {
+            const at = new Date(post.message.created_at ?? 0);
+            const key = startOfDay(at).getTime();
+            const last = out[out.length - 1];
+            if (last && last.key === key) {
+                last.posts.push(post);
+            }
+            else {
+                out.push({ key, label: dayLabel(at, now), posts: [post] });
+            }
+        }
+
+        return out;
+    });
+
+    function posterWords(poster: BotPoster): string {
+        return poster.kind === "workflow" ? `Posted by the ${poster.name} workflow` : `Posted by ${poster.name}`;
+    }
+
+    /** Opens at the newest post, and keeps a new one in sight as it lands at the foot. */
+    async function toNewest(): Promise<void> {
+        await nextTick();
+        const element = scrollElement.value;
+        if (element) {
+            element.scrollTop = element.scrollHeight;
+        }
+    }
+
+    watch(() => props.posts.length, toNewest, { immediate: true });
+</script>
