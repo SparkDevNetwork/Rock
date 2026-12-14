@@ -98,6 +98,9 @@ export type ShellLiveDependencies = {
     /** Takes the open channel off the screen. */
     closeActive: () => void;
 
+    /** Opens a channel on screen whose first page never landed, as choosing it does. */
+    reopen: (channelId: string) => void;
+
     /** Whether the sidebar is narrowed to the person's campus, as the block setting says. */
     isCampusLimited: boolean;
 
@@ -522,10 +525,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      */
     function resync(landingSidebar: Promise<unknown> | null = null): void {
         const channelId = state.activeChannelId;
+        // a room chosen while chat could not reach its server has never opened, so it opens now
+        const isUnopened = channelId !== null && !timelines.state(channelId).isLoaded;
         void (landingSidebar ?? loadSidebar())
             .catch(() => undefined)
             .then(() => {
-                if (channelId && state.activeChannelId === channelId) {
+                if (channelId && !isUnopened && state.activeChannelId === channelId) {
                     rooms.roomChanged(channelId);
                 }
             });
@@ -534,7 +539,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         pins.resync();
         members.rejoined();
         blocks.resync();
-        if (channelId) {
+        if (channelId && isUnopened) {
+            dependencies.reopen(channelId);
+        }
+        else if (channelId) {
             // The newest page redraws only the latest messages, so the channel then catches up from
             // it, but only while it is still on screen: one left meanwhile has nobody to catch up for.
             void timelines.loadNewest(channelId)

@@ -184,7 +184,9 @@
             it in place. A feed opened after the first load is blank until its rows are drawn, and
             shows the same frame once its page has kept it waiting long enough to be slow.
         -->
-        <div v-if="isSkeletonShown" class="chat-feed-skeleton" data-testid="history-skeleton" aria-hidden="true">
+        <!-- A room with nothing loaded while chat cannot reach its server says so quietly, as a panel does; the strip holds the one Try again. -->
+        <EmptyState v-if="isWaiting" class="chat-feed-waiting" :text="waitingSentence" data-testid="history-waiting" />
+        <div v-else-if="isSkeletonShown" class="chat-feed-skeleton" data-testid="history-skeleton" aria-hidden="true">
             <template v-if="layout === 'community'">
                 <!-- Every other row shorter, so the column reads as messages rather than stripes. -->
                 <Skeleton v-for="index in 5" :key="index" shape="group" :widths="index % 2 === 0 ? [46, 30] : [64, 40]" data-testid="skeleton-row" />
@@ -321,6 +323,13 @@
     The foot fades, so text runs under Jump to latest rather than into it; the top meets the header
     at a clean edge. The history skeleton drawn over the feed fades at the same foot.
 */
+/* The waiting line stands where the skeleton would, over the feed, centred in it. */
+.chat-feed-waiting {
+    position: absolute;
+    inset: 0;
+    justify-content: center;
+}
+
 .chat-feed,
 .chat-feed-skeleton {
     -webkit-mask-image: linear-gradient(to bottom, var(--chat-mask-solid) 0, var(--chat-mask-solid) calc(100% - var(--chat-feed-bottom-mask)), transparent 100%);
@@ -631,6 +640,8 @@
     import Icon from "../ui/icon.partial.obs";
     import LoadMoreRow from "../ui/loadMoreRow.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import { waitingSentence } from "../connection.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { FeedWindow, TimelineState } from "../composables/useHistory.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -1082,6 +1093,9 @@
     /** The keys of the person's sends that settled while the feed was open, each showing "Sent" for a moment. */
     const justSentKeys = useSentHold(() => channelPending.value, feed);
     const slowSendKeys = useSlowSend(() => channelPending.value);
+
+    /** Whether the room has nothing loaded while chat cannot reach its server, which it then says in place of the skeleton. */
+    const isWaiting = computed((): boolean => !props.timeline.isLoaded && (session.connection?.value.cause ?? "ok") !== "ok");
 
     /** The skeleton: the first load's final frame at once, a later feed's only once its page is slow. */
     const isSkeletonShown = computed((): boolean => !isDrawn.value && (isFirstLoad || isPageSlow.value));

@@ -1383,6 +1383,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         mendMs: () => session.settings().limits.list_mend_ms,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
+        reopen: channelId => void opener.open(channelId),
         // the conversation's read, as told to the person's tabs
         readHere: () => {
             const read = tracker.readHere();

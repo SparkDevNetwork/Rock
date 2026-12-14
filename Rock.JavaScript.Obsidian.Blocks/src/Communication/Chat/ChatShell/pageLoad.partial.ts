@@ -628,8 +628,11 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
     };
 }
 
-/** How opening a channel went. Superseded: the person opened another before this one finished. */
-export type OpenOutcome = "opened" | "refused" | "failed" | "superseded";
+/**
+ * How opening a channel went. Unreached: its history may have met the connection, which the whole
+ * chat's state speaks for. Superseded: the person opened another before this one finished.
+ */
+export type OpenOutcome = "opened" | "refused" | "failed" | "unreached" | "superseded";
 
 /** What opening a channel reaches. */
 export type ChannelOpenerDependencies = {
@@ -641,6 +644,9 @@ export type ChannelOpenerDependencies = {
 
     /** Whether a failure is the platform refusing the channel to this person. */
     isRefusal: (error: unknown) => boolean;
+
+    /** Whether a failure may be the connection rather than the channel. */
+    isUnreached: (error: unknown) => boolean;
 
     /** Remembers the channel once its history has loaded. */
     remember: (channelId: string) => void;
@@ -662,7 +668,7 @@ export async function openChannel(dependencies: ChannelOpenerDependencies, chann
         await history;
     }
     catch (error) {
-        return dependencies.isRefusal(error) ? "refused" : "failed";
+        return dependencies.isRefusal(error) ? "refused" : dependencies.isUnreached(error) ? "unreached" : "failed";
     }
 
     dependencies.remember(channelId);
@@ -929,6 +935,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
                 }
             },
             isRefusal: error => classifyPlatformError(error).severity === "permission",
+            isUnreached: error => isConnectionCause(classifyPlatformError(error)),
             remember: id => {
                 if (isCurrent()) {
                     writeRememberedChannel(storage, storageKey, id);
@@ -940,8 +947,14 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
             return "superseded";
         }
 
-        if (outcome !== "opened") {
+        // A room the person chose that chat could not reach stays on screen, drawn with nothing
+        // loaded under the whole chat's strip, and opens once chat is back. The first load's own
+        // room is the load's to settle.
+        if (outcome !== "opened" && !(outcome === "unreached" && !isPageLoad)) {
             showChannel(null);
+        }
+
+        if (outcome !== "opened") {
 
             // A room the person chose has nothing more to load; what has arrived shows now. The
             // first load's own room leaves that to the load.
