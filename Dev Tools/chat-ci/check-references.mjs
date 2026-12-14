@@ -69,6 +69,9 @@ export const CHAT_PATHS = [
   'Rock.JavaScript.Obsidian.Blocks/src/Administration/SparkConnectedServices/chat.partial.obs',
   'Rock.JavaScript.Obsidian.Blocks/src/Administration/SparkConnectedServices/chatViewModel.partial.ts',
   'Rock.JavaScript.Obsidian.Blocks/tests/Administration/sparkConnectedServices.spec.ts',
+  // The Chat Bots page, a block of its own built from the chat shell's parts.
+  'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/chatBots.obs',
+  'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatBots/',
   // The chat shell, which holds the chat client's own source.
   'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat/ChatShell/',
   'Rock.JavaScript.Obsidian.Blocks/tests/Communication/Chat/',

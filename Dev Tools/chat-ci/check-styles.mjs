@@ -46,6 +46,10 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const chatFolder = 'Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat';
 const chatBlock = `${chatFolder}/chatShell.obs`;
 const shellFolder = `${chatFolder}/ChatShell`;
+// The Chat Bots page is built from the chat's own parts, so its block and its parts are held to
+// the same rules as the chat's.
+const botsBlock = `${chatFolder}/chatBots.obs`;
+const botsFolder = `${chatFolder}/ChatBots`;
 const tokenSheet = 'RockWeb/Styles/Blocks/Communication/Chat/chat.css';
 
 /** Where literals may live, by file name: the whole file, or only the region named. */
@@ -890,12 +894,12 @@ export function walk(folder) {
 }
 
 /**
- * The files the gate reads: the chat block, everything under its folder and the token sheet. The
- * folder is walked rather than listed from git, so a component is held to the rule before it is
- * first committed.
+ * The files the gate reads: the chat block and the Chat Bots block, everything under their folders
+ * and the token sheet. The folders are walked rather than listed from git, so a component is held
+ * to the rule before it is first committed.
  */
 export function styleFiles() {
-  return [chatBlock, tokenSheet, ...walk(resolve(repoRoot, shellFolder))].sort();
+  return [chatBlock, botsBlock, tokenSheet, ...walk(resolve(repoRoot, shellFolder)), ...walk(resolve(repoRoot, botsFolder))].sort();
 }
 
 const args = process.argv.slice(2);

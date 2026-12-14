@@ -10,7 +10,7 @@
         <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
             <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
             <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
-                <MessageRow :message="post.message" :personAliasGuid="me.personAliasGuid" isChannel />
+                <MessageRow :message="post.message" isChannel />
                 <div class="chat-bots-post-line" data-testid="bot-post-line">
                     <ChannelPill :room="post.channel" />
                     <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
@@ -78,7 +78,6 @@
 <script setup lang="ts">
     import { computed, nextTick, PropType, ref, watch } from "vue";
     import { BotPost, BotPoster } from "./types.partial";
-    import { useChatSession } from "../ChatShell/chatSession.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
     import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
@@ -102,9 +101,6 @@
             default: false
         }
     });
-
-    /** The signed-in person, whom chat's row compares a message's sender with. */
-    const me = useChatSession().me;
 
     const scrollElement = ref<HTMLElement>();
 
