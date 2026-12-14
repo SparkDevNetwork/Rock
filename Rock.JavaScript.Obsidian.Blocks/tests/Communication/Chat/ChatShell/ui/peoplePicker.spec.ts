@@ -554,7 +554,7 @@ describe("channels beside people", () => {
         const w = draw({ chosenRooms: [deckers], chosen: [aaron] });
 
         const chips = w.findAll("[data-testid='pp-chip']");
-        expect(chips.map(chip => chip.text())).toEqual(["Decker Group", "Aaron Park"]);
+        expect(chips.map(chip => chip.get(".chat-pk-chip-n").text())).toEqual(["Decker Group", "Aaron Park"]);
         expect(chips[0].find(".chat-channel-mark").exists()).toBe(true);
 
         await chips[0].get("[data-testid='pp-chip-remove']").trigger("click");

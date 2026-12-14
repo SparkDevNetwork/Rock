@@ -827,6 +827,17 @@ export type PersonRow = {
     status?: PersonStatus;
 };
 
+/**
+ * A channel offered by name beside the people a search found, as Forward offers the channels the
+ * reader is in; named as the sidebar's row names them, so a row is handed down as it is.
+ */
+export type RoomPick = {
+    channel_id: string;
+    name: string;
+    is_public: boolean;
+    icon_url: string | null;
+};
+
 /** One person as chat_get_person answers for the profile card, in the room the card was opened from. */
 export type PersonProfile = PersonRow & {
     /** Their campus, shown whatever their setting; null when they have none. */
