@@ -1,0 +1,273 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// The Chat Bots page, whole: one job per area. The sidebar picks a bot; the feed shows what it
+// said; the box says something as it, to a channel picked in To; the side panel says who it is.
+// It opens the first bot, posts now, says a refusal, turns a bot off, makes a new one, and shows
+// a viewer the bot's card and feed alone. Opening the page only reads: it never asks for anything
+// that would make the reader a chat person, so the first request is the bot itself.
+/* eslint-disable @typescript-eslint/naming-convention */
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import { BotDetail, BotPost, ChatBot } from "../../../src/Communication/Chat/ChatBots/types.partial";
+import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
+import { pageRow } from "./ChatShell/messageShapes";
+
+const mockConfig: Record<string, unknown> = {};
+const mockInvoke = jest.fn();
+const mockShowSecurity = jest.fn();
+
+jest.mock("@Obsidian/Utility/block", () => ({
+    useConfigurationValues: () => mockConfig,
+    useInvokeBlockAction: () => mockInvoke
+}));
+
+jest.mock("@Obsidian/Utility/http", () => ({
+    uploadBinaryFile: jest.fn()
+}));
+
+jest.mock("@Obsidian/Utility/dialogs", () => ({
+    showSecurity: (...args: unknown[]) => mockShowSecurity(...args)
+}));
+
+import ChatBots from "../../../src/Communication/Chat/chatBots.obs";
+
+const chipAlias = "b0000001-0000-4000-8000-000000000000";
+const prayer = { channel_id: "ch-prayer", name: "Prayer Requests", is_public: true, icon_url: null };
+
+function bot(idKey: string, name: string, extra: Partial<ChatBot> = {}): ChatBot {
+    return { idKey, name, photoUrl: null, description: `${name}'s description`, isActive: true, canPost: true, canEdit: true, lastPostAt: null, lastPostPreview: null, ...extra };
+}
+
+function post(id: number, body: string): BotPost {
+    return {
+        message: pageRow({ id, sender: chipAlias, body, createdAt: new Date().toISOString() }, { is_own: false, sender_nick_name: "", sender_last_name: "Chip" }),
+        channel: prayer,
+        poster: { kind: "person", name: "Ted Decker" }
+    };
+}
+
+function detail(theBot: ChatBot, posts: BotPost[] = []): BotDetail {
+    return { bot: theBot, posts, posterNames: ["Staff", "Chat Administrators"], securityEntityTypeIdKey: "et1", workflows: [] };
+}
+
+type Answers = Record<string, (payload: Record<string, unknown>) => unknown>;
+
+const ok = (data: unknown): unknown => ({ isSuccess: true, data, errorMessage: null });
+
+function answer(answers: Answers): void {
+    mockInvoke.mockImplementation(async (action: string, payload: Record<string, unknown>) => {
+        const reply = answers[action];
+        return reply ? reply(payload) : { isSuccess: false, data: null, errorMessage: `no answer for ${action}` };
+    });
+}
+
+async function draw(config: Record<string, unknown>): Promise<VueWrapper> {
+    for (const key of Object.keys(mockConfig)) {
+        delete mockConfig[key];
+    }
+    Object.assign(mockConfig, { canCreate: true, defaultPosterNames: ["Rock Administrators", "Chat Administrators"], workflowHelpUrl: "/help", personAliasGuid: "me", personName: "Alisha Marble", ...config });
+    const wrapper = mount(ChatBots, { attachTo: document.body });
+    await flushPromises();
+    return wrapper;
+}
+
+const actions = (): string[] => mockInvoke.mock.calls.map(call => call[0] as string);
+
+describe("the Chat Bots page", () => {
+    beforeEach(() => {
+        mockInvoke.mockReset();
+        mockShowSecurity.mockReset();
+    });
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    test("says why it cannot show, in Rock's words", async () => {
+        const wrapper = await draw({ errorMessage: "Chat is not turned on." });
+        expect(wrapper.text()).toContain("Chat is not turned on.");
+        expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    test("with no bots, offers one call to action, New bot, which opens the empty dialog", async () => {
+        const wrapper = await draw({ bots: [] });
+        const empty = wrapper.get("[data-testid='bots-empty']");
+
+        expect(empty.text()).toContain("No bots yet");
+        expect(wrapper.find("[data-testid='bot-box']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='panel-host']").exists()).toBe(false);
+
+        await empty.get("button").trigger("click");
+        expect(wrapper.get(".chat-dialog-title").text()).toBe("New bot");
+    });
+
+    test("opens the first bot: its feed, its header and its side panel, its first request the bot itself", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip, bot("b2", "GitHub")] });
+
+        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { botIdKey: "b1" }]);
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip");
+        expect(wrapper.get("[data-testid='header-subtitle']").text()).toBe("What Chip has posted, in every channel you can read");
+        expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Serve Day is this Saturday!");
+        expect(wrapper.get("[data-testid='bot-card-name']").text()).toBe("Chip");
+        expect(wrapper.findAll("[data-testid='bot-row']")[0].get("button").attributes("aria-current")).toBe("true");
+    });
+
+    test("opens another bot from the sidebar", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].get("button").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { botIdKey: "b2" });
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
+    });
+
+    test("posts now as the bot to the picked channel, the post joining the feed and the box emptied", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => ok(post(9, "Prayer meeting tonight"))
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+        const composer = wrapper.findComponent(Composer);
+        composer.vm.$emit("update:text", "Prayer meeting tonight");
+        composer.vm.$emit("send", "Prayer meeting tonight");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("PostNow", { botIdKey: "b1", channelId: "ch-prayer", body: "Prayer meeting tonight" });
+        expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Prayer meeting tonight");
+        expect(wrapper.findComponent(Composer).props("text")).toBe("");
+        expect(wrapper.get("[data-testid='bot-row-preview']").text()).toBe("Prayer meeting tonight");
+    });
+
+    test("says a refusal above the box and keeps the words", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => ({ isSuccess: false, data: null, errorMessage: "You can no longer post in Prayer Requests, so you can't post there as Chip." })
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Hello");
+        wrapper.findComponent(Composer).vm.$emit("send", "Hello");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='bot-refusal']").text()).toContain("You can no longer post in Prayer Requests");
+        expect(wrapper.findComponent(Composer).props("text")).toBe("Hello");
+
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Hello again");
+        await flushPromises();
+        expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
+    });
+
+    test("turns a bot off: it moves under Turned off and the box gives way to how to post again", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            SetActive: () => ok({ ...chip, isActive: false })
+        });
+        const wrapper = await draw({ bots: [chip, bot("b2", "GitHub")] });
+
+        await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("SetActive", { botIdKey: "b1", isActive: false });
+        const headings = wrapper.findAll("[data-testid='bot-section-heading']").map(heading => heading.text());
+        expect(headings).toEqual(["Bots", "Turned off"]);
+        expect(wrapper.get("[data-testid='composer-locked']").text()).toBe("Chip is turned off. Turn on to post.");
+    });
+
+    test("shows a viewer the bot's card and feed alone, and asks for nothing more than the bot", async () => {
+        const chip = bot("b1", "Chip", { canPost: false, canEdit: false });
+        answer({ OpenBot: () => ok({ ...detail(chip, [post(1, "Hello")]), posterNames: [], securityEntityTypeIdKey: null }) });
+        const wrapper = await draw({ bots: [chip], canCreate: false });
+
+        expect(actions()).toEqual(["OpenBot"]);
+        expect(wrapper.find("[data-testid='bot-to-input']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='composer-input']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-workflows']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-edit']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='new-bot']").exists()).toBe(false);
+    });
+
+    test("makes a new bot from the dialog, lists it and opens it", async () => {
+        const chip = bot("b1", "Chip");
+        const missions = bot("b3", "Missions");
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b3" ? missions : chip)),
+            GetChannels: () => ok([prayer]),
+            SaveBot: () => ok(missions)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("SaveBot", { botIdKey: null, name: "Missions", description: "", isPhotoChanged: false, photoFileGuid: null });
+        expect(wrapper.findAll("[data-testid='bot-row-name']").map(name => name.text())).toEqual(["Chip", "Missions"]);
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
+        expect(wrapper.find(".chat-dialog").exists()).toBe(false);
+    });
+
+    test("edits the bot from its panel, and opens Rock security for who can post", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => ok({ ...chip, name: "Chip Puppet" }) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-edit']").trigger("click");
+        expect(wrapper.get(".chat-dialog-title").text()).toBe("Edit Chip");
+
+        await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
+        expect(mockShowSecurity).toHaveBeenCalledWith("et1", "b1", "Chip");
+
+        await wrapper.get("[data-testid='bot-name']").setValue("Chip Puppet");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip Puppet");
+        expect(wrapper.get("[data-testid='bot-row-name']").text()).toBe("Chip Puppet");
+    });
+
+    test("keeps a refused save in the dialog, in the server's words", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), SaveBot: () => ({ isSuccess: false, data: null, errorMessage: "A bot named Chip already exists." }) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Chip");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
+    });
+});
