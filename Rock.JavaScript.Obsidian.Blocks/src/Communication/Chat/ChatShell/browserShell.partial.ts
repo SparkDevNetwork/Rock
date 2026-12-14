@@ -159,6 +159,19 @@ function withDoorTimeLimit(invoke: InvokeBlockActionFunc): InvokeBlockActionFunc
 }
 
 /**
+ * The code for a door that decided nothing. Status 0 is no answer at all, the time limit's or a
+ * request that never reached Rock, so it may be the connection and the connection owner checks;
+ * any status Rock answered with is Rock's own fault, the place's to say.
+ *
+ * @param result What the block action answered.
+ *
+ * @returns door.unreachable for no answer, else door.unavailable.
+ */
+function undecidedCode(result: { statusCode: number }): "door.unreachable" | "door.unavailable" {
+    return result.statusCode === 0 ? "door.unreachable" : "door.unavailable";
+}
+
+/**
  * Makes the block's shell builder. A birthdate save replaces the shell with one for the session
  * it answers with, so the builder is kept for the block's life and every shell it builds shares
  * the one Firebase app, which Firebase refuses to make twice under its name.
@@ -218,8 +231,8 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
 
     /**
      * Asks one of Rock's membership doors. Rock answering without the door's result decided
-     * nothing, so it is answered as the door unreached, which the person may ask again: offline
-     * where the connection is lost, otherwise a failure to try again in a moment.
+     * nothing, so the person may ask again: no answer at all is unreached, which may be the
+     * connection, and an answer without the result is unavailable, Rock's own fault.
      */
     async function membershipDoor(action: string, args: Record<string, unknown>): Promise<ChatMembershipResultBag> {
         const result = await invokeBlockAction<ChatMembershipResultBag>(action, args);
@@ -227,7 +240,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             return result.data;
         }
 
-        return { code: "door.unavailable", message: result.errorMessage ?? null, isPending: false };
+        return { code: undecidedCode(result), message: result.errorMessage ?? null, isPending: false };
     }
 
     return session => createChatShell({
@@ -250,7 +263,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             // Rock did not answer with a door result at all, so there is no sentence of its
             // own; the draft stays, and the conversation's one error voice says what failed.
             return {
-                code: "door.unavailable",
+                code: undecidedCode(result),
                 channelGuid: null,
                 isPending: false,
                 message: result.errorMessage ?? null,
@@ -283,8 +296,8 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
                 return { code: result.data.code ?? "door.unavailable", isPending: result.data.isPending, message: result.data.message ?? null };
             }
 
-            // Rock answered without the door's result, which decided nothing; the switch goes back.
-            return { code: "door.unavailable", isPending: false, message: result.errorMessage ?? null };
+            // Rock answered without the door's result, or not at all, which decided nothing; the switch goes back.
+            return { code: undecidedCode(result), isPending: false, message: result.errorMessage ?? null };
         },
         createPlatformClient: (url, key, accessToken, realtime) => createClient(url, key, { accessToken, realtime }) as unknown as PlatformClientLike,
         probeWorker: probeHeartbeatWorker,

@@ -28,7 +28,7 @@
 // answer still on its way reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords } from "../errors.partial";
+import { failedWords, isDoorUndecided } from "../errors.partial";
 import { ChannelStore, startedTitle } from "../stores/channelStore.partial";
 import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SearchRoom, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -743,9 +743,9 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                 return null;
             }
 
-            // Rock answered without its door's result, as when the request was lost on the way:
-            // the door decided nothing, so it is unreached like a call that threw.
-            if (answer.code === "door.unavailable") {
+            // Rock answered without its door's result, or not at all: the door decided nothing,
+            // so it is unreached like a call that threw.
+            if (isDoorUndecided(answer.code)) {
                 unreached();
                 return null;
             }

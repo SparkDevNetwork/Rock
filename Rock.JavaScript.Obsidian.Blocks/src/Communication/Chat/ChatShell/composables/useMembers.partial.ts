@@ -31,7 +31,7 @@
 // their own words, which are shown as they come.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords } from "../errors.partial";
+import { failedWords, isDoorUndecided } from "../errors.partial";
 import { CallResult } from "../platformCall.partial";
 import { joinNames } from "../stores/channelStore.partial";
 import { ChatError, PersonRow, RosterMember, RosterPage } from "../types.partial";
@@ -658,12 +658,12 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
     /**
      * Asks one of Rock's doors. Rock answering without the door's result, or not at all, decided
-     * nothing, so it is null: unreached, which the caller words as offline or failed.
+     * nothing, so it is null: unreached, which the caller words as its own failure.
      */
     async function askDoor(ask: () => Promise<MembershipAnswer>): Promise<MembershipAnswer | null> {
         try {
             const answer = await ask();
-            return answer.code === "door.unavailable" ? null : answer;
+            return isDoorUndecided(answer.code) ? null : answer;
         }
         catch {
             return null;

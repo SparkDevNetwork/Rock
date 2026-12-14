@@ -121,6 +121,18 @@ export function isConnectionCause(error: ChatError): boolean {
 }
 
 /**
+ * Whether one of Rock's doors decided nothing: it never answered, or answered without its
+ * result. Either may be asked again, and neither is a refusal with words of its own.
+ *
+ * @param code The door's answer code.
+ *
+ * @returns True for door.unreachable and door.unavailable.
+ */
+export function isDoorUndecided(code: string | null | undefined): boolean {
+    return code === "door.unreachable" || code === "door.unavailable";
+}
+
+/**
  * What the person is told for a failure. The few codes this client acts on itself keep its own
  * sentence, since the client knows what it did about them; any other code shows the server's
  * sentence when it sent one, so a code added after this release still says something useful.

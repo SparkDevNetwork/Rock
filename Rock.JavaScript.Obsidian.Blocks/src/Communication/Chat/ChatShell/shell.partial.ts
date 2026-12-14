@@ -987,16 +987,35 @@ export function createChatShell(options: ShellOptions): ChatShell {
             : answer;
     }
 
-    const leaveChannel = options.leaveChannel;
-    const addMembers = options.addMembers;
-    const removeMember = options.removeMember;
+    /**
+     * One of Rock's doors, its answers seen by the connection owner as every platform call's are:
+     * a door that never answered may be the connection, so it starts the owner's check, and the
+     * place keeps the failure as its own until the owner's state shows.
+     */
+    function observedDoor<A extends unknown[], R extends { code?: string | null }>(door: ((...args: A) => Promise<R>) | undefined): ((...args: A) => Promise<R>) | undefined {
+        return door && (async (...args: A): Promise<R> => {
+            const answer = await door(...args);
+            if (answer.code === "door.unreachable") {
+                connection.note({ code: answer.code, severity: "failed" });
+            }
+            return answer;
+        });
+    }
+
+    const joinChannel = observedDoor(options.joinChannel);
+    const leaveChannel = observedDoor(options.leaveChannel);
+    const renameConversation = observedDoor(options.renameConversation);
+    const addMembers = observedDoor(options.addMembers);
+    const removeMember = observedDoor(options.removeMember);
+    const savePersonSetting = observedDoor(options.savePersonSetting);
+    const startDirectMessage = observedDoor(options.startDirectMessage);
 
     const rooms = createRooms({
         getChannel,
         listDirectory,
-        joinChannel: options.joinChannel,
+        joinChannel,
         leaveChannel: leaveChannel && (async channelId => inRoomWords(channelId, await leaveChannel(channelId))),
-        renameConversation: options.renameConversation,
+        renameConversation,
         getMemberRights: options.getMemberRights,
         // The next conversation after a leave opens as a sidebar row does.
         openChannel: channelId => {
@@ -1053,7 +1072,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             const result = await call("chat_set_prefs", { p_channel_id: channelId, p_changes: changes });
             return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };
         },
-        savePersonSetting: options.savePersonSetting,
+        savePersonSetting,
         channels,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness),
@@ -1148,7 +1167,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
         onReplyConfirmed: (channelId, message) => threads.upsertReply(channelId, message),
-        join: options.joinChannel,
+        join: joinChannel,
         waitBeforeResend: attempt => new Promise(resolve => setTimeout(resolve,
             computeBackoff(attempt, session.settings().limits.reconnect_base_ms, session.settings().limits.reconnect_cap_ms, Math.random))),
         // the quote and the chips of the place's box, read as the send's row goes up
@@ -1256,8 +1275,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
             return [...((result.data as Partial<HistoryPage> | null)?.messages ?? [])].sort((a, b) => a.id - b.id);
         },
-        startConversation: async personAliasGuids => options.startDirectMessage
-            ? options.startDirectMessage(personAliasGuids)
+        startConversation: async personAliasGuids => startDirectMessage
+            ? startDirectMessage(personAliasGuids)
             : { code: "door.unavailable", channelGuid: null, isPending: false, message: "A conversation cannot be started here.", personAliasGuid: null },
         // Only an open that put the conversation on screen lets a draft go; a refused one keeps
         // the person on the draft with their text.

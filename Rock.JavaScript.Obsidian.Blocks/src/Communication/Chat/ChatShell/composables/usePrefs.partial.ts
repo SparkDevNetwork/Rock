@@ -42,7 +42,7 @@
 // reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failureWords, finalWords } from "../errors.partial";
+import { failureWords, finalWords, isDoorUndecided } from "../errors.partial";
 import { ChannelStore, RowPrefs } from "../stores/channelStore.partial";
 import { ChatError, FailureWords, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -693,8 +693,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     return { isSaved: true };
                 }
 
-                // Rock answering without its door decided nothing; the person may ask again.
-                if (answer.code === "door.unavailable") {
+                // Rock answering without its door, or not at all, decided nothing; the person may ask again.
+                if (isDoorUndecided(answer.code)) {
                     return { isSaved: false, failure: saveFailed };
                 }
 
