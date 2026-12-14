@@ -47,7 +47,7 @@
 //       applyEvent(channelId: string, event: "reaction.added" | "reaction.removed", payload): void,
 //       loadCatalog(): Promise<CatalogEmoji[] | null>,     one call for the page; null when it failed
 //       recordRecent(code: string): void,
-//       listReactors(messageId: number, code: string | null, after: { reacted_at, reactor_person_alias_guid, code } | null): Promise<ReactorsPage | null>,
+//       listReactors(messageId: number, code: string | null, after: { reacted_at, reactor_person_alias_guid, code } | null): Promise<ReactorsPage | ChatError | null>,
 //       stop(): void
 //   }
 //
@@ -727,10 +727,11 @@ describe("the full list", () => {
         expect(calls[0].args).toEqual({ p_message_id: 42, p_reaction: null, p_after_at: row.reacted_at, p_after_alias: anna, p_limit: 50, p_after_code: "pray" });
     });
 
-    test("a refusal answers null", async () => {
+    // The list asks whether the connection owner speaks for the failure, so it is answered, not lost.
+    test("a refusal answers its failure", async () => {
         const { reactions } = await setup([message(42, [rx("pray", 3)])], [refused("rpc.message_not_found", "That message is no longer here.")]);
 
-        expect(await reactions.listReactors(42, "pray", null)).toBeNull();
+        expect(await reactions.listReactors(42, "pray", null)).toEqual(expect.objectContaining({ code: "rpc.message_not_found" }));
     });
 
     test("a page read before a block and landing after it shows the face of nobody now blocked", async () => {
@@ -755,7 +756,7 @@ describe("the full list", () => {
         blocks.setAliases([anna]);
         answer.resolve(ok({ reactors: [row], has_more: false }));
 
-        expect((await listing)?.reactors).toEqual([{ ...row, nick_name: null, last_name: null, avatar_url: null }]);
+        expect(((await listing) as { reactors: unknown[] }).reactors).toEqual([{ ...row, nick_name: null, last_name: null, avatar_url: null }]);
     });
 });
 

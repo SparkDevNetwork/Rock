@@ -652,4 +652,37 @@ describe("block and unblock", () => {
 
         expect(blocks.state.listState).toBe("failed");
     });
+
+    // The view asks whether the connection owner speaks for the failure, so the list keeps it.
+    test("a list that fails keeps its failure, and one that then loads drops it", async () => {
+        const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
+        const { blocks } = build([unreached]);
+
+        await blocks.load();
+        expect(blocks.state.listError).toEqual({ code: "rpc.transport", severity: "failed" });
+
+        await blocks.load();
+        expect(blocks.state.listState).toBe("loaded");
+        expect(blocks.state.listError).toBeNull();
+    });
+
+    // "This will load when chat is back online." is a promise: chat back reads a failed list
+    // again, and leaves one read or never asked alone.
+    test("chat back reads a failed list again, and no other", async () => {
+        const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null };
+        const { blocks, calls } = build([unreached]);
+
+        blocks.resync();
+        expect(calls).toHaveLength(0);
+
+        await blocks.load();
+        blocks.resync();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(calls.map(c => c.name)).toEqual(["chat_list_blocks", "chat_list_blocks"]);
+        expect(blocks.state.listState).toBe("loaded");
+
+        blocks.resync();
+        expect(calls).toHaveLength(2);
+    });
 });

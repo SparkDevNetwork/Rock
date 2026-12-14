@@ -27,7 +27,7 @@
 //       reactions: Reaction[],            the message's chips, each with its newest three
 //       code: string,                     the tab it opens on
 //       reader: { personAliasGuid, name, photoUrl },
-//       listReactors: (code | null, after: { reacted_at, reactor_person_alias_guid, code } | null) => Promise<ReactorsPage | null>,
+//       listReactors: (code | null, after: { reacted_at, reactor_person_alias_guid, code } | null) => Promise<ReactorsPage | ChatError | null>,
 //       isPhone: boolean
 //   }
 //   emits: close()
@@ -37,6 +37,7 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ReactorsList from "../../../../../src/Communication/Chat/ChatShell/components/reactorsList.partial.obs";
 import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleton.partial.obs";
+import { chatSessionKey } from "../../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import { providedSession } from "../sessionShapes";
 
 const me = "a0000001-0000-4000-8000-000000000000";
@@ -226,5 +227,62 @@ describe("the dialog", () => {
         await w.get("[data-testid='reactors-close']").trigger("click");
 
         expect(w.emitted("close")).toHaveLength(1);
+    });
+});
+
+// While the whole chat's state shows, its one Try again is the only one: a page failed for the
+// connection draws no Try again of its own, a tab with nothing drawn says quietly it will load
+// then, and chat back asks for the page again.
+describe("while chat cannot reach its server", () => {
+    const unreached = { code: "rpc.transport", severity: "failed" };
+    const smile = { code: "smile", count: 3, mine: false, emoji: "😀", image_url: null, label: "grinning face", reactors: [] };
+
+    function drawDown(listReactors: jest.Mock, code: string, cause: "ok" | "offline" | "ourSide"): { w: VueWrapper, setCause: (next: "ok" | "offline" | "ourSide") => void } {
+        const provided = providedSession({ connection: cause });
+        const session = provided[chatSessionKey as symbol];
+        wrapper = mount(ReactorsList, {
+            props: { isOpen: true, reactions: [...chips, smile], code, reader, listReactors } as never,
+            attachTo: document.body,
+            global: { provide: provided }
+        });
+        return { w: wrapper, setCause: next => session.connection.value = { cause: next, isFirstLoad: false, isTrying: false } };
+    }
+
+    test("a tab with nothing drawn whose page failed for the connection says it will load then, and chat back asks again", async () => {
+        const listReactors = jest.fn(async () => unreached as never);
+        const { w, setCause } = drawDown(listReactors, "smile", "offline");
+        await settle();
+
+        expect(w.get("[data-testid='reactors-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='reactors-error']").exists()).toBe(false);
+        expect(w.text()).not.toContain("Try again");
+        expect(listReactors).toHaveBeenCalledTimes(1);
+
+        listReactors.mockImplementation(async () => ({ reactors: [{ ...person(cara, "Cara", "Lin", "2026-10-16T09:01:00Z"), code: "smile" }], has_more: false }) as never);
+        setCause("ok");
+        await settle();
+
+        expect(listReactors).toHaveBeenCalledTimes(2);
+        expect(names(w)).toEqual(["Cara Lin"]);
+        expect(w.find("[data-testid='reactors-waiting']").exists()).toBe(false);
+    });
+
+    test("a tab with people drawn keeps them and says nothing of its own for a page failed for the connection", async () => {
+        const listReactors = jest.fn(async () => unreached as never);
+        const { w } = drawDown(listReactors, "pray", "ourSide");
+        await settle();
+
+        expect(names(w)).toEqual(["You", "Anna Reyes", "David Okafor"]);
+        expect(w.find("[data-testid='reactors-error']").exists()).toBe(false);
+        expect(w.find("[data-testid='reactors-waiting']").exists()).toBe(false);
+    });
+
+    test("a page refused for another reason keeps its own failure and Try again", async () => {
+        const listReactors = jest.fn(async () => ({ code: "rpc.rate_limited", severity: "failed" }) as never);
+        const { w } = drawDown(listReactors, "pray", "offline");
+        await settle();
+
+        expect(w.get("[data-testid='reactors-error']").text()).toContain("Couldn't load everyone who reacted.");
+        expect(w.get("[data-testid='reactors-error'] button").text()).toBe("Try again");
     });
 });

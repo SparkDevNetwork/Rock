@@ -46,9 +46,9 @@ const me = { show_profile_details: true, is_open_dm_allowed: false, reaction_pus
  * Mounts the dialog; on a phone, as the session reads its width, it rises as a sheet. The blocked
  * list's rows leave as they do in a browser, by its own transition, which the empty page follows.
  */
-function mountSettings(props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide"): VueWrapper {
     wrapper = mount(ChatSettings, {
-        global: { stubs: { "transition-group": false }, ...(isPhone ? { provide: providedSession({ isPhone }) } : {}) },
+        global: { stubs: { "transition-group": false }, ...(isPhone || connection ? { provide: providedSession({ isPhone, connection }) } : {}) },
         props: {
             isOpen: true,
             personName: "Jordan Lee",
@@ -744,6 +744,28 @@ describe("Blocked people", () => {
         expect(plain(failed.get("[data-testid='blocked-failed'] .chat-empty-title").text())).toBe("Couldn't load the people you blocked.");
         await failed.get("[data-testid='blocked-failed'] button").trigger("click");
         expect(failed.emitted("retryBlocked")).toHaveLength(1);
+    });
+
+    // While the whole chat's state shows, its one Try again is the only one: a list on its way or
+    // failed for the connection says quietly it will load then, like every other panel.
+    test("while chat cannot reach its server, a list on its way or failed for the connection says it will load then, with no Try again", async () => {
+        for (const blocked of [list({ listState: "loading" }), list({ listState: "failed", listError: { code: "rpc.transport", severity: "failed" } })]) {
+            const w = mountSettings({ blocked }, false, "offline");
+            await openPage(w);
+
+            expect(plain(w.get("[data-testid='blocked-waiting']").text())).toBe("This will load when chat is back online.");
+            expect(w.find("[data-testid='blocked-failed']").exists()).toBe(false);
+            expect(w.find("[data-testid='blocked-loading']").exists()).toBe(false);
+            w.unmount();
+        }
+    });
+
+    test("while chat cannot reach its server, a list refused for another reason keeps its own failure and Try again", async () => {
+        const w = mountSettings({ blocked: list({ listState: "failed", listError: { code: "rpc.rate_limited", severity: "failed" } }) }, false, "ourSide");
+        await openPage(w);
+
+        expect(w.find("[data-testid='blocked-waiting']").exists()).toBe(false);
+        expect(w.get("[data-testid='blocked-failed'] button").text()).toBe("Try again");
     });
 
     test("finds where focus goes by the rows' focus marks, never by a test id", () => {
