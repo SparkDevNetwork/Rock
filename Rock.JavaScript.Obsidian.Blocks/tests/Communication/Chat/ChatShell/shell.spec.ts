@@ -2539,7 +2539,8 @@ describe("an outage", () => {
 
         expect(h.shell.state.errors.map(e => e.code)).toEqual(["rpc.server_error"]);
         expect(h.counts.bootstraps).toBe(before + 1);
-        expect(h.probes).toEqual([]);
+        // the probe is asked beside the check, its answer unread once the check passes
+        expect(h.probes).toHaveLength(1);
         expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
     });
 });

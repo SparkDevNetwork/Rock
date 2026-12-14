@@ -224,46 +224,56 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
     }
 
     /**
-     * The state turns on: told apart by one probe of the church's own Rock, unless the browser
-     * already says it is offline; then the owner's tries begin on the session's wait. The first
-     * load's start makes its own tries.
+     * The state turns on once its cause is known, so it never begins saying chat is fine while the
+     * places it speaks for are already failing; then the owner's tries begin on the session's wait.
+     * The first load's start makes its own tries.
+     *
+     * @param probing The probe asked beside the check that failed, or null to ask one now.
      */
-    async function turnOn(): Promise<void> {
+    async function turnOn(probing: Promise<boolean> | null): Promise<void> {
         stopPoll();
-        dependencies.onOutage?.();
-        state.isFirstLoad = !dependencies.isAnswered();
-        const deciding = decideCause();
-        if (!isStarting) {
-            session.retryOn(attempt);
-        }
-        await deciding;
-    }
-
-    /** Offline when the browser says so or nothing answers the probe; otherwise our side. */
-    async function decideCause(): Promise<void> {
-        if (dependencies.isBrowserOffline()) {
-            state.cause = "offline";
-            return;
-        }
-        const isReached = await dependencies.probe();
-        // recovered while the probe was out
+        const cause = await causeOf(probing);
+        // recovered or stopped while the probe was out
         if (isStopped || !isOutage) {
             return;
         }
-        state.cause = isReached ? "ourSide" : "offline";
+        dependencies.onOutage?.();
+        state.isFirstLoad = !dependencies.isAnswered();
+        state.cause = cause;
+        if (!isStarting) {
+            session.retryOn(attempt);
+        }
+    }
+
+    /**
+     * Offline when the browser says so, before or after the probe, or nothing answers the probe;
+     * otherwise our side.
+     *
+     * @param probing The probe already asked, or null to ask one now.
+     */
+    async function causeOf(probing: Promise<boolean> | null): Promise<ConnectionCause> {
+        if (dependencies.isBrowserOffline()) {
+            return "offline";
+        }
+        const isReached = await (probing ?? dependencies.probe());
+        return isReached && !dependencies.isBrowserOffline() ? "ourSide" : "offline";
     }
 
     // Set from the moment the state is decided on until recovery, so a probe that answers after
     // recovery does not turn it back on.
     let isOutage = false;
 
-    /** Turns the state on once, whatever asked. */
-    function beginOutage(): void {
+    /**
+     * Turns the state on once, whatever asked.
+     *
+     * @param probing The probe asked beside the check that failed, or null to ask one now.
+     */
+    function beginOutage(probing: Promise<boolean> | null = null): void {
         if (isOutage || isStopped) {
             return;
         }
         isOutage = true;
-        void turnOn();
+        void turnOn(probing);
     }
 
     /**
@@ -369,7 +379,11 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
                 return;
             }
             isChecking = true;
-            void dependencies.check()
+            const checking = dependencies.check();
+            // Asked beside the check, so a failed check knows its cause at once; its answer is
+            // read only then. One request to Rock per noted failure, which is rare.
+            const probing = dependencies.isBrowserOffline() ? null : dependencies.probe();
+            void checking
                 .catch(() => false)
                 .then(isReached => {
                     isChecking = false;
@@ -383,7 +397,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
                         session.retryOn(attempt);
                     }
                     else if (!isReached) {
-                        beginOutage();
+                        beginOutage(probing);
                     }
                 });
         },
@@ -426,7 +440,11 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             if (!isOutage || isStopped) {
                 return;
             }
-            void decideCause();
+            void causeOf(null).then(cause => {
+                if (isOutage && !isStopped) {
+                    state.cause = cause;
+                }
+            });
             session.tryNow();
         },
 
