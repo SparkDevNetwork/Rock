@@ -22,7 +22,7 @@
 // lands moves focus to what the view offers next, unless the person had moved it elsewhere.
 
 import { computed, ComputedRef, nextTick, Ref, ref, watch } from "vue";
-import { failedWords, offlineWords } from "../errors.partial";
+import { failedWords } from "../errors.partial";
 import { LeaveState } from "./useRooms.partial";
 
 /** Something focus can be handed to: an element, or a part that focuses its own. */
@@ -131,7 +131,7 @@ export function useLeaveQuestion(options: LeaveQuestionOptions): LeaveQuestion {
             return leaveFailed.alone;
         }
 
-        return state.kind === "offline" ? offlineWords.alone : null;
+        return null;
     });
 
     async function ask(): Promise<void> {

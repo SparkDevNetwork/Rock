@@ -31,11 +31,11 @@
 // stored with its answer lost; changed words are a new message under a new key. Once stopped,
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
-import { computed, onBeforeUnmount, reactive, Ref, watch } from "vue";
+import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
-import { failureWords, finalRefusals, finalWords, inRoomKind, isOfflineFailure, isRefusedForGood, messageForError, offlineWords, readOnlySentence } from "../errors.partial";
+import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
 import { sendKey } from "../heldMessage.partial";
 import type { MessageMotion } from "../messageMotion.partial";
@@ -109,22 +109,22 @@ export function isFinalRefusal(error: ChatError, isFirstMessage: boolean): boole
 
 /**
  * Why a try failed, in words the person can read, or null where nothing was said. A refusal for
- * good always has its sentence; the person being offline says so; any other failure says only
- * what the server wrote for it, or that the session ended.
+ * good always has its sentence; a failure that may be the connection says nothing of its own,
+ * since the whole chat's one connection state explains it; any other failure says only what the
+ * server wrote for it, or that the session ended.
  *
  * @param error The failure that ended the try.
  * @param isFinal Whether the same text can only be refused again.
- * @param isConnectionLost Whether the live connection is lost, where the sender is told.
  *
  * @returns The words, or null.
  */
-function failureReason(error: ChatError, isFinal: boolean, isConnectionLost: boolean | undefined): FailureWords | null {
+function failureReason(error: ChatError, isFinal: boolean): FailureWords | null {
     if (isFinal) {
         return finalWords(messageForError(error));
     }
 
-    if (isOfflineFailure(error, isConnectionLost)) {
-        return offlineWords;
+    if (isConnectionCause(error)) {
+        return null;
     }
 
     return error.text || error.severity === "session" ? failureWords(error) : null;
@@ -448,9 +448,6 @@ export type SenderDependencies = {
      */
     onRoomRefused?: (channelId: string, error: ChatError) => void;
 
-    /** Whether the live connection is lost, which decides whether a send that reached nothing says the person is offline. */
-    isOffline?: () => boolean;
-
     /** A fresh identifier for a pending row, a UUID, since it is also the send's key; null when none can be made. */
     newLocalId: () => string | null;
 
@@ -529,14 +526,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
-
-    // The reason of a send that reached nothing while offline, read from the connection now, not
-    // as it was at the failure: offline words while it stays lost, none once back, so the strip
-    // and the Not sent marker offer the plain failure with Try again. Nothing resends by itself,
-    // since a send the person did not ask for again could surprise them. Kept on the row as this
-    // ref, which the reactive row unwraps on every read, so each reader follows the connection.
-    // A sender not told of the connection keeps the offline words, as the failure alone decides.
-    const unreachedReason = computed((): FailureWords | null => isOfflineFailure(null, dependencies.isOffline?.()) ? offlineWords : null);
 
     // The id each key's message landed under. A key in here is posted, whatever an answer still
     // on its way says: the answer may have been lost, or refused a replay of a different text.
@@ -728,9 +717,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
                     row.anchorAt = dependencies.newestHeldAt(row.channelId, row.parentId ?? undefined) ?? 0;
                 }
             }
-            const reason = failureReason(error, isFinal, dependencies.isOffline?.());
+            const reason = failureReason(error, isFinal);
             if (reason) {
-                row.reason = reason === offlineWords ? unreachedReason as unknown as FailureWords : reason;
+                row.reason = reason;
             }
             // Told once its words are on the row, so a refusal, which draws no strip, is said in them.
             failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isFinal };

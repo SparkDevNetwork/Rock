@@ -827,7 +827,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         catchUp: () => ({ page: session.settings().limits.catch_up_page, max: session.settings().limits.catch_up_max }),
         ...heldTogether,
-        isOffline: () => state.connection.cause !== "ok",
         mask: message => blocks.mask(message),
         isBlocked: personAliasGuid => blocks.isBlocked(personAliasGuid),
         motion
@@ -858,7 +857,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // a message's link is written on the page the person is on, the chat's own
         pageHref: globalThis.location ? () => globalThis.location.href : undefined,
         mask: message => blocks.mask(message),
-        isOffline: () => state.connection.cause !== "ok",
         // Mark unread moves the visit's place back to just before the message: the line at once,
         // the visit holding the position, which bolds the row; undone together for a refusal.
         unread: {
@@ -1010,8 +1008,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reloadSidebar: () => live.reloadSidebar(),
         limits: () => session.settings().limits,
         activeChannelId: () => state.activeChannelId,
-        // a lost connection is told by its banner, and a door asked then would not be reached
-        isOffline: () => state.connection.cause !== "ok",
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
@@ -1024,8 +1020,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
             addMembers: addMembers && (async (channelId, people) => inRoomWords(channelId, await addMembers(channelId, people))),
             removeMember: removeMember && (async (channelId, person, replacement) => inRoomWords(channelId, await removeMember(channelId, person, replacement)))
         },
-        // a lost connection is told by its banner, and a door asked then would not be reached
-        isOffline: () => state.connection.cause !== "ok",
         notify: notice => options.notify?.(notice),
         titleOf: channelId => channels.rows.find(r => r.channel_id === channelId)?.title ?? "",
         isChatAdministrator: options.session.isChatAdministrator ?? false,
@@ -1060,7 +1054,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         savePersonSetting: options.savePersonSetting,
         channels,
-        isOffline: () => state.connection.cause !== "ok",
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness),
         status: {
@@ -1097,7 +1090,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         call,
         block: person => blocks.block(person),
         notify: notice => options.notify?.(notice),
-        isOffline: () => state.connection.cause !== "ok",
         limits: () => session.settings().limits
     });
 
@@ -1176,7 +1168,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         statusSaving: prefs.statusSaving,
         newLocalId,
         motion,
-        isOffline: () => state.connection.cause !== "ok",
         roomKind: roomKindOf,
         onRoomRefused: (channelId, error) => channels.applyPosting(channelId, {
             can_post: false,

@@ -1123,7 +1123,7 @@
     import { lockedReason } from "./ChatShell/composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./ChatShell/shellSession.partial";
     import { blockSentence } from "./ChatShell/composables/useBlocks.partial";
-    import { messageOrOffline } from "./ChatShell/errors.partial";
+    import { placeSentence } from "./ChatShell/errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { provideChatSession } from "./ChatShell/chatSession.partial";
@@ -1341,7 +1341,7 @@
     const statusChoice = computed((): StatusChoice => shell.value.prefs.shownStatus());
 
     /** Why Browse's preview could not read its room's messages, in the words its feed's place says. */
-    const previewFailure = computed((): string => shell.value.state.preview.error ? messageOrOffline(shell.value.state.preview.error, "Couldn't load this channel's messages. Check your connection and try again.") : "");
+    const previewFailure = computed((): string => shell.value.state.preview.error ? placeSentence(shell.value.state.preview.error, "Couldn't load messages.") : "");
 
     /** Whether her status choice keeps failing to save, which the menus she chooses it from and the Status line say. */
     const isStatusRetrying = computed((): boolean => shell.value.prefs.isStatusRetrying());

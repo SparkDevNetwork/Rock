@@ -42,7 +42,7 @@
 // reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failureWords, finalWords, isOfflineFailure, offlineWords } from "../errors.partial";
+import { failureWords, finalWords } from "../errors.partial";
 import { ChannelStore, RowPrefs } from "../stores/channelStore.partial";
 import { ChatError, FailureWords, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -204,9 +204,6 @@ export type PrefsDependencies = {
 
     /** The sidebar, whose rows show a room's settings. */
     channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst">;
-
-    /** Whether the connection is lost, when the door would not be reached. */
-    isOffline: () => boolean;
 
     /** Shows a toast for a change made from the header: what a notify mode means, or why a change failed. */
     notify: (notice: ActionNotice) => void;
@@ -460,9 +457,9 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         return state.rooms[channelId] ??= { notes: {} };
     }
 
-    /** A refusal in the server's own words; a lost connection says so. */
+    /** A refusal in the server's own words. */
     function refusalWords(error: ChatError): FailureWords {
-        return failureWords(error, dependencies.isOffline());
+        return failureWords(error);
     }
 
     /** A refusal's note under its control, with Try again asking the same change once more where that can pass. */
@@ -698,7 +695,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
 
                 // Rock answering without its door decided nothing; the person may ask again.
                 if (answer.code === "door.unavailable") {
-                    return { isSaved: false, failure: isOfflineFailure(null, dependencies.isOffline()) ? offlineWords : saveFailed };
+                    return { isSaved: false, failure: saveFailed };
                 }
 
                 // Rock's door decided: the same value would be refused again.

@@ -29,16 +29,13 @@ import {
     failureWords,
     finalRefusals,
     finalWords,
-    isOfflineFailure,
     isConnectionCause,
     isRefusedForGood,
     isReportedRefusal,
-    isUnreached,
     isUnworded,
     maintenanceSentence,
     messageForError,
-    messageOrOffline,
-    offlineSentence,
+    placeSentence,
     readOnlySentence
 } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
 
@@ -269,80 +266,34 @@ describe("codes a released client was not built with", () => {
     });
 });
 
-// One rule for a place that names a lost connection in its own words: only a call that never
-// reached the platform is offline; any other failure is said in the server's words, or the
-// severity's own sentence where the server sent none.
-describe("messageOrOffline", () => {
-    test("a call that never reached the platform says the place's offline sentence", () => {
-        expect(messageOrOffline({ code: "rpc.transport", severity: "failed" }, "You're offline.")).toBe("You're offline.");
+// A place says a failure in its own words where it may be the connection and nothing answered
+// with a reason, since the connection owner's check found chat reached; any failure that was
+// answered keeps the server's or the client's words. Whether chat reaches its server is never a
+// place's to say.
+describe("placeSentence", () => {
+    test.each([
+        ["nothing reached", "rpc.transport"],
+        ["no answer in time", "rpc.timeout"],
+        ["a server fault without our code", "rpc.server_error"],
+        ["a Rock door that never answered", "door.unreachable"]
+    ])("%s says the place's own words, never that the person is offline", (_name, code) => {
+        expect(placeSentence({ code, severity: "failed" }, "Couldn't load files.")).toBe("Couldn't load files.");
     });
 
     test("a refusal says the server's sentence", () => {
-        expect(messageOrOffline({ code: "rpc.read_only", severity: "failed", text: "Chat is read only." }, "You're offline.")).toBe("Chat is read only.");
+        expect(placeSentence({ code: "rpc.read_only", severity: "failed", text: "Chat is read only." }, "Couldn't load files.")).toBe("Chat is read only.");
     });
 
-    test("a failure that reached the platform with no sentence is not called offline", () => {
-        expect(messageOrOffline({ code: "rpc.unknown", severity: "unknown" }, "You're offline.")).toBe("Something went wrong in chat. Try again in a moment.");
+    test("a failure that may be the connection but brought the server's sentence says it", () => {
+        expect(placeSentence({ code: "rpc.unavailable", severity: "failed", text: "Chat is busy. Try again soon." }, "Couldn't load files.")).toBe("Chat is busy. Try again soon.");
+    });
+
+    test("a failure that reached the platform with no sentence says it went wrong", () => {
+        expect(placeSentence({ code: "rpc.unknown", severity: "unknown" }, "Couldn't load files.")).toBe("Something went wrong in chat. Try again in a moment.");
     });
 
     test("an ended session says so", () => {
-        expect(messageOrOffline({ code: "auth.expired", severity: "session" }, "You're offline.")).toBe("Your chat session has ended. Refresh the page to continue.");
-    });
-
-    test("a Rock door that never answered is offline too", () => {
-        expect(messageOrOffline({ code: "door.unreachable", severity: "failed" }, "You're offline.")).toBe("You're offline.");
-    });
-
-    test("with no sentence of the place's own, says the one offline sentence", () => {
-        expect(messageOrOffline({ code: "rpc.transport", severity: "failed" })).toBe(offlineSentence);
-        expect(offlineSentence).toBe("You're offline. Try again when you're back.");
-    });
-});
-
-// One rule for a call that reached nothing, the platform or Rock's door before it, so every place
-// that tells the person they are offline tells it for the same failures.
-describe("isUnreached", () => {
-    test("is a call that never reached the platform or Rock's door, and nothing else", () => {
-        expect(isUnreached({ code: "rpc.transport", severity: "failed" })).toBe(true);
-        expect(isUnreached({ code: "door.unreachable", severity: "failed" })).toBe(true);
-        expect(isUnreached({ code: "door.unavailable", severity: "permission" })).toBe(false);
-        expect(isUnreached({ code: "rpc.unknown", severity: "unknown" })).toBe(false);
-    });
-});
-
-// One rule for when a failed change tells the person they are offline: the call reached nothing,
-// and the live connection is lost where the place knows it. Reaching nothing while the connection
-// holds is a failure to try again, as the banner says nothing is wrong; a place that does not know
-// the connection goes by the failure alone.
-describe("isOfflineFailure", () => {
-    const transport = { code: "rpc.transport", severity: "failed" as const };
-
-    test("a call that reached nothing while the connection is lost is offline", () => {
-        expect(isOfflineFailure(transport, true)).toBe(true);
-        expect(isOfflineFailure({ code: "door.unreachable", severity: "failed" }, true)).toBe(true);
-    });
-
-    test("a call not answered at all, or not asked, while the connection is lost is offline", () => {
-        expect(isOfflineFailure(null, true)).toBe(true);
-    });
-
-    test("a call that reached nothing while the connection holds is not", () => {
-        expect(isOfflineFailure(transport, false)).toBe(false);
-        expect(isOfflineFailure(null, false)).toBe(false);
-    });
-
-    test("a call that was answered is never offline, connection or not", () => {
-        expect(isOfflineFailure({ code: "rpc.read_only", severity: "failed", text: "Chat is read only." }, true)).toBe(false);
-    });
-
-    test("where the connection is not known, reaching nothing is offline", () => {
-        expect(isOfflineFailure(transport)).toBe(true);
-        expect(isOfflineFailure({ code: "rpc.unknown", severity: "unknown" })).toBe(false);
-    });
-
-    test("a place that knows the connection says its failures by it", () => {
-        expect(messageOrOffline(transport, offlineSentence, true)).toBe(offlineSentence);
-        expect(messageOrOffline(transport, offlineSentence, false)).toBe("Something went wrong in chat. Try again in a moment.");
+        expect(placeSentence({ code: "auth.expired", severity: "session" }, "Couldn't load files.")).toBe("Your chat session has ended. Refresh the page to continue.");
     });
 });
 
@@ -361,8 +312,8 @@ describe("failureWords", () => {
         });
     });
 
-    test("being offline says so, and when to try again only where it stands alone", () => {
-        expect(failureWords(transport, true)).toEqual({ alone: offlineSentence, besideRetry: "You're offline.", canRetry: true });
+    test("a call that reached nothing is never called offline, since the connection owner alone says so", () => {
+        expect(failureWords(transport)).toEqual({ alone: "Something went wrong in chat. Try again in a moment.", besideRetry: "Something went wrong in chat.", canRetry: true });
     });
 
     test("a code this client does not know is said in the server's sentence alone, and in the client's beside Try again", () => {

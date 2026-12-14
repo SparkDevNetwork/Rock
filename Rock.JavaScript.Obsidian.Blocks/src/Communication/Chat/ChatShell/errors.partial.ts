@@ -155,17 +155,11 @@ const wentWrong = "Something went wrong in chat.";
 /** What a refusal of a right says that this client has no better words for. */
 const noAccess = "You do not have access to that.";
 
-/** What a change says when it could not be made because the person is offline, wherever it was asked. */
-export const offlineSentence = "You're offline. Try again when you're back.";
-
 /** What read only says where the church set no banner of its own and the server sent no sentence. */
 export const readOnlySentence = "Chat is read-only while we do some maintenance. You can read messages but not send them.";
 
 /** What maintenance says where the church set no banner of its own and the server sent no sentence. */
 export const maintenanceSentence = "Chat is down for maintenance. Try again later.";
-
-/** Being offline, which another try can pass once the person is back. */
-export const offlineWords: FailureWords = { alone: offlineSentence, besideRetry: "You're offline.", canRetry: true };
 
 /**
  * What the wire contract publishes about refusals, carried as a constant the way the attachment
@@ -357,9 +351,9 @@ function answeredWords(error: ChatError): FailureWords {
  * @returns True when the person was shown only the client's last-resort words.
  */
 export function isUnworded(error: ChatError): boolean {
-    // A failure the client could not read, or a call that reached nothing, has no code to name;
-    // the last-resort words are the right ones for it.
-    if (error.code.endsWith(".unknown") || isUnreached(error) || isSentence(error.text, error.code)) {
+    // A failure the client could not read, one that may be the connection, or a call its caller
+    // gave up, has no code to name; the last-resort words are the right ones for it.
+    if (error.code.endsWith(".unknown") || isConnectionCause(error) || error.code === "rpc.given_up" || isSentence(error.text, error.code)) {
         return false;
     }
 
@@ -382,16 +376,15 @@ export function isReportedRefusal(error: ChatError): boolean {
 }
 
 /**
- * A failure in words, wherever it is told: being offline where nothing was reached and the
- * connection is lost, else what the call was answered with.
+ * A failure in words, wherever it is told: what the call was answered with. Whether chat reaches
+ * its server is the connection owner's to say, never a place's.
  *
  * @param error The classified failure.
- * @param isConnectionLost Whether the shell's live connection is lost, where the place knows it.
  *
  * @returns The words.
  */
-export function failureWords(error: ChatError, isConnectionLost?: boolean): FailureWords {
-    return isOfflineFailure(error, isConnectionLost) ? offlineWords : answeredWords(error);
+export function failureWords(error: ChatError): FailureWords {
+    return answeredWords(error);
 }
 
 /**
@@ -426,47 +419,6 @@ export const peopleSearchFailed: FailureWords = failedWords("Couldn't search peo
  */
 export function finalWords(sentence: string): FailureWords {
     return { alone: sentence, besideRetry: sentence, canRetry: false };
-}
-
-/**
- * Whether a call reached nothing: not the platform, nor Rock's door in front of it.
- *
- * @param error The classified failure.
- *
- * @returns True when nothing was reached.
- */
-export function isUnreached(error: ChatError): boolean {
-    return error.code === "rpc.transport" || error.code === "door.unreachable";
-}
-
-/**
- * Whether a failed call is the person being offline, the one rule every place that says so asks:
- * the call reached nothing, and the live connection is lost where the place knows it. Reaching
- * nothing while the connection holds is a failure to try again, since the banner says nothing is
- * wrong, and a call that was answered was reached whatever the connection says.
- *
- * @param error The classified failure, or null for a call that was not answered or not asked.
- * @param isConnectionLost Whether the shell's live connection is lost; left out where the place
- * does not know it, and the failure alone then decides.
- *
- * @returns True when the person is offline.
- */
-export function isOfflineFailure(error: ChatError | null, isConnectionLost?: boolean): boolean {
-    return (error === null || isUnreached(error)) && (isConnectionLost ?? true);
-}
-
-/**
- * What the person is told for a failure where a call that reached nothing while offline says so
- * in the words of the place it failed, and any other failure in the server's.
- *
- * @param error The classified failure.
- * @param offline The place's sentence for being offline; the plain one by default.
- * @param isConnectionLost Whether the shell's live connection is lost, where the place knows it.
- *
- * @returns The sentence.
- */
-export function messageOrOffline(error: ChatError, offline: string = offlineSentence, isConnectionLost?: boolean): string {
-    return isOfflineFailure(error, isConnectionLost) ? offline : messageForError(error);
 }
 
 /**

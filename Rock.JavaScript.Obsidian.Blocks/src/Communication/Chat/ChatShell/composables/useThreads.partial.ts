@@ -172,9 +172,6 @@ export type ThreadsDependencies = {
      */
     onLanded?: (message: TimelineMessage) => void;
 
-    /** Whether the live connection is lost, which decides whether a follow change that reached nothing says the person is offline. */
-    isOffline?: () => boolean;
-
     /** What the reader may see of a message, applied to every root and reply as it is written. Required, so a holder wired without the people blocked does not compile. */
     mask: MessageMask;
 
@@ -1024,7 +1021,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
                 show: following => showFollowing(rootId, following),
                 ask: async (): Promise<SaveOutcome> => {
                     const result = await dependencies.call("chat_follow_thread", { p_root_id: rootId, p_follow: isFollowing });
-                    return result.ok ? { isSaved: true, data: result } : { isSaved: false, failure: failureWords(result.error, dependencies.isOffline?.()) };
+                    return result.ok ? { isSaved: true, data: result } : { isSaved: false, failure: failureWords(result.error) };
                 },
                 landed: data => {
                     const answer = body<FollowThreadAnswer>(data as Extract<CallResult, { ok: true }>);

@@ -31,7 +31,7 @@
 // their own words, which are shown as they come.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords, isOfflineFailure, offlineWords } from "../errors.partial";
+import { failedWords } from "../errors.partial";
 import { CallResult } from "../platformCall.partial";
 import { joinNames } from "../stores/channelStore.partial";
 import { ChatError, PersonRow, RosterMember, RosterPage } from "../types.partial";
@@ -177,9 +177,6 @@ export type MembersDependencies = {
 
     /** Rock's doors; without them nothing is offered and nothing changes. */
     doors?: MemberDoors;
-
-    /** Whether the connection is lost, so a door is not asked and the reason is said plainly. */
-    isOffline?: () => boolean;
 
     /** Shows a toast that is not a failure. */
     notify?: (notice: ActionNotice) => void;
@@ -368,7 +365,6 @@ export function searchStatus(state: MembersState): "searching" | "answered" | "f
 export function createMembers(dependencies: MembersDependencies): Members {
     const isChatAdministrator = dependencies.isChatAdministrator ?? false;
     const state = reactive<MembersState>({ ...emptyState(), isChatAdministrator }) as MembersState;
-    const isOffline = (): boolean => dependencies.isOffline?.() ?? false;
     const notify = (notice: ActionNotice): void => dependencies.notify?.(notice);
 
     let isStopped = false;
@@ -881,7 +877,6 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
             const firstName = target.nick_name || fullNameOf(target);
             const removeFailed = failedWords(`Couldn't remove ${firstName}.`);
-            const unreachedText = (): string => isOfflineFailure(null, isOffline()) ? offlineWords.alone : removeFailed.alone;
             const refuse = (text: string, isStale = false): void => {
                 const isAskedInDialog = !!replacement && state.confirming?.person_alias_guid === personAliasGuid;
                 if (isAskedInDialog) {
@@ -894,8 +889,8 @@ export function createMembers(dependencies: MembersDependencies): Members {
             };
 
             const door = dependencies.doors?.removeMember;
-            if (!door || isOfflineFailure(null, isOffline())) {
-                refuse(unreachedText());
+            if (!door) {
+                refuse(removeFailed.alone);
                 return;
             }
 
@@ -907,7 +902,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
             }
 
             if (!answer) {
-                refuse(unreachedText());
+                refuse(removeFailed.alone);
                 return;
             }
 
@@ -1026,11 +1021,11 @@ export function createMembers(dependencies: MembersDependencies): Members {
                 return;
             }
 
-            const unreachedText = (): string => isOfflineFailure(null, isOffline()) ? offlineWords.alone : failedWords("Couldn't add people.").alone;
+            const addFailed = failedWords("Couldn't add people.").alone;
             state.adding.refusal = null;
             const door = dependencies.doors?.addMembers;
-            if (!door || isOfflineFailure(null, isOffline())) {
-                state.adding.refusal = { text: unreachedText(), personAliasGuid: null };
+            if (!door) {
+                state.adding.refusal = { text: addFailed, personAliasGuid: null };
                 return;
             }
 
@@ -1043,7 +1038,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
             state.adding.isAdding = false;
             if (!answer) {
-                state.adding.refusal = { text: unreachedText(), personAliasGuid: null };
+                state.adding.refusal = { text: addFailed, personAliasGuid: null };
                 return;
             }
 
@@ -1051,7 +1046,7 @@ export function createMembers(dependencies: MembersDependencies): Members {
                 // A refusal naming one of the people chosen says who to take out, so the rest can go.
                 const named = answer.personAliasGuid?.toLowerCase();
                 const refused = named ? people.find(person => person.person_alias_guid.toLowerCase() === named) : undefined;
-                const text = answer.message || unreachedText();
+                const text = answer.message || addFailed;
                 state.adding.refusal = refused
                     ? { text: `${text} Remove ${refused.nick_name || fullNameOf(refused)} and try again.`, personAliasGuid: refused.person_alias_guid }
                     : { text, personAliasGuid: null };

@@ -28,7 +28,7 @@
 // answer still on its way reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords, isOfflineFailure, offlineWords } from "../errors.partial";
+import { failedWords } from "../errors.partial";
 import { ChannelStore, startedTitle } from "../stores/channelStore.partial";
 import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SearchRoom, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -139,28 +139,24 @@ export type JoinState =
 
 /**
  * Where Leave is for one room: not asked, the door on its way, left (pending included, since Rock
- * has made the change and the platform follows), refused with the door's own sentence, not
- * answered because the connection is lost, or not answered while online. Refused, offline and
- * failed may be asked again.
+ * has made the change and the platform follows), refused with the door's own sentence, or not
+ * answered. Refused and failed may be asked again.
  */
 export type LeaveState =
     | { kind: "idle" }
     | { kind: "leaving" }
     | { kind: "left" }
     | { kind: "refused", text: string }
-    | { kind: "offline" }
     | { kind: "failed" };
 
 /**
  * Where a group's Rename is: nothing to say, which a saved name is too since the name shows it,
- * the door on its way, refused with the door's own sentence, not answered because the connection
- * is lost, or not answered while online.
+ * the door on its way, refused with the door's own sentence, or not answered.
  */
 export type RenameState =
     | { kind: "idle" }
     | { kind: "saving" }
     | { kind: "refused", text: string }
-    | { kind: "offline" }
     | { kind: "failed" };
 
 /** What the rooms hold for the screen. */
@@ -224,9 +220,6 @@ export type RoomsDependencies = {
 
     /** The conversation on screen now, or null. */
     activeChannelId: () => string | null;
-
-    /** Whether the connection is lost, when the door would not be reached. */
-    isOffline: () => boolean;
 
     /** Whether the church shows each person only their own campus's rooms. */
     isCampusLimited: boolean;
@@ -639,10 +632,9 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
      * Join did not reach the door's answer: it says so where it was pressed and aloud, and may be
      * pressed again, since nothing the door decided stands in the way.
      */
-    function failJoin(channelId: string, kind: "offline" | "failed"): void {
-        const text = kind === "offline" ? offlineWords.alone : joinFailed.alone;
-        state.joins[channelId] = { kind: "failed", text };
-        dependencies.announce(text);
+    function failJoin(channelId: string): void {
+        state.joins[channelId] = { kind: "failed", text: joinFailed.alone };
+        dependencies.announce(joinFailed.alone);
     }
 
     /** The room is joined and the platform holds it: every copy of it here says so. */
@@ -741,18 +733,10 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     /**
      * Asks one of Rock's membership doors. Where the door is not reached, its result missing
-     * included, the room is marked unreachable: offline by the chat's one rule, and otherwise
-     * failed. Null when there is no answer to act on: unreached, or stopped.
+     * included, the room is marked failed; whether chat reaches its server is the connection
+     * owner's to say. Null when there is no answer to act on: unreached, or stopped.
      */
-    async function askDoor(ask: () => Promise<JoinResult>, unreached: (kind: "offline" | "failed") => void): Promise<JoinResult | null> {
-        const unreachedKind = (): "offline" | "failed" => isOfflineFailure(null, dependencies.isOffline()) ? "offline" : "failed";
-
-        // A door asked while the connection is lost would not be reached.
-        if (unreachedKind() === "offline") {
-            unreached("offline");
-            return null;
-        }
-
+    async function askDoor(ask: () => Promise<JoinResult>, unreached: () => void): Promise<JoinResult | null> {
         try {
             const answer = await ask();
             if (isStopped) {
@@ -762,7 +746,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // Rock answered without its door's result, as when the request was lost on the way:
             // the door decided nothing, so it is unreached like a call that threw.
             if (answer.code === "door.unavailable") {
-                unreached(unreachedKind());
+                unreached();
                 return null;
             }
 
@@ -770,7 +754,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         }
         catch {
             if (!isStopped) {
-                unreached(unreachedKind());
+                unreached();
             }
             return null;
         }
@@ -893,7 +877,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // Not reached, the person may press Join again; only a code the door answered itself is a refusal.
             const door = dependencies.joinChannel;
             state.joins[channelId] = { kind: "joining" };
-            const answer = await askDoor(() => door(channelId), kind => failJoin(channelId, kind));
+            const answer = await askDoor(() => door(channelId), () => failJoin(channelId));
             if (!answer) {
                 return;
             }
@@ -941,8 +925,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             const next = dependencies.activeChannelId() === channelId ? neighbourOf(channelId) : null;
             const title = titleOf(channelId);
             state.leaves[channelId] = { kind: "leaving" };
-            const answer = await askDoor(() => door(channelId), kind => {
-                state.leaves[channelId] = { kind };
+            const answer = await askDoor(() => door(channelId), () => {
+                state.leaves[channelId] = { kind: "failed" };
             });
             if (!answer) {
                 return;
@@ -984,8 +968,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // A blank name is no name, which titles the group by its people again.
             const trimmed = name.trim();
             state.renames[channelId] = { kind: "saving" };
-            const answer = await askDoor(() => door(channelId, trimmed), kind => {
-                state.renames[channelId] = { kind };
+            const answer = await askDoor(() => door(channelId, trimmed), () => {
+                state.renames[channelId] = { kind: "failed" };
             });
             if (!answer) {
                 return;

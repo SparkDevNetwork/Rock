@@ -106,9 +106,6 @@ export type ReportsDependencies = {
 
     notify: (notice: ActionNotice) => void;
 
-    /** Whether the shell's live connection is lost, which a call that reached nothing needs to say offline. */
-    isOffline?: () => boolean;
-
     /** The platform's reasons, in its order, and its note limit, as the latest exchange answered them. */
     limits: () => { report_reasons: string[], report_note_max_length: number };
 };
@@ -169,7 +166,7 @@ export function createReports(dependencies: ReportsDependencies): Reports {
             return subject.kind === "message" ? "This message is no longer available." : "This person is no longer available.";
         }
 
-        return failureWords(error, dependencies.isOffline?.()).alone;
+        return failureWords(error).alone;
     }
 
     function reasons(): ReportReasonChoice[] {
