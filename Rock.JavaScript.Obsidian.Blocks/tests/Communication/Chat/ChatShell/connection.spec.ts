@@ -377,6 +377,39 @@ describe("the first load", () => {
         expect(o.connection.state).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
     });
 
+    // Any read answered says chat is reached, but with nothing drawn the page load must still run:
+    // the answer brings the try forward, and the try's own read answering is the try's to settle.
+    test("a read answered during an outage on the first load runs the page load now, and its own read reads nothing more", async () => {
+        const o = owner();
+        o.flags.loaded = false;
+        o.connection.starting();
+        o.connection.started();
+        await jest.advanceTimersByTimeAsync(10_000);
+        o.probes[0].resolve(true);
+        await settle();
+        o.calls.length = 0;
+
+        o.connection.answered();
+        o.connection.answered();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.calls).toEqual(["tryNow", "loadFirst", "succeeded"]);
+    });
+
+    test("the try's own read answering first ends the state once, reading what is on screen again once", async () => {
+        const o = owner();
+        await turnOn(o, true);
+        o.waits.shift()!();
+        o.calls.length = 0;
+
+        o.connection.answered();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.calls).toEqual(["succeeded", "recovered"]);
+    });
+
     test("an outage once chat has drawn recovers by its check and reads what is on screen again", async () => {
         const o = owner();
         await turnOn(o, true);
