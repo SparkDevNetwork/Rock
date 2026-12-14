@@ -175,6 +175,28 @@ describe("running a search", () => {
         expect(s.search.state.fieldNote).toBeNull();
     });
 
+    // The panel waited quietly for chat to be back, so chat back runs again a search the connection
+    // failed; one refused with a code of ours is the list's own to try again.
+    test("chat back runs again a search the connection failed, and no other", async () => {
+        const s = setup();
+        s.search.begin({ scope: "all", channelId: null });
+        s.search.setQuery("dinner");
+        s.answers.push(refusal("rpc.transport", 0));
+        await s.search.run();
+        expect(s.search.state.error?.code).toBe("rpc.transport");
+
+        s.answers.push(answer([row(900)]));
+        s.search.resync();
+        await settle();
+        expect(s.search.state.error).toBeNull();
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([900]);
+
+        const asked = s.calls.length;
+        s.search.resync();
+        await settle();
+        expect(s.calls).toHaveLength(asked);
+    });
+
     test("a query of left-out words only is refused by the platform, and the field asks for a word", async () => {
         const s = setup();
         s.search.begin({ scope: "all", channelId: null });
@@ -809,6 +831,18 @@ describe("files", () => {
         expect(s.search.state.files.cursor).toBeNull();
         expect(s.search.state.files.hasMore).toBe(false);
         expect(s.search.state.files.isLoadingMore).toBe(false);
+    });
+
+    test("chat back reads again a files list the connection failed", async () => {
+        const s = filesSetup();
+        await openFiles(s, refusal("rpc.transport", 0));
+
+        s.files.push(filesPage([file("f1", 10)]));
+        s.search.resync();
+        await settle();
+
+        expect(s.fileCalls()).toHaveLength(2);
+        expect(s.search.state.files.error).toBeNull();
     });
 
     test("a failed read is the list's own error, and Try again reads the list again", async () => {

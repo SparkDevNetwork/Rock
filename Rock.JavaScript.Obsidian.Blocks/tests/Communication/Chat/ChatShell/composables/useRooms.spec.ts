@@ -468,6 +468,25 @@ describe("the directory", () => {
         expect(s.rooms.state.directory.rows).toHaveLength(2);
     });
 
+    // Its waiting line promised the list would load when chat is back, so chat back reads a first
+    // page the connection failed again; one refused with a code of ours is the list's to retry.
+    test("chat back reads again a first page the connection failed, and no other", async () => {
+        const s = setup();
+        s.rooms.openDirectory();
+        s.directoryCalls[0].answer.resolve({ ok: false, error: { code: "rpc.timeout", severity: "failed" } });
+        await settle();
+
+        s.rooms.resync();
+        expect(s.directoryCalls).toHaveLength(2);
+        s.directoryCalls[1].answer.resolve(page(rows(2)));
+        await settle();
+        expect(s.rooms.state.directory.error).toBeNull();
+        expect(s.rooms.state.directory.rows).toHaveLength(2);
+
+        s.rooms.resync();
+        expect(s.directoryCalls).toHaveLength(2);
+    });
+
     test("a next page that fails keeps the rows and says so", async () => {
         const s = setup();
         await opened(s, rows(directoryPageSize), 100);

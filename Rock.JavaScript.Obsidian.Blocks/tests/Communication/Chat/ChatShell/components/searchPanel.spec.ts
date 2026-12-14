@@ -287,6 +287,8 @@ describe("the panel's states", () => {
 
         expect(w.get("[data-testid='search-error']").text()).toContain("Couldn't search right now.");
         expect(w.get("[data-testid='search-error']").text()).not.toContain("offline");
+        // a search that failed found nothing out, so it never says nothing matched
+        expect(w.find("[data-testid='search-empty']").exists()).toBe(false);
     });
 
     test("a search that failed for the connection while the state shows says nothing of its own and offers no Try again", () => {

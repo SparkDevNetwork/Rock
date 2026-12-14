@@ -164,6 +164,21 @@ describe("the roster's pages", () => {
         expect(members.state.channelId).toBe(channel);
     });
 
+    // The panel waited quietly for chat to be back; the reread then is the roster, so its failure goes.
+    test("a roster the connection failed is read again once chat is back, and its failure goes", async () => {
+        const unreached: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
+        const { members } = harness(unreached, page([tom, anna]));
+
+        await members.open(channel);
+        expect(members.state.error).toEqual({ code: "rpc.transport", severity: "failed" });
+
+        members.rejoined();
+        await settle();
+
+        expect(names(members.state.rows)).toEqual(["Tom", "Anna"]);
+        expect(members.state.error).toBeNull();
+    });
+
     test("a full page leaves more to load, and Load more asks after the last person given", async () => {
         const first = fullPage(10);
         const { members, calls } = harness(page(first), page([anna]));

@@ -73,7 +73,7 @@ let wrapper: VueWrapper | null = null;
 
 /** Mounts the view; a phone's width comes from the session, as the shell provides it. */
 function mountView(props: Record<string, unknown> = {}): VueWrapper {
-    const { isPhone = false, connection = "ok", ...rest } = props;
+    const { isPhone = false, connection = "ok", provide, ...rest } = props;
     wrapper = mount(NewMessage, {
         props: {
             maxOthers: 8,
@@ -86,7 +86,7 @@ function mountView(props: Record<string, unknown> = {}): VueWrapper {
             refused: null,
             ...rest
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, connection: connection as "ok" | "offline" | "ourSide" }) },
+        global: { provide: (provide as Record<symbol, unknown> | undefined) ?? providedSession({ isPhone: isPhone as boolean, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -919,6 +919,32 @@ describe("the conversation found", () => {
 describe("a people search that fails", () => {
     beforeEach(() => {
         jest.useFakeTimers();
+    });
+
+    // While the whole chat's state shows, it speaks for a search the connection failed: the list
+    // waits quietly with no Try again, and searches the name again once chat is back.
+    test("for the connection waits quietly under the state, and searches again once chat is back", async () => {
+        const provide = providedSession({ connection: "offline" });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const search = jest.fn()
+            .mockImplementationOnce(async () => {
+                throw Object.assign(new Error("Couldn't search people."), { cause: { code: "rpc.transport", severity: "failed" } });
+            })
+            .mockImplementationOnce(async () => [anna]);
+        const w = mountView({ search, chosen: [caleb], lookup: fresh, draft: draftFor([caleb]), provide });
+
+        await typeName(w, "an");
+        await afterPause();
+
+        expect(w.find("[data-testid='nd-search-error']").exists()).toBe(false);
+        expect(w.get("[data-testid='nd-none']").text()).toBe("This will load when chat is back online.");
+        expect(w.findAll("button").some(b => b.text() === "Try again")).toBe(false);
+
+        (session.connection as unknown as { value: unknown }).value = { cause: "ok", isFirstLoad: false, isTrying: false };
+        await afterPause();
+
+        expect(search).toHaveBeenCalledTimes(2);
+        expect(w.findAll("[data-testid='nd-option']")).toHaveLength(1);
     });
 
     test("says so in the suggestions, not the refused strip, and the next answer takes its place", async () => {

@@ -759,6 +759,14 @@ describe("the Follow toggle", () => {
         expect(document.querySelectorAll("[data-testid='thread-follow']")).toHaveLength(1);
     });
 
+    // While the whole chat's state shows, a first page it explains waits quietly, with no Try again.
+    test("a first page the connection failed says it will load when chat is back, quietly", async () => {
+        const w = draw({ root: null, replies: [], isLoading: false, error: { code: "rpc.transport", severity: "failed" } }, false, undefined, providedSession({ connection: "offline" }));
+
+        expect(plain(w.get("[data-testid='thread-error']").text())).toBe("This will load when chat is back online.");
+        expect(w.get("[data-testid='thread-error']").attributes("data-kind")).toBe("info");
+    });
+
     test("is not offered after the first page failed, since whether the reader follows is still not known", async () => {
         const w = draw({ root: null, replies: [], isLoading: true });
         await w.setProps({ isLoading: false, error: { code: "net.offline", severity: "degraded", text: null } });

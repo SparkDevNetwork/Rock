@@ -127,6 +127,14 @@ describe("the picker", () => {
         await expect(dm.search("pe")).rejects.toThrow(/^Couldn't search people\.$/);
     });
 
+    // The failure goes with it, so the picker can tell one the whole chat's state explains.
+    test("a search that failed carries its failure as the cause", async () => {
+        const { dependencies } = setup({ search: async () => ({ ok: false, error: { code: "rpc.timeout", severity: "failed" } }) });
+        const dm = createDirectMessages(dependencies);
+
+        await expect(dm.search("pe")).rejects.toMatchObject({ cause: { code: "rpc.timeout", severity: "failed" } });
+    });
+
     test("takes at most the people the platform's limits allow besides the person", () => {
         const { dependencies } = setup();
         const dm = createDirectMessages(dependencies);

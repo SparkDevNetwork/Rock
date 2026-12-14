@@ -566,6 +566,23 @@ describe("once the threads are stopped", () => {
 });
 
 describe("the thread page", () => {
+    // The drawer waited quietly for chat to be back, so chat back opens again a thread whose first
+    // page the connection failed; a reread has nothing to lay over.
+    test("chat back opens again a thread whose first page the connection failed", async () => {
+        const { threads, answers } = await setup();
+        answers.chat_get_thread_history = [offline, threadAnswer(root(40), [reply(41, 40)])];
+
+        await threads.openThread(channel, 40);
+        expect(threads.state.thread?.error?.code).toBe("rpc.transport");
+
+        threads.resync();
+        await settle();
+
+        expect(threads.state.thread?.error).toBeNull();
+        expect(threads.state.thread?.root?.id).toBe(40);
+        expect(threads.state.thread?.replies.map(r => r.id)).toEqual([41]);
+    });
+
     // A pill pressed again, or a push for a reply of the thread on screen, opens what is open.
     test("opening the thread already open asks for nothing more and keeps what it holds, loading or loaded", async () => {
         const { threads, callsTo, answers } = await setup();
