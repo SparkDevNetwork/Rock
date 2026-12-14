@@ -234,18 +234,21 @@ describe("the owner's tries", () => {
         expect(o.calls.filter(c => c === "recovered")).toHaveLength(1);
     });
 
-    test("any read answered while the state shows ends it at once", async () => {
+    // Only the owner's own check ends an outage: a light call answering in a partial outage says
+    // nothing of the read that failed, so it brings the try forward and the try decides.
+    test("a read answered while the state shows brings the owner's try forward, and only that try's check ends the state", async () => {
         const o = owner();
         await turnOn(o, true);
+        o.calls.length = 0;
 
         o.connection.answered();
 
+        expect(o.connection.state.cause).toBe("ourSide");
+        expect(o.calls).toEqual(["tryNow", "check"]);
+        o.checks[1].resolve(true);
+        await settle();
         expect(o.connection.state.cause).toBe("ok");
         expect(o.calls.filter(c => c === "recovered")).toHaveLength(1);
-        // the try still pending finds nothing to do
-        o.waits.shift()!();
-        await settle();
-        expect(o.checks).toHaveLength(1);
     });
 
     test("Try again tries now, unless the platform's Retry-After still holds", async () => {
