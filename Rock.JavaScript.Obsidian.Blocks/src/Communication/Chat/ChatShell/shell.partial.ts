@@ -360,6 +360,12 @@ export type ChatShell = {
     selectChannel: (channelId: string) => Promise<OpenOutcome>;
 
     /**
+     * Reads the room on screen again after its first page failed, the feed's Try again; shares an
+     * open of it still out, so a press during one reads it once.
+     */
+    reloadChannel: (channelId: string) => Promise<OpenOutcome>;
+
+    /**
      * Reads the newest page of the room Browse previews beside the conversation on screen, which
      * stays the open one: no topic is joined, nothing is tracked or marked read. The read is held
      * in the state's preview, a failure there and in the toast. Another room lets the last one go,
@@ -1383,7 +1389,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         mendMs: () => session.settings().limits.list_mend_ms,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
-        reopen: channelId => void opener.open(channelId),
+        // chat coming back reads the room on screen through the one open, sharing any still out
+        reopen: channelId => void opener.ensureOpen(channelId),
         // the conversation's read, as told to the person's tabs
         readHere: () => {
             const read = tracker.readHere();
@@ -1556,6 +1563,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         openingRoom: (): string | null => opener.openingRoom(),
 
         selectChannel: (channelId: string): Promise<OpenOutcome> => opener.select(channelId),
+
+        reloadChannel: (channelId: string): Promise<OpenOutcome> => opener.ensureOpen(channelId),
 
         readPreview: preview.readPreview,
 

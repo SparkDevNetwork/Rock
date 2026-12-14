@@ -41,7 +41,7 @@
 import { reactive, toRaw } from "vue";
 import { classifyPlatformError, isConnectionCause } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
-import { HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
+import { ChatError, HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
 import { applyMessageChange, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
 import { changedFields, FieldGroup, fieldGroupOf, heldRevision, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
@@ -65,6 +65,12 @@ export type TimelineState = {
 
     /** Whether the first page has arrived. */
     isLoaded: boolean;
+
+    /**
+     * Why the first page did not come, which the feed says in its place; null while a load is on
+     * its way, once it has arrived, and before any was asked.
+     */
+    loadError: ChatError | null;
 
     /**
      * How many pages the platform answered have been laid in. A view counts from where this stood
@@ -537,7 +543,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         let timeline = states.get(channelId);
 
         if (!timeline) {
-            timeline = reactive<TimelineState>({ messages: [], isLoaded: false, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: null, rev: null, unreadMark: null }) as TimelineState;
+            timeline = reactive<TimelineState>({ messages: [], isLoaded: false, loadError: null, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: null, rev: null, unreadMark: null }) as TimelineState;
             states.set(channelId, timeline);
         }
 
@@ -1553,6 +1559,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
             const channelSync = sync(channelId);
             channelSync.isLoading = true;
+            state(channelId).loadError = null;
             let failure: { error: unknown } | null = null;
 
             try {
@@ -1590,6 +1597,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 channelSync.isJoinPending = false;
             }
             if (failure) {
+                // a room with nothing drawn says why; one already drawn keeps showing its rows
+                if (!state(channelId).isLoaded) {
+                    state(channelId).loadError = classifyPlatformError(failure.error);
+                }
                 if (isCatchUpDue) {
                     // the reload's own failure is what the caller reports; this catch-up retries
                     // on its own and a refusal it meets is the one the reload already met

@@ -222,7 +222,7 @@ export function useRoomsView(dependencies: RoomsViewDependencies) {
             return null;
         }
 
-        return { messages, isLoaded: true, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: messages[messages.length - 1].id, rev: null };
+        return { messages, isLoaded: true, loadError: null, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: messages[messages.length - 1].id, rev: null };
     });
 
     /** Whether the person is reading a channel they have not joined, where they cannot act on its messages. */

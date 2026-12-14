@@ -629,10 +629,11 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
 }
 
 /**
- * How opening a channel went. Unreached: its history may have met the connection, which the whole
- * chat's state speaks for. Superseded: the person opened another before this one finished.
+ * How opening a channel went. Failed: its first page did not come, for any cause but a refusal,
+ * which its timeline keeps for the feed to say. Superseded: the person opened another before this
+ * one finished.
  */
-export type OpenOutcome = "opened" | "refused" | "failed" | "unreached" | "superseded";
+export type OpenOutcome = "opened" | "refused" | "failed" | "superseded";
 
 /** What opening a channel reaches. */
 export type ChannelOpenerDependencies = {
@@ -644,9 +645,6 @@ export type ChannelOpenerDependencies = {
 
     /** Whether a failure is the platform refusing the channel to this person. */
     isRefusal: (error: unknown) => boolean;
-
-    /** Whether a failure may be the connection rather than the channel. */
-    isUnreached: (error: unknown) => boolean;
 
     /** Remembers the channel once its history has loaded. */
     remember: (channelId: string) => void;
@@ -668,7 +666,7 @@ export async function openChannel(dependencies: ChannelOpenerDependencies, chann
         await history;
     }
     catch (error) {
-        return dependencies.isRefusal(error) ? "refused" : dependencies.isUnreached(error) ? "unreached" : "failed";
+        return dependencies.isRefusal(error) ? "refused" : "failed";
     }
 
     dependencies.remember(channelId);
@@ -792,11 +790,15 @@ export type RoomOpener = {
     /** Opens a channel, kept as the last open asked for. */
     open: (channelId: string, isPageLoad?: boolean) => Promise<OpenOutcome>;
 
-    /**
-     * Opens a channel the person chose, or waits for the open of it already under way, and answers
-     * how that open went; a room already open and settled answers opened.
-     */
+    /** Opens a channel the person chose, as ensureOpen does, closing a new conversation's draft. */
     select: (channelId: string) => Promise<OpenOutcome>;
+
+    /**
+     * The one way a room is read again: shares an open of it still out, answers opened for the room
+     * on screen once its first page is in, and otherwise opens it. A second tap, the feed's Try
+     * again and chat coming back all come here, so none reads it twice.
+     */
+    ensureOpen: (channelId: string) => Promise<OpenOutcome>;
 
     /** Takes the open channel off the screen. */
     closeActive: () => void;
@@ -837,7 +839,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
     /** Counts opens, so an open that a later one has replaced stops touching anything. */
     let openCount = 0;
 
-    /** The open asked for last and the room it opens, which selecting that room again waits for. */
+    /** The open asked for last while it is still out, and the room it opens, which ensureOpen shares. */
     let lastOpen: { channelId: string, outcome: Promise<OpenOutcome> } | null = null;
 
     /**
@@ -878,10 +880,20 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         showChannel(null);
     }
 
-    /** A second ask for the same room while it loads waits for this open rather than finding it empty. */
+    /**
+     * A second ask for the same room while it loads waits for this open rather than finding it
+     * empty; once settled it is let go, so the next ask reads a room that failed again.
+     */
     function open(channelId: string, isPageLoad: boolean = false): Promise<OpenOutcome> {
         const outcome = runOpen(channelId, isPageLoad);
-        lastOpen = { channelId, outcome };
+        const thisOpen = { channelId, outcome };
+        lastOpen = thisOpen;
+        const settled = (): void => {
+            if (lastOpen === thisOpen) {
+                lastOpen = null;
+            }
+        };
+        outcome.then(settled, settled);
         return outcome;
     }
 
@@ -935,7 +947,6 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
                 }
             },
             isRefusal: error => classifyPlatformError(error).severity === "permission",
-            isUnreached: error => isConnectionCause(classifyPlatformError(error)),
             remember: id => {
                 if (isCurrent()) {
                     writeRememberedChannel(storage, storageKey, id);
@@ -947,10 +958,9 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
             return "superseded";
         }
 
-        // A room the person chose that chat could not reach stays on screen, drawn with nothing
-        // loaded under the whole chat's strip, and opens once chat is back. The first load's own
-        // room is the load's to settle.
-        if (outcome !== "opened" && !(outcome === "unreached" && !isPageLoad)) {
+        // Only a room this person may not read leaves the screen. Any other failure keeps the room
+        // chosen, the first load's own included, and its feed says why from what its timeline kept.
+        if (outcome === "refused") {
             showChannel(null);
         }
 
@@ -1030,19 +1040,25 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
         }
     }
 
-    /** Opens a channel the person chose, or waits for the open of it already under way. */
-    async function select(channelId: string): Promise<OpenOutcome> {
-        directMessages.close();
-        if (channelId !== state.activeChannelId) {
-            return open(channelId);
+    function ensureOpen(channelId: string): Promise<OpenOutcome> {
+        if (state.activeChannelId === channelId) {
+            if (lastOpen?.channelId === channelId) {
+                return lastOpen.outcome;
+            }
+            if (timelines.state(channelId).isLoaded) {
+                return Promise.resolve("opened");
+            }
         }
-
-        return lastOpen?.channelId === channelId ? lastOpen.outcome : "opened";
+        return open(channelId);
     }
 
     return {
         open,
-        select,
+        select: (channelId: string): Promise<OpenOutcome> => {
+            directMessages.close();
+            return ensureOpen(channelId);
+        },
+        ensureOpen,
         closeActive,
         runPageLoad,
         isAnswered: () => isAnswered,
