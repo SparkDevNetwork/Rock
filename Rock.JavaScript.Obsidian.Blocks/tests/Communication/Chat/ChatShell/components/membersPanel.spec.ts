@@ -30,8 +30,8 @@
 //          members: RosterMember[] (the rows to list),
 //          hasMore, isLoading, isLoadingMore: boolean, error, moreError: ChatError | null,
 //          query: string,
-//          searchStatus: "searching" | "answered" | "failed" | null; the reader and the phone
-//          flag come from the session
+//          searchStatus: "searching" | "answered" | "failed" | null, searchError: ChatError | null;
+//          the reader, the phone flag and the connection's state come from the session
 //   emits: query(text), retry, retrySearch, message(personAliasGuid),
 //          person(personAliasGuid), close
 //   marks: members-panel, members-filter, the filter's Clear filter, members-section (with

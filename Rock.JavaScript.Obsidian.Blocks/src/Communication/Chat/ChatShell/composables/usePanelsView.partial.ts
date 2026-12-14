@@ -266,6 +266,7 @@ export function membersPanelViews(shell: Readonly<Ref<ChatShell>>, rooms: Pick<R
             moreError: members.moreError,
             query: members.query,
             searchStatus: searchStatus(members),
+            searchError: members.search.error,
             canManageMembers: members.canManageMembers,
             isChatAdministrator: members.isChatAdministrator,
             removals: members.removals

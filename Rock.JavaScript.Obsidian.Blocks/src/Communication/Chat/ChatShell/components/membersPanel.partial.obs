@@ -46,7 +46,8 @@
             </div>
 
             <div v-else class="chat-mb-list">
-                <p v-if="searchStatus === 'failed'" class="chat-mb-hint is-error" data-testid="members-hint">
+                <p v-if="isSearchWaiting" class="chat-mb-hint" data-testid="members-hint">{{ waitingSentence }}</p>
+                <p v-else-if="searchStatus === 'failed'" class="chat-mb-hint is-error" data-testid="members-hint">
                     <Icon name="alert" size="xs" />Couldn't search right now.
                     <button type="button" class="chat-mb-link" data-testid="members-search-retry" @click="emit('retrySearch')">Try again</button>
                 </p>
@@ -461,6 +462,12 @@
             default: null
         },
 
+        /** Why the search failed, so the panel can ask whether the connection's state speaks for it. */
+        searchError: {
+            type: Object as PropType<ChatError | null>,
+            default: null
+        },
+
         /** Whether Rock lets the reader add and remove people here. */
         canManageMembers: {
             type: Boolean,
@@ -511,6 +518,9 @@
 
     /** Nothing listed while the state shows: a first page on its way, or one that failed for the connection. */
     const isWaiting = computed((): boolean => (connection.value?.cause ?? "ok") !== "ok" && props.members.length === 0 && (props.isLoading || isHeldByConnection(props.error, connection.value)));
+
+    /** A search the connection failed while the state shows: the matches held stay, and it says quietly it will search then. */
+    const isSearchWaiting = computed((): boolean => props.searchStatus === "failed" && isHeldByConnection(props.searchError, connection.value));
     const { announce } = useAnnouncer();
 
     const listElement = ref<HTMLElement>();
@@ -840,7 +850,8 @@
 
     // The chat's one voice says where a search of the whole room is, so the line under the filter
     // is for the eye alone.
-    watch(() => props.searchStatus === "searching" ? `Searching everyone in ${props.channelName}` : props.searchStatus === "answered" ? foundLine.value : props.searchStatus === "failed" ? "Couldn't search right now." : "", (words, was) => {
+    // A search the connection's state speaks for says nothing aloud; the state was announced.
+    watch(() => props.searchStatus === "searching" ? `Searching everyone in ${props.channelName}` : props.searchStatus === "answered" ? foundLine.value : props.searchStatus === "failed" && !isSearchWaiting.value ? "Couldn't search right now." : "", (words, was) => {
         if (words && words !== was) {
             announce(words, props.searchStatus === "failed" ? "assertive" : "polite");
         }

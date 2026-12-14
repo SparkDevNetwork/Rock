@@ -31,7 +31,7 @@
 // their own words, which are shown as they come.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords, isDoorUndecided } from "../errors.partial";
+import { failedWords, isConnectionCause, isDoorUndecided } from "../errors.partial";
 import { CallResult } from "../platformCall.partial";
 import { joinNames } from "../stores/channelStore.partial";
 import { ChatError, PersonRow, RosterMember, RosterPage } from "../types.partial";
@@ -812,6 +812,12 @@ export function createMembers(dependencies: MembersDependencies): Members {
             new Set([...heldRights.keys(), ...rightsReads.keys()]).forEach(channelId => forgetRights(channelId));
             if (state.channelId) {
                 void rereadOpen(state.channelId);
+
+                // the panel said a search the connection failed would search once chat is back
+                const query = state.query.trim();
+                if (query && state.search.error && isConnectionCause(state.search.error)) {
+                    roomSearches.search.set(query, { isAtOnce: true });
+                }
             }
         },
 
