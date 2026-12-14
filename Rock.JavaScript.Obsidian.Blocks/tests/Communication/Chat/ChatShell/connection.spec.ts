@@ -271,6 +271,22 @@ describe("the owner's tries", () => {
         expect(o.calls.filter(c => c === "recovered")).toHaveLength(1);
     });
 
+    // A read asked before the browser said it went offline speaks for a network that is gone: its
+    // answer never closes the state, so no "Chat is back online." shows over the offline strip.
+    test("a try out when the browser goes offline, answered after, keeps the state and hands the try back", async () => {
+        const o = owner();
+        await turnOn(o, true);
+        o.waits.shift()!();
+
+        o.connection.wentOffline();
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+
+        expect(o.connection.state.cause).toBe("offline");
+        expect(o.calls).not.toContain("recovered");
+        expect(o.waits).toHaveLength(1);
+    });
+
     test("Try again tries now, unless the platform's Retry-After still holds", async () => {
         const o = owner();
         await turnOn(o, true);
