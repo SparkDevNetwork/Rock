@@ -414,6 +414,16 @@ describe("a send into a room the person has not joined", () => {
         expect(sender.pending(channel)[0]).toMatchObject({ status: "failed", errorCode: "door.unreachable" });
     });
 
+    test("a join Rock never answered fails the message as unreached, which may be the connection, and keeps its retry", async () => {
+        const { sender } = await joinSetup([joinRequired], [{ code: "door.unreachable", message: null, isPending: false }]);
+
+        expect(await sender.send(channel, "hello room")).toBe(false);
+
+        expect(sender.pending(channel)[0]).toMatchObject({ status: "failed", errorCode: "door.unreachable" });
+        expect(sender.pending(channel)[0].refusal).toBeUndefined();
+        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 1, canRetry: true });
+    });
+
     test("a join still reaching the platform waits and sends again until the membership is there", async () => {
         const { sender, sent, joined, waits } = await joinSetup(
             [joinRequired, joinRequired, { ok: true, id: 52, createdAt: "2026-10-07T10:00:01Z" }],

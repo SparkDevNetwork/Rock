@@ -5178,6 +5178,40 @@ describe("the live sidebar", () => {
             expect(h.shell.rooms.renameOf(dmD)).toEqual({ kind: "idle" });
         });
 
+        // A door Rock never answered may be the connection, like a call that reached nothing, so it
+        // starts the owner's one check: a check that passes shows nothing, and one that cannot
+        // reach the platform either shows the whole chat's state.
+        test("a door Rock never answered starts the owner's check, which shows the state only when the platform cannot be reached either", async () => {
+            const h = await startedLive({
+                renameConversation: async () => ({ code: "door.unreachable", message: null, isPending: false, personAliasGuid: null }) as never
+            });
+            const before = h.counts.bootstraps;
+
+            await h.shell.rooms.rename(dmD, "Trail crew");
+            await settle();
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(h.shell.state.connection.cause).toBe("ok");
+
+            h.bootstrap.value = new TypeError("Failed to fetch");
+            await h.shell.rooms.rename(dmD, "Trail crew");
+            await settle();
+            expect(h.counts.bootstraps).toBe(before + 2);
+            expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: false, isTrying: false });
+        });
+
+        test("a door that answered with a fault is the place's own, and starts no check", async () => {
+            const h = await startedLive({
+                renameConversation: async () => ({ code: "door.unavailable", message: null, isPending: false, personAliasGuid: null }) as never
+            });
+            const before = h.counts.bootstraps;
+
+            await h.shell.rooms.rename(dmD, "Trail crew");
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before);
+            expect(h.shell.rooms.renameOf(dmD)).toEqual({ kind: "failed" });
+        });
+
         // Rock pushes a pending name on after its door answers; until the platform's own signal for
         // the room, a reload for anything else reads the old name, which must not replace the new.
         test("a pending name stays through another reload until the platform's signal for the room", async () => {

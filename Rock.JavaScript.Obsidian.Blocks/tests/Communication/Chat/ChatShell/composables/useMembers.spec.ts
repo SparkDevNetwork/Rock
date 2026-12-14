@@ -1025,6 +1025,20 @@ describe("removing someone", () => {
         expect(doorCalls.filter(c => c.door === "removeMember")).toHaveLength(2);
     });
 
+    test("a door that never answered is the row's and Add people's own failure, like one answered without, never a refusal", async () => {
+        const unanswered: Answer = { code: "door.unreachable", message: null, isPending: false };
+        const { members } = doorHarness({ calls: [page([tom, anna])], answers: [unanswered, unanswered] });
+        await members.open(channel);
+
+        members.askRemove(guid(2));
+        await members.remove();
+        expect(members.state.removals[guid(2)]).toEqual({ kind: "refused", text: "Couldn't remove Anna. Try again in a moment.", isStale: false });
+
+        members.openAdd();
+        await members.add([aaron]);
+        expect(members.state.adding.refusal).toEqual({ text: "Couldn't add people. Try again in a moment.", personAliasGuid: null });
+    });
+
     test("an answer that comes after the panel stopped reaches nothing", async () => {
         const held = deferred<Answer>();
         const { members, notices } = doorHarness({ calls: [page([tom, anna])], answers: [held] });

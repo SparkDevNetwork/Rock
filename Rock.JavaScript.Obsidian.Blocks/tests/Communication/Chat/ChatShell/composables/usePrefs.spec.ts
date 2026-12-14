@@ -766,6 +766,18 @@ describe("the person's own switches", () => {
         expect(s.prefs.state.meNotes.open_dm).toEqual({ kind: "error", text: "Couldn't save.", retry: expect.any(Function) });
     });
 
+    test("goes back when Rock's door never answered, with the same Couldn't save. and its Try again, never as a refusal", async () => {
+        const s = setup();
+        s.prefs.setMe({ show_profile_details: true, is_open_dm_allowed: false, reaction_push: true });
+
+        void s.prefs.setPersonSetting("open_dm", true);
+        s.doorCalls[0].answer.resolve(door("door.unreachable"));
+        await settle();
+
+        expect(s.prefs.state.me.is_open_dm_allowed).toBe(false);
+        expect(s.prefs.state.meNotes.open_dm).toEqual({ kind: "error", text: "Couldn't save.", retry: expect.any(Function) });
+    });
+
     test("a page with no door refuses a privacy switch and leaves it as it was", async () => {
         const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
         const prefs = createPrefs({ setPrefs: async () => writtenMe({}), channels, notify: () => undefined, announce: () => undefined });

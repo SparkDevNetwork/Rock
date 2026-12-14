@@ -921,6 +921,19 @@ describe("Join", () => {
         expect(s.said.map(one => one.text)).toEqual(["Couldn't join. Try again in a moment.", "Couldn't join. Try again in a moment."]);
     });
 
+    // No answer at all may be the connection, which the owner decides; to the room it is the
+    // same as an answer without the door's result, never a refusal.
+    test("a door that never answered is a failure to press Join, Leave or Rename again after, not a refusal", async () => {
+        const s = await previewing();
+        void s.rooms.join(volunteers);
+        s.joinCalls[0].answer.resolve(door("door.unreachable"));
+        await settle();
+
+        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "Couldn't join. Try again in a moment." });
+        void s.rooms.join(volunteers);
+        expect(s.joinCalls).toHaveLength(2);
+    });
+
     test("a door that throws while online says to try again, not that the person is offline", async () => {
         const s = await previewing();
         void s.rooms.join(volunteers);

@@ -146,13 +146,28 @@ describe("Rock's doors", () => {
         ["JoinChannel", (o: ShellOptions) => o.joinChannel?.("c1")],
         ["LeaveChannel", (o: ShellOptions) => o.leaveChannel?.("c1")],
         ["RenameConversation", (o: ShellOptions) => o.renameConversation?.("c1", "Name")]
-    ])("%s goes through the one membership door: Rock's answer as given, and unanswered as unreached with no words of its own", async (action, ask) => {
+    ])("%s goes through the one membership door: Rock's answer as given, a fault as unavailable and no answer at all as unreached, with no words of its own", async (action, ask) => {
         const answered = optionsAnswering({ isSuccess: true, data: { code: "ok", message: null, isPending: true } });
         expect(await ask(answered.options)).toEqual({ code: "ok", message: null, isPending: true });
         expect(answered.invokeBlockAction).toHaveBeenCalledWith(action, expect.objectContaining({ channelGuid: "c1" }));
 
-        const unanswered = optionsAnswering({ isSuccess: false, statusCode: 500, data: null, errorMessage: null });
-        expect(await ask(unanswered.options)).toEqual({ code: "door.unavailable", message: null, isPending: false });
+        const faulted = optionsAnswering({ isSuccess: false, statusCode: 500, data: null, errorMessage: null });
+        expect(await ask(faulted.options)).toEqual({ code: "door.unavailable", message: null, isPending: false });
+
+        // status 0 is no answer at all, so it may be the connection
+        const unanswered = optionsAnswering({ isSuccess: false, statusCode: 0, data: null, errorMessage: null });
+        expect(await ask(unanswered.options)).toEqual({ code: "door.unreachable", message: null, isPending: false });
+    });
+
+    test("every other door answers no answer at all as unreached too, and a fault as unavailable", async () => {
+        const unanswered = optionsAnswering({ isSuccess: false, statusCode: 0, data: null, errorMessage: null }).options;
+        expect(await unanswered.addMembers?.("c1", ["p1"])).toEqual({ code: "door.unreachable", message: null, isPending: false });
+        expect(await unanswered.removeMember?.("c1", "p1", null)).toEqual({ code: "door.unreachable", message: null, isPending: false });
+        expect(await unanswered.savePersonSetting?.("receive_from_anyone" as never, true)).toEqual({ code: "door.unreachable", message: null, isPending: false });
+        expect(await unanswered.startDirectMessage?.(["p1"])).toEqual({ code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null });
+
+        const faulted = optionsAnswering({ isSuccess: false, statusCode: 503, data: null, errorMessage: null }).options;
+        expect(await faulted.savePersonSetting?.("receive_from_anyone" as never, true)).toEqual({ code: "door.unavailable", message: null, isPending: false });
     });
 
     // No call waits forever: a door Rock has not answered in 15 seconds decided nothing the
@@ -176,7 +191,7 @@ describe("Rock's doors", () => {
             expect(answer).toBe("waiting");
 
             await jest.advanceTimersByTimeAsync(1);
-            expect(answer).toEqual({ code: "door.unavailable", message: null, isPending: false });
+            expect(answer).toEqual({ code: "door.unreachable", message: null, isPending: false });
         }
         finally {
             jest.useRealTimers();
