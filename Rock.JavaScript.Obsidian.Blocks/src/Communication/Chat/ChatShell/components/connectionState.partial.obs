@@ -27,12 +27,15 @@
 </template>
 
 <style scoped>
-/* The connection banner's look, moved up from the conversation's header to span the whole chat. */
+/*
+    The connection banner's look, moved up from the conversation's header to span the whole chat.
+    It fades in where it stands with the token sheet's fade, which reduced motion keeps.
+*/
 .chat-conn-strip {
     flex: none;
     overflow: hidden;
     background: var(--chat-warning-soft);
-    animation: chat-conn-open var(--chat-t-panel) var(--chat-ease-in);
+    animation: chat-fade-in var(--chat-t-panel) var(--chat-ease-in);
 }
 
 .chat-conn-banner-row {
@@ -60,22 +63,6 @@
 .chat-conn-centred {
     flex: 1 1 auto;
     justify-content: center;
-}
-
-@keyframes chat-conn-open {
-    from {
-        max-height: 0;
-    }
-
-    to {
-        max-height: 120px;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .chat-conn-strip {
-        animation: none;
-    }
 }
 </style>
 

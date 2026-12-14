@@ -387,7 +387,6 @@ const namedLiterals: Named[] = [
     { name: "d-sent-hold", value: "2.2s" },
     { name: "d-read-fade", value: "400ms" },
     { name: "d-pulse", value: "1.2s" },
-    { name: "d-sweep", value: "1.1s" },
     { name: "d-spin", value: ".7s" },
     { name: "d-refresh-spin", value: ".8s" },
     { name: "d-skeleton", value: "1.6s" },
