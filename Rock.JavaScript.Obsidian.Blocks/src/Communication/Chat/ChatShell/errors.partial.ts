@@ -91,7 +91,33 @@ export function classifyPlatformError(error: PlatformErrorLike | unknown): ChatE
         return { code: "auth.expired", severity: "session" };
     }
 
+    // A server fault with no code of ours is the gateway or the database failing, not a refusal:
+    // the connection owner's check decides whether it is the whole chat's.
+    if (typeof platformError.status === "number" && platformError.status >= 500) {
+        return { code: "rpc.server_error", severity: "failed" };
+    }
+
     return { code: "rpc.unknown", severity: "unknown" };
+}
+
+/**
+ * The failures whose cause may be the connection: nothing was reached, nothing answered in time,
+ * the server faulted without one of our codes, or the platform said it is unavailable. Each starts
+ * the connection owner's check, which alone decides whether the whole chat says so; every other
+ * failure, a call its caller gave up included, is the place's own.
+ */
+const connectionCauses = new Set(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable", "door.unreachable"]);
+
+/**
+ * Whether a failure may be the connection rather than the place it happened, the one rule every
+ * place asks before it keeps a failure as its own.
+ *
+ * @param error The classified failure.
+ *
+ * @returns True when the connection owner decides what the person is told.
+ */
+export function isConnectionCause(error: ChatError): boolean {
+    return connectionCauses.has(error.code);
 }
 
 /**

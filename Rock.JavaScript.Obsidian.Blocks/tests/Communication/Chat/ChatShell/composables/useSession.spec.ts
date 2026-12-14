@@ -318,9 +318,10 @@ describe("createSession", () => {
         f.timers[f.timers.length - 1].callback();
         await settle();
 
-        // the started chat is kept: the expired token stays, and the wait asks again
+        // the started chat is kept: the expired token stays, and a wait is set to ask again
         expect(session.currentToken()).toBe("platform-for-church-1");
-        expect(f.timers.filter(t => !t.cleared)).toHaveLength(1);
+        expect(f.timers[f.timers.length - 1].cleared).toBe(false);
+        expect(f.timers[f.timers.length - 1].milliseconds).toBeGreaterThan(0);
     });
 
     test("refreshes asked for together share one mint and exchange", async () => {
@@ -943,7 +944,9 @@ describe("waiting after a refresh the platform could not serve", () => {
 
         expect(session.currentToken()).toBe("platform-for-church-1");
         expect(ended.count).toBe(0);
-        expect(f.timers.filter(t => !t.cleared)).toHaveLength(1);
+        // still asking: the latest wait is set, at the cap
+        expect(f.timers[f.timers.length - 1].cleared).toBe(false);
+        expect(f.timers[f.timers.length - 1].milliseconds).toBe(22_500);
     });
 
     test("a refusal after the token expired ends the session once", async () => {

@@ -361,12 +361,19 @@ export type SessionDependencies = {
      */
     isAway?: () => boolean;
 
+    /**
+     * Whether the page is hidden now. A wait that ends while it is holds its try until the page is
+     * shown, so a hidden page asks nothing of anyone during an outage; never hidden when not given.
+     */
+    isHidden?: () => boolean;
+
     /** The time now in milliseconds; the browser's clock unless a test stands in. */
     now?: () => number;
 
     /**
-     * Called when a session that held a token no longer does: Rock refused a refresh, or the
-     * token ran out before one succeeded. Whatever the token opened should be closed.
+     * Called when a session that held a token no longer does: Rock or the platform refused a
+     * refresh. A failure that may pass never ends a started session, however long it outlasts the
+     * token. Whatever the token opened should be closed.
      */
     onEnded?: () => void;
 
@@ -434,6 +441,25 @@ export type ChatSession = {
     /** Stops the session for good: no refresh runs, is scheduled or is handed over after this. */
     stop: () => void;
 
+    /**
+     * Hands a try to the session's one wait, the clock every retry of the page rides: a wait
+     * pending keeps its time and runs this instead; otherwise a new wait begins, as long as the
+     * failures in a row say.
+     */
+    retryOn: (run: () => void) => void;
+
+    /**
+     * Ends the pending wait now and runs its try, unless the platform's Retry-After still holds or
+     * no wait is pending. Answers whether the try ran.
+     */
+    tryNow: () => boolean;
+
+    /** A try succeeded, whoever made it: the next wait starts the backoff over. */
+    succeeded: () => void;
+
+    /** Whether a refresh failed and none has succeeded since, or the token has expired. */
+    owesRefresh: () => boolean;
+
     /** The settings the latest exchange answered. */
     settings: () => ChatSettings;
 
@@ -499,6 +525,8 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
     // asked, from its mint to its settle.
     let refreshAt: number | null = null;
     let refreshReason: RefreshReason | null = null;
+    // Set when a refresh fails in a way that may pass, until one succeeds: what the next try owes.
+    let isRefreshOwed = false;
     // Read by components (a flag in it decides what the message box offers), so it is a ref: a
     // refresh that changes a flag must reach a reader made before it.
     const settings = shallowRef(readSettings(undefined));
@@ -512,7 +540,10 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
     // was away, and whether a nudge has moved it. Nothing asks before it is due but its own
     // timer; a platform that answers 503 while it struggles is just when every call refused as
     // expired would otherwise start an exchange.
-    let waiting: { due: number, floor: number, run: () => void, isAway: boolean, isNudged: boolean } | null = null;
+    // A wait has its own timer, so it never cancels the scheduled refresh; one that ended while the
+    // page was hidden is held, its try run once the page is shown.
+    let waiting: { due: number, floor: number, run: () => void, isAway: boolean, isNudged: boolean, isHeld: boolean } | null = null;
+    let waitTimer: unknown = null;
     // The try out now, which a stop gives up, and the church token a failed try left, which the
     // next exchanges again while it is young instead of asking Rock for another.
     let current: TokenTry | null = null;
@@ -622,6 +653,7 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
                     settings.value = readSettings(exchanged.settings);
                     state.errorCode = null;
                     failures = 0;
+                    isRefreshOwed = false;
                     schedule(exchanged.expiresInSeconds);
                     return "ok";
                 }
@@ -659,9 +691,10 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
 
     /**
      * Mints and exchanges, and settles what the session holds by the outcome: a refusal ends the
-     * session; a failure that may pass keeps a token that is still alive and asks again soon,
-     * since the token has at least a tenth of its life left when a refresh runs. Once the token
-     * has expired there is nothing left to keep.
+     * session; a failure that may pass keeps the token and asks again on the wait, past the token's
+     * expiry too. A started chat outlives an outage that outlasts its token: what is loaded stays
+     * readable, calls meet the gateway's 401, which the call path answers as the outage, and the
+     * next good exchange carries on.
      */
     async function renew(reason: RefreshReason): Promise<boolean> {
         const outcome = await acquire(reason);
@@ -675,10 +708,11 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             return true;
         }
 
-        if (outcome === "refused" || token === null || now() >= expiresAt) {
+        if (outcome === "refused" || token === null) {
             const wasHeld = token !== null;
             token = null;
             held = null;
+            isRefreshOwed = false;
             clear();
             if (wasHeld) {
                 dependencies.onEnded?.();
@@ -686,6 +720,7 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             return false;
         }
 
+        isRefreshOwed = true;
         waitThen(() => void refresh("retry"));
         return false;
     }
@@ -737,7 +772,7 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
      * life, so that everyone who opened chat at the same moment does not refresh together.
      */
     function schedule(expiresInSeconds: number): void {
-        clear();
+        clearRefresh();
         if (isStopped) {
             return;
         }
@@ -762,30 +797,70 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
      * known yet.
      */
     function waitThen(run: () => void): void {
-        clear();
+        clearWait();
         const capMs = settings.value.limits.reconnect_cap_ms;
         const floorMs = Math.min(capMs, (retryAfterSeconds ?? 0) * 1000);
         const wait = Math.min(capMs, Math.max(floorMs, backoff(failures)));
         failures++;
-        waiting = { due: now() + wait, floor: now() + floorMs, run, isAway: dependencies.isAway?.() ?? false, isNudged: false };
-        timer = dependencies.setTimer(endWait, wait);
+        waiting = { due: now() + wait, floor: now() + floorMs, run, isAway: dependencies.isAway?.() ?? false, isNudged: false, isHeld: false };
+        waitTimer = dependencies.setTimer(endWait, wait);
     }
 
-    /** The wait is over: its try runs. */
+    /** The wait is over: its try runs, unless the page is hidden, which holds it until shown. */
     function endWait(): void {
+        waitTimer = null;
+        if (waiting !== null && !isStopped && dependencies.isHidden?.() === true) {
+            waiting.isHeld = true;
+            return;
+        }
         const run = waiting?.run;
         waiting = null;
         run?.();
     }
 
-    /** Stops the pending refresh or wait, if there is one. */
-    function clear(): void {
+    /** Moves the pending wait's try to a time, never later than it was due unless it was held. */
+    function moveWait(at: number): void {
+        if (waiting === null) {
+            return;
+        }
+        waiting.due = at;
+        waiting.isHeld = false;
+        if (waitTimer !== null) {
+            dependencies.clearTimer(waitTimer);
+        }
+        waitTimer = dependencies.setTimer(endWait, Math.max(0, at - now()));
+    }
+
+    /** Stops the scheduled refresh, if there is one. */
+    function clearRefresh(): void {
         if (timer !== null) {
             dependencies.clearTimer(timer);
             timer = null;
         }
         refreshAt = null;
+    }
+
+    /** Stops the pending wait, if there is one. */
+    function clearWait(): void {
+        if (waitTimer !== null) {
+            dependencies.clearTimer(waitTimer);
+            waitTimer = null;
+        }
         waiting = null;
+    }
+
+    /** Stops the wait's timer while its record is kept, for a try run now. */
+    function clearWaitTimerOnly(): void {
+        if (waitTimer !== null) {
+            dependencies.clearTimer(waitTimer);
+            waitTimer = null;
+        }
+    }
+
+    /** Stops the pending refresh and wait. */
+    function clear(): void {
+        clearRefresh();
+        clearWait();
     }
 
     /**
@@ -847,22 +922,19 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
         nudge: (): void => {
             // A try out now, a wait already moved, or one that began while the person watched is
             // left as it is: coming back is the reason, so a person flicking between tabs while
-            // every try fails in front of them never turns the backoff into a try a second.
-            if (isStopped || waiting === null || !waiting.isAway || waiting.isNudged) {
+            // every try fails in front of them never turns the backoff into a try a second. A try
+            // held while the page was hidden runs on the same terms now it is shown.
+            if (isStopped || waiting === null || (!waiting.isHeld && (!waiting.isAway || waiting.isNudged))) {
                 return;
             }
             waiting.isNudged = true;
 
             // Past the platform's own floor the next try comes within a second, at a random point
             // so a church's devices coming back together do not all ask in one moment; inside it,
-            // the floor is kept. A nudge never moves a try later.
+            // the floor is kept. A nudge never moves a try later, except one already held.
             const at = now() >= waiting.floor ? now() + backoff(0) : waiting.floor;
-            if (at < waiting.due) {
-                waiting.due = at;
-                if (timer !== null) {
-                    dependencies.clearTimer(timer);
-                }
-                timer = dependencies.setTimer(endWait, at - now());
+            if (waiting.isHeld || at < waiting.due) {
+                moveWait(at);
             }
         },
         stop: (): void => {
@@ -874,6 +946,28 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             run?.();
             answerOwed(false);
         },
+        retryOn: (run: () => void): void => {
+            if (isStopped) {
+                return;
+            }
+            if (waiting !== null) {
+                waiting.run = run;
+                return;
+            }
+            waitThen(run);
+        },
+        tryNow: (): boolean => {
+            if (isStopped || waiting === null || now() < waiting.floor) {
+                return false;
+            }
+            clearWaitTimerOnly();
+            endWait();
+            return true;
+        },
+        succeeded: (): void => {
+            failures = 0;
+        },
+        owesRefresh: () => token !== null && (isRefreshOwed || now() >= expiresAt),
         settings: () => settings.value,
         applyServiceRefusal: (error: ChatError): void => {
             if (error.code === "rpc.read_only" || error.code === "rpc.maintenance") {

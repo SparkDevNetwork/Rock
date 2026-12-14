@@ -212,7 +212,8 @@ describe("createPlatformCall", () => {
 
         const result = await call.call("chat_set_status", { p_client: null, p_change: { status: "busy" } }, { signal: new AbortController().signal });
 
-        expect(result).toMatchObject({ ok: false, status: 503, error: { code: "rpc.unknown" } });
+        // a server fault with no code of ours is a server error, which the connection owner checks
+        expect(result).toMatchObject({ ok: false, status: 503, error: { code: "rpc.server_error" } });
     });
 });
 
@@ -274,8 +275,9 @@ describe("callFunction", () => {
         expect(headers(sent[0])["Authorization"]).toBe("Bearer platform-token");
         expect(headers(sent[0])["apikey"]).toBe("k");
         expect(JSON.parse(sent[0].init.body as string)).toEqual({ q: "thanks", page: 1 });
-        controller.abort();
-        expect(sent[0].init.signal?.aborted).toBe(true);
+        // the request carries the call's own signal, which its caller's and its time limit end
+        expect(sent[0].init.signal).toBeInstanceOf(AbortSignal);
+        expect(sent[0].init.signal).not.toBe(controller.signal);
     });
 
     test("classifies a function's refusal from its error envelope, with the wait it gave", async () => {

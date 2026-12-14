@@ -44,7 +44,26 @@ export type PlatformCallOptions = {
 
     /** The time now in milliseconds; the browser's clock unless a test stands in. */
     now?: () => number;
+
+    /**
+     * Shown every answer, with the path it took: the connection owner reads them, so a call from
+     * any module, on any instance of the path, is seen.
+     */
+    observe?: (result: CallResult, kind: CallKind) => void;
 };
+
+/** Which of the platform's doors a call went through: its database's API, or one of its own functions. */
+export type CallKind = "database" | "function";
+
+/**
+ * How long a call may go unanswered before it is ended, an estimate: the database's own statement
+ * limit is 8 seconds, though under pool pressure its pool wait comes on top, so a working call can
+ * be cut; its query still runs, and the connection owner's jitter is what bounds the load.
+ */
+export const callTimeoutMs = 10_000;
+
+/** The send and the platform's own functions, which do more in one call than a read. */
+export const slowCallTimeoutMs = 15_000;
 
 /** The call path a shell holds. */
 export type PlatformCall = {
@@ -54,7 +73,7 @@ export type PlatformCall = {
      * @param name The function, as the database names it.
      * @param args Its arguments, with their p_ names.
      * @param options keepalive for a call that must survive the page closing; signal, which ends
-     * a call no longer wanted, the call then answering as one that reached nothing.
+     * a call no longer wanted, the call then answering as given up.
      */
     call: (name: string, args: Record<string, unknown>, options?: { keepalive?: boolean, signal?: AbortSignal }) => Promise<CallResult>;
 
@@ -144,8 +163,20 @@ export function createPlatformCall(options: PlatformCallOptions): PlatformCall {
     const projectUrl = options.projectUrl.replace(/\/+$/, "");
     const now = options.now ?? ((): number => Date.now());
 
-    /** Posts a body with the person's token and reads the answer, a refusal by its code. */
-    async function post(url: string, body: Record<string, unknown>, init: Pick<RequestInit, "keepalive" | "signal">, extraHeaders?: Record<string, string>): Promise<CallResult> {
+    /** Posts a body and shows the answer to the connection owner. */
+    async function post(url: string, body: Record<string, unknown>, init: Pick<RequestInit, "keepalive" | "signal">, limit: { timeoutMs: number, kind: CallKind }, extraHeaders?: Record<string, string>): Promise<CallResult> {
+        const result = await send(url, body, init, limit.timeoutMs, extraHeaders);
+        options.observe?.(result, limit.kind);
+        return result;
+    }
+
+    /**
+     * Posts a body with the person's token and reads the answer, a refusal by its code. The call
+     * has its own signal, ended by the caller's or by its time limit, so how it ended says what
+     * it answers: a limit reached is rpc.timeout, the connection's to judge; a call its caller
+     * gave up is rpc.given_up, which nothing reads as the connection.
+     */
+    async function send(url: string, body: Record<string, unknown>, init: Pick<RequestInit, "keepalive" | "signal">, timeoutMs: number, extraHeaders?: Record<string, string>): Promise<CallResult> {
         const token = options.currentToken();
         if (!token) {
             return { ok: false, status: 401, error: { code: "auth.expired", severity: "session" }, retryAfterSeconds: null };
@@ -161,30 +192,54 @@ export function createPlatformCall(options: PlatformCallOptions): PlatformCall {
         const ownNames = new Set(Object.keys(ownHeaders).map(name => name.toLowerCase()));
         const callerHeaders = Object.entries(extraHeaders ?? {}).filter(([name]) => !ownNames.has(name.toLowerCase()));
 
-        let response: Response;
+        const controller = new AbortController();
+        let endedBy: "limit" | "caller" | null = null;
+        const onCallerEnd = (): void => {
+            endedBy ??= "caller";
+            controller.abort();
+        };
+        if (init.signal?.aborted) {
+            onCallerEnd();
+        }
+        init.signal?.addEventListener("abort", onCallerEnd);
+        const limitTimer = setTimeout(() => {
+            endedBy ??= "limit";
+            controller.abort();
+        }, timeoutMs);
+        const ended = (): CallResult => ({ ok: false, status: 0, error: { code: endedBy === "limit" ? "rpc.timeout" : "rpc.given_up", severity: "failed" }, retryAfterSeconds: null });
+
         try {
-            response = await options.fetch(url, {
-                method: "POST",
-                ...init,
-                headers: { ...Object.fromEntries(callerHeaders), ...ownHeaders },
-                body: JSON.stringify(body)
-            });
-        }
-        catch (error) {
-            return { ok: false, status: 0, error: classifyPlatformError(error instanceof TypeError ? error : new TypeError(String(error))), retryAfterSeconds: null };
-        }
+            let response: Response;
+            try {
+                response = await options.fetch(url, {
+                    method: "POST",
+                    keepalive: init.keepalive,
+                    signal: controller.signal,
+                    headers: { ...Object.fromEntries(callerHeaders), ...ownHeaders },
+                    body: JSON.stringify(body)
+                });
+            }
+            catch (error) {
+                return endedBy !== null ? ended() : { ok: false, status: 0, error: classifyPlatformError(error instanceof TypeError ? error : new TypeError(String(error))), retryAfterSeconds: null };
+            }
 
-        // An unreadable body is the answer its status says, unless the signal ended the read:
-        // then the call was given up before it was answered, as one that reached nothing.
-        let isGivenUp = false;
-        const answer = await response.json().catch(() => {
-            isGivenUp = init.signal?.aborted === true;
-            return null;
-        }) as unknown;
-        if (isGivenUp) {
-            return { ok: false, status: 0, error: classifyPlatformError(new TypeError("given up while its answer was read")), retryAfterSeconds: null };
-        }
+            // An unreadable body is the answer its status says, unless the call was ended while
+            // its answer was read: then it was not answered.
+            const answer = await response.json().catch(() => null) as unknown;
+            if (endedBy !== null) {
+                return ended();
+            }
 
+            return answered(response, answer);
+        }
+        finally {
+            clearTimeout(limitTimer);
+            init.signal?.removeEventListener("abort", onCallerEnd);
+        }
+    }
+
+    /** A response read in full, as the call's answer. */
+    function answered(response: Response, answer: unknown): CallResult {
         if (response.ok) {
             return { ok: true, data: answer };
         }
@@ -204,11 +259,12 @@ export function createPlatformCall(options: PlatformCallOptions): PlatformCall {
                 ? `${projectUrl}${routed.gatePath}`
                 : `${projectUrl}/rest/v1/rpc/${name}`;
 
-            return post(url, args, { keepalive: callOptions?.keepalive === true, ...(callOptions?.signal ? { signal: callOptions.signal } : {}) });
+            const timeoutMs = routed ? slowCallTimeoutMs : callTimeoutMs;
+            return post(url, args, { keepalive: callOptions?.keepalive === true, ...(callOptions?.signal ? { signal: callOptions.signal } : {}) }, { timeoutMs, kind: "database" });
         },
 
         callFunction: (path, body, callOptions): Promise<CallResult> => {
-            return post(`${projectUrl}/functions/v1/${path}`, body, callOptions?.signal ? { signal: callOptions.signal } : {}, callOptions?.headers);
+            return post(`${projectUrl}/functions/v1/${path}`, body, callOptions?.signal ? { signal: callOptions.signal } : {}, { timeoutMs: slowCallTimeoutMs, kind: "function" }, callOptions?.headers);
         }
     };
 }

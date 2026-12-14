@@ -18,7 +18,7 @@
 // functions goes through it with a fresh token, a refusal for read only or maintenance puts its
 // banner on the page at once, and every keyed message a page carries is told to the sender. The
 // modules the shell builds are handed this path; none calls the platform another way.
-import { CallResult, createPlatformCall, PlatformCall } from "./platformCall.partial";
+import { CallResult, createPlatformCall, PlatformCall, PlatformCallOptions } from "./platformCall.partial";
 import type { ChatSession } from "./composables/useSession.partial";
 import { TimelineMessage } from "./types.partial";
 
@@ -39,6 +39,9 @@ export type ShellCallDependencies = {
 
     /** Whether the shell has stopped or its session ended, after which nothing a page carries is settled. */
     isStopped: () => boolean;
+
+    /** Shown every answer, for the connection owner. */
+    observe?: PlatformCallOptions["observe"];
 };
 
 /** The call path, as the shell hands it to its modules. */
@@ -74,7 +77,8 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
         projectUrl: dependencies.projectUrl,
         publishableKey: dependencies.publishableKey,
         currentToken: session.currentToken,
-        routes: () => session.settings().routes
+        routes: () => session.settings().routes,
+        observe: dependencies.observe
     });
 
     /**
@@ -83,10 +87,10 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
      * changed after the last exchange.
      */
     async function call(name: string, args: Record<string, unknown>, callOptions?: { keepalive?: boolean, signal?: AbortSignal }): Promise<CallResult> {
-        const result = await session.withFreshToken(
+        const result = unendedSession(await session.withFreshToken(
             () => platform.call(name, args, callOptions),
             answer => !answer.ok && answer.error.code === "auth.expired"
-        );
+        ));
 
         if (!result.ok && (result.error.code === "rpc.read_only" || result.error.code === "rpc.maintenance")) {
             session.applyServiceRefusal(result.error);
@@ -123,16 +127,30 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
         }
     }
 
+    /**
+     * A token refused as expired that the session could not refresh, while it still holds one, is
+     * the outage the session is waiting out, not an ended session: it keeps a started chat's token
+     * through an outage, and only a session that ended holds none. It answers as the platform being
+     * unavailable, which another try can pass and the connection owner reads.
+     */
+    function unendedSession(result: CallResult): CallResult {
+        if (result.ok || result.error.code !== "auth.expired" || session.currentToken() === null) {
+            return result;
+        }
+
+        return { ...result, error: { code: "rpc.unavailable", severity: "failed" } };
+    }
+
     /** A refusal in the shape the classifier reads, for callers that throw it on. */
     function thrown(result: Extract<CallResult, { ok: false }>): unknown {
         return { message: result.error.code, hint: result.error.text, status: result.status };
     }
 
     // The platform's own functions, through the same fresh token every other call has.
-    const callFunction: PlatformCall["callFunction"] = (path, body, callOptions) => session.withFreshToken(
+    const callFunction: PlatformCall["callFunction"] = async (path, body, callOptions) => unendedSession(await session.withFreshToken(
         () => platform.callFunction(path, body, callOptions),
         answer => !answer.ok && answer.error.code === "auth.expired"
-    );
+    ));
 
     return { platform, call, callFunction, thrown };
 }
