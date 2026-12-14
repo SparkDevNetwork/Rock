@@ -186,7 +186,7 @@
                         :class="{ 'is-ready': isReady }"
                         aria-label="Send"
                         data-testid="composer-send"
-                        :disabled="isDisabled || !isReady"
+                        :disabled="isDisabled || !isReady || isSendPaused"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
                         @pointerdown="sendTip.onPointerDown"
@@ -823,7 +823,14 @@
     const isAlsoSent = ref(props.isAlsoSent);
 
     /** Whether the chat is in its phone layout, which has tighter padding and no key hint. */
-    const isPhone = useChatSession().isPhone;
+    const chatSession = useChatSession();
+    const isPhone = chatSession.isPhone;
+
+    /**
+     * Whether sending is paused because chat cannot reach its server. There is no queue: Send and
+     * Enter do nothing, the words stay in the box, and the whole chat's strip says why.
+     */
+    const isSendPaused = computed((): boolean => (chatSession.connection?.value.cause ?? "ok") !== "ok");
 
     const editor = ref<InstanceType<typeof ChipEditor>>();
     const emojiButton = ref<InstanceType<typeof IconButton>>();
@@ -943,7 +950,8 @@
     const isClosed = computed((): boolean => props.isLocked || !!props.lockedReason);
 
     /** Whether the strip offers Try again: one of its sends can pass, and the box is open to send it. */
-    const isRetryOffered = computed((): boolean => !!props.sendFailure?.canRetry && !isClosed.value);
+    // A failed message is never resent on its own, and its Try again waits until chat is back.
+    const isRetryOffered = computed((): boolean => !!props.sendFailure?.canRetry && !isClosed.value && !isSendPaused.value);
 
     /** Why, in the words for beside Try again where the strip offers it, so the two never both ask. */
     const failedReason = computed((): string | null => {
@@ -1044,7 +1052,7 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
-        if (!isReady.value) {
+        if (!isReady.value || isSendPaused.value) {
             return;
         }
 
