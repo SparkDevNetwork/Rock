@@ -1669,6 +1669,24 @@ describe("one clock for every try", () => {
         expect(tries).toBe(1);
     });
 
+    test("the network back brings a wait that began while watched to half a second to a second away, once", async () => {
+        const { f } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+        for (let i = 0; i < 4; i++) {
+            session.retryOn(() => undefined);
+            f.timers[f.timers.length - 1].callback();
+        }
+        session.retryOn(() => undefined);
+        expect(f.timers[f.timers.length - 1].milliseconds).toBe(12_000);
+
+        session.trySoon();
+        const moved = f.timers[f.timers.length - 1];
+        expect(moved.milliseconds).toBe(750);
+        session.nudge();
+        expect(f.timers[f.timers.length - 1]).toBe(moved);
+    });
+
     test("try now ends the wait at once, but never inside the platform's Retry-After", async () => {
         const { f, clock } = live({
             exchange: async (churchToken: string): Promise<ExchangeResult> => churchToken === "church-1"

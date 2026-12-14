@@ -3852,21 +3852,29 @@ describe("the live sidebar", () => {
     // The browser's offline event turns the whole chat's state on at once, with no check and no
     // probe; its online event probes the church's Rock and tries at once, and the try's answered
     // read is what clears it.
-    test("the browser going offline shows the connection lost at once, and coming back clears it", async () => {
-        const h = await startedLive();
-        const before = h.counts.bootstraps;
+    test("the browser going offline shows the connection lost at once, and coming back clears it within a second", async () => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        try {
+            const h = await startedLive();
+            const before = h.counts.bootstraps;
 
-        h.fireOffline();
-        expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: false, isTrying: false });
-        expect(h.counts.bootstraps).toBe(before);
-        expect(h.probes).toEqual([]);
+            h.fireOffline();
+            expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: false, isTrying: false });
+            expect(h.counts.bootstraps).toBe(before);
+            expect(h.probes).toEqual([]);
 
-        h.isRockReached.value = true;
-        h.fireOnline();
-        await settle();
-        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
-        expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
-        expect(h.counts.bootstraps).toBe(before + 1);
+            h.isRockReached.value = true;
+            h.fireOnline();
+            await jest.advanceTimersByTimeAsync(1000);
+            await settle();
+            expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+            expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
+            expect(h.counts.bootstraps).toBe(before + 1);
+            await h.shell.stop();
+        }
+        finally {
+            jest.useRealTimers();
+        }
     });
 
     test("a channel whose unread newest message was deleted is read once its save answers with the message before", async () => {
@@ -4542,16 +4550,17 @@ describe("the live sidebar", () => {
             h.isRockReached.value = true;
             await at(300 * s);
             h.fireOnline();
-            await at(300 * s);
-            expect(times).toEqual([0, ...offlineTries, 300 * s]);
+            // the try within a second of the network coming back, at this draw 0.75 s
+            await at(300_750);
+            expect(times).toEqual([0, ...offlineTries, 300_750]);
             expect(h.shell.state.connection.cause).toBe("ok");
             expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
 
-            await at(543 * s - 1);
-            expect(times).toEqual([0, ...offlineTries, 300 * s]);
+            await at(300_750 + 243 * s - 1);
+            expect(times).toEqual([0, ...offlineTries, 300_750]);
 
-            await at(543 * s);
-            expect(times).toEqual([0, ...offlineTries, 300 * s, 543 * s]);
+            await at(300_750 + 243 * s);
+            expect(times).toEqual([0, ...offlineTries, 300_750, 300_750 + 243 * s]);
         });
 
         // Recovery takes the read that ended the state, so a socket's rejoin read and recovery are

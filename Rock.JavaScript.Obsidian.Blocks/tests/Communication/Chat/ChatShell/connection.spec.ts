@@ -88,6 +88,9 @@ function owner(overrides: Partial<ConnectionDependencies> = {}): {
                 waits.shift()!();
                 return true;
             },
+            trySoon: () => {
+                calls.push("trySoon");
+            },
             succeeded: () => {
                 calls.push("succeeded");
             },
@@ -297,13 +300,13 @@ describe("the owner's tries", () => {
         expect(o.checks).toHaveLength(2);
     });
 
-    test("the network back while offline probes once more and tries now", async () => {
+    test("the network back while offline probes once more and brings the try forward", async () => {
         const o = owner();
         o.connection.wentOffline();
 
         o.connection.cameOnline();
 
-        expect(o.calls).toEqual(["wait", "probe", "tryNow", "check"]);
+        expect(o.calls).toEqual(["wait", "probe", "trySoon"]);
     });
 });
 

@@ -445,6 +445,13 @@ export type ChatSession = {
      */
     nudge: () => void;
 
+    /**
+     * The network came back, the one sign a try can pass now: the pending wait's try comes within
+     * the nudge's delay, at a random point, however the wait began, unless the platform's
+     * Retry-After still holds; never later than it was due.
+     */
+    trySoon: () => void;
+
     /** Stops the session for good: no refresh runs, is scheduled or is handed over after this. */
     stop: () => void;
 
@@ -843,6 +850,21 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
         waitTimer = dependencies.setTimer(endWait, Math.max(0, at - now()));
     }
 
+    /**
+     * Brings the pending wait's try within the base, at a random point so a church's devices
+     * coming back together do not all ask in one moment; inside the platform's floor, the floor is
+     * kept. Never moves a try later, except one held while the page was hidden.
+     */
+    function bringForward(): void {
+        if (waiting === null) {
+            return;
+        }
+        const at = now() >= waiting.floor ? now() + backoff(0) : waiting.floor;
+        if (waiting.isHeld || at < waiting.due) {
+            moveWait(at);
+        }
+    }
+
     /** Stops the scheduled refresh, if there is one. */
     function clearRefresh(): void {
         if (timer !== null) {
@@ -940,14 +962,15 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
                 return;
             }
             waiting.isNudged = true;
-
-            // Past the platform's own floor the next try comes within a second, at a random point
-            // so a church's devices coming back together do not all ask in one moment; inside it,
-            // the floor is kept. A nudge never moves a try later, except one already held.
-            const at = now() >= waiting.floor ? now() + backoff(0) : waiting.floor;
-            if (waiting.isHeld || at < waiting.due) {
-                moveWait(at);
+            bringForward();
+        },
+        trySoon: (): void => {
+            if (isStopped || waiting === null) {
+                return;
             }
+            // once per wait, so the nudge that follows the same return moves nothing more
+            waiting.isNudged = true;
+            bringForward();
         },
         stop: (): void => {
             isStopped = true;

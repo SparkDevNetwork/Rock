@@ -67,7 +67,7 @@ export type ConnectionDependencies = {
     isShown: () => boolean;
 
     /** The session, whose one wait every try rides and whose refresh is the try once a token is owed. */
-    session: Pick<ChatSession, "retryOn" | "tryNow" | "succeeded" | "owesRefresh" | "refresh">;
+    session: Pick<ChatSession, "retryOn" | "tryNow" | "trySoon" | "succeeded" | "owesRefresh" | "refresh">;
 
     /** The state turned on. */
     onOutage?: () => void;
@@ -445,7 +445,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
                     state.cause = cause;
                 }
             });
-            session.tryNow();
+            // within a second, not at once: a church's devices all hear the network come back
+            session.trySoon();
         },
 
         starting: (): void => {
