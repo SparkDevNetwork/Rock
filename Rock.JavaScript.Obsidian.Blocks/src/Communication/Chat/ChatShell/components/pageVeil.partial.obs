@@ -38,7 +38,7 @@
             <template v-else>
                 <!-- The header's rule and the composer's box are the frame's own, so they stand from mount. -->
                 <div class="chat-veil-header" aria-hidden="true" data-testid="veil-header">
-                    <!-- A start that is waiting says so in the second line's place, where "Reconnecting…" sits once chat has started. -->
+                    <!-- A start that is waiting says so in the second line's place, where the catch-up line sits once chat has started. -->
                     <Skeleton v-if="isMarksShown" shape="header" :isTile="kind === 'channel'" :widths="kind === 'channel' && !statusLine ? [22, 40] : [22]">
                         <span v-if="statusLine" class="chat-veil-status" aria-hidden="true" data-testid="veil-status">
                             <Dot class="chat-veil-dot" tone="info" pulse />
