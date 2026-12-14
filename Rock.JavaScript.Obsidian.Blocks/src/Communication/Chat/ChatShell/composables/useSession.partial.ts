@@ -378,6 +378,12 @@ export type SessionDependencies = {
     onEnded?: () => void;
 
     /**
+     * Called when a started chat's refresh failed in a way that may pass: Rock or the platform
+     * could not be had, which may be the connection, so the connection owner's check decides.
+     */
+    onRefreshUnavailable?: () => void;
+
+    /**
      * Called when a try of the start failed in a way that may pass, with the time its next try is
      * due, so the page can say it is still connecting.
      */

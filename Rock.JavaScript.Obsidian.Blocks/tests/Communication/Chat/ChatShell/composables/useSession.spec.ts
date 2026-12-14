@@ -1694,6 +1694,37 @@ describe("one clock for every try", () => {
         expect(tries).toBe(2);
     });
 
+    // Rock or the platform failing a started chat's refresh may be the connection, so the owner is
+    // told and its check decides; the start's own failures are the first load's, told apart.
+    test("a started chat's refresh that fails in a way that may pass tells the connection owner, and a refusal does not", async () => {
+        let answer: "ok" | "down" | "refused" = "down";
+        const told: string[] = [];
+        const { f, clock } = live({
+            exchange: async (churchToken: string): Promise<ExchangeResult> => answer === "ok"
+                ? { ok: true, accessToken: `platform-for-${churchToken}`, expiresInSeconds: 300 }
+                : answer === "down" ? { ok: false, status: 0, code: "rpc.transport" } : { ok: false, status: 401, code: "auth.invalid_token" },
+            onRefreshUnavailable: () => told.push("unavailable"),
+            onEnded: () => told.push("ended")
+        });
+        const session = createSession(f.dependencies);
+        const starting = session.start();
+        await settle();
+        answer = "ok";
+        f.timers[f.timers.length - 1].callback();
+        expect(await starting).toBe(true);
+        expect(told).toEqual([]);
+
+        answer = "down";
+        clock.now = 200_000;
+        await session.refresh("scheduled");
+        expect(told).toEqual(["unavailable"]);
+
+        answer = "refused";
+        clock.now = 210_000;
+        await session.refresh("scheduled");
+        expect(told).toEqual(["unavailable", "ended"]);
+    });
+
     test("a refresh is owed after one failed and until one succeeds", async () => {
         let isDown = false;
         const { f, clock } = live({

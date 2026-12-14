@@ -29,8 +29,9 @@ function expired401(): Response {
     } as unknown as Response;
 }
 
-function shellCall(token: string | null): ReturnType<typeof createShellCall> {
+function shellCall(token: string | null, observed: string[] = []): ReturnType<typeof createShellCall> {
     return createShellCall({
+        observe: (result, kind) => observed.push(`${kind} ${result.ok ? "ok" : result.error.code}`),
         fetch: async () => expired401(),
         projectUrl: "http://platform",
         publishableKey: "k",
@@ -56,6 +57,20 @@ describe("a 401 the session could not refresh", () => {
 
         expect(result).toMatchObject({ ok: false, error: { code: "rpc.unavailable", severity: "failed" } });
         expect(fromFunction).toMatchObject({ ok: false, error: { code: "rpc.unavailable", severity: "failed" } });
+    });
+
+    // The owner is shown what the call answers, not what the platform first said: a 401 the
+    // session could not refresh is the outage, on every path the shell hands out.
+    test("the connection owner is shown chat being unavailable, as the caller is, on every path", async () => {
+        const observed: string[] = [];
+        const path = shellCall("expired-token", observed);
+
+        await path.call("chat_get_bootstrap", {});
+        await path.callFunction("gif-search", {});
+        const direct = await path.platform.call("chat_register_device", {});
+
+        expect(direct).toMatchObject({ ok: false, error: { code: "rpc.unavailable", severity: "failed" } });
+        expect(observed).toEqual(["database rpc.unavailable", "function rpc.unavailable", "database rpc.unavailable"]);
     });
 
     test("once the session has ended and holds no token, the call says so", async () => {
