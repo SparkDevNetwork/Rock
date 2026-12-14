@@ -264,6 +264,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
     // asks the probe again.
     let isOutage = false;
     let isCauseOwed = false;
+    // Counts the browser's offline events, so a try asked before the latest one is known stale.
+    let offlines = 0;
 
     /**
      * Turns the state on once, whatever asked.
@@ -289,6 +291,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         isChecking = true;
         state.isTrying = true;
         const isFirstLoad = state.isFirstLoad;
+        const offlinesAtAsk = offlines;
         let isReached = false;
         let probing: Promise<ConnectionCause> | null = null;
         try {
@@ -308,11 +311,12 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         if (!isOutage || isStopped) {
             return;
         }
-        if (isReached) {
+        // A read asked before the browser said it went offline speaks for a network that is gone.
+        if (isReached && offlinesAtAsk === offlines) {
             recover(isFirstLoad);
             return;
         }
-        if (probing !== null) {
+        if (probing !== null && !isReached) {
             const cause = await probing;
             if (!isOutage || isStopped) {
                 return;
@@ -439,6 +443,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             if (isStopped) {
                 return;
             }
+            offlines++;
             if (isOutage) {
                 state.cause = "offline";
                 return;
