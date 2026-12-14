@@ -414,6 +414,35 @@ describe("the timeline", () => {
 // never again, so nothing a redraw changes can replay it. A feed that mounts before its first
 // page has landed enters as that page is drawn instead, so the rise plays on its content rather
 // than over an empty box, on a switch and on the page's first load alike.
+// A room opened while chat cannot reach its server has nothing to draw: it says so quietly, as
+// every panel with nothing loaded does, with no Try again, since the whole chat's strip holds the
+// one; its rows draw in its place once its page lands.
+describe("a room with nothing loaded while chat cannot reach its server", () => {
+    test("says it will load when chat is back, in place of the skeleton, and draws its rows once they land", async () => {
+        const state = timeline([], { isLoaded: false });
+        const wrapper = mount(MessageFeed, inSession({
+            props: { pending: [], personAliasGuid: me, timeline: state },
+            global: { provide: { ...providedSession({ connection: "offline" }), [pageRevealKey as symbol]: { state: { isMainRevealed: false }, holdFace: () => undefined } } }
+        }));
+
+        expect(wrapper.get("[data-testid='history-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(wrapper.find("[data-testid='history-skeleton']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='history-waiting'] button").exists()).toBe(false);
+
+        state.messages.push(message(1, anna, at(14, 50)));
+        state.isLoaded = true;
+        await nextTick();
+
+        expect(wrapper.find("[data-testid='history-waiting']").exists()).toBe(false);
+    });
+
+    test("a room still loading while chat reaches its server shows no waiting line", () => {
+        const wrapper = draw({ timeline: timeline([], { isLoaded: false }) });
+
+        expect(wrapper.find("[data-testid='history-waiting']").exists()).toBe(false);
+    });
+});
+
 describe("the feed's entrance", () => {
     test("a feed opened in place of another before its page has landed enters as the page is drawn", async () => {
         const state = timeline([], { isLoaded: false });

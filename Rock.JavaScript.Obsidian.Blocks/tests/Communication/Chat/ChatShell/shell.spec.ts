@@ -2435,6 +2435,35 @@ describe("an outage", () => {
         expect(h.shell.state.errors.map(e => e.code)).not.toContain("rt.token_expired");
     });
 
+    // A room chosen while chat cannot reach its server stays chosen, drawn with nothing loaded under
+    // the strip, never "Choose a conversation."; chat back opens it, joined, read and tracked.
+    test("a room chosen while chat cannot reach its server stays chosen, and opens once chat is back", async () => {
+        const h = await startedWithOlder();
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.fireOffline();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        const toB = h.shell.selectChannel(channelB);
+        await settle();
+        // the server faults with no code of ours, a failure that may be the connection
+        h.history[channelB]?.shift()?.resolve(fakeResponse(500, { message: "down" }));
+        expect(await toB).toBe("unreached");
+        await settle();
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+
+        h.bootstrap.value = { channels: [{ channel_id: channelA } as SidebarRow, { channel_id: channelB } as SidebarRow] };
+        h.shell.connection.retry();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("ok");
+        answerHistory(h, channelB, 20);
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+        expect(h.history[channelB] ?? []).toEqual([]);
+    });
+
     // The blocked list's waiting line promises it will load when chat is back, so recovery reads
     // a list the connection failed again, as it does the open panels.
     test("chat back reads again a blocked list the connection failed", async () => {
