@@ -772,8 +772,10 @@ describe("catching up when fetches fail or are overtaken", () => {
                     },
                     refuse: error => {
                         inFlight--;
-                        // the shape the shell throws: our code as the message, the HTTP status beside it
-                        reject(error ?? { message: "rpc.unavailable", status: 503 });
+                        // the shape the shell throws: our code as the message, the HTTP status beside it; by
+                        // default a refusal another try can pass that is not the connection's, which the
+                        // catch-up waits out itself
+                        reject(error ?? { message: "rpc.rate_limited", status: 429 });
                     }
                 });
             });
@@ -1091,7 +1093,14 @@ describe("catching up when fetches fail or are overtaken", () => {
         expect(backoff.list).toHaveLength(0);
     });
 
-    test("a platform that is unavailable during catch-up is tried again", async () => {
+    // A failure that may be the connection is the connection owner's to try again on its one
+    // clock, so the catch-up stops behind rather than run a retry clock of its own, and recovery's
+    // join starts it again.
+    test.each([
+        ["unavailable", { message: "rpc.unavailable", status: 503 }],
+        ["unanswered in time", { message: "rpc.timeout", status: 0 }],
+        ["unreached", new TypeError("Failed to fetch")]
+    ])("a catch-up page %s stops the catch-up behind, waiting on nothing, and the next join takes it up", async (_name, failure) => {
         const platform = server([1, 2, 3]);
         const fetches = controlled(platform, options => options.afterId !== undefined);
         const backoff = waits();
@@ -1100,15 +1109,18 @@ describe("catching up when fetches fail or are overtaken", () => {
 
         const joining = timelines.onJoined(channel);
         await settle();
-        fetches.pending.shift()?.refuse({ message: "rpc.unavailable", status: 503 });
+        fetches.pending.shift()?.refuse(failure);
+        await joining;
         await settle();
 
         expect(timelines.state(channel).isBehind).toBe(true);
-        expect(backoff.list).toHaveLength(1);
-        backoff.list.shift()?.resolve();
+        expect(backoff.list).toHaveLength(0);
+        expect(fetches.pending).toHaveLength(0);
+
+        const recovered = timelines.onJoined(channel);
         await settle();
         fetches.pending.shift()?.answer();
-        await joining;
+        await recovered;
         expect(timelines.state(channel).isBehind).toBe(false);
     });
 
@@ -2297,7 +2309,7 @@ describe("a block, as what is held is masked where it is written", () => {
         await openAsShell(timelines, channel);
         room.newest = 1;
         let failures = 1;
-        room.fail = options => options.beforeId !== undefined && failures-- > 0 ? { message: "rpc.unavailable", status: 503 } : undefined;
+        room.fail = options => options.beforeId !== undefined && failures-- > 0 ? { message: "rpc.rate_limited", status: 429 } : undefined;
         room.unblock(blocks, dee);
         timelines.release([dee]);
         await timelines.loadNewest(channel);
@@ -2313,6 +2325,29 @@ describe("a block, as what is held is masked where it is written", () => {
 
         expect(readsBefore(room.reads)).toEqual([4, 4, 2]);
         expect(ids(timelines.state(channel).messages)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(withheldIds(timelines, channel)).toEqual([]);
+    });
+
+    test("an unblock's reread that fails for the connection stops, waiting on nothing, its rows kept for the next pass", async () => {
+        const room = platformRoom(() => dee);
+        const waiting: Array<() => void> = [];
+        const { timelines, blocks } = masked(room.fetchPage, { page: 2, max: 3 }, { sleep: () => new Promise<void>(resolve => waiting.push(resolve)) });
+        blocks.setAliases([dee]);
+        await openAsShell(timelines, channel);
+        room.newest = 1;
+        let failures = 1;
+        room.fail = options => options.beforeId !== undefined && failures-- > 0 ? { message: "rpc.unavailable", status: 503 } : undefined;
+        room.unblock(blocks, dee);
+        timelines.release([dee]);
+        await timelines.loadNewest(channel);
+        await timelines.onJoined(channel);
+        await flush();
+
+        expect(waiting).toHaveLength(0);
+        expect(withheldIds(timelines, channel)).not.toEqual([]);
+
+        await timelines.onJoined(channel);
+        await flush();
         expect(withheldIds(timelines, channel)).toEqual([]);
     });
 
