@@ -1,0 +1,177 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-bots-box" data-testid="bot-box">
+        <div v-if="isOpen" class="chat-bots-box-to">
+            <PeoplePicker ref="picker"
+                          :chosen="[]"
+                          :query="query"
+                          :results="[]"
+                          :max="1"
+                          label="To:"
+                          placeholder="Pick a channel"
+                          noneText="No channel you can post in matches"
+                          capText="One channel at a time"
+                          :chosenRooms="channel ? [channel] : []"
+                          :roomResults="matches"
+                          prefix="bot-to"
+                          labelTestId="bot-to-label"
+                          inputTestId="bot-to-input"
+                          listTestId="bot-to-list"
+                          @input="query = $event"
+                          @chooseRoom="onChoose"
+                          @unchooseRoom="emit('update:channel', null)" />
+        </div>
+
+        <InlineNotice v-if="isOpen && refusal" class="chat-bots-box-refusal" :note="refusalNote" data-testid="bot-refusal">
+            <b>{{ bot.name }} didn't post.</b> {{ refusal }} Your message is still here.
+        </InlineNotice>
+
+        <Composer :text="text"
+                  :lockedReason="lockedReason"
+                  :conversationKey="`bot-${bot.idKey}`"
+                  isChannel
+                  isTextKeptOnSend
+                  @update:text="onText"
+                  @send="onSend">
+            <template #hint><kbd>Enter</kbd> to post now, <kbd>Shift + Enter</kbd> for a new line</template>
+        </Composer>
+    </div>
+</template>
+
+<style scoped>
+/* The To field sits 8px over the box, inside the composer's own side padding, as one column with it. */
+.chat-bots-box {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+}
+
+.chat-bots-box-to {
+    padding: 0 20px 8px;
+}
+
+.chat-bots-box-refusal {
+    margin: 0 20px 8px;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, ref, watch } from "vue";
+    import { ChatBot } from "./types.partial";
+    import Composer from "../ChatShell/components/composer.partial.obs";
+    import { RoomPick } from "../ChatShell/types.partial";
+    import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
+    import InlineNotice, { Note } from "../ChatShell/ui/inlineNotice.partial.obs";
+    import PeoplePicker from "../ChatShell/ui/peoplePicker.partial.obs";
+
+    const props = defineProps({
+        bot: {
+            type: Object as PropType<ChatBot>,
+            required: true
+        },
+
+        /** The channels the reader could post in themselves, the only ones To offers. */
+        channels: {
+            type: Array as PropType<RoomPick[]>,
+            required: true
+        },
+
+        /** The picked channel; null until one is, since there is no default. */
+        channel: {
+            type: Object as PropType<RoomPick | null>,
+            default: null
+        },
+
+        /** The box's words, kept by the page for the open bot. */
+        text: {
+            type: String,
+            default: ""
+        },
+
+        /** Why the last post was refused, in the server's words; null when it was not. */
+        refusal: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Who may post as the bot, by Rock security's names, for a reader who may not; empty when not told. */
+        posterNames: {
+            type: Array as PropType<string[]>,
+            default: () => []
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "post", channelId: string, body: string): void;
+        (e: "update:channel", channel: RoomPick | null): void;
+        (e: "update:text", text: string): void;
+        /** The words changed after a refusal, so its notice has done its job. */
+        (e: "clearRefusal"): void;
+    }>();
+
+    const picker = ref<InstanceType<typeof PeoplePicker>>();
+
+    /** What is typed in To, which narrows the channels offered by name. */
+    const query = ref("");
+
+    const { announce } = useAnnouncer();
+
+    /** Whether the reader may post as the bot now: it is on and they hold its Post right. */
+    const isOpen = computed((): boolean => props.bot.isActive && props.bot.canPost);
+
+    /** Why there is no box, for the composer's own locked line; null while there is one. */
+    const lockedReason = computed((): string | null => {
+        if (!props.bot.isActive) {
+            return `${props.bot.name} is turned off. Turn on to post.`;
+        }
+
+        if (!props.bot.canPost) {
+            return props.posterNames.length > 0
+                ? `Only ${joinNames(props.posterNames)} can post as ${props.bot.name}.`
+                : `You can view ${props.bot.name}'s posts but not post as ${props.bot.name}.`;
+        }
+
+        return null;
+    });
+
+    const matches = computed((): RoomPick[] => {
+        const typed = query.value.trim().toLocaleLowerCase();
+        return typed ? props.channels.filter(room => room.name.toLocaleLowerCase().includes(typed)) : [];
+    });
+
+    const refusalNote = computed((): Note => ({ kind: "error", text: props.refusal ?? "" }));
+
+    /** "A", "A and B", "A, B and C", as a sentence names a list. */
+    function joinNames(names: string[]): string {
+        return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    }
+
+    function onChoose(room: RoomPick): void {
+        query.value = "";
+        emit("update:channel", room);
+    }
+
+    function onText(text: string): void {
+        emit("update:text", text);
+        if (props.refusal) {
+            emit("clearRefusal");
+        }
+    }
+
+    /** Posts to the picked channel; with none picked yet, nothing goes and To takes focus to ask for one. */
+    function onSend(body: string): void {
+        if (!props.channel) {
+            picker.value?.focus();
+            return;
+        }
+
+        emit("post", props.channel.channel_id, body);
+    }
+
+    // A refusal is said once as it happens, by the chat's one announcer.
+    watch(() => props.refusal, refusal => {
+        if (refusal) {
+            announce(`${props.bot.name} didn't post. ${refusal}`);
+        }
+    });
+</script>
