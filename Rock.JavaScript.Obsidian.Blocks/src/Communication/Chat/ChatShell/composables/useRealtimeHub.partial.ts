@@ -289,7 +289,25 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
         if (words?.code === "rt.unknown") {
             dependencies.onUnknownError?.();
         }
+        if (words?.code === "rt.not_readable" && open?.channel === channel) {
+            leaveRefused(channel, words);
+            return;
+        }
         fail(channel, words && words.code !== "rt.unknown" ? words : classifyRealtimeStatus(status));
+    }
+
+    /**
+     * The open room refused its join: someone removed while their socket was down is refused when
+     * the library joins again, and a room kept would have it ask the join pool again and again. It
+     * is left as a lost bell is, so nothing waits on it, and the list read says whether the person
+     * is still in the room.
+     */
+    function leaveRefused(channel: RealtimeChannelLike, error: ChatError): void {
+        open = null;
+        failing.delete(channel);
+        void client.removeChannel(channel);
+        dependencies.onStatus(error);
+        dependencies.onBellLost?.();
     }
 
     // The browser's word on the network, which a socket on a dead network may not give for a
@@ -316,6 +334,11 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
 
         if (error.code === "rt.unknown") {
             dependencies.onUnknownError?.();
+        }
+
+        if (isOpen && error.code === "rt.not_readable") {
+            leaveRefused(channel, error);
+            return;
         }
 
         // A revoked channel is left, so it is nothing the connection waits on.
@@ -564,6 +587,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                 }
 
                 report(channel, status, error);
+                // a refused join leaves the room, after which this channel says nothing more
+                if (open?.channel !== channel) {
+                    return;
+                }
                 if (!open.hasAnswered) {
                     open.hasAnswered = true;
                     pumpBells();
