@@ -266,7 +266,10 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         void turnOn();
     }
 
-    /** One try: the token refresh first when one is owed, then the check; handed back to the wait while it fails. */
+    /**
+     * One try: the token refresh first when one is owed, then the check; handed back to the wait
+     * while it fails. One that finds a failure's check out steps aside, and that check hands it back.
+     */
     async function attempt(): Promise<void> {
         if (!isOutage || isChecking || isStopped) {
             return;
@@ -370,7 +373,16 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
                 .catch(() => false)
                 .then(isReached => {
                     isChecking = false;
-                    if (!isReached) {
+                    if (isStopped) {
+                        return;
+                    }
+                    // The state turned on while the check was out, so a try that ended meanwhile
+                    // stepped aside for it: the try goes back to the wait, whatever the check said,
+                    // since a read asked before the outage began cannot end it.
+                    if (isOutage) {
+                        session.retryOn(attempt);
+                    }
+                    else if (!isReached) {
                         beginOutage();
                     }
                 });
