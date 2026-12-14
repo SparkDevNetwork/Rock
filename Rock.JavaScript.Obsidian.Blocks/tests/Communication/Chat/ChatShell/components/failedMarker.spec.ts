@@ -64,16 +64,22 @@ describe("the Not sent marker", () => {
     });
 
     // No message is resent on its own, and while chat cannot reach its server its Try again would
-    // only fail again, so it is not offered until chat is back; Delete always is.
-    test("offers Delete alone while chat cannot reach its server, and Try again again once it can", async () => {
+    // only fail again, so it stays in the menu inert until chat is back; Delete always works.
+    test("keeps Try again inert while chat cannot reach its server, and working once it can", async () => {
         const paused = mount(FailedMarker, { props: {}, attachTo: document.body, global: { provide: providedSession({ connection: "offline" }) } });
         await open(paused);
-        expect(paused.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Delete"]);
+        const items = paused.findAll("[role='menuitem']");
+        expect(items.map(i => i.text())).toEqual(["Try again", "Delete"]);
+        expect(items[0].attributes("aria-disabled")).toBe("true");
+        await items[0].trigger("click");
+        expect(paused.emitted("retry")).toBeUndefined();
         document.body.innerHTML = "";
 
         const back = mount(FailedMarker, { props: {}, attachTo: document.body, global: { provide: providedSession({ connection: "ok" }) } });
         await open(back);
-        expect(back.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Try again", "Delete"]);
+        const working = back.findAll("[role='menuitem']");
+        expect(working.map(i => i.text())).toEqual(["Try again", "Delete"]);
+        expect(working[0].attributes("aria-disabled")).toBeUndefined();
     });
 
     test("says which it chose, and nothing else", async () => {
