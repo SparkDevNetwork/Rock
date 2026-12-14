@@ -300,13 +300,51 @@ describe("the owner's tries", () => {
         expect(o.checks).toHaveLength(2);
     });
 
-    test("the network back while offline probes once more and brings the try forward", async () => {
+    test("the network back while offline brings the try forward, and that try asks the probe beside its check", async () => {
         const o = owner();
         o.connection.wentOffline();
 
         o.connection.cameOnline();
+        expect(o.calls).toEqual(["wait", "trySoon"]);
 
-        expect(o.calls).toEqual(["wait", "probe", "trySoon"]);
+        o.waits.shift()!();
+        expect(o.calls).toEqual(["wait", "trySoon", "check", "probe"]);
+    });
+
+    // Rock answering says the network is back, not that chat is: until the try decides, the state
+    // keeps its offline words, so a return never flashes "It's not your connection".
+    test("coming back keeps the offline words until the try decides, and a try that passes closes the state without a word of our side", async () => {
+        const o = owner();
+        o.connection.wentOffline();
+
+        o.connection.cameOnline();
+        o.probes.forEach(p => p.resolve(true));
+        await settle();
+        expect(o.connection.state.cause).toBe("offline");
+
+        o.waits.shift()!();
+        o.probes.forEach(p => p.resolve(true));
+        o.checks[o.checks.length - 1].resolve(true);
+        await settle();
+        expect(o.connection.state.cause).toBe("ok");
+    });
+
+    test("a try after coming back that fails tells the cause again by its probe, and the tries after it ask none", async () => {
+        const o = owner();
+        o.connection.wentOffline();
+        o.connection.cameOnline();
+
+        o.waits.shift()!();
+        o.probes[o.probes.length - 1].resolve(true);
+        o.checks[o.checks.length - 1].resolve(false);
+        await settle();
+        expect(o.connection.state.cause).toBe("ourSide");
+
+        const asked = o.probes.length;
+        o.waits.shift()!();
+        o.checks[o.checks.length - 1].resolve(false);
+        await settle();
+        expect(o.probes).toHaveLength(asked);
     });
 });
 
