@@ -209,11 +209,15 @@
     animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
 }
 
+/*
+    A chip is wide enough that a failed file's "Couldn't upload." reads whole beside Try again; at
+    240px it read "Couldn't ...".
+*/
 .chat-attach-chip {
     display: flex;
     gap: 8px;
     align-items: center;
-    width: min(240px, 100%);
+    width: min(272px, 100%);
     padding: 6px 4px 6px 6px;
     background: var(--chat-surface);
     border: 1px solid var(--chat-line);
