@@ -45,6 +45,12 @@ export type ConnectionDependencies = {
     /** The check: one sidebar read, answering whether it was answered. */
     check: () => Promise<boolean>;
 
+    /**
+     * The first load's try once signed in: the page load itself, whose sidebar read is the check,
+     * answering whether the sidebar was drawn. Nothing was on screen, so nothing is read again after.
+     */
+    loadFirst: () => Promise<boolean>;
+
     /** One request to the church's own Rock, answering whether anything answered at all. */
     probe: () => Promise<boolean>;
 
@@ -60,7 +66,10 @@ export type ConnectionDependencies = {
     /** The session, whose one wait every try rides and whose refresh is the try once a token is owed. */
     session: Pick<ChatSession, "retryOn" | "tryNow" | "succeeded" | "owesRefresh" | "refresh">;
 
-    /** Chat is reached again after an outage: everything on screen is read again. */
+    /** The state turned on. */
+    onOutage?: () => void;
+
+    /** Chat is reached again after an outage once chat has drawn: everything on screen is read again. */
     onRecovered: () => void;
 
     /** The poll's read of the open room's newer messages. */
@@ -131,6 +140,37 @@ export const pollRoomMs = { min: 12_000, max: 15_000 };
 /** How often the poll reads the sidebar, a random point in this range. An estimate. */
 export const pollSidebarMs = { min: 48_000, max: 60_000 };
 
+/** The church's own Rock, asked whether it answers at all: the block's own bundle, which every Rock carrying the block serves. */
+const probePath = "/Obsidian/Blocks/Communication/Chat/chatShell.obs.js";
+
+/** How long the probe waits for any answer. An estimate. */
+export const probeTimeoutMs = 5_000;
+
+/**
+ * Asks the church's own Rock whether it answers at all, to tell the person being offline from
+ * trouble on our side. Any HTTP answer, a 404 included, means the network reached it; only no
+ * answer means offline. Never from a cache, so a cached copy cannot answer for a dead network,
+ * though a site-wide service worker of the church's theme still could.
+ *
+ * @param fetch The fetch to use.
+ *
+ * @returns True when anything answered.
+ */
+export async function probeRock(fetch: (url: string, init: RequestInit) => Promise<Response>): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), probeTimeoutMs);
+    try {
+        await fetch(probePath, { method: "HEAD", cache: "no-store", signal: controller.signal });
+        return true;
+    }
+    catch {
+        return false;
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+
 /**
  * Creates the connection owner.
  *
@@ -144,7 +184,8 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
 
     // Set while a check or a try is out, so at most one is.
     let isChecking = false;
-    // The first load's start: whether it is still signing in, its failed tries, and its 10 s timer.
+    // The first load: whether its start is still signing in, the start's failed tries, and the
+    // 10 s timer that shows the state if nothing is drawn by then.
     let isStarting = false;
     let startFailures = 0;
     let startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -166,6 +207,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
      */
     async function turnOn(): Promise<void> {
         stopPoll();
+        dependencies.onOutage?.();
         state.isFirstLoad = !dependencies.isLoaded();
         const deciding = decideCause();
         if (!isStarting) {
@@ -208,9 +250,10 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         }
         isChecking = true;
         state.isTrying = true;
+        const isFirstLoad = state.isFirstLoad;
         let isReached = false;
         try {
-            isReached = (!session.owesRefresh() || await session.refresh("retry")) && await dependencies.check();
+            isReached = (!session.owesRefresh() || await session.refresh("retry")) && await (isFirstLoad ? dependencies.loadFirst() : dependencies.check());
         }
         finally {
             isChecking = false;
@@ -220,23 +263,26 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             return;
         }
         if (isReached) {
-            recover();
+            recover(isFirstLoad);
             return;
         }
         session.retryOn(attempt);
     }
 
-    /** Chat is reached again: the state closes and everything on screen is read again. */
-    function recover(): void {
-        if (!isOutage) {
+    /**
+     * Chat is reached again: the state closes and everything on screen is read again, unless the
+     * first load is what recovered, whose page load reads everything for the first time. A stopped
+     * owner recovers nothing, so a late answer reads nothing for a shell that is gone.
+     */
+    function recover(isFirstLoad = false): void {
+        if (!isOutage || isStopped) {
             return;
         }
-        const wasLoaded = !state.isFirstLoad;
         isOutage = false;
         state.cause = "ok";
         state.isFirstLoad = false;
         session.succeeded();
-        if (wasLoaded) {
+        if (!isFirstLoad) {
             dependencies.onRecovered();
         }
         if (isLiveDown) {
@@ -308,6 +354,16 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         },
 
         answered: (): void => {
+            // A try out settles itself; its own read is likely the answer.
+            if (!isOutage || isChecking || isStopped) {
+                return;
+            }
+            // With nothing drawn, reached is not recovered until the page load runs, which the
+            // try does, so the answer brings the try forward.
+            if (state.isFirstLoad && !isStarting) {
+                session.tryNow();
+                return;
+            }
             recover();
         },
 
@@ -327,6 +383,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
             }
             isOutage = true;
             stopPoll();
+            dependencies.onOutage?.();
             state.isFirstLoad = !dependencies.isLoaded();
             state.cause = "offline";
             if (!isStarting) {
@@ -345,9 +402,13 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         starting: (): void => {
             isStarting = true;
             startFailures = 0;
+            // Ten seconds without a drawn sidebar shows the state, whether the start or the first
+            // read is the one still waiting.
             startTimer = setTimeout(() => {
                 startTimer = null;
-                firstLoadFailed();
+                if (!dependencies.isLoaded()) {
+                    beginOutage();
+                }
             }, firstLoadWaitMs);
         },
 
@@ -360,11 +421,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
 
         started: (): void => {
             isStarting = false;
-            if (startTimer !== null) {
-                clearTimeout(startTimer);
-                startTimer = null;
-            }
-            recover();
+            recover(true);
         },
 
         liveDown: (): void => {
