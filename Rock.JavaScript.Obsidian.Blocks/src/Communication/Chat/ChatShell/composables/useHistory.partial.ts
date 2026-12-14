@@ -164,6 +164,12 @@ export type TimelineDependencies = {
     /** How long a failed catch-up page waits before it is tried again, read from the settings each time. */
     retryDelay?: () => { baseMs: number, capMs: number };
 
+    /**
+     * Whether the whole chat's connection state shows, when a read that failed for the connection
+     * stops and recovery's join takes it up; while chat is reached, a place keeps its own backoff.
+     */
+    isConnectionDown?: () => boolean;
+
     /** Waits, so a test can say when; a timer by default. */
     sleep?: (ms: number) => Promise<void>;
 

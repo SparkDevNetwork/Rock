@@ -1093,18 +1093,18 @@ describe("catching up when fetches fail or are overtaken", () => {
         expect(backoff.list).toHaveLength(0);
     });
 
-    // A failure that may be the connection is the connection owner's to try again on its one
-    // clock, so the catch-up stops behind rather than run a retry clock of its own, and recovery's
-    // join starts it again.
+    // While the whole chat's connection state shows, a failure that may be the connection is the
+    // owner's to try again on its one clock, so the catch-up stops behind rather than run a retry
+    // clock of its own, and recovery's join starts it again.
     test.each([
         ["unavailable", { message: "rpc.unavailable", status: 503 }],
         ["unanswered in time", { message: "rpc.timeout", status: 0 }],
         ["unreached", new TypeError("Failed to fetch")]
-    ])("a catch-up page %s stops the catch-up behind, waiting on nothing, and the next join takes it up", async (_name, failure) => {
+    ])("while the connection state shows, a catch-up page %s stops the catch-up behind, waiting on nothing, and the next join takes it up", async (_name, failure) => {
         const platform = server([1, 2, 3]);
         const fetches = controlled(platform, options => options.afterId !== undefined);
         const backoff = waits();
-        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: fetches.fetchPage, sleep: backoff.sleep });
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: fetches.fetchPage, sleep: backoff.sleep, isConnectionDown: () => true });
         await timelines.loadNewest(channel);
 
         const joining = timelines.onJoined(channel);
@@ -1121,6 +1121,28 @@ describe("catching up when fetches fail or are overtaken", () => {
         await settle();
         fetches.pending.shift()?.answer();
         await recovered;
+        expect(timelines.state(channel).isBehind).toBe(false);
+    });
+
+    // A lone slow query with chat reached shows no state and so runs no recovery: the catch-up
+    // keeps its own backoff, or nothing would ever take it up again.
+    test("with chat reached, a catch-up page unanswered in time waits its backoff and goes on to the end", async () => {
+        const platform = server([1, 2, 3]);
+        const fetches = controlled(platform, options => options.afterId !== undefined);
+        const backoff = waits();
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits, fetchPage: fetches.fetchPage, sleep: backoff.sleep, isConnectionDown: () => false });
+        await timelines.loadNewest(channel);
+
+        const joining = timelines.onJoined(channel);
+        await settle();
+        fetches.pending.shift()?.refuse({ message: "rpc.timeout", status: 0 });
+        await settle();
+        expect(backoff.list).toHaveLength(1);
+
+        backoff.list[0].resolve();
+        await settle();
+        fetches.pending.shift()?.answer();
+        await joining;
         expect(timelines.state(channel).isBehind).toBe(false);
     });
 
@@ -2328,10 +2350,32 @@ describe("a block, as what is held is masked where it is written", () => {
         expect(withheldIds(timelines, channel)).toEqual([]);
     });
 
-    test("an unblock's reread that fails for the connection stops, waiting on nothing, its rows kept for the next pass", async () => {
+    test("with chat reached, an unblock's reread that fails for the connection waits its backoff and reads on", async () => {
         const room = platformRoom(() => dee);
         const waiting: Array<() => void> = [];
-        const { timelines, blocks } = masked(room.fetchPage, { page: 2, max: 3 }, { sleep: () => new Promise<void>(resolve => waiting.push(resolve)) });
+        const { timelines, blocks } = masked(room.fetchPage, { page: 2, max: 3 }, { sleep: () => new Promise<void>(resolve => waiting.push(resolve)), isConnectionDown: () => false });
+        blocks.setAliases([dee]);
+        await openAsShell(timelines, channel);
+        room.newest = 1;
+        let failures = 1;
+        room.fail = options => options.beforeId !== undefined && failures-- > 0 ? { message: "rpc.timeout", status: 0 } : undefined;
+        room.unblock(blocks, dee);
+        timelines.release([dee]);
+        await timelines.loadNewest(channel);
+        const joining = timelines.onJoined(channel);
+        await flush();
+        expect(waiting).toHaveLength(1);
+
+        waiting[0]();
+        await joining;
+        await flush();
+        expect(withheldIds(timelines, channel)).toEqual([]);
+    });
+
+    test("while the connection state shows, an unblock's reread that fails for the connection stops, waiting on nothing, its rows kept for the next pass", async () => {
+        const room = platformRoom(() => dee);
+        const waiting: Array<() => void> = [];
+        const { timelines, blocks } = masked(room.fetchPage, { page: 2, max: 3 }, { sleep: () => new Promise<void>(resolve => waiting.push(resolve)), isConnectionDown: () => true });
         blocks.setAliases([dee]);
         await openAsShell(timelines, channel);
         room.newest = 1;
