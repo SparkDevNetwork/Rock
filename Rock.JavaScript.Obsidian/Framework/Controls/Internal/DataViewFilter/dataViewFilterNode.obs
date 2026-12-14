@@ -1,16 +1,15 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Panel v-if="!isFilter"
-           :modelValue="true"
-           class="filter-group"
-           :class="{ 'filter-root': isRoot }"
-           :hasCollapse="!isRoot"
-           type="widget">
+    <ContentSection v-if="!isFilter"
+                    class="filter-group"
+                    :class="{ 'filter-root': isRoot }"
+                    :disableCollapse="isRoot"
+                    :isCollapsed="!isRoot && !isExpanded">
         <template #title>
             <div class="filter-header">
                 <HighlightLabel class="filter-header-icon" labelType="info"><i class="ti ti-filter-2"></i></HighlightLabel>
 
-                <div class="filter-header-group">
+                <div class="filter-header-group" @click.stop>
                     <div class="filter-header-item">
                         <ButtonGroup :modelValue="groupTruthType"
                                      :items="groupTruthTypes"
@@ -89,13 +88,12 @@
         </div>
 
         <p v-else class="text-muted">No filters. Click "Add Filter" or "Add Group" to get started.</p>
-    </Panel>
+    </ContentSection>
 
-    <Panel v-else
-           :modelValue="isNodeExpanded"
-           class="filter-item"
-           hasCollapse
-           @update:modelValue="onFilterExpandedUpdate">
+    <ContentSection v-else
+                    class="filter-item"
+                    :isCollapsed="!isNodeExpanded"
+                    @update:isCollapsed="onFilterExpandedUpdate(!$event)">
         <template #title>
             <div class="filter-header">
                 <HighlightLabel class="filter-header-icon" labelType="success" iconCssClass="ti ti-filter"></HighlightLabel>
@@ -142,79 +140,19 @@
                               :properties="{ filterMode: FilterMode.AdvancedFilter }"
                               @update:modelValue="onUpdateComponentData" />
         </ConditionalWell>
-    </Panel>
+    </ContentSection>
 </template>
-
-<style scoped>
-:deep(.filter-group),
-:deep(.filter-item) {
-    margin-bottom: 0;
-}
-
-:deep(.filter-node) {
-    margin-bottom: 0;
-}
-
-.filter-header-text {
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-regular);
-}
-
-.filter-group-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-large);
-}
-
-.filter-item-editor:empty {
-    display: none;
-}
-
-.filter-header {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: var(--spacing-small);
-    margin: var(--spacing-small) 0;
-}
-
-.filter-header-group {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--spacing-xsmall);
-}
-
-.filter-header-item {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--spacing-xsmall);
-}
-
-.filter-item-editor :deep(*:last-child) {
-    margin-bottom: 0;
-}
-
-:deep(.filter-group .panel-title) .filter-header > .label.filter-header-icon,
-:deep(.filter-item .panel-title) .filter-header > .label.filter-header-icon {
-    margin-left: 0;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, nextTick, PropType, ref, watch } from "vue";
     import ButtonGroup from "@Obsidian/Controls/buttonGroup.obs";
     import ConditionalWell from "@Obsidian/Controls/conditionalWell.obs";
+    import ContentSection from "@Obsidian/Controls/contentSection.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import DynamicComponent from "@Obsidian/Controls/dynamicComponent.obs";
     import HighlightLabel from "@Obsidian/Controls/highlightLabel.obs";
     import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
-    import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import { FilterExpressionType } from "@Obsidian/Enums/Reporting/filterExpressionType";
     import { FilterMode } from "@Obsidian/Enums/Reporting/filterMode";
