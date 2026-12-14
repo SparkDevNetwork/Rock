@@ -23,11 +23,11 @@
             <!-- A phone has no Escape, and its Enter key is the keyboard's own, so only a keyboard's screen names them. -->
             <span v-if="!isPhone" class="chat-editor-hint"><kbd>Esc</kbd> to cancel, <kbd>Enter</kbd> to save</span>
             <Button kind="ghost" size="sm" data-testid="edit-cancel" @click="emit('cancel')">Cancel</Button>
-            <!-- Held while the save is out, so a second press does not send the same edit twice, and while there is nothing to save. -->
+            <!-- Held while the save is out, so a second press does not send the same edit twice, while there is nothing to save, and while chat cannot reach its server. -->
             <Button kind="brand"
                     size="sm"
                     data-testid="edit-save"
-                    :disabled="isSaving || isEmpty"
+                    :disabled="isSaving || isEmpty || isSavePaused"
                     @click="onSave(editor?.getText() ?? '')">Save</Button>
         </div>
     </div>
@@ -165,7 +165,10 @@
     const rootElement = ref<HTMLElement>();
     const editor = ref<InstanceType<typeof ChipEditor>>();
 
-    const { isPhone } = useChatSession();
+    const { isPhone, connection } = useChatSession();
+
+    /** Saving waits while the whole chat's connection state shows, as sending does; the words stay. */
+    const isSavePaused = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
 
     /** Where the words of an edit left unfinished are kept; absent for an editor drawn alone. */
     const editTexts = inject(editTextsKey, null);
@@ -208,7 +211,7 @@
      */
     function onSave(value: string): void {
         const body = value.trim();
-        if (!body) {
+        if (!body || isSavePaused.value) {
             return;
         }
 
