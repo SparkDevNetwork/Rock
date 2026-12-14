@@ -818,7 +818,7 @@ describe("mark all read", () => {
         const markAll = createMarkAll({
             channels,
             view: () => view,
-            isOffline: () => offline.value,
+            isConnectionDown: () => offline.value,
             max: () => 2000,
             call: (name, args) => {
                 calls.push({ name, args });
@@ -993,7 +993,7 @@ describe("mark all read", () => {
         await done;
     });
 
-    test("asks only when something shows unread; otherwise says everything is read, or that the person is offline", () => {
+    test("asks only when something shows unread; otherwise says everything is read, and waits while the connection state shows", () => {
         const h = harness();
         h.markAll.ask();
         expect(h.markAll.state.isAsking).toBe(true);
@@ -1008,15 +1008,15 @@ describe("mark all read", () => {
         h.offline.value = true;
         h.markAll.ask();
         expect(h.markAll.state.isAsking).toBe(false);
-        // the one offline notice every offline press shares, so two presses show one
-        expect(h.notices).toEqual([{ code: "offline", text: "You're offline", icon: "alert" }]);
+        // the whole chat's state says why, so the press waits with no notice of its own
+        expect(h.notices).toEqual([]);
     });
 
     test("does nothing before the first sidebar has arrived", () => {
         const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
         const notices: ActionNotice[] = [];
         const markAll = createMarkAll({
-            channels, view: () => ({ activeChannelId: null, isActiveHidden: false, isActiveHeld: false }), isOffline: () => false,
+            channels, view: () => ({ activeChannelId: null, isActiveHidden: false, isActiveHeld: false }), isConnectionDown: () => false,
             max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, reload: () => undefined,
             release: () => undefined, notify: notice => notices.push(notice)
         });

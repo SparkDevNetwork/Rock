@@ -299,6 +299,8 @@ describe("the GIF picker", () => {
         gifs.asked[gifs.asked.length - 1].answer({ ok: false, error: { code: "rpc.unavailable", severity: "failed" }, retryAfterSeconds: null });
         await flushPromises();
         expect(picker().querySelector("[data-testid='gif-error']")?.textContent).toContain("GIFs can't load right now");
+        // the whole chat's one connection state is what speaks of the connection, never a panel
+        expect(picker().querySelector("[data-testid='gif-error']")?.textContent).not.toMatch(/connection/i);
 
         picker().querySelector<HTMLElement>("[data-testid='gif-retry']")?.click();
         await nextTick();

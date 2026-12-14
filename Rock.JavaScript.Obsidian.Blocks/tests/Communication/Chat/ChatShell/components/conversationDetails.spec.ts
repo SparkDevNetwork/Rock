@@ -558,14 +558,14 @@ describe("Leave", () => {
         expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
     });
 
-    test("offline says so in place of the question, and OK lets the person ask again", async () => {
+    test("a Leave the door did not answer says so in place of the question in its own words, and OK lets the person ask again", async () => {
         const w = mountDetails();
         await askToLeave(w);
         await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "offline" } });
+        await w.setProps({ leave: { kind: "failed" } });
         await settle();
 
-        expect(w.get("[data-testid='leave-error']").text()).toBe("You're offline. Try again when you're back.");
+        expect(w.get("[data-testid='leave-error']").text()).toBe("Couldn't leave. Try again in a moment.");
 
         await w.get("[data-testid='leave-cancel']").trigger("click");
         await askToLeave(w);

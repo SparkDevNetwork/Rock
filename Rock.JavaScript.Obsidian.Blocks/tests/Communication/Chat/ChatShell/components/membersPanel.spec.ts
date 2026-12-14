@@ -83,7 +83,7 @@ let wrapper: VueWrapper | null = null;
 
 function draw(given: Record<string, unknown> = {}): VueWrapper {
     // the reader and the phone flag are the session's, which the panel reads for itself
-    const { personAliasGuid = me, isPhone = false, ...props } = given;
+    const { personAliasGuid = me, isPhone = false, connection = "ok", ...props } = given;
     wrapper = mount(MembersPanel, {
         props: {
             channelName: "young-adults",
@@ -99,7 +99,7 @@ function draw(given: Record<string, unknown> = {}): VueWrapper {
             loadMore: waitingLoader(),
             ...props
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string } }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -226,9 +226,28 @@ describe("states", () => {
     test("a first page that failed offers Try again", async () => {
         const w = draw({ error: { code: "rpc.transport", severity: "failed" }, members: [] });
 
-        expect(text(w, "members-state")).toBe("Couldn't load members Check your connection, then try again. Try again");
+        expect(text(w, "members-state")).toBe("Couldn't load members Try again");
         await w.get("[data-testid='members-retry']").trigger("click");
         expect(w.emitted("retry")).toHaveLength(1);
+    });
+
+    test("while chat cannot reach its server, a first page on its way or failed for the connection says quietly it will load then", () => {
+        for (const given of [{ isLoading: true, members: [] }, { error: { code: "rpc.server_error", severity: "failed" }, members: [] }]) {
+            const w = draw({ ...given, connection: "offline" });
+
+            expect(text(w, "members-waiting")).toBe("This will load when chat is back online.");
+            expect(w.find("[data-testid='members-state']").exists()).toBe(false);
+            expect(w.find("[data-testid='member-skeleton']").exists()).toBe(false);
+            w.unmount();
+            wrapper = null;
+        }
+    });
+
+    test("while chat cannot reach its server, a next page failed for the connection keeps the roster and says nothing of its own", () => {
+        const w = draw({ hasMore: true, moreError: { code: "rpc.transport", severity: "failed" }, connection: "ourSide" });
+
+        expect(w.findAll("[data-testid='member-row']").length).toBeGreaterThan(0);
+        expect(w.find("[data-testid='members-more-error']").exists()).toBe(false);
     });
 });
 
@@ -627,7 +646,7 @@ describe("removing a row", () => {
     });
 
     test("a refusal shows under the row in the door's words, and its X dismisses it", async () => {
-        const text = "You're offline. Try again when you're back.";
+        const text = "Couldn't remove Anna. Try again in a moment.";
         const w = draw({ canManageMembers: true, removals: { [anna.person_alias_guid]: { kind: "refused", text, isStale: false } } });
 
         const refusal = w.findAll("[data-testid='member-row']")[2].get("[data-testid='member-refusal']");

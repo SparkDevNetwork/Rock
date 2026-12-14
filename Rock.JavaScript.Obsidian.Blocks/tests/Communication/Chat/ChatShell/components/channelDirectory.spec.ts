@@ -105,7 +105,7 @@ let wrapper: VueWrapper | null = null;
 
 /** Mounts the view; a phone's width comes from the session, as the shell provides it. */
 function mountDirectory(props: Record<string, unknown> = {}): VueWrapper {
-    const { isPhone = false, organizationName = "Cedar Hill Church", slots, ...rest } = props;
+    const { isPhone = false, organizationName = "Cedar Hill Church", connection = "ok", slots, ...rest } = props;
     wrapper = mount(ChannelDirectory, {
         slots: slots as Record<string, string> | undefined,
         props: {
@@ -115,7 +115,7 @@ function mountDirectory(props: Record<string, unknown> = {}): VueWrapper {
             personCampusGuid: downtown.guid,
             ...rest
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, churchName: organizationName as string }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, churchName: organizationName as string, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -979,6 +979,36 @@ describe("loading", () => {
         expect(w.get("[data-testid='directory-error']").text()).toContain("Couldn't load channels.");
         await w.get("[data-testid='directory-retry']").trigger("click");
         expect(w.emitted("retry")).toHaveLength(1);
+    });
+
+    test("says the first page and the next in its own words, which never speak of the connection", () => {
+        const w = mountDirectory({ directory: directory({ rows: [], total: 0, error: { code: "rpc.timeout", severity: "failed" } }) });
+        expect(w.get("[data-testid='directory-error'] .chat-empty-title").text()).toBe("Couldn't load channels.");
+
+        const more = mountDirectory({ directory: directory({ hasMore: true, moreError: { code: "rpc.transport", severity: "failed" } }) });
+        expect(more.get("[data-testid='directory-more-error']").text()).toBe("Couldn't load more.");
+    });
+
+    test("while chat cannot reach its server, a first page on its way or failed for the connection says quietly it will load then", async () => {
+        const state = directory({ rows: [], total: 0, isLoading: true });
+        const w = mountDirectory({ directory: state, connection: "offline" });
+        expect(w.get("[data-testid='directory-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='directory-skeleton-row']").exists()).toBe(false);
+
+        state.isLoading = false;
+        state.error = { code: "rpc.transport", severity: "failed" };
+        await nextTick();
+        expect(w.get("[data-testid='directory-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='directory-error']").exists()).toBe(false);
+        expect(w.find("[data-testid='directory-retry']").exists()).toBe(false);
+    });
+
+    test("while chat cannot reach its server, a next page failed for the connection keeps the rows and offers no Try again of its own", () => {
+        const w = mountDirectory({ directory: directory({ hasMore: true, moreError: { code: "rpc.timeout", severity: "failed" } }), connection: "ourSide" });
+
+        expect(w.findAll("[data-testid='directory-row']")).toHaveLength(3);
+        expect(w.find("[data-testid='directory-more-error']").exists()).toBe(false);
+        expect(w.get("[data-testid='directory-more']").text()).not.toBe("Try again");
     });
 
     test("shows the server's own sentence when the first page was refused", () => {

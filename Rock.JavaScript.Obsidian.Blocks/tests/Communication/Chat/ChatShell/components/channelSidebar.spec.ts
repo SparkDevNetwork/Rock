@@ -140,7 +140,7 @@ let wrapper: VueWrapper | null = null;
 
 function mountSidebar(given: Record<string, unknown> = {}): VueWrapper {
     // the reader and the phone flag are the session's, which the sidebar reads for itself
-    const { personAliasGuid = "", personName = "", personPhotoUrl = null, isPhone = false, ...props } = given;
+    const { personAliasGuid = "", personName = "", personPhotoUrl = null, isPhone = false, connection = "ok", ...props } = given;
     wrapper = mount(ChannelSidebar, {
         props: {
             rows: allRows,
@@ -148,7 +148,7 @@ function mountSidebar(given: Record<string, unknown> = {}): VueWrapper {
             isNewMessageShown: true,
             ...props
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string, name: personName as string, photoUrl: personPhotoUrl as string | null } }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string, name: personName as string, photoUrl: personPhotoUrl as string | null }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -1771,15 +1771,16 @@ describe("the Unread section and Mark all as read", () => {
         expect(w.emitted("markAll")).toHaveLength(1);
     });
 
-    // A tap on a phone has no tooltip to read, so a press still reaches Mark all as read, whose
-    // "You're offline" toast answers it as it answers Shift+Esc: one owner for the rule.
-    test("is out of reach offline, saying why, and a press still asks, so the offline toast answers it", async () => {
-        const w = mountSidebar({ isUnreadFirst: true, isOffline: true });
+    // While chat cannot reach its server the whole chat's state says why, so Mark all as read
+    // waits in its place, out of reach, with its own tooltip; a press still reaches Mark all as
+    // read's owner, which waits too, as it does for Shift+Esc: one owner for the rule.
+    test("waits out of reach while the connection state shows, its tooltip its own, and a press still asks its owner", async () => {
+        const w = mountSidebar({ isUnreadFirst: true, connection: "offline" });
         const button = w.get("[data-testid='section-mark-all-read']");
 
         expect(button.attributes("aria-disabled")).toBe("true");
         expect(w.findAllComponents(IconButton).find(b => b.attributes("data-testid") === "section-mark-all-read")?.props("tooltip"))
-            .toBe("You're offline");
+            .toBe("Mark all as read (Shift+Esc)");
         await button.trigger("click");
         expect(w.emitted("markAll")).toHaveLength(1);
     });
