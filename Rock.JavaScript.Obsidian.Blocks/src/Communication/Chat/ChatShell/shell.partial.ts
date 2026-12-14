@@ -551,7 +551,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             startFailed: () => connection.startFailed(),
             started: () => connection.started(),
             wentOffline: () => connection.wentOffline(),
-            cameOnline: () => connection.cameOnline()
+            cameOnline: () => connection.cameOnline(),
+            stop: () => connection.stop()
         },
         // made below, and called only once the page's listeners are on, after the start
         pageBack: () => live.mendIfDue(),

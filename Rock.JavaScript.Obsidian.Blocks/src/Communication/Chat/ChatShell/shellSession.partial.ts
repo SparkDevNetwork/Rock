@@ -69,7 +69,7 @@ export type ShellSessionDependencies = {
      * The connection owner's side of signing in: the start beginning, each of its tries failing in
      * a way that may pass, and its end; and the browser's word on the network.
      */
-    connection: Pick<Connection, "starting" | "startFailed" | "started" | "wentOffline" | "cameOnline">;
+    connection: Pick<Connection, "starting" | "startFailed" | "started" | "wentOffline" | "cameOnline" | "stop">;
 
     /**
      * The page shown again, restored from the back-forward cache or back online: a hidden page's
@@ -386,6 +386,11 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
             stageTimers.forEach(timer => clearTimeout(timer));
             if (isSignedIn) {
                 connection.started();
+            }
+            else {
+                // A refused start has failed for good: the first load's wait must not later turn
+                // the connection state on, or probe Rock, for a chat that already said it failed.
+                connection.stop();
             }
 
             return isSignedIn;
