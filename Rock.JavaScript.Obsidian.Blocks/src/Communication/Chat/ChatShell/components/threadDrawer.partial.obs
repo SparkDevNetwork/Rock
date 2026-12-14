@@ -263,6 +263,7 @@
     import { useSentHold, useSlowSend } from "../composables/useSend.partial";
     import { FollowError } from "../composables/useThreads.partial";
     import { messageForError } from "../errors.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { useViewArrivals } from "../messageMotion.partial";
     import { useFeedTail } from "../composables/useFeedTail.partial";
     import { provideRowKeys, useListKeys } from "../composables/useListKeys.partial";
@@ -595,13 +596,19 @@
         return replyCountText(count);
     });
 
-    /** A failed page as its notice: the first page's alone, an older page's with Try again. */
+    /**
+     * A failed page as its notice: the first page's alone, an older page's with Try again. A first
+     * page the whole chat's connection state explains waits quietly for chat to be back, and an
+     * older page's note carries its failure, so it is not drawn beside the state.
+     */
     const pageNote = computed((): Note | null => {
         if (props.error) {
-            return { kind: "error", text: messageForError(props.error) };
+            return isHeldByConnection(props.error, session.connection?.value)
+                ? { kind: "info", text: waitingSentence }
+                : { kind: "error", text: messageForError(props.error) };
         }
 
-        return props.olderError ? { kind: "error", text: messageForError(props.olderError), retry: () => void loadOlderPage() } : null;
+        return props.olderError ? { kind: "error", text: messageForError(props.olderError), retry: () => void loadOlderPage(), error: props.olderError } : null;
     });
 
     /**
@@ -744,7 +751,8 @@
     // A failed page and a refused follow change are said at once, each as it first shows. Each
     // failure is its own error, so a retry that fails again with the same words is said again.
     watch(() => props.error ?? props.olderError, error => {
-        if (error && pageNote.value) {
+        // the whole chat's state is what is said while it explains the failure
+        if (error && pageNote.value && !isHeldByConnection(error, session.connection?.value)) {
             announcer.announce(pageNote.value.text, "assertive");
         }
     }, { immediate: true });

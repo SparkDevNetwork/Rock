@@ -930,7 +930,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             // Try again, so its words only name what failed; the refused strip is for the conversation.
             const result = await dependencies.search(query);
             if (!result.ok) {
-                throw new Error(result.error.text ?? peopleSearchFailed.besideRetry);
+                // the failure goes as its cause, so the picker can tell one the connection state explains
+                throw Object.assign(new Error(result.error.text ?? peopleSearchFailed.besideRetry), { cause: result.error });
             }
 
             return result.people;

@@ -539,6 +539,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         pins.resync();
         members.rejoined();
         blocks.resync();
+        rooms.resync();
+        search.resync();
         if (channelId && isUnopened) {
             dependencies.reopen(channelId);
         }

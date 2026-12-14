@@ -39,6 +39,7 @@
 // Unlike results, the files listed follow the room live: a new file joins the top and a deleted,
 // hidden or moderated message's files leave, as the Pinned list follows its room.
 import { reactive } from "vue";
+import { isConnectionCause } from "../errors.partial";
 import { MessageMask, maskHeld } from "../heldMessage.partial";
 import { CallResult } from "../platformCall.partial";
 import { ChatError, FileRow, isFileItem, MessageCreatedEvent, PersonRow, SearchResult, SearchRoom, TimelineMessage } from "../types.partial";
@@ -189,6 +190,9 @@ export type Search = {
 
     /** The people blocked gained someone: their rows go and the rest are masked again, in place. */
     remask: () => void;
+
+    /** Chat is back: a search or files list the connection failed is read again, as its waiting line promised. */
+    resync: () => void;
     stop: () => void;
 };
 
@@ -896,6 +900,18 @@ export function createSearch(dependencies: SearchDependencies): Search {
             }
             if (state.files.rows.some(row => isBlockedSender(row.sender?.person_alias_guid))) {
                 state.files.rows = state.files.rows.filter(row => !isBlockedSender(row.sender?.person_alias_guid));
+            }
+        },
+
+        resync: (): void => {
+            if (isStopped) {
+                return;
+            }
+            if (state.error && isConnectionCause(state.error) && state.ranQuery !== null) {
+                void runQuery(state.ranQuery);
+            }
+            if (state.files.error && isConnectionCause(state.files.error)) {
+                void readFiles(true);
             }
         },
 

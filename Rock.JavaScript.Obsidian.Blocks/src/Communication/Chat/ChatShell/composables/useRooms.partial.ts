@@ -28,7 +28,7 @@
 // answer still on its way reaches the screen.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { failedWords, isDoorUndecided } from "../errors.partial";
+import { failedWords, isConnectionCause, isDoorUndecided } from "../errors.partial";
 import { ChannelStore, startedTitle } from "../stores/channelStore.partial";
 import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SearchRoom, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
@@ -330,6 +330,9 @@ export type Rooms = {
 
     /** A sidebar reload landed: a pending join it shows as a member is joined, and a saved name the platform has not yet stays. */
     sidebarLoaded: () => void;
+
+    /** Chat is back: Browse channels reads again a first page the connection failed, as its waiting line promised. */
+    resync: () => void;
 
     stop: () => void;
 };
@@ -1093,6 +1096,15 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
 
             savedNames.forEach((name, channelId) => showName(channelId, name, false));
+        },
+
+        resync: (): void => {
+            const directory = state.directory;
+            if (!isStopped && directory.isOpen && directory.error && isConnectionCause(directory.error)) {
+                directory.isLoading = directory.rows.length === 0;
+                directory.error = null;
+                search.set(directory.query, { isAtOnce: true });
+            }
         },
 
         stop: (): void => {

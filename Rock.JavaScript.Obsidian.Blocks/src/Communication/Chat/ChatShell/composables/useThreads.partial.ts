@@ -60,7 +60,7 @@ import { changedFields, fieldGroupOf, heldRevisions, layNewer, revOf, RevisionLe
 import { createReadTracker, PageEventTargets } from "./useMarkRead.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { createSaveRule, SaveOutcome } from "./saveRule.partial";
-import { failureWords } from "../errors.partial";
+import { failureWords, isConnectionCause } from "../errors.partial";
 
 /** A place in a thread: its root, and the reply to land on, or null to open it as it opens. */
 export type ThreadPlace = { rootId: number, messageId: number | null };
@@ -1205,7 +1205,14 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             if (isListShown) {
                 void fetchList("refresh");
             }
-            void rereadThread();
+            // a first page the connection failed has nothing to lay over, so the thread opens again
+            const open = state.thread;
+            if (open?.error && isConnectionCause(open.error)) {
+                void loadThread(open.channelId, open.rootId);
+            }
+            else {
+                void rereadThread();
+            }
         },
 
         repair: (channelId: string): void => {

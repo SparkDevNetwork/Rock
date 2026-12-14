@@ -55,7 +55,7 @@
                           @choose="onChoose"
                           @unchoose="unchoose"
                           @submit="onSubmit"
-                          @noMatch="announce(noneText)"
+                          @noMatch="!isSearchHeld && announce(noneText)"
                           @tab="onTab"
                           @escape="onEscape"
                           @announce="announce" />
@@ -460,9 +460,10 @@
     import { DirectMessageDraft, DirectMessageLookup, DraftPhase, isTextKeptOnSend, PersonRow } from "../composables/useDirectMessage.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { SendFailure, SendFailureNews, useSlowSend } from "../composables/useSend.partial";
-    import { peopleSearchFailed } from "../errors.partial";
+    import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
     import { startedTitle } from "../stores/channelStore.partial";
-    import { TimelineMessage } from "../types.partial";
+    import { ChatError, TimelineMessage } from "../types.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -566,7 +567,8 @@
     });
 
     /** Drawn at a phone's width: Back in Close's place, and the message box takes no first focus. */
-    const isPhone = useChatSession().isPhone;
+    const session = useChatSession();
+    const isPhone = session.isPhone;
 
     const emit = defineEmits<{
         (e: "back"): void,
@@ -644,10 +646,19 @@
 
     // #region Computed Values
 
+    /**
+     * Whether the newest search failed for a cause the whole chat's connection state explains while
+     * it shows: the list then waits quietly, with no Try again, and searches again once chat is back.
+     */
+    const isSearchHeld = computed((): boolean => {
+        const error = search.error;
+        return error instanceof Error && isHeldByConnection(error.cause as ChatError | undefined, session.connection?.value);
+    });
+
     /** Why the newest search failed, in the platform's words, or null. */
     const searchError = computed((): string | null => {
         const error = search.error;
-        if (!error) {
+        if (!error || isSearchHeld.value) {
             return null;
         }
 
@@ -659,7 +670,7 @@
      * The newest answer for the name typed, or null while none has come for it. A failed search
      * says so in the list it would have filled, so it holds no one rather than an older answer.
      */
-    const results = computed((): PersonRow[] | null => searchError.value ? [] : search.results);
+    const results = computed((): PersonRow[] | null => searchError.value || isSearchHeld.value ? [] : search.results);
 
     /** Whether the pause is running or its search has not answered. */
     const isSearching = computed((): boolean => search.busy);
@@ -709,7 +720,9 @@
         .map(campus => [campus.guid!.toLowerCase(), campus.name ?? ""])));
 
     /** The list's one line for a name no one matched; Enter on it says it again rather than adding a second. */
-    const noneText = computed((): string => `No one found for “${query.value.trim()}”. Some people only take messages from their groups.`);
+    const noneText = computed((): string => isSearchHeld.value
+        ? waitingSentence
+        : `No one found for “${query.value.trim()}”. Some people only take messages from their groups.`);
 
     /** The line under the field, only at the cap. */
     const note = computed((): string => props.chosen.length >= props.maxOthers ? capWords.value : "");
@@ -883,6 +896,14 @@
     watch(searchError, failure => {
         if (failure) {
             announce(failure);
+        }
+    });
+
+    // A search the state held is searched again once chat is back, as its waiting line promised.
+    watch(() => session.connection?.value.cause, (cause, was) => {
+        const failure = search.error instanceof Error ? search.error.cause as ChatError | undefined : undefined;
+        if (cause === "ok" && was !== "ok" && failure && isConnectionCause(failure)) {
+            retrySearch();
         }
     });
 

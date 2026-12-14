@@ -482,6 +482,9 @@ export function createMembers(dependencies: MembersDependencies): Members {
 
         state.rows = read;
         state.hasMore = hasMore;
+        // the roster read whole, so a first page that failed, as offline, is no longer the panel's to say
+        state.error = null;
+        state.isLoading = false;
     }
 
     /** Draws what is held for the room on screen; nothing held, after a failed read, is a no. */
