@@ -288,7 +288,7 @@ describe("createSession", () => {
         expect(f.timers[f.timers.length - 1].cleared).toBe(false);
     });
 
-    test("once the held token has expired, a failing refresh ends the session", async () => {
+    test("once the held token has expired, a failing refresh keeps the started session and asks again", async () => {
         let clock = 0;
         let exchanges = 0;
         const f = fakes({
@@ -318,8 +318,9 @@ describe("createSession", () => {
         f.timers[f.timers.length - 1].callback();
         await settle();
 
-        expect(session.currentToken()).toBeNull();
-        expect(f.timers.filter(t => !t.cleared)).toHaveLength(0);
+        // the started chat is kept: the expired token stays, and the wait asks again
+        expect(session.currentToken()).toBe("platform-for-church-1");
+        expect(f.timers.filter(t => !t.cleared)).toHaveLength(1);
     });
 
     test("refreshes asked for together share one mint and exchange", async () => {
@@ -925,14 +926,14 @@ describe("waiting after a refresh the platform could not serve", () => {
         expect([f.mints, asked.exchanges]).toEqual([mints, exchanges + 1]);
     });
 
-    test("a run of failures keeps the live token until it expires, then ends the session once", async () => {
+    test("a run of failures that may pass never ends a started session, past the token's expiry too", async () => {
         const { f, clock, ended } = failing(unavailable(8));
         const session = createSession(f.dependencies);
         await session.start();
 
         clock.now = 150_000;
         await session.refresh();
-        while (clock.now < 300_000) {
+        while (clock.now < 600_000) {
             expect(session.currentToken()).toBe("platform-for-church-1");
             const timer = f.timers[f.timers.length - 1];
             clock.now += timer.milliseconds;
@@ -940,9 +941,31 @@ describe("waiting after a refresh the platform could not serve", () => {
             await settle();
         }
 
+        expect(session.currentToken()).toBe("platform-for-church-1");
+        expect(ended.count).toBe(0);
+        expect(f.timers.filter(t => !t.cleared)).toHaveLength(1);
+    });
+
+    test("a refusal after the token expired ends the session once", async () => {
+        let refuse = false;
+        const { f, clock, ended } = failing(unavailable(null));
+        const exchange = f.dependencies.exchange;
+        f.dependencies.exchange = async (churchToken, options) => refuse ? { ok: false, status: 401, code: "auth.invalid_token" } : exchange(churchToken, options);
+        const session = createSession(f.dependencies);
+        await session.start();
+
+        clock.now = 400_000;
+        await session.refresh();
+        expect(ended.count).toBe(0);
+
+        refuse = true;
+        const timer = f.timers[f.timers.length - 1];
+        clock.now += timer.milliseconds;
+        timer.callback();
+        await settle();
+
         expect(session.currentToken()).toBeNull();
         expect(ended.count).toBe(1);
-        expect(f.timers.filter(t => !t.cleared)).toHaveLength(0);
     });
 });
 
@@ -1554,5 +1577,140 @@ describe("online status's settings", () => {
         expect(readSettings({ flags: { online: true } }).flags.online).toBe(true);
         expect(readSettings({ flags: { online: "true" } }).flags.online).toBe(false);
         expect(readSettings({ flags: {} }).flags.online).toBe(false);
+    });
+});
+
+// One retry clock per page: the connection owner's tries ride the session's own wait, so an
+// outage never runs two backoffs side by side. The wait takes any try; a try that succeeds,
+// whoever made it, starts the backoff over; the scheduled refresh is never lost to a wait; and a
+// hidden page tries nothing until it is shown.
+describe("one clock for every try", () => {
+    function live(overrides: Partial<SessionDependencies> = {}): { f: ReturnType<typeof fakes>, clock: { now: number }, hidden: { value: boolean } } {
+        const clock = { now: 0 };
+        const hidden = { value: false };
+        const f = fakes({ now: () => clock.now, isHidden: () => hidden.value, ...overrides });
+        return { f, clock, hidden };
+    }
+
+    const pending = (f: ReturnType<typeof fakes>): Array<{ callback: () => void, milliseconds: number, cleared: boolean }> => f.timers.filter(t => !t.cleared);
+
+    test("a try handed to the wait runs when the wait ends, and the scheduled refresh is kept", async () => {
+        const { f } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+        const refreshTimer = f.timers[0];
+        let tries = 0;
+
+        session.retryOn(() => tries++);
+
+        expect(refreshTimer.cleared).toBe(false);
+        // the first wait is between half and all of the 1 s base
+        const wait = f.timers[f.timers.length - 1];
+        expect(wait.milliseconds).toBe(750);
+        wait.callback();
+        expect(tries).toBe(1);
+        expect(refreshTimer.cleared).toBe(false);
+    });
+
+    test("a try handed over while a wait is pending replaces its run, keeps its time and counts once", async () => {
+        const { f } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+        const ran: string[] = [];
+
+        session.retryOn(() => ran.push("first"));
+        const wait = f.timers[f.timers.length - 1];
+        session.retryOn(() => ran.push("second"));
+
+        expect(pending(f).filter(t => t !== f.timers[0])).toEqual([wait]);
+        wait.callback();
+        expect(ran).toEqual(["second"]);
+
+        // one failure counted, so the next wait is the second step of the backoff
+        session.retryOn(() => undefined);
+        expect(f.timers[f.timers.length - 1].milliseconds).toBe(1500);
+    });
+
+    test("any try that succeeded starts the backoff over", async () => {
+        const { f } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+
+        for (let i = 0; i < 3; i++) {
+            session.retryOn(() => undefined);
+            f.timers[f.timers.length - 1].callback();
+        }
+        session.succeeded();
+        session.retryOn(() => undefined);
+
+        expect(f.timers[f.timers.length - 1].milliseconds).toBe(750);
+    });
+
+    test("a wait that ends while the page is hidden holds its try until the page is shown, then runs it within the base", async () => {
+        const { f, hidden } = live();
+        const session = createSession(f.dependencies);
+        await session.start();
+        let tries = 0;
+
+        session.retryOn(() => tries++);
+        hidden.value = true;
+        f.timers[f.timers.length - 1].callback();
+        expect(tries).toBe(0);
+
+        hidden.value = false;
+        session.nudge();
+        const held = f.timers[f.timers.length - 1];
+        expect(held.milliseconds).toBeGreaterThanOrEqual(500);
+        expect(held.milliseconds).toBeLessThanOrEqual(1000);
+        held.callback();
+        expect(tries).toBe(1);
+    });
+
+    test("try now ends the wait at once, but never inside the platform's Retry-After", async () => {
+        const { f, clock } = live({
+            exchange: async (churchToken: string): Promise<ExchangeResult> => churchToken === "church-1"
+                ? { ok: true, accessToken: "platform-for-church-1", expiresInSeconds: 300 }
+                : { ok: false, status: 503, code: "rpc.unavailable", retryAfterSeconds: 20 }
+        });
+        const session = createSession(f.dependencies);
+        await session.start();
+        let tries = 0;
+
+        session.retryOn(() => tries++);
+        expect(session.tryNow()).toBe(true);
+        expect(tries).toBe(1);
+
+        // a refresh refused with a 20 s Retry-After: the floor holds a try now
+        clock.now = 200_000;
+        await session.refresh("scheduled");
+        session.retryOn(() => tries++);
+        expect(session.tryNow()).toBe(false);
+        expect(tries).toBe(1);
+        clock.now = 220_000;
+        expect(session.tryNow()).toBe(true);
+        expect(tries).toBe(2);
+    });
+
+    test("a refresh is owed after one failed and until one succeeds", async () => {
+        let isDown = false;
+        const { f, clock } = live({
+            exchange: async (churchToken: string): Promise<ExchangeResult> => isDown
+                ? { ok: false, status: 0, code: "rpc.transport" }
+                : { ok: true, accessToken: `platform-for-${churchToken}`, expiresInSeconds: 300 }
+        });
+        const session = createSession(f.dependencies);
+        await session.start();
+        expect(session.owesRefresh()).toBe(false);
+
+        isDown = true;
+        clock.now = 200_000;
+        await session.refresh("scheduled");
+        expect(session.owesRefresh()).toBe(true);
+
+        isDown = false;
+        clock.now = 210_000;
+        f.timers[f.timers.length - 1].callback();
+        await settle();
+        expect(session.owesRefresh()).toBe(false);
     });
 });

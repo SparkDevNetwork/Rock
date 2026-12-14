@@ -30,6 +30,7 @@ import {
     finalRefusals,
     finalWords,
     isOfflineFailure,
+    isConnectionCause,
     isRefusedForGood,
     isReportedRefusal,
     isUnreached,
@@ -564,5 +565,34 @@ describe("the refusals and sentences the wire contract publishes", () => {
     test("a code with no conversation sentence keeps the server's words in a conversation", () => {
         expect(messageForError({ code: "authz.not_author", severity: "permission", text: "Only the author may do that.", roomKind: "person" }))
             .toBe("Only the author may do that.");
+    });
+});
+
+// A failure whose cause may be the connection starts the connection owner's check, which alone
+// decides whether the whole chat says it cannot reach its server. Every other failure is the
+// place's own: an answer in our code, a refusal, a closed service, or a call the caller gave up.
+describe("isConnectionCause", () => {
+    test("a server fault answered without one of our codes is a server error, not unknown", () => {
+        expect(classifyPlatformError({ message: "upstream timed out", status: 502 })).toEqual({ code: "rpc.server_error", severity: "failed" });
+        expect(classifyPlatformError({ status: 503 })).toEqual({ code: "rpc.server_error", severity: "failed" });
+        // an unknown 4xx stays unknown, and a 5xx carrying our code keeps it
+        expect(classifyPlatformError({ message: "Not here", status: 404 })).toEqual({ code: "rpc.unknown", severity: "unknown" });
+        expect(classifyPlatformError({ message: "rpc.unavailable", status: 503 })).toEqual({ code: "rpc.unavailable", severity: "failed" });
+    });
+
+    test.each(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable", "door.unreachable"])("%s may be the connection", code => {
+        expect(isConnectionCause({ code, severity: "failed" })).toBe(true);
+    });
+
+    test.each([
+        ["rpc.given_up", "failed"],
+        ["rpc.read_only", "failed"],
+        ["rpc.maintenance", "failed"],
+        ["rpc.rate_limited", "failed"],
+        ["authz.not_member", "permission"],
+        ["auth.expired", "session"],
+        ["rpc.unknown", "unknown"]
+    ] as const)("%s is the place's own", (code, severity) => {
+        expect(isConnectionCause({ code, severity })).toBe(false);
     });
 });

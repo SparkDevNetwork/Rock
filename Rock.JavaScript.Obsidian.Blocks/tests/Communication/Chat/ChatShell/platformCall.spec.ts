@@ -162,7 +162,7 @@ describe("createPlatformCall", () => {
         expect(result).toMatchObject({ ok: false, status: 401, error: { code: "auth.expired", severity: "session" } });
     });
 
-    test("a call's signal ends its request, which answers as one that reached nothing", async () => {
+    test("a call's signal ends its request, which answers as given up, never as the connection", async () => {
         const controller = new AbortController();
         const sent: RequestInit[] = [];
         const call = createPlatformCall({
@@ -179,11 +179,11 @@ describe("createPlatformCall", () => {
         const answering = call.call("chat_set_status", { p_client: null, p_change: { status: "busy" } }, { signal: controller.signal });
         controller.abort();
 
-        expect(sent[0].signal).toBe(controller.signal);
-        expect(await answering).toEqual({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null });
+        expect(sent[0].signal?.aborted).toBe(true);
+        expect(await answering).toEqual({ ok: false, status: 0, error: { code: "rpc.given_up", severity: "failed" }, retryAfterSeconds: null });
     });
 
-    test("a call given up while its answer is read answers as one that reached nothing, never as saved or refused", async () => {
+    test("a call given up while its answer is read answers as given up, never as saved or refused", async () => {
         for (const status of [200, 503]) {
             const controller = new AbortController();
             const call = createPlatformCall({
@@ -202,7 +202,7 @@ describe("createPlatformCall", () => {
 
             const answer = await call.call("chat_set_status", { p_client: null, p_change: { status: "busy" } }, { signal: controller.signal });
 
-            expect(answer).toEqual({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null });
+            expect(answer).toEqual({ ok: false, status: 0, error: { code: "rpc.given_up", severity: "failed" }, retryAfterSeconds: null });
         }
     });
 
@@ -274,7 +274,8 @@ describe("callFunction", () => {
         expect(headers(sent[0])["Authorization"]).toBe("Bearer platform-token");
         expect(headers(sent[0])["apikey"]).toBe("k");
         expect(JSON.parse(sent[0].init.body as string)).toEqual({ q: "thanks", page: 1 });
-        expect(sent[0].init.signal).toBe(controller.signal);
+        controller.abort();
+        expect(sent[0].init.signal?.aborted).toBe(true);
     });
 
     test("classifies a function's refusal from its error envelope, with the wait it gave", async () => {
@@ -391,5 +392,94 @@ describe("exchangeChurchToken", () => {
         const answer = await exchangeChurchToken(fetch, url, "publishable", "church-token", { now: 0, signal: controller.signal });
 
         expect(answer).toEqual({ ok: false, status: 0, code: "rpc.transport", retryAfterSeconds: null });
+    });
+});
+
+// No call waits forever: each has a time limit of its own, ended early by its caller's signal. A
+// limit reached is the connection's to judge (rpc.timeout); a call its caller gave up is nobody's
+// (rpc.given_up). Every answer is shown to the connection owner, from every call path.
+describe("a call's time limit", () => {
+    beforeEach(() => {
+        jest.useFakeTimers({ now: 0 });
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    function hanging(observed: Array<{ ok: boolean, kind: string }> = []): { call: ReturnType<typeof createPlatformCall>, sent: RequestInit[] } {
+        const sent: RequestInit[] = [];
+        const call = createPlatformCall({
+            fetch: (_to, init) => new Promise((_, reject) => {
+                sent.push(init);
+                init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+            }),
+            projectUrl: url,
+            publishableKey: "k",
+            currentToken: () => "platform-token",
+            routes: () => ({ send: "direct" }),
+            observe: (result, kind) => observed.push({ ok: result.ok, kind })
+        });
+        return { call, sent };
+    }
+
+    test("a database call unanswered for 10 seconds is ended and answers rpc.timeout", async () => {
+        const { call, sent } = hanging();
+        let answer: unknown = null;
+        void call.call("chat_get_bootstrap", {}).then(result => answer = result);
+
+        await jest.advanceTimersByTimeAsync(9_999);
+        expect(answer).toBeNull();
+        await jest.advanceTimersByTimeAsync(1);
+
+        expect(sent[0].signal?.aborted).toBe(true);
+        expect(answer).toEqual({ ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null });
+    });
+
+    test("the send and the platform's own functions have 15 seconds", async () => {
+        const { call } = hanging();
+        const answers: unknown[] = [];
+        void call.call("chat_send_message", { p_body: "hi" }).then(result => answers.push(result));
+        void call.callFunction("gif-search", { q: "x" }).then(result => answers.push(result));
+
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(answers).toHaveLength(0);
+        await jest.advanceTimersByTimeAsync(5_000);
+
+        expect(answers).toEqual([
+            { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null },
+            { ok: false, status: 0, error: { code: "rpc.timeout", severity: "failed" }, retryAfterSeconds: null }
+        ]);
+    });
+
+    test("a call answered in time leaves no timer behind", async () => {
+        const { call } = setup([response(200, {})]);
+
+        await call.call("chat_get_bootstrap", {});
+
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test("every answer is shown to the connection owner with the path it took", async () => {
+        const observed: Array<{ ok: boolean, kind: string, code?: string }> = [];
+        const answers = [response(200, {}), response(502, {}), response(200, {})];
+        const call = createPlatformCall({
+            fetch: async () => answers.shift() as Response,
+            projectUrl: url,
+            publishableKey: "k",
+            currentToken: () => "platform-token",
+            routes: () => ({ send: "direct" }),
+            observe: (result, kind) => observed.push({ ok: result.ok, kind, ...(result.ok ? {} : { code: result.error.code }) })
+        });
+
+        await call.call("chat_get_bootstrap", {});
+        await call.call("chat_get_history", {});
+        await call.callFunction("gif-search", {});
+
+        expect(observed).toEqual([
+            { ok: true, kind: "database" },
+            { ok: false, kind: "database", code: "rpc.server_error" },
+            { ok: true, kind: "function" }
+        ]);
     });
 });
