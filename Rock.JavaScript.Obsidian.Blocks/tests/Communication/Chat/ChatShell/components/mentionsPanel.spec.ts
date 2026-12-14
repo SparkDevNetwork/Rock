@@ -112,7 +112,7 @@ let wrapper: VueWrapper | null = null;
 
 function draw(given: Record<string, unknown> = {}): VueWrapper {
     // the reader and the phone flag are the session's, which the panel reads for itself
-    const { personAliasGuid = me, isPhone = false, ...props } = given;
+    const { personAliasGuid = me, isPhone = false, connection = "ok", ...props } = given;
     wrapper = mount(MentionsPanel, {
         props: {
             rows: [row(50)],
@@ -129,7 +129,7 @@ function draw(given: Record<string, unknown> = {}): VueWrapper {
             publicRooms: { [channel]: true, [worship]: false },
             ...props
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string } }) },
+        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -347,10 +347,18 @@ describe("paging", () => {
         expect(document.activeElement).toBe(first);
     });
 
-    test("says an older page failed offline, keeping the rows, its button now Try again", async () => {
+    test("an older page that failed for the connection while the state shows says nothing of its own and offers no Try again", () => {
+        const w = draw({ hasMore: true, olderError: offline, connection: "ourSide" });
+
+        expect(w.find("[data-testid='mentions-more-error']").exists()).toBe(false);
+        expect(plain(w.get("[data-testid='mentions-more']").text())).not.toBe("Try again");
+        expect(rowsOf(w)).toHaveLength(1);
+    });
+
+    test("says an older page failed while chat is reached, keeping the rows, its button now Try again", async () => {
         const w = draw({ hasMore: true, olderError: offline });
 
-        expect(plain(w.get("[data-testid='mentions-more-error']").text())).toBe("Couldn't load older mentions. You're offline.");
+        expect(plain(w.get("[data-testid='mentions-more-error']").text())).toBe("Couldn't load more.");
         expect(rowsOf(w)).toHaveLength(1);
         const more = w.get("[data-testid='mentions-more']");
         expect(plain(more.text())).toBe("Try again");
@@ -400,11 +408,19 @@ describe("loading, empty and failed", () => {
         expect(w.find("[data-testid='mentions-end']").exists()).toBe(false);
     });
 
-    test("a refresh that failed offline says so over the rows it kept, with Try again", async () => {
+    test("a refresh that failed for the connection while the state shows keeps the rows and says nothing of its own", () => {
+        const w = draw({ error: offline, connection: "offline" });
+
+        expect(w.find("[data-testid='mentions-error']").exists()).toBe(false);
+        expect(rowsOf(w)).toHaveLength(1);
+    });
+
+    test("a refresh that failed while chat is reached says so in the list's words over the rows it kept, with Try again", async () => {
         const w = draw({ error: offline });
 
         const strip = w.get("[data-testid='mentions-error']");
-        expect(plain(strip.text())).toContain("Couldn't refresh. You're offline, so this list may be out of date.");
+        expect(plain(strip.text())).toContain("Couldn't refresh.");
+        expect(plain(strip.text())).not.toContain("offline");
         expect(rowsOf(w)).toHaveLength(1);
 
         const again = strip.findAll("button").find(b => plain(b.text()) === "Try again");

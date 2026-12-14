@@ -75,11 +75,12 @@ function filesState(extra: Partial<FilesState> = {}): FilesState {
 
 let wrapper: VueWrapper | null = null;
 
-function draw(search: SearchState, props: Record<string, unknown> = {}): VueWrapper {
+function draw(search: SearchState, given: Record<string, unknown> = {}): VueWrapper {
+    const { connection = "ok", ...props } = given;
     wrapper = mount(SearchPanel, {
         props: { search, conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" } }) }
+        global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }) }
     });
     return wrapper;
 }
@@ -281,10 +282,18 @@ describe("the panel's states", () => {
         expect(w.get("[data-testid='search-empty'] button").text()).toBe("Search older messages");
     });
 
-    test("a failure says it over the list", () => {
+    test("a failure says it over the list in the search's own words", () => {
         const w = draw(state({ error: { code: "rpc.transport", severity: "failed" } }));
 
-        expect(w.get("[data-testid='search-error']").text()).toContain("Couldn't search. You're offline.");
+        expect(w.get("[data-testid='search-error']").text()).toContain("Couldn't search right now.");
+        expect(w.get("[data-testid='search-error']").text()).not.toContain("offline");
+    });
+
+    test("a search that failed for the connection while the state shows says nothing of its own and offers no Try again", () => {
+        const w = draw(state({ error: { code: "rpc.timeout", severity: "failed" } }), { connection: "ourSide" });
+
+        expect(w.find("[data-testid='search-error']").exists()).toBe(false);
+        expect(w.findAll("button").some(b => b.text() === "Try again")).toBe(false);
     });
 });
 
@@ -456,11 +465,12 @@ function views(unavailable: string[] = []): AttachmentViews {
     };
 }
 
-function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, props: Record<string, unknown> = {}, isPhone = false, unavailable: string[] = []): VueWrapper {
+function drawFiles(files: Partial<FilesState>, extra: Partial<SearchState> = {}, given: Record<string, unknown> = {}, isPhone = false, unavailable: string[] = []): VueWrapper {
+    const { connection = "ok", ...props } = given;
     wrapper = mount(SearchPanel, {
         props: { search: state({ query: "", ranQuery: null, subject: "files", files: filesState(files), ...extra }), conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" } }), [attachmentViewsKey as symbol]: views(unavailable) } }
+        global: { provide: { ...providedSession({ isPhone, me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }), [attachmentViewsKey as symbol]: views(unavailable) } }
     });
     return wrapper;
 }
@@ -670,8 +680,8 @@ describe("the files list", () => {
         expect(document.activeElement).toBe(open.element);
     });
 
-    test("offline, Download cannot be pressed and its tooltip says why", async () => {
-        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { isOffline: true });
+    test("while chat cannot reach its server, Download waits: it cannot be pressed, and the state says why", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { connection: "offline" });
 
         // a button, so it keeps its role and name and is read as dimmed, where a link with no address has neither
         const download = w.get("[data-testid='file-download']");
@@ -679,15 +689,16 @@ describe("the files list", () => {
         expect(download.attributes("aria-label")).toBe("Download Easter stage plot.pdf");
         expect(download.attributes("aria-disabled")).toBe("true");
         expect(download.attributes("href")).toBeUndefined();
-        expect(await tipOn(download.element)).toBe("You're offline");
+        expect(await tipOn(download.element)).toBe("Download");
     });
 
-    test("offline, a press on Download asks for the one You're offline notice, since a touch has no tooltip", async () => {
-        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { isOffline: true }, true);
+    test("while chat cannot reach its server, a press on Download does nothing and asks for no notice of its own", async () => {
+        const w = drawFiles({ rows: [fileRow("f1", oct3)] }, {}, { connection: "offline" }, true);
 
         await w.get("[data-testid='file-download']").trigger("click");
 
-        expect(w.emitted("offlineDownload")).toHaveLength(1);
+        expect(w.emitted("offlineDownload")).toBeUndefined();
+        expect(w.emitted("viewFile")).toBeUndefined();
     });
 
     // The icon button owns the hit area under a finger (44px around its middle); Download keeps its
@@ -783,11 +794,19 @@ describe("the files list's states", () => {
         expect(dated.get("[data-testid='search-empty'] .chat-empty-text").text()).toBe("Try another word from the file's name, or clear a filter.");
     });
 
+    test("files that failed for the connection while the state shows say quietly they will load then", () => {
+        const w = drawFiles({ error: { code: "rpc.transport", severity: "failed" } }, {}, { connection: "offline" });
+
+        expect(w.get("[data-testid='search-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='search-error']").exists()).toBe(false);
+    });
+
     test("a failure says it over the list, with Try again", async () => {
         const w = drawFiles({ error: { code: "rpc.transport", severity: "failed" } });
 
         const failure = w.get("[data-testid='search-error']");
-        expect(failure.text()).toContain("Couldn't load files. You're offline.");
+        expect(failure.text()).toContain("Couldn't load files.");
+        expect(failure.text()).not.toContain("offline");
         await failure.get("button").trigger("click");
         expect(w.emitted("refresh")).toHaveLength(1);
     });

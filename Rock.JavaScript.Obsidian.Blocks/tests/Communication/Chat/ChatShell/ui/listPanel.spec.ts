@@ -21,14 +21,18 @@
 // only its rows.
 //
 //   props: title, subtitle, name (plural, as "mentions"), itemName (as "mention"), entranceKeys,
-//          isLoading, isRefreshing, error (the strip's sentence or null), skeletonCount, isEmpty,
-//          emptyIcon, emptyTitle, emptyText, emptyActionLabel, loadedSentence, upToDateSentence, bodyAttrs
+//          isLoading, isRefreshing, error (the failure or null), failedText (the list's own words
+//          for a failure that may be the connection), skeletonCount, isEmpty, emptyIcon, emptyTitle,
+//          emptyText, emptyActionLabel, loadedSentence, upToDateSentence, bodyAttrs
+//   reads: the session's connection, whose state speaks for a failure the connection caused
 //   emits: refresh, close, emptyAction
-//   marks: <name>-refresh, <name>-error, <name>-empty, <itemName>-skeleton
+//   marks: <name>-refresh, <name>-error, <name>-empty, <name>-waiting, <itemName>-skeleton
 import { mount, VueWrapper } from "@vue/test-utils";
 import { defineComponent, h, nextTick } from "vue";
 import EmptyState from "../../../../../src/Communication/Chat/ChatShell/ui/emptyState.partial.obs";
 import ListPanel from "../../../../../src/Communication/Chat/ChatShell/ui/listPanel.partial.obs";
+import { ChatError } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { providedSession, SessionShape } from "../sessionShapes";
 
 let wrapper: VueWrapper | null = null;
 
@@ -52,10 +56,14 @@ const base = {
     upToDateSentence: "Mentions are up to date"
 };
 
+/** A call that reached nothing, a failure whose cause may be the connection. */
+const unreached: ChatError = { code: "rpc.transport", severity: "failed" };
+
 /** The panel, drawing one row whose drawn copy holds a link, as a message body's would. */
-function draw(props: Record<string, unknown> = {}): VueWrapper {
+function draw(props: Record<string, unknown> = {}, session: SessionShape = {}): VueWrapper {
     wrapper = mount(ListPanel, {
         props: { ...base, ...props },
+        global: { provide: providedSession(session) },
         slots: {
             default: () => h("ul", [h("li", { "data-testid": "row" }, [h("button", { type: "button" }, "Open"), h("div", { inert: "" }, [h("a", { href: "https://example.com" }, "a link")])])])
         },
@@ -96,7 +104,7 @@ describe("the list panel", () => {
     });
 
     test("a failed refresh leaves its sentence over the rows it kept, with Try again", async () => {
-        const w = draw({ error: "Couldn't refresh." });
+        const w = draw({ error: unreached, failedText: "Couldn't refresh." });
 
         const strip = w.get("[data-testid='mentions-error']");
         expect(strip.text()).toContain("Couldn't refresh.");
@@ -131,10 +139,16 @@ describe("the list panel", () => {
         expect(said()).toBe("Mentions are up to date");
     });
 
-    test("says a failure as it comes, with the strip", async () => {
-        const w = draw();
+    test("a refused refresh says the server's sentence, whatever the list's own words", () => {
+        const w = draw({ error: { code: "rpc.rate_limited", severity: "failed", text: "Slow down a little." }, failedText: "Couldn't refresh." });
 
-        await w.setProps({ error: "Couldn't refresh." });
+        expect(w.get("[data-testid='mentions-error']").text()).toContain("Slow down a little.");
+    });
+
+    test("says a failure as it comes, with the strip", async () => {
+        const w = draw({ failedText: "Couldn't refresh." });
+
+        await w.setProps({ error: unreached });
         expect(said()).toBe("Couldn't refresh.");
     });
 
@@ -157,6 +171,57 @@ describe("the list panel", () => {
 
         expect(w.get("[data-testid='mentions-panel']").attributes("role")).toBe("tabpanel");
         expect(w.get("[data-testid='mentions-panel']").attributes("aria-busy")).toBe("false");
+    });
+});
+
+// While chat cannot reach its server the whole chat's one state says so, with the one Try again:
+// the list keeps what it holds and says nothing of its own about the connection.
+describe("while chat cannot reach its server", () => {
+    test("a list with nothing loaded says quietly that it will load then, with no Try again and no skeleton", () => {
+        const w = draw({ isLoading: true, isEmpty: true }, { connection: "offline" });
+
+        const waiting = w.get("[data-testid='mentions-waiting']");
+        expect(waiting.text()).toBe("This will load when chat is back online.");
+        expect(waiting.classes()).not.toContain("is-error");
+        expect(w.find("[data-testid='mention-skeleton']").exists()).toBe(false);
+        expect(w.findAll("button").some(b => b.text() === "Try again")).toBe(false);
+    });
+
+    test("a first page that failed for the connection leaves the same quiet line, not its failure nor the empty state", () => {
+        const w = draw({ error: unreached, failedText: "Couldn't refresh.", isEmpty: true }, { connection: "ourSide" });
+
+        expect(w.get("[data-testid='mentions-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='mentions-error']").exists()).toBe(false);
+        expect(w.find("[data-testid='mentions-empty']").exists()).toBe(false);
+    });
+
+    test("a refresh that failed for the connection keeps the rows and draws no strip, and nothing is announced", async () => {
+        const w = draw({ failedText: "Couldn't refresh." }, { connection: "offline" });
+
+        await w.setProps({ error: unreached });
+        expect(w.find("[data-testid='mentions-error']").exists()).toBe(false);
+        expect(w.find("[data-testid='row']").exists()).toBe(true);
+        expect(w.find("[data-testid='mentions-waiting']").exists()).toBe(false);
+        expect(said() ?? "").toBe("");
+    });
+
+    test("a refusal that is not the connection's is still the list's, with its strip", () => {
+        const w = draw({ error: { code: "rpc.rate_limited", severity: "failed", text: "Slow down a little." } }, { connection: "offline" });
+
+        expect(w.get("[data-testid='mentions-error']").text()).toContain("Slow down a little.");
+    });
+
+    test("Refresh is hidden, since the state's Try again is the one", () => {
+        const w = draw({}, { connection: "offline" });
+
+        expect(w.find("[data-testid='mentions-refresh']").exists()).toBe(false);
+    });
+
+    test("an empty list loaded before the state shows its empty state, not the quiet line", () => {
+        const w = draw({ isEmpty: true }, { connection: "offline" });
+
+        expect(w.find("[data-testid='mentions-empty']").exists()).toBe(true);
+        expect(w.find("[data-testid='mentions-waiting']").exists()).toBe(false);
     });
 });
 

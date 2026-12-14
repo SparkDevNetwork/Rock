@@ -67,14 +67,35 @@ function pin(id: number, extra: Partial<PinRow> = {}): PinRow {
 
 let wrapper: VueWrapper | null = null;
 
-function draw(props: Record<string, unknown> = {}, isPhone = false, reader = ""): VueWrapper {
+function draw(given: Record<string, unknown> = {}, isPhone = false, reader = ""): VueWrapper {
+    const { connection = "ok", ...props } = given;
     wrapper = mount(PinsPanel, {
         props: { rows: [pin(9)], unpinnedIds: [], isLoading: false, error: null, channelId: channel, kind: "channel", roomTitles: { [channel]: "young-adults" }, canPin: false, ...props },
-        global: { provide: providedSession({ isPhone, me: { personAliasGuid: reader, name: "", photoUrl: null } }) },
+        global: { provide: providedSession({ isPhone, me: { personAliasGuid: reader, name: "", photoUrl: null }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
 }
+
+// A failed read says the list's own words while chat is reached; while the whole chat's state
+// shows, that state speaks for a failure the connection caused and the list says it will load.
+describe("a failed read", () => {
+    test("while chat is reached says the list's words, with Try again", () => {
+        const w = draw({ rows: [], error: { code: "rpc.transport", severity: "failed" } });
+
+        const strip = w.get("[data-testid='pins-error']");
+        expect(strip.text()).toContain("Couldn't load pinned messages.");
+        expect(strip.text()).not.toContain("offline");
+        expect(strip.findAll("button").some(b => b.text() === "Try again")).toBe(true);
+    });
+
+    test("while the state shows, with nothing loaded, says quietly it will load then", () => {
+        const w = draw({ rows: [], error: { code: "rpc.server_error", severity: "failed" }, connection: "ourSide" });
+
+        expect(w.get("[data-testid='pins-waiting']").text()).toBe("This will load when chat is back online.");
+        expect(w.find("[data-testid='pins-error']").exists()).toBe(false);
+    });
+});
 
 afterEach(() => {
     wrapper?.unmount();
