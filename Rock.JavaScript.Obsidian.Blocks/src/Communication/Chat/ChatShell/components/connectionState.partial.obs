@@ -6,7 +6,7 @@
                 :title="title"
                 :text="firstLoadLine"
                 actionLabel="Try again"
-                :actionAttrs="{ 'data-testid': 'connection-retry', disabled: state.isTrying || undefined }"
+                :actionAttrs="{ 'data-testid': 'connection-retry', busy: state.isTrying }"
                 data-testid="connection-state"
                 :data-cause="state.cause"
                 @action="emit('retry')" />
@@ -20,7 +20,7 @@
             <Button kind="line"
                     size="sm"
                     data-testid="connection-retry"
-                    :disabled="state.isTrying"
+                    :busy="state.isTrying"
                     @click="emit('retry')">Try again</Button>
         </div>
     </div>
