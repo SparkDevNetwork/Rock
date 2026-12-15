@@ -8,7 +8,7 @@
                  :class="{ 'is-failure': item.tone === 'failure', 'has-end': !!item.action || isDismissible(item) }"
                  :data-key="item.key"
                  :data-code="item.code">
-                <span class="chat-notice-ic"><Icon :name="iconOf(item)" size="sm" /></span>{{ item.text }}
+                <span class="chat-notice-ic"><Icon :name="iconOf(item)" size="sm" /></span><span class="chat-notice-words">{{ item.text }}</span>
                 <Button v-if="item.action" kind="ghost" size="sm" @click="item.action.onPress()">{{ item.action.label }}</Button>
                 <IconButton v-if="isDismissible(item)"
                             icon="x"
@@ -40,18 +40,24 @@
     pointer-events: none;
 }
 
-/* A raised pill, the same in both themes; only its icon carries a status colour. */
+/*
+    A raised pill, the same in both themes; only its icon carries a status colour. A sentence longer
+    than the place it is given, as a refusal naming a conversation is on a phone, wraps inside it
+    16px clear of each side, so every word reads. One line stays the 34px pill: 3px above and below
+    a 28px button, or 3px and the words' own 5px around one 18px line.
+*/
 .chat-notice {
     display: inline-flex;
     gap: 8px;
     align-items: center;
-    height: 34px;
-    padding: 0 14px;
+    min-height: 34px;
+    max-width: calc(100% - 32px);
+    padding: 3px 14px;
     font-size: var(--chat-fs-ui);
     font-weight: 600;
-    line-height: 1;
+    line-height: 18px;
     color: var(--chat-text);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     pointer-events: auto;
     background: var(--chat-raised);
     border-radius: var(--chat-r-full);
@@ -61,6 +67,11 @@
 .chat-notice-ic {
     display: inline-grid;
     color: var(--chat-icon);
+}
+
+.chat-notice-words {
+    min-width: 0;
+    padding: 5px 0;
 }
 
 .chat-notice.is-failure .chat-notice-ic {
