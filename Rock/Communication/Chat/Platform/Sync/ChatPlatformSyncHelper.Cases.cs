@@ -408,6 +408,40 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// The type of the workflow that posted it, or null.
             /// </summary>
             public int? WorkflowTypeId { get; set; }
+
+            /// <summary>
+            /// The person who last changed its words, or null where nobody has since it was posted.
+            /// </summary>
+            public Guid? EditorAlias { get; set; }
+
+            /// <summary>
+            /// Who really wrote the post, as the case page tells a moderator: the case page is opened
+            /// only by those who moderate chat, the one place the hidden poster is told.
+            /// </summary>
+            /// <param name="botName">The bot's name.</param>
+            /// <param name="personName">A person's name by their alias.</param>
+            /// <param name="workflowTypeName">A workflow type's name, or null for one Rock no longer has.</param>
+            /// <returns>The sentence, or null where the record names nobody.</returns>
+            public string PostedBy( string botName, Func<Guid, string> personName, Func<int, string> workflowTypeName )
+            {
+                string poster;
+
+                if ( WorkflowTypeId.HasValue )
+                {
+                    var workflowType = workflowTypeName( WorkflowTypeId.Value );
+                    poster = workflowType != null ? $"the {workflowType} workflow" : "a workflow";
+                }
+                else if ( ActorAlias.HasValue )
+                {
+                    poster = personName( ActorAlias.Value );
+                }
+                else
+                {
+                    return null;
+                }
+
+                return $"Posted by {poster} as {botName}";
+            }
         }
 
         /// <summary>

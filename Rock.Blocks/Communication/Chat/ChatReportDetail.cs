@@ -283,25 +283,13 @@ namespace Rock.Blocks.Communication.Chat
                 return null;
             }
 
-            var bot = PersonOf( moderationCase.SubjectAlias, people );
-            string poster;
-
-            if ( botPost.WorkflowTypeId.HasValue )
+            string NameOf( Guid alias )
             {
-                var workflowType = WorkflowTypeCache.Get( botPost.WorkflowTypeId.Value );
-                poster = workflowType != null ? $"the {workflowType.Name} workflow" : "a workflow";
-            }
-            else if ( botPost.ActorAlias.HasValue )
-            {
-                var person = PersonOf( botPost.ActorAlias.Value, people );
-                poster = $"{person.NickName} {person.LastName}".Trim();
-            }
-            else
-            {
-                return null;
+                var person = PersonOf( alias, people );
+                return $"{person.NickName} {person.LastName}".Trim();
             }
 
-            return $"Posted by {poster} as {$"{bot.NickName} {bot.LastName}".Trim()}";
+            return botPost.PostedBy( NameOf( moderationCase.SubjectAlias ), NameOf, id => WorkflowTypeCache.Get( id )?.Name );
         }
 
         private static Rock.ViewModels.Core.Grid.PersonFieldBag PersonOf( Guid alias, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )

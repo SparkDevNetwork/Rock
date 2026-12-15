@@ -356,6 +356,28 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void ACaseOnAnEditedBotPostNamesItsPosterAndItsEditor()
+        {
+            var edited = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + CindyAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}" ) ) );
+            var names = new Dictionary<Guid, string> { [TedAlias] = "Ted Decker", [CindyAlias] = "Cindy Decker" };
+
+            // Ted posted it as Chip and Cindy changed its words: the moderator must not blame Ted
+            // for words that are Cindy's.
+            Assert.AreEqual( "Posted by Ted Decker as Chip, last edited by Cindy Decker", edited.BotPost.PostedBy( "Chip", alias => names[alias], id => null ) );
+        }
+
+        [TestMethod]
+        public void ACaseOnABotPostItsPosterEditedNamesThemOnce()
+        {
+            var byTed = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + TedAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}" ) ) );
+            var byWorkflow = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":null,\"editor_alias\":\"" + CindyAlias + "\",\"source\":\"workflow\",\"workflow_type_id\":41,\"workflow_id\":4100}" ) ) );
+            var names = new Dictionary<Guid, string> { [TedAlias] = "Ted Decker", [CindyAlias] = "Cindy Decker" };
+
+            Assert.AreEqual( "Posted by Ted Decker as Chip", byTed.BotPost.PostedBy( "Chip", alias => names[alias], id => null ) );
+            Assert.AreEqual( "Posted by the Welcome workflow as Chip, last edited by Cindy Decker", byWorkflow.BotPost.PostedBy( "Chip", alias => names[alias], id => "Welcome" ) );
+        }
+
+        [TestMethod]
         public void ACaseIsAboutItsSubject()
         {
             var moderationCase = new ChatPlatformSyncHelper.ModerationCase { SubjectKind = "person", SubjectAlias = TedAlias };
