@@ -192,6 +192,15 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     const count = (): number => state.chosen.length + state.chosenRooms.length;
 
+    /**
+     * What was typed found the conversation just chosen, so the name and its search are cleared for
+     * the next, as New message's To does; left, the next name would be typed onto the last.
+     */
+    function clearQuery(): void {
+        state.query = "";
+        search.set("");
+    }
+
     function clear(): void {
         opening++;
         search.set("");
@@ -289,6 +298,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         choose: (person: PersonRow): void => {
             if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {
                 state.chosen.push(person);
+                clearQuery();
             }
         },
 
@@ -299,6 +309,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         chooseRoom: (room: RoomPick): void => {
             if (count() < forwardMax && !state.chosenRooms.some(r => r.channel_id === room.channel_id)) {
                 state.chosenRooms.push(room);
+                clearQuery();
             }
         },
 
