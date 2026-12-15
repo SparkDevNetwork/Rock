@@ -19,7 +19,8 @@ export const enum NavigationUrlKey {
     RegistrantPage = "RegistrantPage",
     GroupMemberPage = "GroupMemberPage",
     TransactionDetailPage = "TransactionDetailPage",
-    AuditPage = "AuditPage"
+    AuditPage = "AuditPage",
+    ParentPage = "ParentPage"
 }
 
 /** The tabs of the account section of the registration. */

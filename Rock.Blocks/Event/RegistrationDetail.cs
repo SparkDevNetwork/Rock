@@ -142,6 +142,7 @@ namespace Rock.Blocks.Event
             public const string GroupMemberPage = "GroupMemberPage";
             public const string TransactionDetailPage = "TransactionDetailPage";
             public const string AuditPage = "AuditPage";
+            public const string ParentPage = "ParentPage";
         }
 
         private static class SecurityActionKey
@@ -282,9 +283,19 @@ namespace Rock.Blocks.Event
 
             SetBoxInitialEntityState( box, entity );
 
-            box.NavigationUrls = box.Entity != null
-                ? GetBoxNavigationUrls( entity )
-                : new Dictionary<string, string>();
+            if ( box.Entity == null )
+            {
+                box.NavigationUrls = new Dictionary<string, string>();
+            }
+            else if ( entity.Id == 0 )
+            {
+                box.NavigationUrls = GetNewRegistrationNavigationUrls( entity );
+            }
+            else
+            {
+                box.NavigationUrls = GetBoxNavigationUrls( entity );
+            }
+
             box.Options = new RegistrationDetailOptionsBag();
 
             return box;
@@ -301,6 +312,20 @@ namespace Rock.Blocks.Event
             if ( entity == null )
             {
                 box.ErrorMessage = $"The {Registration.FriendlyTypeName} was not found.";
+            }
+            else if ( entity.Id == 0 )
+            {
+                // A new registration opens in edit mode, so the person must be
+                // able to add registrations to the instance.
+                if ( CanEdit( entity ) )
+                {
+                    box.IsEditable = true;
+                    box.Entity = GetEntityBagForEdit( entity );
+                }
+                else
+                {
+                    box.ErrorMessage = EditModeMessage.NotAuthorizedToEdit( Registration.FriendlyTypeName ).StripHtml();
+                }
             }
             else if ( !CanView( entity ) )
             {
@@ -333,6 +358,21 @@ namespace Rock.Blocks.Event
                 [NavigationUrlKey.GroupMemberPage] = this.GetLinkedPageUrl( AttributeKey.GroupMemberPage, PageParameterKey.GroupMemberId, "((Key))" ),
                 [NavigationUrlKey.TransactionDetailPage] = this.GetLinkedPageUrl( AttributeKey.TransactionDetailPage, PageParameterKey.TransactionId, "((Key))" ),
                 [NavigationUrlKey.AuditPage] = this.GetLinkedPageUrl( AttributeKey.AuditPage, PageParameterKey.RegistrationId, registration.IdKey )
+            };
+        }
+
+        /// <summary>
+        /// Gets the navigation URLs of a new registration. Only the page to
+        /// return to on cancel is needed, because the other links need a
+        /// saved registration.
+        /// </summary>
+        /// <param name="registration">The new registration.</param>
+        /// <returns>The navigation URLs.</returns>
+        private Dictionary<string, string> GetNewRegistrationNavigationUrls( Registration registration )
+        {
+            return new Dictionary<string, string>
+            {
+                [NavigationUrlKey.ParentPage] = GetSafeReturnUrl() ?? GetRegistrationParentPageUrl( registration )
             };
         }
 
@@ -400,8 +440,8 @@ namespace Rock.Blocks.Event
 
         /// <summary>
         /// Loads the registration identified by the page parameters. A blank or
-        /// empty key never creates a new registration; registrations are only
-        /// created by the registration entry block.
+        /// empty key starts a new, unsaved registration on the registration
+        /// instance in the page parameters, like the WebForms block did.
         /// </summary>
         /// <returns>The registration, or <c>null</c> if it could not be found.</returns>
         private Registration LoadInitialEntity()
@@ -410,7 +450,7 @@ namespace Rock.Blocks.Event
 
             if ( IsBlankKey( key ) )
             {
-                return null;
+                return GetNewRegistration();
             }
 
             var query = new RegistrationService( RockContext )
@@ -424,6 +464,48 @@ namespace Rock.Blocks.Event
             }
 
             return registration;
+        }
+
+        /// <summary>
+        /// Gets a new, unsaved registration on the registration instance in the
+        /// page parameters. The registration is not added to the context.
+        /// </summary>
+        /// <returns>The new registration, or <c>null</c> when the instance could not be found.</returns>
+        private Registration GetNewRegistration()
+        {
+            var instanceKey = PageParameter( PageParameterKey.RegistrationInstanceId );
+
+            if ( IsBlankKey( instanceKey ) )
+            {
+                return null;
+            }
+
+            /*
+                12/15/2026 - ZK
+
+                The instance is loaded with tracking on purpose. Save adds the new
+                registration to the context, and an instance loaded with AsNoTracking
+                would then be inserted again as a new record. The template category
+                is included because security on the instance falls back to it.
+
+                Reason: Link the new registration to the existing instance only.
+            */
+            var instance = new RegistrationInstanceService( RockContext )
+                .GetQueryableByKey( instanceKey, !PageCache.Layout.Site.DisablePredictableIds )
+                .Include( i => i.RegistrationTemplate.Category )
+                .FirstOrDefault();
+
+            if ( instance == null )
+            {
+                return null;
+            }
+
+            return new Registration
+            {
+                RegistrationInstanceId = instance.Id,
+                RegistrationInstance = instance,
+                RegistrationTemplateId = instance.RegistrationTemplateId
+            };
         }
 
         /// <inheritdoc/>
@@ -483,6 +565,34 @@ namespace Rock.Blocks.Event
             if ( !CanEdit( entity ) )
             {
                 error = ActionForbidden( $"You are not authorized to edit this {Registration.FriendlyTypeName.ToLower()}." );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gets a new, unsaved registration for a block action on a registration
+        /// that has not been saved yet. The registration instance comes from the
+        /// page parameters, and the person must be able to edit it.
+        /// </summary>
+        /// <param name="entity">Set to the new registration when <c>true</c> is returned.</param>
+        /// <param name="error">Set to the result to return when <c>false</c> is returned.</param>
+        /// <returns><c>true</c> if the person can add a registration to the instance.</returns>
+        private bool TryGetNewEntityForEditAction( out Registration entity, out BlockActionResult error )
+        {
+            error = null;
+            entity = GetNewRegistration();
+
+            if ( entity == null )
+            {
+                error = ActionNotFound( $"The {RegistrationInstance.FriendlyTypeName} was not found." );
+                return false;
+            }
+
+            if ( !CanEdit( entity ) )
+            {
+                error = ActionForbidden( $"You are not authorized to add a {Registration.FriendlyTypeName.ToLower()} to this {RegistrationInstance.FriendlyTypeName.ToLower()}." );
                 return false;
             }
 
@@ -1230,16 +1340,43 @@ namespace Rock.Blocks.Event
                 return ActionBadRequest( "Invalid data." );
             }
 
-            if ( !TryGetEntityForEditAction( box.Bag.IdKey, out var entity, out var actionError ) )
+            var isNew = IsBlankKey( box.Bag.IdKey );
+            Registration entity;
+
+            if ( isNew )
+            {
+                if ( !TryGetNewEntityForEditAction( out entity, out var newEntityError ) )
+                {
+                    return newEntityError;
+                }
+            }
+            else if ( !TryGetEntityForEditAction( box.Bag.IdKey, out entity, out var actionError ) )
             {
                 return actionError;
             }
 
             var changes = new History.HistoryChangeList();
 
+            if ( isNew )
+            {
+                changes.AddChange( History.HistoryVerb.Add, History.HistoryChangeType.Record, "Registration" );
+            }
+
             if ( !TryUpdateEntityFromBox( entity, box, changes, out var isGroupChanged, out var errorMessage ) )
             {
                 return ActionBadRequest( errorMessage ?? "Invalid data." );
+            }
+
+            // The required name fields are only enforced in the browser, so a
+            // new registration also checks them here before it is saved.
+            if ( isNew && ( entity.FirstName.IsNullOrWhiteSpace() || entity.LastName.IsNullOrWhiteSpace() ) )
+            {
+                return ActionBadRequest( "Registered by First Name and Last Name are required." );
+            }
+
+            if ( isNew )
+            {
+                new RegistrationService( RockContext ).Add( entity );
             }
 
             if ( !entity.IsValid )
@@ -1255,6 +1392,25 @@ namespace Rock.Blocks.Event
 
                 entity.SaveAttributeValues( RockContext );
             } );
+
+            // A new registration has no registrants yet, so there is nothing to
+            // add to the target group. The page reloads to show it.
+            if ( isNew )
+            {
+                var pageParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.RegistrationId] = entity.IdKey
+                };
+
+                var returnUrl = GetSafeReturnUrl();
+
+                if ( returnUrl != null )
+                {
+                    pageParameters[PageParameterKey.ReturnUrl] = returnUrl;
+                }
+
+                return ActionContent( System.Net.HttpStatusCode.Created, this.GetCurrentPageUrl( pageParameters ) );
+            }
 
             var registrationId = entity.Id;
             string warningMessage = null;
@@ -1412,7 +1568,16 @@ namespace Rock.Blocks.Event
         [BlockAction]
         public BlockActionResult GetRegistrarDetails( string key, Guid personAliasGuid )
         {
-            if ( !TryGetEntityForEditAction( key, out _, out var actionError ) )
+            // A new registration has no key yet, so it is checked against the
+            // registration instance in the page parameters instead.
+            if ( IsBlankKey( key ) )
+            {
+                if ( !TryGetNewEntityForEditAction( out _, out var newEntityError ) )
+                {
+                    return newEntityError;
+                }
+            }
+            else if ( !TryGetEntityForEditAction( key, out _, out var actionError ) )
             {
                 return actionError;
             }
@@ -2353,6 +2518,23 @@ namespace Rock.Blocks.Event
         /// <returns><c>true</c> if the current person can edit the registration.</returns>
         private bool CanEdit( Registration registration )
         {
+            /*
+                12/15/2026 - ZK
+
+                A new registration has no security of its own yet, so it is checked
+                against its registration instance directly: the person must be able
+                to view the instance and have edit rights on it, the same check used
+                for moving a registration into an instance.
+
+                Reason: Only people who can edit the instance may add registrations.
+            */
+            if ( registration?.Id == 0 )
+            {
+                return registration.RegistrationInstance != null
+                    && IsAuthorizedToViewRegistration( registration.RegistrationInstance )
+                    && HasEditRights( registration.RegistrationInstance );
+            }
+
             return CanView( registration ) && HasEditRights( registration );
         }
 
