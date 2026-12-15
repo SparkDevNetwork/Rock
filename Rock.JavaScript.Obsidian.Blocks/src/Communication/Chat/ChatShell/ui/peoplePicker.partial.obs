@@ -20,7 +20,10 @@
                               :data-testid="`${prefix}-chip`">
                             <ChannelPill v-if="roomKind === 'channel'" :room="room" />
                             <template v-else>
-                                <ChannelMark class="chat-pk-chip-room" :isPublic="room.is_public" :imageUrl="room.icon_url" :tileName="room.name" iconSize="xs" />
+                                <!-- The face the sidebar's row draws for its kind, at the chip's size. -->
+                                <ChannelMark v-if="kindOf(room) === 'channel'" class="chat-pk-chip-room" :isPublic="room.is_public" :imageUrl="room.icon_url" :tileName="room.name" iconSize="xs" />
+                                <Avatar v-else-if="kindOf(room) === 'person'" :people="[dmFaceOf(room)]" :size="22" />
+                                <GroupFace v-else :people="rowPeople(room).map(personFace)" :count="room.dm_other_count" :size="22" />
                                 <span class="chat-pk-chip-n">{{ room.name }}</span>
                             </template>
                             <button type="button"
@@ -114,12 +117,16 @@
                              :data-testid="`${prefix}-option`"
                              @mousedown.prevent="pick(option)"
                              @mouseenter="onOptionEnter(index)">
-                            <ChannelMark v-if="option.room" class="chat-pk-o-room" :isPublic="option.room.is_public" :imageUrl="option.room.icon_url" :tileName="option.room.name" iconSize="sm" />
+                            <!-- A conversation drawn as the sidebar's row draws its kind: a channel's mark, a direct message's face with its status, a group's paired faces. -->
+                            <ChannelMark v-if="option.room && kindOf(option.room) === 'channel'" class="chat-pk-o-room" :isPublic="option.room.is_public" :imageUrl="option.room.icon_url" :tileName="option.room.name" iconSize="sm" />
+                            <Avatar v-else-if="option.room && kindOf(option.room) === 'person'" class="chat-pk-o-face" :people="[dmFaceOf(option.room)]" :size="32" :status="statusOf(dmAliasOf(option.room))" />
+                            <GroupFace v-else-if="option.room" class="chat-pk-o-face" :people="rowPeople(option.room).map(personFace)" :count="option.room.dm_other_count" :size="32" />
                             <Avatar v-else-if="option.person" class="chat-pk-o-face" :people="[faceOf(option.person)]" :size="32" :status="statusOf(option.person.person_alias_guid)" />
                             <span class="chat-pk-o-main">
                                 <b><MatchText :text="option.name" :query="isMatchMarked ? query : ''" /></b>
                                 <span v-if="option.person && statusOf(option.person.person_alias_guid)" class="chat-sr-only">{{ statusOf(option.person.person_alias_guid)?.label }}</span>
-                                <span v-if="option.room" :data-testid="`${prefix}-option-kind`">Channel</span>
+                                <span v-else-if="option.room && statusOf(dmAliasOf(option.room))" class="chat-sr-only">{{ statusOf(dmAliasOf(option.room))?.label }}</span>
+                                <span v-if="option.room" :data-testid="`${prefix}-option-kind`">{{ kindWords[kindOf(option.room)] }}</span>
                                 <span v-else-if="option.why" class="chat-pk-why" :data-testid="`${prefix}-option-why`">{{ option.why }}</span>
                                 <span v-else-if="option.campus" :data-testid="`${prefix}-option-campus`">{{ option.campus }}</span>
                             </span>
@@ -158,7 +165,10 @@
     display: contents;
 }
 
+/* A group's paired faces ring in the chip's own fill, as a list option's do in theirs. */
 .chat-shell .chat-pk-chip {
+    --chat-av-ring-over: var(--chat-brand-tint);
+
     display: inline-flex;
     gap: 6px;
     align-items: center;
@@ -440,10 +450,12 @@
     import ChannelMark from "./channelMark.partial.obs";
     import ChannelPill from "./channelPill.partial.obs";
     import EmptyState from "./emptyState.partial.obs";
+    import { personFace, rowPeople } from "./face.partial";
     import Field from "./field.partial.obs";
+    import GroupFace from "./groupFace.partial.obs";
     import Icon from "./icon.partial.obs";
     import MatchText from "./matchText.partial.obs";
-    import { FieldSize, PersonRow, RoomPick } from "../types.partial";
+    import { FieldSize, PersonRow, RoomKind, RoomPick } from "../types.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { useChatSession } from "../chatSession.partial";
 
@@ -678,8 +690,15 @@
     /** The reader, whom the picker names "You" wherever they are offered or chosen, as a message row does. */
     const { me } = useChatSession();
 
-    // The results drawn, from the search's own answer, which tells the store before they are drawn.
-    const statusOf =useFaceStatus(() => (props.results ?? []).map(person => person.person_alias_guid), 3);
+    // The results drawn, from the search's own answer, which tells the store before they are drawn,
+    // and the people of the direct messages offered beside them.
+    const statusOf = useFaceStatus(() => [
+        ...(props.results ?? []).map(person => person.person_alias_guid),
+        ...props.roomResults.map(dmAliasOf).filter(alias => alias !== "")
+    ], 3);
+
+    /** A conversation's kind in the words its details use. */
+    const kindWords: Record<RoomKind, string> = { channel: "Channel", person: "Direct message", group: "Group message" };
 
     const inputElement = ref<HTMLInputElement>();
 
@@ -926,6 +945,25 @@
     /** The face is always drawn from the real name, so the reader's own shows their initials, not a "Y". */
     function faceOf(person: PersonRow): AvatarPerson {
         return { name: fullNameOf(person), photoUrl: person.avatar_url };
+    }
+
+    /**
+     * A direct message's face: its person's, as the sidebar's row draws it, or its name's letter
+     * where the row knows its person by name only.
+     */
+    function dmFaceOf(room: RoomPick): AvatarPerson {
+        const person = rowPeople(room)[0];
+        return person ? personFace(person) : { name: room.name, photoUrl: null };
+    }
+
+    /** A conversation's kind, which only a channel is handed down without. */
+    function kindOf(room: RoomPick): RoomKind {
+        return room.room_kind ?? "channel";
+    }
+
+    /** A direct message's person, whose status its face draws; empty for any other conversation. */
+    function dmAliasOf(room: RoomPick): string {
+        return kindOf(room) === "person" ? rowPeople(room)[0]?.person_alias_guid ?? "" : "";
     }
 
     /** The campus, which the search sends only for a person who shows their details. */

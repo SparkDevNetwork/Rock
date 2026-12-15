@@ -1470,14 +1470,25 @@ export function createChatShell(options: ShellOptions): ChatShell {
         searchPeople,
         rooms: () => channels.rows,
         reach: person => directMessages.reach(person),
-        // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry.
-        send: async (channelId, note, message, crossing) => {
+        // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry;
+        // a later try names that row's key, so the same row is sent again, never a second.
+        send: async (channelId, note, message, crossing, key) => {
             if (!isSendKeyed()) {
                 return { ok: false, text: noKeySentence };
             }
-            const isSent = await sender.send(channelId, note, undefined, undefined, message.id, undefined, crossing);
+            const isSent = await sender.send(channelId, note, key ? { localId: key, isLast: true } : undefined, undefined, message.id, undefined, crossing);
             shellPush.noteSend();
-            return isSent ? { ok: true } : { ok: false, text: sender.lastFailure()?.reason ?? null };
+            if (isSent) {
+                return { ok: true };
+            }
+            // The failure told is this send's while its row waits in this room, and the row holds
+            // why, so the forward tells the connection from a refusal as the row does.
+            const failure = sender.lastFailure();
+            const row = failure ? sender.pending(channelId).find(one => one.localId === failure.localId && one.status === "failed") : undefined;
+            if (!failure || !row) {
+                return { ok: false, text: null };
+            }
+            return { ok: false, text: failure.reason, error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" }, key: row.localId };
         },
         notify: notice => options.notify?.(notice),
         noteLimit: () => session.settings().limits.body_max_length,

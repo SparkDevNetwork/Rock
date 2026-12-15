@@ -254,7 +254,8 @@ describe("the choices and the note, the owner's", () => {
 
         const option = w.get("[data-testid='fw-option']");
         expect(option.find("[data-testid='group-face']").exists()).toBe(true);
-        expect(plain(option.text())).toBe("Pete Foster and Ted Decker Group message");
+        expect(plain(option.get(".chat-pk-o-main b").text())).toBe("Pete Foster and Ted Decker");
+        expect(plain(option.get("[data-testid='fw-option-kind']").text())).toBe("Group message");
         await option.trigger("mousedown");
 
         expect(w.emitted("chooseRoom")).toEqual([[petesGroup]]);

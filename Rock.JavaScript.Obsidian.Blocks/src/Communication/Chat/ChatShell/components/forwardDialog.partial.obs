@@ -265,8 +265,13 @@
      */
     const line = computed((): string => {
         const author = isReaders.value ? "you" : authorName.value;
-        const rooms = props.chosenRooms.map(room => room.name);
-        const people = props.chosen.map(person => [person.nick_name, person.last_name].filter(part => !!part).join(" "));
+        // A direct message chosen as a conversation is named as one with a person chosen is, its
+        // name its person's; a channel or a group by everyone in it.
+        const rooms = props.chosenRooms.filter(room => room.room_kind !== "person").map(room => room.name);
+        const people = [
+            ...props.chosenRooms.filter(room => room.room_kind === "person").map(room => room.name),
+            ...props.chosen.map(person => [person.nick_name, person.last_name].filter(part => !!part).join(" "))
+        ];
         if (rooms.length + people.length === 0) {
             return `Choose up to ${props.max} conversations. Everyone in them will see this message and that ${author} wrote it.`;
         }

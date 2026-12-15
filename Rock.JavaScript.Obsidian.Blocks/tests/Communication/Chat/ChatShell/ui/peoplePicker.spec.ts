@@ -654,6 +654,19 @@ describe("channels beside people", () => {
         expect(open.get("[role='listbox']").attributes("aria-label")).toBe("Channels");
     });
 
+    // A page that offers channels alone hands down a channel's own facts, with no kind among them.
+    test("a channel handed down without a kind is still drawn and named as a channel", async () => {
+        const staff: RoomPick = { channel_id: "c0000003-0000-4000-8000-000000000000", name: "Staff", is_public: false, icon_url: null };
+        const w = draw({ roomKind: "channel", roomResults: [staff] });
+        input(w).focus();
+        await answer(w, "st", []);
+
+        const option = w.get("[data-testid='pp-option']");
+        expect(option.find(".chat-channel-mark").exists()).toBe(true);
+        expect(option.find("[data-testid='group-face']").exists()).toBe(false);
+        expect(option.get("[data-testid='pp-option-kind']").text()).toBe("Channel");
+    });
+
     test("conversations keep their round chip with the mark, under their own names", async () => {
         const w = draw({ chosenRooms: [deckers] });
 

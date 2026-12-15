@@ -224,7 +224,7 @@ describe("the forward dialog's state", () => {
         const { forwards, calls } = setup({
             searchPeople: async query => {
                 calls.push(`search ${query}`);
-                return isFailing ? { ok: false, error: failure } : { ok: true, people: [ted] };
+                return isFailing ? { ok: false, error: failure } : { ok: true, people: [peggy] };
             }
         });
         forwards.ask(prayer, source);
@@ -239,7 +239,7 @@ describe("the forward dialog's state", () => {
 
         expect(calls).toEqual(["search te", "search te"]);
         expect(forwards.searchFailure()).toBeNull();
-        expect(forwards.results()).toEqual([ted]);
+        expect(forwards.results()).toEqual([peggy]);
     });
 
     test("holds five conversations at most, people and channels together", () => {

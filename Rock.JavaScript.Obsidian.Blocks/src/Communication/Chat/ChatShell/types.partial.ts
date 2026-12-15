@@ -839,15 +839,21 @@ export type PersonRow = {
  * reader is in: a channel, a direct message or a group, named and drawn as the sidebar's row is, so
  * a row is handed down as it is.
  */
-export type RoomPick = Pick<SidebarRow, "channel_id" | "room_kind" | "is_public" | "icon_url" | "dm_other_count"> & {
+export type RoomPick = Pick<SidebarRow, "channel_id" | "is_public" | "icon_url"> & {
     /** The name the sidebar's row is drawn under: a channel's own, or a direct message's people. */
     name: string;
 
-    /** A direct message's other people, which its face draws; null for a channel. */
-    dm_people: ChatPerson[] | null;
+    /** What kind it is. Only a channel comes without one, from a page that offers channels alone. */
+    room_kind?: RoomKind;
+
+    /** A direct message's other people, which its face draws; none for a channel. */
+    dm_people?: ChatPerson[] | null;
 
     /** The same people by name only, from a platform older than the people. */
-    dm_names: string[] | null;
+    dm_names?: string[] | null;
+
+    /** How many other people a direct message has, which a group's face counts. */
+    dm_other_count?: number | null;
 };
 
 /** One person as chat_get_person answers for the profile card, in the room the card was opened from. */
