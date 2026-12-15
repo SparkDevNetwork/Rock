@@ -127,7 +127,43 @@ describe("the forward dialog's state", () => {
         expect(calls).toEqual(["search e"]);
 
         forwards.chooseRoom(pick(elders));
+        forwards.setQuery("e");
+        await settle();
         expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Facilities"]);
+    });
+
+    // As New message's To does: what was typed found the one chosen, so the next name starts fresh,
+    // never "Ted DePeggy", whether the pick came by keyboard or by a click.
+    test.each([
+        ["a person", (forwards: ReturnType<typeof createForwards>): void => forwards.choose(ted)],
+        ["a channel", (forwards: ReturnType<typeof createForwards>): void => forwards.chooseRoom(pick(elders))]
+    ])("choosing %s clears what was typed and its search", async (_kind, choose) => {
+        const { forwards, calls } = setup();
+        forwards.ask(prayer, source);
+        forwards.setQuery("e");
+        await settle();
+        expect(forwards.results()).toEqual([peggy, ted]);
+
+        choose(forwards);
+
+        expect(forwards.state.query).toBe("");
+        expect(forwards.results()).toBeNull();
+        expect(forwards.roomResults()).toEqual([]);
+        await settle();
+        expect(calls).toEqual(["search e"]);
+    });
+
+    test("a choice past the cap leaves what was typed, since nothing was chosen", async () => {
+        const { forwards } = setup();
+        forwards.ask(prayer, source);
+        [prayer, elders, facilities].forEach(id => forwards.chooseRoom(pick(id)));
+        forwards.choose(peggy);
+        forwards.choose(ted);
+        forwards.setQuery("Lee");
+
+        forwards.choose(person("Lee", "Park", 3));
+
+        expect(forwards.state.query).toBe("Lee");
     });
 
     test("holds five conversations at most, people and channels together", () => {
