@@ -22,16 +22,18 @@ import { createChatShell, PlatformClientLike, ShellOptions } from "../../../../s
 import { churchTokenFromAction, refusalMessage } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
 import { bellTopic, channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
 import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
-import { computed, defineComponent, h as vueH, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
-import { mount } from "@vue/test-utils";
+import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
+import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
 import { HistoryPage, MentionRow, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
-import { quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import { ActionNotice, quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { isRefusedForGood, messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
+import ErrorToast from "../../../../src/Communication/Chat/ChatShell/components/errorToast.partial.obs";
 import { FakeRequest, limits as attachmentLimits, nextUpload } from "./attachmentFakes";
+import { providedSession } from "./sessionShapes";
 import { asOf, away, busy, createChannelFake, createLockFake, dmPreview, nothing, online, pgTime, readerPerson, serverNow, statusSaveFailures, typingRow } from "./statusShapes";
 
 const tenant = "10000000-0000-4000-8000-000000000001";
@@ -166,7 +168,7 @@ function build(options: {
     sendRefusals: { value: Array<{ status: number, body: unknown }> },
     personCalls: Array<Record<string, unknown>>,
     personAnswer: { value: { status: number, body: unknown } },
-    foundDm: { value: string | null },
+    foundDm: { value: string | null | Error },
     historyCalls: Array<Record<string, unknown>>,
     prefsCalls: Array<Record<string, unknown>>,
     prefsAnswer: { value: { status: number, body: unknown } },
@@ -186,6 +188,7 @@ function build(options: {
     statusAnswer: { value: { status: number, body: unknown } },
     statusAnswers: { value: Array<{ status: number, body: unknown }> },
     toasts: Array<{ code: string, text: string, tone?: string }>,
+    notices: ActionNotice[],
     bootstrapCalls: Array<Record<string, unknown>>,
     marks: string[],
     heldMint: { value: Deferred<void> | null },
@@ -259,8 +262,9 @@ function build(options: {
     // What chat_get_person answers next, and every call it was asked.
     const personCalls: Array<Record<string, unknown>> = [];
     const personAnswer: { value: { status: number, body: unknown } } = { value: { status: 200, body: null } };
-    // The conversation chat_find_dm answers for any people, none by default; and every history read asked.
-    const foundDm: { value: string | null } = { value: null };
+    // The conversation chat_find_dm answers for any people, none by default, an error a fetch that
+    // never reached the platform; and every history read asked.
+    const foundDm: { value: string | null | Error } = { value: null };
     const historyCalls: Array<Record<string, unknown>> = [];
     // Every chat_set_prefs asked, and what it answers next.
     const prefsCalls: Array<Record<string, unknown>> = [];
@@ -295,6 +299,8 @@ function build(options: {
     // Every notice the page raised.
     // each toast's code and words, and its tone where it has one
     const toasts: Array<{ code: string, text: string, tone?: string }> = [];
+    // and each whole, for a test that draws them as the block does
+    const notices: ActionNotice[] = [];
     const bootstrapCalls: Array<Record<string, unknown>> = [];
     const marks: string[] = [];
     // Set, the next mint waits for the test to let it answer.
@@ -480,6 +486,9 @@ function build(options: {
                 return pending.promise;
             }
             if (url.endsWith("/rest/v1/rpc/chat_find_dm")) {
+                if (foundDm.value instanceof Error) {
+                    throw foundDm.value;
+                }
                 return fakeResponse(200, { channel_id: foundDm.value });
             }
             if (url.endsWith("/rest/v1/rpc/chat_get_channel")) {
@@ -574,7 +583,10 @@ function build(options: {
         locks: options.locks,
         channel: options.channel,
         announce: options.announce,
-        notify: notice => toasts.push({ code: notice.code, text: notice.text, tone: (notice as { tone?: string }).tone }),
+        notify: notice => {
+            toasts.push({ code: notice.code, text: notice.text, tone: (notice as { tone?: string }).tone });
+            notices.push(notice);
+        },
         reloadPage: () => {
             reloads.count++;
         },
@@ -587,7 +599,7 @@ function build(options: {
 
     return {
         shell, history, saves, joined, removed, stored, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
-        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
+        channelReads, channelFacts, directoryCalls, directoryAnswer, adminReadCalls, adminReadAnswer, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, notices, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
@@ -3627,6 +3639,63 @@ describe("a send that carries a message across rooms", () => {
 
         expect(h.shell.state.activeChannelId).toBe(channelA);
         expect(h.toasts).toEqual([{ code: "reply-in-dm-refused", text: "Linda isn't taking messages.", tone: "failure" }]);
+        await h.shell.stop();
+    });
+
+    /**
+     * The notices the shell raised, drawn as the block draws them: by the toast, beside the whole
+     * chat's connection state as the shell holds it.
+     */
+    function drawnNotices(h: ReturnType<typeof build>): VueWrapper {
+        const provide = providedSession();
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        (session as unknown as { connection: unknown }).connection = computed(() => h.shell.state.connection);
+        return mount(ErrorToast, { props: { errors: [], notices: h.notices }, global: { provide } });
+    }
+
+    // The connection drops as Reply in direct message looks for the author's conversation. The
+    // whole chat's state says why and holds the one Try again, so no notice is drawn beside it.
+    test("Reply in direct message that cannot reach the platform draws no notice beside the connection state, which says why", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell;
+        h.foundDm.value = new TypeError("Failed to fetch");
+        h.bootstrap.value = new TypeError("Failed to fetch");
+
+        await shell.replyInDm(channelA, page(10).messages[0]);
+        await settle();
+
+        expect(h.shell.state.connection.cause).toBe("offline");
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.toasts.map(t => t.code)).toEqual(["reply-in-dm-refused"]);
+        const toast = drawnNotices(h);
+        await nextTick();
+        expect(toast.findAll(".chat-notice")).toHaveLength(0);
+        toast.unmount();
+        await h.shell.stop();
+    });
+
+    // A refusal is Rock's own answer, which the connection state does not explain, so it stays
+    // drawn as a failure whatever the state says.
+    test("Reply in direct message that Rock refuses keeps its failure notice while the connection state shows", async () => {
+        const h = await started({
+            startDirectMessage: async () => ({ code: "door.target_not_eligible", channelGuid: null, isPending: false, message: "Linda Decker cannot be messaged.", personAliasGuid: null })
+        });
+        const shell = h.shell as unknown as CrossingShell;
+
+        await shell.replyInDm(channelA, page(10).messages[0]);
+        await settle();
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.fireOffline();
+        await settle();
+
+        expect(h.shell.state.connection.cause).toBe("offline");
+        expect(h.notices).toEqual([expect.objectContaining({ code: "reply-in-dm-refused", error: expect.objectContaining({ code: "door.target_not_eligible" }) })]);
+        const toast = drawnNotices(h);
+        await nextTick();
+        const drawn = toast.get("[data-code='reply-in-dm-refused']");
+        expect(drawn.text()).toBe("Linda Decker cannot be messaged.");
+        expect(drawn.classes()).toContain("is-failure");
+        toast.unmount();
         await h.shell.stop();
     });
 

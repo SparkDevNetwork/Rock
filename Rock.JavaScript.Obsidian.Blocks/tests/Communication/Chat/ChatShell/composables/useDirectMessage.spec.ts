@@ -24,6 +24,7 @@ import {
     isNewMessageShown,
     isTextKeptOnSend,
     PersonRow,
+    reachLooks,
     recentPeople
 } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
@@ -1941,14 +1942,63 @@ describe("reaching a person's direct message", () => {
         expect(calls).toEqual(["find", "start", "find", "find"]);
     });
 
+    // Each failure carries what ended it with its words, so the caller's notice can be left to the
+    // whole chat's connection state when that explains it, and drawn when it is Rock's own refusal.
     test("says why when Rock refuses, when the platform never holds it, and when the look fails", async () => {
         const refusing = setup({ startConversation: async () => ({ code: "door.refused", channelGuid: null, isPending: false, message: "Lee isn't taking messages.", personAliasGuid: null }) });
-        expect(await createDirectMessages(refusing.dependencies).reach(person(2))).toEqual({ ok: false, text: "Lee isn't taking messages." });
+        expect(await createDirectMessages(refusing.dependencies).reach(person(2))).toEqual({
+            ok: false,
+            text: "Lee isn't taking messages.",
+            error: { code: "door.refused", severity: "permission", text: "Lee isn't taking messages." }
+        });
 
         const never = setup({ ...instant, startConversation: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null }) });
-        expect(await createDirectMessages(never.dependencies).reach(person(2))).toEqual({ ok: false, text: expect.stringContaining("Couldn't start the conversation.") });
+        // the platform answered every look, so the connection explains nothing here
+        expect(await createDirectMessages(never.dependencies).reach(person(2))).toEqual({
+            ok: false,
+            text: expect.stringContaining("Couldn't start the conversation."),
+            error: { code: "door.pending", severity: "failed" }
+        });
 
         const failing = setup({ findConversation: async () => ({ ok: false, error: { code: "rpc.transport", severity: "failed" } }) });
-        expect(await createDirectMessages(failing.dependencies).reach(person(2))).toEqual({ ok: false, text: expect.any(String) });
+        expect(await createDirectMessages(failing.dependencies).reach(person(2))).toEqual({ ok: false, text: expect.any(String), error: { code: "rpc.transport", severity: "failed" } });
+    });
+
+    test("a Rock that never answered is a failure the connection may explain, as one that could not be asked is", async () => {
+        const unanswered = setup({ startConversation: async () => ({ code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null }) });
+        expect(await createDirectMessages(unanswered.dependencies).reach(person(2))).toEqual({
+            ok: false,
+            text: expect.stringContaining("Couldn't start the conversation."),
+            error: { code: "door.unreachable", severity: "failed", text: null }
+        });
+
+        const thrown = setup({ startConversation: async () => {
+            throw new TypeError("Failed to fetch");
+        } });
+        expect(await createDirectMessages(thrown.dependencies).reach(person(2))).toEqual({
+            ok: false,
+            text: expect.stringContaining("Couldn't start the conversation."),
+            error: { code: "door.unreachable", severity: "failed", text: null }
+        });
+    });
+
+    // The connection can drop while the platform is waited for, the longest part of a start.
+    test("a conversation Rock is still making whose last look could not reach the platform carries that look's failure", async () => {
+        let finds = 0;
+        const { dependencies } = setup({
+            ...instant,
+            findConversation: async () => {
+                finds++;
+                return finds === 1 ? { ok: true, channelId: null } : { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+            },
+            startConversation: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null })
+        });
+
+        expect(await createDirectMessages(dependencies).reach(person(2))).toEqual({
+            ok: false,
+            text: expect.stringContaining("Couldn't start the conversation."),
+            error: { code: "rpc.transport", severity: "failed" }
+        });
+        expect(finds).toBe(reachLooks);
     });
 });
