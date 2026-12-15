@@ -50,6 +50,10 @@ const clientProject = resolve(repoRoot, 'Rock.JavaScript.Obsidian.Blocks');
 const frameworkProject = resolve(repoRoot, 'Rock.JavaScript.Obsidian');
 const jestBin = resolve(clientProject, 'node_modules/jest/bin/jest.js');
 
+// How many workers every jest run here starts. Jest's own answer is one per thread, and on a machine
+// with many of them that takes all its memory, so specs time out that pass on their own.
+const jestWorkers = '--maxWorkers=4';
+
 // The chat specs as globs, the same set the full run names by folder below, so a run that picks
 // the specs related to a change keeps to them: a related spec anywhere else is upstream Rock's,
 // which neither run reaches.
@@ -119,7 +123,7 @@ const typeGate = {
 const clientTestsGate = {
   name: 'client tests',
   cmd: 'npx',
-  args: ['jest', 'tests/Communication/Chat', 'tests/Administration/sparkConnectedServices'],
+  args: ['jest', jestWorkers, 'tests/Communication/Chat', 'tests/Administration/sparkConnectedServices'],
   cwd: clientProject,
   shell: true,
 };
@@ -127,7 +131,7 @@ const clientTestsGate = {
 const zoneTestsGate = {
   name: 'client tests in a time zone with daylight saving',
   cmd: 'npx',
-  args: ['jest', '--config', 'tests/Communication/Chat/jest.zone.config.js'],
+  args: ['jest', jestWorkers, '--config', 'tests/Communication/Chat/jest.zone.config.js'],
   cwd: clientProject,
   shell: true,
 };
@@ -327,7 +331,7 @@ export function fastGates({ changed, deleted = [], hasFrameworkTypes, isMsbuildO
   if (clientFiles.length > 0) {
     const why = `the chat specs related to the client files changed: ${some(clientFiles)}`;
     // A change whose files no spec imports passes with nothing to run.
-    const related = ['--passWithNoTests', '--maxWorkers=4', '--findRelatedTests', ...clientFiles.map(forJest)];
+    const related = ['--passWithNoTests', jestWorkers, '--findRelatedTests', ...clientFiles.map(forJest)];
     gates.push(
       {
         name: 'the chat specs related to the change',
