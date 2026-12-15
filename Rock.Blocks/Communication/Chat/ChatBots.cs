@@ -66,7 +66,7 @@ namespace Rock.Blocks.Communication.Chat
             RequestContext.Response.AddCssLink( RequestContext.ResolveRockUrl( "~/Styles/Blocks/Communication/Chat/chat.css" ), true );
 
             var box = new ChatBotsInitializationBox();
-            var person = GetCurrentPerson();
+            var person = GetChatPerson();
 
             if ( person == null )
             {
@@ -98,6 +98,18 @@ namespace Rock.Blocks.Communication.Chat
         private static ChatSessionContext SessionContext()
         {
             return new ChatSessionContext { Configuration = ChatPlatformConfigurationService.Read() };
+        }
+
+        /// <summary>
+        /// Finds the person the page acts for as chat finds its own: nobody for an impersonation
+        /// link or a token sign-in, whoever opened it is not the person, nor for a login that is
+        /// locked out or not confirmed. Nobody holds no right on a bot, so nothing is posted, edited
+        /// or read in the name of someone who did not sign in themselves.
+        /// </summary>
+        /// <returns>The person signed in, or null.</returns>
+        private Person GetChatPerson()
+        {
+            return ChatSessionHelper.MayUseChat( Rock.Model.UserLogin.GetCurrentUserName(), RequestContext.CurrentUser ) ? GetCurrentPerson() : null;
         }
 
         /// <summary>
@@ -136,7 +148,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private BlockActionResult OnBot<T>( string botIdKey, Func<ChatBot, Person, ChatSessionContext, BotAnswer<T>> call )
         {
-            var person = GetCurrentPerson();
+            var person = GetChatPerson();
             var context = SessionContext();
 
             if ( person == null || !context.Configuration.IsConfigured )
@@ -260,7 +272,7 @@ namespace Rock.Blocks.Communication.Chat
                 return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.SaveBot( bot, person, name, description, isPhotoChanged, photoFileGuid, context, RockContext ) );
             }
 
-            var me = GetCurrentPerson();
+            var me = GetChatPerson();
             var settings = SessionContext();
             if ( me == null || !settings.Configuration.IsConfigured )
             {
