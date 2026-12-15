@@ -301,6 +301,65 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
         #endregion The send action
 
+        #region Refusals in words
+
+        [TestMethod]
+        public void ARefusalKeepsThePlatformsSentenceNeverItsLogText()
+        {
+            // The data API reports a raise with the code as its message, the log's text as its
+            // details (for the send limit, the seconds to wait) and the person's sentence as its hint.
+            var refusal = ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( JObject.Parse( "{\"code\":\"PT429\",\"message\":\"rpc.rate_limited\",\"details\":\"4\",\"hint\":\"You're sending messages too quickly. Wait a moment and try again.\"}" ) );
+
+            Assert.AreEqual( "rpc.rate_limited", refusal.Code );
+            Assert.AreEqual( "You're sending messages too quickly. Wait a moment and try again.", refusal.Sentence );
+            Assert.IsNull( ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( JObject.Parse( "{\"error\":\"gateway\"}" ) ) );
+        }
+
+        [TestMethod]
+        public void EveryRefusalTheBotDoorsMeetReadsAsASentence()
+        {
+            var sentences = new Dictionary<string, string>
+            {
+                ["authz.not_member"] = "You can't post in that channel.",
+                ["authz.sender_not_allowed"] = "The bot can't post in that channel.",
+                ["authz.no_mention_all_right"] = "A bot can't mention everyone.",
+                ["rpc.channel_not_found"] = "That channel no longer exists.",
+                ["rpc.rate_limited"] = "Too many posts too quickly. Wait a moment and try again.",
+                ["rpc.word_not_allowed"] = "This post has a word that isn't allowed in chat. Change it and try again.",
+                ["rpc.bad_body"] = "A post needs some words, up to 5,000 characters.",
+                ["rpc.bad_request"] = "That could not be done as asked.",
+                ["rpc.message_not_found"] = "That post no longer exists.",
+                ["rpc.message_deleted"] = "That post was deleted.",
+                ["rpc.message_hidden"] = "That post was hidden by a moderator, so it can't be changed.",
+                ["rpc.not_editable"] = "This post can't be edited."
+            };
+
+            // Whatever the platform sent beside the code: its log text or a sentence of its own.
+            foreach ( var refusal in sentences )
+            {
+                Assert.AreEqual( refusal.Value, ChatDoorHelper.BotRefusalSentence( refusal.Key, "4" ), refusal.Key );
+                Assert.AreEqual( refusal.Value, ChatDoorHelper.BotRefusalSentence( refusal.Key, null ), refusal.Key );
+            }
+        }
+
+        [TestMethod]
+        public void AClosedChatSaysTheChurchsOwnWords()
+        {
+            // Read only and maintenance carry the church's banner, which is what chat itself shows.
+            Assert.AreEqual( "Chat is back at noon.", ChatDoorHelper.BotRefusalSentence( "rpc.read_only", "Chat is back at noon." ) );
+            Assert.AreEqual( "Chat is read only right now. You can read posts but not post.", ChatDoorHelper.BotRefusalSentence( "rpc.read_only", null ) );
+            Assert.AreEqual( "Chat is down for maintenance. Try again soon.", ChatDoorHelper.BotRefusalSentence( "rpc.maintenance", " " ) );
+        }
+
+        [TestMethod]
+        public void ARefusalThePageHasNoWordsForSaysThePlatformsSentenceOrNothing()
+        {
+            Assert.AreEqual( "Chat's own words.", ChatDoorHelper.BotRefusalSentence( "rpc.added_later", "Chat's own words." ) );
+            Assert.IsNull( ChatDoorHelper.BotRefusalSentence( "rpc.added_later", null ) );
+        }
+
+        #endregion Refusals in words
+
         #region The card
 
         [TestMethod]

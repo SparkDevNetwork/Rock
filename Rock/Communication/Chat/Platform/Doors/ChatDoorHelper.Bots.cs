@@ -721,12 +721,23 @@ WHERE av.[AttributeId] = @AttributeId
         {
             if ( answer.Code != null )
             {
-                return answer.Sentence.IsNotNullOrWhiteSpace() ? answer.Sentence : what + ".";
+                return BotRefusalSentence( answer.Code, answer.Sentence ) ?? what + ".";
             }
 
             ExceptionLogService.LogException( new InvalidOperationException( what + ": " + answer.Failure ) );
 
             return BotUnreachableMessage;
+        }
+
+        /// <summary>
+        /// The sentence a refusal of a bot call reads as, on the page and in the workflow action.
+        /// </summary>
+        /// <param name="code">The platform's refusal code.</param>
+        /// <param name="platformSentence">The platform's sentence for it, or null.</param>
+        /// <returns>The sentence, or null where there is none.</returns>
+        internal static string BotRefusalSentence( string code, string platformSentence )
+        {
+            return platformSentence.IsNotNullOrWhiteSpace() ? platformSentence : null;
         }
 
         /// <summary>

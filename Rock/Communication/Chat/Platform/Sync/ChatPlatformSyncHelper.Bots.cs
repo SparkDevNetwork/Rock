@@ -343,22 +343,27 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return BotCall<JToken>.Ok( body );
                         }
 
-                        // A refusal names its code in the message and its sentence in the details,
-                        // as the data API reports a raise.
-                        var refusal = body as JObject;
-                        var code = ( string ) refusal?["message"];
-                        if ( code == null )
-                        {
-                            return BotCall<JToken>.Failed( "the chat platform refused the call: HTTP " + ( int ) response.StatusCode );
-                        }
-
-                        return BotCall<JToken>.Refused( code, ( string ) refusal["details"] );
+                        return ReadBotRefusal( body ) ?? BotCall<JToken>.Failed( "the chat platform refused the call: HTTP " + ( int ) response.StatusCode );
                     }
                 }
                 catch ( Exception exception )
                 {
                     return BotCall<JToken>.Failed( "the chat platform could not be reached: " + exception.GetBaseException().Message );
                 }
+            }
+
+            /// <summary>
+            /// A refused call's code and sentence, as the data API reports a raise, or null where
+            /// the answer names no code.
+            /// </summary>
+            /// <param name="body">The refusal's body.</param>
+            /// <returns>The refusal, or null.</returns>
+            internal static BotCall<JToken> ReadBotRefusal( JToken body )
+            {
+                var refusal = body as JObject;
+                var code = ( string ) refusal?["message"];
+
+                return code == null ? null : BotCall<JToken>.Refused( code, ( string ) refusal["details"] );
             }
 
             /// <summary>
