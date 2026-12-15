@@ -77,6 +77,12 @@ export type SessionContext = {
      * sending pauses. Absent, as for a part drawn alone, chat reaches it.
      */
     connection?: Readonly<Ref<Readonly<ConnectionState>>>;
+
+    /**
+     * Whether the reader has DM Access, which a message's Forward and Reply in direct message
+     * reach; absent, as for a part drawn alone, she does not.
+     */
+    canDirectMessage?: Readonly<Ref<boolean>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

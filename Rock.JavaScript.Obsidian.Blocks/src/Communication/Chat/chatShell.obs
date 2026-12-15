@@ -1430,7 +1430,9 @@
         // the church's campuses by name, which name a person's campus wherever people are listed
         campusNames: computed(() => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""]))),
         // whether chat reaches its server, which pauses sending and keeps each place quiet while it shows
-        connection: computed(() => shell.value.state.connection)
+        connection: computed(() => shell.value.state.connection),
+        // DM Access, which a message's Forward and Reply in direct message reach as New message does
+        canDirectMessage: computed(() => shell.value.isNewMessageShown)
     });
 
     /**

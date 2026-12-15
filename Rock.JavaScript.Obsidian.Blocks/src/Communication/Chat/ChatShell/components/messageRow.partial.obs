@@ -731,8 +731,20 @@ img.chat-sheet-glyph {
     /** Whether the reader moderates here: a Chat Administrator in a channel, the feed's or a thread's alike. */
     const isModerator = computed((): boolean => canRemoveIn(props.isChannel ? "channel" : "group", session.isChatAdministrator?.value ?? false));
 
-    /** What the menu needs beyond the message, one object for the bar and the sheet; the bar opens only on a room the reader has joined. */
-    const menuContext = computed((): MessageMenuContext => ({ isOwn: props.isOwn, isInThread: props.isInThread, isJoined: true, canPin: canPin.value, isModerator: isModerator.value }));
+    /**
+     * What the menu needs beyond the message, one object for the bar and the sheet; the bar opens
+     * only on a room the reader has joined. What sends waits while the connection state shows.
+     */
+    const menuContext = computed((): MessageMenuContext => ({
+        isOwn: props.isOwn,
+        isInThread: props.isInThread,
+        isJoined: true,
+        canPin: canPin.value,
+        isModerator: isModerator.value,
+        canDirectMessage: session.canDirectMessage?.value ?? false,
+        isChannel: props.isChannel,
+        isOffline: (session.connection?.value.cause ?? "ok") !== "ok"
+    }));
 
     /** Chips to draw under the message. */
     const hasReactions = computed((): boolean => isReactable.value && (props.message?.reactions?.length ?? 0) > 0);
