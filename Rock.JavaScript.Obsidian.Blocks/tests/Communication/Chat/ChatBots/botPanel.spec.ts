@@ -113,6 +113,14 @@ describe("the bot's side panel", () => {
         expect(hint.get("a").attributes("href")).toBe("/help/bot");
     });
 
+    // Rock may name no help for the action, and then the sentence stands whole with no dead link.
+    test("says the same sentence with no link when the server names no help", () => {
+        const hint = draw(detail(chip, { workflows: [] }), { workflowHelpUrl: null }).get("[data-testid='bot-workflows-hint']");
+
+        expect(hint.text()).toBe("Workflows can post as Chip too, with the Chat Platform Channel Message Send action.");
+        expect(hint.find("a").exists()).toBe(false);
+    });
+
     // Edit, On and the workflows are for the people who may edit the bot; a poster sees who posts.
     test("shows someone who may post but not edit who can post, and no Edit, no switch and no workflows", () => {
         const wrapper = draw(detail({ ...chip, canEdit: false }));
