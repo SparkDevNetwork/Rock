@@ -200,8 +200,8 @@
 
         /** Reads the next older page into the posts; settles once it is in or its failure is the page's. */
         loadOlder: {
-            type: Function as PropType<(() => Promise<void>) | null>,
-            default: null
+            type: Function as PropType<() => Promise<void>>,
+            required: false
         },
 
         /** Why the last older page was refused, beside the row's Try again; null when it was not. */
