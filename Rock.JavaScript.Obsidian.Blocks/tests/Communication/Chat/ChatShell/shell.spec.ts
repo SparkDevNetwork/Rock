@@ -7524,9 +7524,10 @@ describe("the connection owner's check", () => {
         expect(h.probes).toEqual([]);
     });
 
-    // A slow first sidebar outlasts the 10 s wait, so the state shows and its try is the page load:
-    // that try takes the page load already out rather than starting a second one beside it.
-    test("a first load still out when the state's try comes is shared by that try: one sidebar read and one history read", async () => {
+    // A slow first sidebar outlasts the 10 s wait, so the state shows and its try is the owner's
+    // check, a sidebar read of its own that follows the one still out. The page load waits for the
+    // list's first rows, whichever read brings them, and opens the first room once.
+    test("a first load still out when the state's try comes has the check's read follow it: one history read", async () => {
         const h = build({ linkedChannelId: null });
         // signed in at 2 s, so the sidebar read is still inside its own 10 s limit at 11 s
         h.exchangeDelayMs.value = 2_000;
@@ -7537,16 +7538,102 @@ describe("the connection owner's check", () => {
         expect(h.shell.state.connection.isFirstLoad).toBe(true);
         expect(h.heldBootstraps.value).toHaveLength(1);
 
+        // the state's try comes, and its check asks its own read behind the one held
+        h.shell.connection.retry();
+        await settle();
         h.heldBootstraps.value[0].resolve(fakeResponse(200, { channels: [{ channel_id: channelB } as SidebarRow] }));
         await settle();
-        // no second read was asked behind the first, so the page load opens the room now
-        expect(h.heldBootstraps.value).toHaveLength(1);
+        expect(h.heldBootstraps.value).toHaveLength(2);
+
+        h.heldBootstraps.value[1].resolve(fakeResponse(200, { channels: [{ channel_id: channelB } as SidebarRow] }));
+        await settle();
         answerHistory(h, channelB, 10);
         await advance(1_000);
 
-        expect(h.heldBootstraps.value).toHaveLength(1);
+        expect(h.heldBootstraps.value).toHaveLength(2);
         expect(h.historyCalls).toHaveLength(1);
+        expect(h.shell.state.activeChannelId).toBe(channelB);
         expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        await h.shell.stop();
+    });
+
+    // The first load is the sidebar's: a room that opens beside a first sidebar the connection may
+    // have failed answers nothing for it, so the centred state holds until the owner's check reads
+    // the list, and the room stays chosen as the rows draw.
+    test("a known room that opens beside a first sidebar answered 503 keeps the centred state, and Try again draws the rows with the room kept", async () => {
+        const h = build();
+        h.bootstrapRefusal.value = { status: 503, body: {} };
+
+        void h.shell.start();
+        await advance(0);
+        answerHistory(h, channelA, 10);
+        await advance(0);
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.channels.loadState).toBe("loading");
+        expect(h.shell.state.connection).toEqual(expect.objectContaining({ isFirstLoad: true }));
+        expect(h.shell.state.connection.cause).not.toBe("ok");
+
+        h.bootstrapRefusal.value = null;
+        h.bootstrap.value = { channels: [{ channel_id: channelA } as SidebarRow, { channel_id: channelB } as SidebarRow] };
+        h.shell.connection.retry();
+        await advance(0);
+        for (let reads = 0; reads < 3 && h.history[channelA]?.length; reads++) {
+            answerHistory(h, channelA, 10);
+            await advance(0);
+        }
+
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.shell.channels.listed.map(row => row.channel_id)).toEqual([channelA, channelB]);
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
+        await h.shell.stop();
+    });
+
+    // With no room chosen the page load waits for the list's first rows, whichever read brings
+    // them: the owner's check under the state, which then opens the first row once.
+    test("a first visit whose sidebar cannot reach the platform waits, opening, under the centred state, and recovery opens the first row once", async () => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrap.value = new TypeError("Failed to fetch");
+
+        void h.shell.start();
+        await advance(0);
+
+        expect(h.shell.state.connection).toEqual(expect.objectContaining({ isFirstLoad: true }));
+        expect(h.shell.state.isOpening).toBe(true);
+
+        h.bootstrap.value = { channels: [{ channel_id: channelB } as SidebarRow, { channel_id: channelC } as SidebarRow] };
+        h.shell.connection.retry();
+        await advance(0);
+        answerHistory(h, channelB, 20);
+        await advance(0);
+
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.state.isOpening).toBe(false);
+        expect(h.historyCalls.map(call => call.p_channel_id)).toEqual([channelB]);
+        // the state gave the first screen its place, so the rows and the room draw with no veil
+        expect(h.shell.reveal.state).toEqual(expect.objectContaining({ isSidebarRevealed: true, isMainRevealed: true, isSkeletonShown: false }));
+        await h.shell.stop();
+    });
+
+    // Ten seconds with the list unanswered shows the centred state though the room has opened: a
+    // room's answer is its own, never the first load's.
+    test("ten seconds with the room open and the first sidebar unanswered shows the centred state", async () => {
+        const h = build();
+        // signed in at 2 s, so the sidebar read is still inside its own 10 s limit at 11 s
+        h.exchangeDelayMs.value = 2_000;
+        h.heldBootstraps.value = [];
+
+        void h.shell.start();
+        await advance(2_000);
+        answerHistory(h, channelA, 10);
+        await advance(9_000);
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
+        expect(h.shell.state.connection).toEqual(expect.objectContaining({ isFirstLoad: true }));
+        expect(h.shell.state.connection.cause).not.toBe("ok");
         await h.shell.stop();
     });
 
