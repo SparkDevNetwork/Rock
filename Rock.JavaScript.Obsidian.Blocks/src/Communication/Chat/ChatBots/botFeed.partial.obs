@@ -10,11 +10,14 @@
         <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
             <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
             <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
-                <MessageRow :message="post.message" isChannel />
-                <div class="chat-bots-post-line" data-testid="bot-post-line">
-                    <ChannelPill :room="post.channel" />
-                    <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
-                </div>
+                <MessageRow :message="post.message" isChannel>
+                    <template #foot>
+                        <div class="chat-bots-post-line" data-testid="bot-post-line">
+                            <ChannelPill :room="post.channel" />
+                            <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
+                        </div>
+                    </template>
+                </MessageRow>
             </div>
         </section>
     </div>
@@ -61,15 +64,12 @@
     margin-top: 12px;
 }
 
-/*
-    The quiet line under a post's words, at the start of the text column of chat's Community row:
-    its side padding, its 36px face column and the 12px gap after it.
-*/
+/* The quiet line under a post's words, in the row's own text column. */
 .chat-bots-post-line {
     display: flex;
     gap: 6px;
     align-items: center;
-    padding: 4px 20px 0 calc(var(--chat-cm-column-pad, 20px) + 48px);
+    padding-top: 4px;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
 }

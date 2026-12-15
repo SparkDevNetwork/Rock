@@ -40,7 +40,9 @@
         </template>
 
         <!-- Community: flat rows, a head with the name on every group, the rest in the gutter's time. -->
-        <MessageRowCommunity v-else-if="layout === 'community'" :view="view" :on="on" :isPersonLeader="isPersonLeader" />
+        <MessageRowCommunity v-else-if="layout === 'community'" :view="view" :on="on" :isPersonLeader="isPersonLeader">
+            <template v-if="$slots.foot" #foot><slot name="foot" /></template>
+        </MessageRowCommunity>
 
         <!-- Conversational: bubbles, the name over another person's group, their face at its last. -->
         <MessageRowBubble v-else :view="view" :on="on" :isDirectMessage="isDirectMessage" :position="position" :isTypingNext="isTypingNext" :groupKey="groupKey" />

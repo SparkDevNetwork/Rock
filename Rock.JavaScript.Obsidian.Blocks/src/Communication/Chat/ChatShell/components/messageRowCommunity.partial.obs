@@ -78,6 +78,8 @@
             <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
             <!-- Why a send refused for good was refused, for the eye; the marker is where a screen reader hears it. -->
             <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
+            <!-- A line of the page's own under the words, as the Chat Bots page names each post's channel and poster. -->
+            <slot name="foot" />
             <!-- The same pill and chips as a direct message's, under the text at the text column's left edge. -->
             <MessageReactions v-if="view.message && (view.hasThread || view.isReactable)" v-bind="view.reactionsProps" isCommunity v-on="on.reactions">
                 <template v-if="view.hasThread" #default>
