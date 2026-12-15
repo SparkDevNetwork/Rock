@@ -18,7 +18,7 @@
                           :chosen="chosen"
                           :chosenRooms="chosenRooms"
                           :query="query"
-                          :results="isSearchHeld ? [] : results"
+                          :results="listed"
                           :roomResults="roomResults"
                           :isSearching="isSearching"
                           :searchError="searchError"
@@ -298,6 +298,13 @@
      * again once chat is back, as New message's To does.
      */
     const isSearchHeld = computed((): boolean => isHeldByConnection(props.searchFailure, connection?.value));
+
+    /**
+     * The people the list offers: none while the state holds the search, else the newest answer.
+     * Worked out here, not in the template, so the picker gets a new list only when it changes and
+     * says what it found once, never again as the note is written.
+     */
+    const listed = computed((): PersonRow[] | null => isSearchHeld.value ? [] : props.results);
 
     /** Why the newest search failed, said beside the list's Try again, or null. */
     const searchError = computed((): string | null => props.searchFailure && !isSearchHeld.value ? peopleSearchFailed.besideRetry : null);
