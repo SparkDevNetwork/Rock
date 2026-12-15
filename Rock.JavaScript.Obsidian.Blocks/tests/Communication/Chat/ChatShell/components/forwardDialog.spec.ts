@@ -26,8 +26,9 @@
 //
 //   props: message: TimelineMessage | null (null draws nothing), chosen: PersonRow[],
 //          chosenRooms: RoomPick[], query, results: PersonRow[] | null, roomResults: RoomPick[],
-//          isSearching, searchFailure: ChatError | null, retry, note, noteLimit, isSending, refusal: string | null, max (5), returnFocus
-//   emits: close, confirm, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
+//          isSearching, searchFailure: ChatError | null, retry, note, noteLimit, isSending, refusal: string | null,
+//          stopped: { text, error } | null, max (5), returnFocus
+//   emits: close, confirm, dismissStopped, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
 //   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
 //          fw-option, fw-none, fw-search-error, fw-message, fw-refused, fw-confirm
 /* eslint-disable @typescript-eslint/naming-convention */
@@ -227,6 +228,37 @@ describe("Forward", () => {
         expect(refused.element.compareDocumentPosition(w.get("[data-testid='fw-confirm']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe("Couldn't forward to Decker Group: Only leaders post here.");
         expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
+    });
+
+    // One failure is not an outage, so the dialog says what stopped the forward itself, unless the
+    // whole chat's connection state shows and speaks for it; then it is let go for good, as a
+    // notice is, since its words are not true once chat is back.
+    test("a failure that stopped the forward is said in the same line while chat is connected, after any refusal, and let go once the connection's state speaks for it", async () => {
+        const provide = providedSession({ me: { personAliasGuid: me } });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const refusal = "Couldn't forward to Decker Group: Only leaders post here.";
+        const stopped = { text: "Couldn't forward to Prayer Team: Chat is having trouble right now.", error: { code: "rpc.timeout", severity: "failed" } };
+        wrapper = mount(ForwardDialog, {
+            props: { message: original(), chosen: [], chosenRooms: [prayerTeam], query: "", results: null, roomResults: [], noteLimit: 2000 },
+            attachTo: document.body,
+            global: { provide }
+        });
+        const w = wrapper;
+
+        await w.setProps({ stopped });
+        await nextTick();
+        expect(plain(w.get("[data-testid='fw-refused']").text())).toBe(stopped.text);
+        expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe(stopped.text);
+        expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
+
+        await w.setProps({ refusal });
+        expect(plain(w.get("[data-testid='fw-refused']").text())).toBe(`${refusal} ${stopped.text}`);
+        expect(w.emitted("dismissStopped")).toBeUndefined();
+
+        (session.connection as unknown as { value: unknown }).value = { cause: "ourSide", isFirstLoad: false, isTrying: false };
+        await nextTick();
+        expect(plain(w.get("[data-testid='fw-refused']").text())).toBe(refusal);
+        expect(w.emitted("dismissStopped")).toHaveLength(1);
     });
 
     // One refusal line for every view that says why inside itself, as Report and the editor do:

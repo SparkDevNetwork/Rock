@@ -420,7 +420,7 @@ function fakeBlocks(): Record<string, unknown> {
 /** The report's question as useReports holds it: asking opens it, cancelling closes it. */
 /** The forward dialog's owner as the shell holds it: asking opens the dialog on the message. */
 function fakeForwards(): Record<string, unknown> {
-    const state = reactive({ message: null as unknown, sourceChannelId: null as string | null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+    const state = reactive({ message: null as unknown, sourceChannelId: null as string | null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null as string | null, stopped: null as unknown });
     return {
         state,
         results: () => null,
@@ -5088,6 +5088,23 @@ describe("forwarding and replying in a direct message", () => {
 
         expect((mockShell!.forwards as Record<string, jest.Mock>).ask).toHaveBeenCalledWith(team.channel_id, target);
         expect(document.querySelector("[data-testid='forward-dialog'] [role='dialog']")).not.toBeNull();
+    });
+
+    test("the forward dialog says what stopped the forward, and it is let go once the connection state shows", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "forward", message: storedMessage(7) });
+        await settle();
+        const state = (mockShell!.forwards as { state: { stopped: unknown } }).state;
+
+        state.stopped = { text: "Couldn't forward to Facilities: Chat is having trouble right now.", error: { code: "rpc.timeout", severity: "failed" } };
+        await settle();
+        expect(document.querySelector("[data-testid='fw-refused']")?.textContent).toContain("Couldn't forward to Facilities: Chat is having trouble right now.");
+
+        (mockShell!.state as { connection: { cause: string } }).connection.cause = "ourSide";
+        await settle();
+        expect(document.querySelector("[data-testid='fw-refused']")).toBeNull();
+        expect(state.stopped).toBeNull();
     });
 
     test("Reply in direct message chosen on a message asks the shell to open its author's direct message with it quoted", async () => {

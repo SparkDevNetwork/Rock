@@ -3594,7 +3594,7 @@ describe("a send that carries a message across rooms", () => {
     // is answered as the first rather than posted twice.
     test("a forward's send the connection failed stays chosen with no notice, and Forward sends that row again under its key", async () => {
         const h = await started();
-        const shell = h.shell as unknown as CrossingShell & { forwards: { state: { chosenRooms: Array<{ channel_id: string }>, message: TimelineMessage | null } } };
+        const shell = h.shell as unknown as CrossingShell & { forwards: { state: { chosenRooms: Array<{ channel_id: string }>, message: TimelineMessage | null, stopped: { text: string } | null } } };
         h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
         shell.forwards.ask(channelA, page(10).messages[0]);
         shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
@@ -3608,6 +3608,9 @@ describe("a send that carries a message across rooms", () => {
         expect(shell.forwards.state.chosenRooms.map(room => room.channel_id)).toEqual([channelB, channelA]);
         expect(shell.forwards.state.message).not.toBeNull();
         expect(h.toasts).toEqual([]);
+        // one failure with chat reached shows no state, so the dialog is handed what to say
+        expect(h.shell.state.connection.cause).toBe("ok");
+        expect(shell.forwards.state.stopped?.text).toMatch(/^Couldn't forward to Facilities: \S/);
 
         await shell.forwards.confirm();
         await settle();

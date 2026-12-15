@@ -662,6 +662,29 @@ describe("a connection drop partway through a forward", () => {
         ]);
     });
 
+    // One failure is not an outage: with chat otherwise reached nothing else would say why the
+    // dialog is still open, so its words are kept with the failure for the dialog to decide.
+    test("the failure that stopped a forward is kept with its words until the choices change or Forward is pressed again", async () => {
+        const { forwards, notices } = setup({ send: async () => ({ ok: false, text: "Chat is having trouble right now.", error: offline, key: "try" }) });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        const stopped = { text: "Couldn't forward to Facilities: Chat is having trouble right now.", error: offline };
+
+        await forwards.confirm();
+        expect(forwards.state.stopped).toEqual(stopped);
+        expect(forwards.state.refusal).toBeNull();
+        expect(notices).toEqual([]);
+
+        const again = forwards.confirm();
+        expect(forwards.state.stopped).toBeNull();
+        await again;
+        expect(forwards.state.stopped).toEqual(stopped);
+
+        forwards.unchooseRoom(pick(facilities));
+        expect(forwards.state.stopped).toBeNull();
+    });
+
     test("a direct message the connection kept from starting stops the forward there and keeps its person", async () => {
         const { forwards, sent, notices } = setup({
             reach: async target => target.person_alias_guid === peggy.person_alias_guid

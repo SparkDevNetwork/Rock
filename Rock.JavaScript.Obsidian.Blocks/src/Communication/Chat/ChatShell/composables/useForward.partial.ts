@@ -66,6 +66,13 @@ export type ForwardState = {
      * or Forward is pressed again.
      */
     refusal: string | null;
+
+    /**
+     * The failure that stopped the last forward, which may be the connection, with its words. One
+     * failure is not an outage, so the dialog says it, unless the whole chat's connection state
+     * shows and speaks for it. It goes as refusal does, and once that state has spoken for it.
+     */
+    stopped: { text: string, error: ChatError } | null;
 };
 
 /**
@@ -279,7 +286,7 @@ function dmPersonOf(row: SidebarRow): string | null {
  * @returns The forward.
  */
 export function createForwards(dependencies: ForwardDependencies): Forwards {
-    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
+    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
 
     let isStopped = false;
 
