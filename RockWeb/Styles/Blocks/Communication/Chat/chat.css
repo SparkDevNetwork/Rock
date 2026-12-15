@@ -1105,6 +1105,21 @@ body:has(#cms-admin-footer) .chat-shell {
     animation: var(--chat-loop-stop, chat-skeleton-pulse) var(--chat-d-skeleton) var(--chat-ease-state) infinite alternate;
 }
 
+/*
+    The line a view says why something did not happen with, inside itself: Forward's and Report's
+    under the note, the editor's under the words. The alert mark and the words in the failure ink;
+    where the line stands is the view's own.
+*/
+.chat-refusal {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 0 4px;
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    color: var(--chat-danger-ink);
+}
+
 /* A photo's held box is a skeleton too while its image waits to be decoded: the same pulse as every other. */
 .chat-attach-tile:has(> .chat-img-hold) {
     animation: var(--chat-loop-stop, chat-skeleton-pulse) var(--chat-d-skeleton) var(--chat-ease-state) infinite alternate;

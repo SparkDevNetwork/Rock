@@ -50,7 +50,7 @@
                    :modelValue="note"
                    @update:modelValue="emit('update:note', $event)" />
 
-            <div v-if="refusal" class="chat-fw-err" data-testid="fw-refused">
+            <div v-if="refusal" class="chat-refusal chat-fw-err" data-testid="fw-refused">
                 <Icon name="alert" size="xs" />
                 <span>{{ refusal }}</span>
             </div>
@@ -97,16 +97,9 @@
     margin: 0 0 16px;
 }
 
-/* Report's refusal line, 12px under the note and 16px clear of the buttons. */
+/* The shared refusal line, as Report's, 12px under the note and 16px clear of the buttons. */
 .chat-fw-err {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    padding: 0 4px;
     margin: -4px 0 16px;
-    font-size: var(--chat-fs-small);
-    font-weight: 600;
-    color: var(--chat-danger-ink);
 }
 </style>
 

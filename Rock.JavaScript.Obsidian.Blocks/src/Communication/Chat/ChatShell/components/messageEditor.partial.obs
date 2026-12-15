@@ -15,7 +15,7 @@
                     @update:text="onType"
                     @send="onSave"
                     @escape="emit('cancel')" />
-        <div v-if="errorSentence" class="chat-editor-error" role="alert" data-testid="edit-error">
+        <div v-if="errorSentence" class="chat-refusal" role="alert" data-testid="edit-error">
             <Icon name="alert" size="xs" />
             <span>{{ errorSentence }}</span>
         </div>
@@ -78,16 +78,6 @@
 .chat-editor .chat-editor-input:empty::before {
     top: 2px;
     left: 6px;
-}
-
-.chat-editor-error {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    padding: 0 4px;
-    font-size: var(--chat-fs-small);
-    font-weight: 600;
-    color: var(--chat-danger-ink);
 }
 
 /* Cancel and Save stand at the end, with or without the keys' names before them. */

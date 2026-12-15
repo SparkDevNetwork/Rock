@@ -42,7 +42,7 @@
                            :isOn="isAlsoBlocking"
                            @toggle="emit('update:isAlsoBlocking', $event)" />
 
-            <div v-if="error" class="chat-rd-err" data-testid="report-error">
+            <div v-if="error" class="chat-refusal chat-rd-err" data-testid="report-error">
                 <Icon name="alert" size="xs" />
                 <span>{{ error }}</span>
             </div>
@@ -137,16 +137,9 @@
     margin-bottom: 8px;
 }
 
-/* The editor's refusal line, under what the person chose, so it is read before Report is pressed again. */
+/* The shared refusal line, under what the person chose, so it is read before Report is pressed again. */
 .chat-rd-err {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    padding: 0 4px;
     margin-bottom: 12px;
-    font-size: var(--chat-fs-small);
-    font-weight: 600;
-    color: var(--chat-danger-ink);
 }
 </style>
 
