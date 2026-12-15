@@ -467,7 +467,11 @@ export type QuotedMessage = {
      */
     kind?: QuoteKind | null;
 
-    /** The original's room by name, given only while it is a public channel, so a private group is never named; null otherwise. */
+    /**
+     * The original's room by name: on a page, to a reader in that room, and to anyone else only
+     * while it is a public channel, so a private group is never named to someone outside it; a live
+     * event names a public channel alone. Null otherwise.
+     */
     room_name?: string | null;
 
     /**

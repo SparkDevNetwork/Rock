@@ -123,8 +123,9 @@
     const files = computed((): AttachmentItem[] => props.quoted.attachments ?? []);
 
     /**
-     * Where it came from and when. A room is named only as the platform names it, a public channel
-     * alone, since a private group's name would tell a reader outside it that the group exists.
+     * Where it came from and when. A room is named only as the platform names it: to a reader in
+     * it, and to anyone else only for a public channel, since a private group's name would tell a
+     * reader outside it that the group exists.
      */
     const siteWords = computed((): string => {
         const from = props.quoted.room_name ? `Forwarded from ${props.quoted.room_name}` : "Forwarded";

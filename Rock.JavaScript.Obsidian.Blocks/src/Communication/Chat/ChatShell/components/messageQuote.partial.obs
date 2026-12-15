@@ -328,7 +328,8 @@ a.chat-quote-line:hover b {
 
     /**
      * The original's room by name, for a quote that crossed from another room, as the platform
-     * names it: a public channel alone, so a private group is never named.
+     * names it: to a reader in it, and to anyone else a public channel alone, so a private group
+     * is never named to someone outside it.
      */
     const roomName = computed((): string | null => quoted.value?.kind ? quoted.value.room_name ?? null : null);
 

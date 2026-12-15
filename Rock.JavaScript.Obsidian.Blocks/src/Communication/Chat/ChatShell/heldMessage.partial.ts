@@ -189,7 +189,8 @@ export const blockedSentence = "Message from someone you blocked";
 /**
  * The title of the strip over the box while a quote waits to be sent: whom it quotes, and for a
  * reply in a direct message to a channel message, the channel too, as the platform names it, a
- * public channel alone, so a private group is never named. The sent message's label says the same.
+ * public channel alone, as the live event names it. The sent message's label, from the next page
+ * read, also names a private room to a reader in it.
  *
  * @param quote The quoted message's sender and room name.
  * @param isOwn Whether the quoted message is the reader's own.

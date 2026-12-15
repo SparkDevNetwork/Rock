@@ -23,8 +23,8 @@
 //
 // The dialog owns its own state, apart from the message's other actions, because it lives across
 // a search, up to five sends and a direct message being started, none of which an action holds.
-// The original's room is named on the card only while it is a public channel, so a private group
-// is never named to someone outside it; the platform draws the same from its own copy.
+// Until the next page read, the original's room is named on the card only while it is a public
+// channel, as the live event names it; the page then also names a private room to a reader in it.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { messageForError } from "../errors.partial";
@@ -193,8 +193,8 @@ function nameOf(person: PersonRow): string {
 
 /**
  * The original as a quote that crosses rooms carries it, a forward's card or a reply's quote: its
- * room named only while that room is a public channel, so a private group is never named to
- * someone outside it, as the platform names it in its own copy.
+ * room named only while that room is a public channel, as the live event names it, so the card
+ * reads the same until the next page read names a private room to a reader in it.
  *
  * @param kind How it crosses.
  * @param rows The sidebar's rows, the original's room among them.
