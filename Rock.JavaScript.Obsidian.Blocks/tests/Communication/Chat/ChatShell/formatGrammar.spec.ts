@@ -18,6 +18,8 @@
 // send not yet stored draws the pieces the parse projects, so the pieces must be the builder's own
 // for every body. The cells below are the builder's answers as its own tests state them; the corpus
 // beside this file holds thousands more, each answered by the builder itself.
+import { readFileSync } from "fs";
+import { join } from "path";
 import { FormatDoc, formatPieces, FormatKnown, FormatRange, parseFormat } from "../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
 import { DisplayPiece, EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -276,6 +278,76 @@ describe("parseFormat is what the box draws", () => {
         }
         expect(at).toBe(body.length + 1);
         expect(doc.ranges.every(r => doc.lines.some(l => r.from >= l.from && r.to <= l.to))).toBe(true);
+    });
+});
+
+// The corpus beside this file: the bodies the builder's own tests hand it, seeded random mixes of
+// markers, fences, links, tokens and newlines, and a body on each side of every edge of the
+// database's space and punctuation classes, each with the answer the builder gave. The platform
+// regenerates it from the builder and its CI fails when an answer moves, so a builder change
+// reaches this copy as a failing body here. Who may be mentioned and what each code is are the
+// builder's answers too, read from the corpus, so only the reading of the body is under test.
+type Corpus = {
+    locale: Record<string, string>;
+    mentions: Record<string, DisplayPiece>;
+    emoji: Record<string, EmojiGlyph>;
+    bodies: { body: string; pieces: DisplayPiece[] | null }[];
+};
+
+describe("the format corpus", () => {
+    let corpus: Corpus;
+    let known: FormatKnown;
+
+    beforeAll(() => {
+        corpus = JSON.parse(readFileSync(join(__dirname, "formatCorpus.json"), "utf8")) as Corpus;
+        known = {
+            mentions: new Map(Object.entries(corpus.mentions)),
+            emoji: new Map(Object.entries(corpus.emoji))
+        };
+    });
+
+    test("holds the builder's own test bodies and thousands of mixes", () => {
+        expect(corpus.bodies.length).toBeGreaterThan(2500);
+        expect(corpus.bodies.map(b => b.body)).toContain("run ```npm i``` now");
+    });
+
+    // One assertion over every body, so a failing run names each body that differs with both
+    // answers, rather than stopping at the first.
+    test("formatPieces gives the builder's answer for every body", () => {
+        const differing = corpus.bodies
+            .map(({ body, pieces: answer }) => ({ body, answer, ours: pieces(body, known) }))
+            .filter(({ answer, ours }) => JSON.stringify(ours) !== JSON.stringify(answer));
+
+        expect(differing.slice(0, 20)).toEqual([]);
+        expect(differing.length).toBe(0);
+    });
+
+    test("the lines and ranges tile every body, so the box draws each character once", () => {
+        const tiles = (body: string): boolean => {
+            const doc = parseFormat(body);
+            let at = 0;
+            let index = 0;
+            for (const each of doc.lines) {
+                if (each.from !== at) {
+                    return false;
+                }
+                let next = each.markerTo ?? each.from;
+                for (; index < doc.ranges.length && doc.ranges[index].from < each.to; index++) {
+                    const range = doc.ranges[index];
+                    if (range.from !== next || range.to <= range.from || range.to > each.to) {
+                        return false;
+                    }
+                    next = range.to;
+                }
+                if (next !== each.to) {
+                    return false;
+                }
+                at = each.to + 1;
+            }
+            return at === body.length + 1 && index === doc.ranges.length;
+        };
+
+        expect(corpus.bodies.filter(({ body }) => !tiles(body)).map(b => b.body)).toEqual([]);
     });
 });
 
