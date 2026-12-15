@@ -257,10 +257,14 @@
         return post && isToolOffered(post) ? post : null;
     }
 
-    // One long press for the whole feed, on the post under the finger.
+    // One long press for the whole feed, on the post under the finger; a post that offers no
+    // tools holds nothing, so a press in the editor selects and pastes as in any box.
     useLongPress(scrollElement, {
         isOn: () => isTouchLayout.value && props.canPost,
-        heldOf: target => target.closest("[data-bot-post-id]"),
+        heldOf: target => {
+            const held = target.closest<HTMLElement>("[data-bot-post-id]");
+            return held && offeringPostOf(held.dataset.botPostId) ? held : null;
+        },
         onPress: target => {
             sheetPost.value = offeringPostOf(target.closest<HTMLElement>("[data-bot-post-id]")?.dataset.botPostId);
         }
