@@ -327,6 +327,14 @@
     },
     {
       "schema": "public",
+      "name": "chat_quote_kind",
+      "values": [
+        "forward",
+        "reply"
+      ]
+    },
+    {
+      "schema": "public",
       "name": "chat_system_kind",
       "values": [
         "joined",
@@ -498,7 +506,8 @@
     "file": "File: {name}",
     "files": "{count} files",
     "photo": "Photo",
-    "photos": "{count} photos"
+    "photos": "{count} photos",
+    "forward": "Forwarded a message"
   },
   "final_refusals": {
     "carries": "codes are the refusals another ask of the same can only meet again, so a client offers no Try again; passable are the authz refusals another ask can pass; room_refusals are the ones that close a room to posting until its posting fields say otherwise. A code in none of the lists, including one added after a client was built, can be tried again. A first message refused with authz.not_member is a room opened just before Rock added the person, and a client may try it again; an ended session is a rule each client keeps for itself.",
