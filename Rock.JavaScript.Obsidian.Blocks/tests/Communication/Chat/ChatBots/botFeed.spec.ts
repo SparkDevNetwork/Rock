@@ -19,9 +19,12 @@
 // it went to as a pill, and who posted it, a person or a workflow, for someone who may post as the
 // bot; someone who may only view it is never told who posted. A bot with no posts says so.
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import { computed, nextTick, ref } from "vue";
 import BotFeed from "../../../../src/Communication/Chat/ChatBots/botFeed.partial.obs";
 import { BotPost } from "../../../../src/Communication/Chat/ChatBots/types.partial";
 import MessageRow from "../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs";
+import { chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
+import { noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
 import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
 import { pageRow } from "../ChatShell/messageShapes";
 
@@ -259,5 +262,79 @@ describe("the bot's feed, scrolled", () => {
 
         expect(feedOf(wrapper).scrollTop).toBe(4 * rowPx - clientPx);
         wrapper.unmount();
+    });
+});
+
+/*
+    A phone has no hover, so chat draws no bar over its rows there: a long press on a message opens
+    its sheet of actions. A bot's post does the same, its sheet holding its two tools, rather than
+    floating both over every post at once.
+*/
+describe("a post's Edit and Delete on a phone", () => {
+    const phone: SessionContext = {
+        isPhone: ref(true),
+        isCompact: ref(true),
+        me: computed(() => ({ personAliasGuid: "", name: "", photoUrl: null })),
+        church: { name: "" },
+        emojiSource: null,
+        mentionSource: () => null,
+        backStack: noBackStack
+    };
+
+    function drawOnPhone(props: Record<string, unknown> = {}): VueWrapper {
+        return mount(BotFeed, { props: { posts, botName: "Chip", canPost: true, ...props }, global: { provide: { [chatSessionKey as symbol]: phone } }, attachTo: document.body });
+    }
+
+    /** A finger's pointer event; jsdom has no PointerEvent, so a mouse event carries the pointer's fields. */
+    function touch(type: string): Event {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+        Object.defineProperty(event, "pointerType", { value: "touch" });
+        Object.defineProperty(event, "isPrimary", { value: true });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        return event;
+    }
+
+    /** A finger held on an element past the long-press duration and lifted. */
+    async function hold(target: Element): Promise<void> {
+        await nextTick();
+        jest.useFakeTimers();
+        try {
+            target.dispatchEvent(touch("pointerdown"));
+            jest.advanceTimersByTime(450);
+        }
+        finally {
+            jest.useRealTimers();
+        }
+        window.dispatchEvent(touch("pointerup"));
+        await nextTick();
+        await nextTick();
+    }
+
+    const sheetItems = (): string[] => Array.from(document.querySelectorAll(".chat-sheet-item")).map(item => item.textContent?.trim() ?? "");
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    test("draws no tools over the posts", () => {
+        expect(drawOnPhone().find("[data-testid='bot-post-tools']").exists()).toBe(false);
+    });
+
+    test("opens a sheet of Edit post and Delete post on the post held, and asks for the one chosen", async () => {
+        const wrapper = drawOnPhone();
+
+        await hold(wrapper.findAll("[data-testid='bot-post']")[2].get("[data-testid='message-row']").element);
+        expect(sheetItems()).toEqual(["Edit post", "Delete post"]);
+
+        document.querySelectorAll<HTMLElement>(".chat-sheet-item")[0].click();
+        await flushPromises();
+        expect(wrapper.emitted("edit")).toEqual([[posts[2]]]);
+    });
+
+    test("holds nothing open for someone who may only view the bot", async () => {
+        const wrapper = drawOnPhone({ canPost: false });
+
+        await hold(wrapper.findAll("[data-testid='bot-post']")[2].get("[data-testid='message-row']").element);
+        expect(sheetItems()).toEqual([]);
     });
 });
