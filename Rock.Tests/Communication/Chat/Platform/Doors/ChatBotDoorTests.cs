@@ -112,6 +112,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
         #endregion The model
 
+        #region The person
+
+        [TestMethod]
+        public void ThePageFindsItsPersonAsChatDoes()
+        {
+            // The unit tests cannot load the blocks project, so its source is read, as chat's own
+            // block's is. An impersonation or a token link is not the person, so the page finds
+            // nobody for it, and nobody holds no Post: nothing reaches the platform in their name.
+            var source = System.IO.File.ReadAllText( System.IO.Path.Combine( RepositoryRoot(), "Rock.Blocks", "Communication", "Chat", "ChatBots.cs" ) );
+
+            Assert.AreEqual( 1, System.Text.RegularExpressions.Regex.Matches( source, @"GetCurrentPerson\(\)" ).Count, "the page reads the person somewhere other than its chat person" );
+            Assert.IsTrue( source.Contains( "ChatSessionHelper.MayUseChat( Rock.Model.UserLogin.GetCurrentUserName(), RequestContext.CurrentUser ) ? GetCurrentPerson() : null" ), "the page's person does not ask who may use chat" );
+            Assert.AreEqual( 3, System.Text.RegularExpressions.Regex.Matches( source, @"= GetChatPerson\(\)" ).Count, "the page load, every bot's call and making a bot find the person as chat's" );
+        }
+
+        #endregion The person
+
         #region Rights
 
         [TestMethod]
@@ -402,6 +419,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         #endregion The platform's answers
 
         #region Support
+
+        private static string RepositoryRoot()
+        {
+            var directory = new System.IO.DirectoryInfo( AppDomain.CurrentDomain.BaseDirectory );
+            while ( directory != null && !System.IO.Directory.Exists( System.IO.Path.Combine( directory.FullName, "Rock.Blocks" ) ) )
+            {
+                directory = directory.Parent;
+            }
+
+            Assert.IsNotNull( directory, "the test runs outside the repository" );
+            return directory.FullName;
+        }
 
         private static string CaseRow( string botPost )
         {
