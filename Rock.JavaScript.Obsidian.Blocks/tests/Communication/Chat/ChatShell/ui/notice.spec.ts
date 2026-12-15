@@ -268,6 +268,33 @@ describe("the notices' look", () => {
         expect(ruleOf(style, ".chat-notice.is-failure .chat-notice-ic")).toMatch(/color:\s*var\(--chat-danger-ink\)/);
     });
 
+    // A refusal can name a conversation and the platform's whole sentence, longer than a phone's
+    // column: it wraps inside the place it is given, 16px clear of each side, so every word reads.
+    // One line keeps the 34px pill; a pill ending in a button keeps it too.
+    test("a long sentence wraps inside the place it is given, never past its edges, and one line keeps the 34px pill", () => {
+        const notice = ruleOf(style, ".chat-notice");
+
+        expect(notice).not.toMatch(/white-space:\s*nowrap/);
+        expect(notice).not.toMatch(/(^|;)\s*height:/);
+        expect(notice).toMatch(/min-height:\s*34px/);
+        expect(notice).toMatch(/max-width:\s*calc\(100% - 32px\)/);
+        expect(notice).toMatch(/overflow-wrap:\s*anywhere/);
+        // 3px above and below a 28px button is the pill's 34px; the words' own 5px makes one line of 18px the same
+        expect(notice).toMatch(/padding:\s*3px 14px/);
+        expect(notice).toMatch(/line-height:\s*18px/);
+        expect(ruleOf(style, ".chat-notice-words")).toMatch(/padding:\s*5px 0/);
+        expect(ruleOf(style, ".chat-notice-words")).toMatch(/min-width:\s*0/);
+    });
+
+    test("holds its words in one part beside the icon, so they wrap as one", () => {
+        const { wrapper, notices } = drawHost();
+        notices.show({ key: "long", code: "forward-refused", text: "Couldn't forward to Ted Decker: This message has a word that isn't allowed in chat." });
+
+        return nextTick().then(() => {
+            expect(pill(wrapper, "long").get(".chat-notice-words").text()).toBe("Couldn't forward to Ted Decker: This message has a word that isn't allowed in chat.");
+        }).finally(() => wrapper.unmount());
+    });
+
     test("rises in and sinks out with the set's pop, which reduced motion leaves a fade", () => {
         expect(ruleOf(style, ".chat-notice-enter-active")).toMatch(/animation:\s*chat-pop-in var\(--chat-d-toast-in\) var\(--chat-ease-in\)/);
         expect(ruleOf(style, ".chat-notice-leave-active")).toMatch(/animation:\s*chat-pop-out var\(--chat-d-toast-out\) var\(--chat-ease-out\) forwards/);
