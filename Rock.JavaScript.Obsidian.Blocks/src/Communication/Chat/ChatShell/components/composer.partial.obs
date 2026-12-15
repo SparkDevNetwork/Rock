@@ -617,8 +617,8 @@
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import GifPicker from "./gifPicker.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
-    import { attachmentsPreview, AttachmentTray, isTrayReady } from "../composables/useAttachments.partial";
-    import { quoteWords, quotingTitle } from "../heldMessage.partial";
+    import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
+    import { quotingTitle } from "../heldMessage.partial";
     import { gifsKey } from "../composables/useGifs.partial";
     import { useChatSession } from "../chatSession.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
@@ -945,8 +945,7 @@
             return "";
         }
 
-        // read as the message draws it; a message of files alone reads as its files
-        return quoteWords(quote) || attachmentsPreview(quote.attachments);
+        return quoteLine(quote);
     });
 
     /** Whether the locked bar stands in the box's place, so nothing can be sent from here. */

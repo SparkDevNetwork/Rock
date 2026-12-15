@@ -273,9 +273,9 @@ a.chat-quote-line:hover b {
     import { computed, PropType } from "vue";
     import Avatar from "../ui/avatar.partial.obs";
     import Icon from "../ui/icon.partial.obs";
-    import { attachmentsPreview } from "../composables/useAttachments.partial";
+    import { quoteLine } from "../composables/useAttachments.partial";
     import { useChatSession } from "../chatSession.partial";
-    import { QuoteGone, quoteGone, quoteWords } from "../heldMessage.partial";
+    import { QuoteGone, quoteGone } from "../heldMessage.partial";
     import { messageLinkOf } from "../messageLink.partial";
     import { TimelineMessage } from "../types.partial";
 
@@ -389,8 +389,7 @@ a.chat-quote-line:hover b {
             return "";
         }
 
-        // a message of files alone reads as its files
-        return quoteWords(original) || attachmentsPreview(original.attachments);
+        return quoteLine(original);
     });
 
     // #endregion Computed Values

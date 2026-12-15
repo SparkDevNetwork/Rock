@@ -32,7 +32,8 @@
 import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
 import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
-import { AttachmentItem, FailureWords, FileItem, GifItem, GifResult, isFileItem } from "../types.partial";
+import { quoteWords } from "../heldMessage.partial";
+import { AttachmentItem, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { AttachmentTypes, PlatformLimits } from "./useSession.partial";
 
@@ -170,6 +171,22 @@ export function attachmentsPreview(items: AttachmentItem[] | null | undefined): 
     return items.length === 1
         ? attachmentPreviewWords.file.replace("{name}", isFileItem(items[0]) ? items[0].name : "")
         : attachmentPreviewWords.files.replace("{count}", String(items.length));
+}
+
+/**
+ * A quoted message as the one line every quote draws: the composer's strip, the quote over a
+ * message and the forward dialog's original. Its words as its body draws them, else its files,
+ * else the forward's words, in the order the platform's previews read a message.
+ *
+ * @param message The quoted message as held or as the platform sends it.
+ *
+ * @returns The line.
+ */
+export function quoteLine(message: Pick<QuotedMessage, "body" | "pieces" | "attachments">): string {
+    // A message holds words, files or a forwarded copy; a quote carries the first two and never
+    // the third, so one with neither is a forward sent with no note, which says so rather than
+    // drawing blank.
+    return quoteWords(message) || attachmentsPreview(message.attachments) || attachmentPreviewWords.forward;
 }
 
 /**

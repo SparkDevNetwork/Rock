@@ -101,8 +101,7 @@
     import PeoplePicker from "../ui/peoplePicker.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useChatSession } from "../chatSession.partial";
-    import { quoteWords } from "../heldMessage.partial";
-    import { attachmentsPreview } from "../composables/useAttachments.partial";
+    import { quoteLine } from "../composables/useAttachments.partial";
     import { PersonRow, RoomPick, TimelineMessage } from "../types.partial";
 
     // Forward's question: where to, and an optional note. What it holds is its owner's, which runs
@@ -231,8 +230,8 @@
         ? "You"
         : [shown.value?.sender_nick_name, shown.value?.sender_last_name].filter(part => !!part).join(" ") || "Someone");
 
-    /** The original as one run of text, a message of files alone read as its files. */
-    const words = computed((): string => shown.value ? quoteWords(shown.value) || attachmentsPreview(shown.value.attachments) : "");
+    /** The original as one run of text, read as every quote reads it. */
+    const words = computed((): string => shown.value ? quoteLine(shown.value) : "");
 
     /**
      * Who will see it and that its author is named, following the choices, so the person knows

@@ -454,7 +454,7 @@ export function pendingPieces(body: string, names: ReadonlyMap<string, string>, 
 /**
  * A quoted message's words on one line, as its body draws them: a mention as the name, a glyph as
  * the glyph, a link as its address without the scheme; never a token or a shortcode the message
- * shows as something else. The composer's quote strip and the quote over a message both read it.
+ * shows as something else. Every quote reads it through quoteLine.
  *
  * @param message The quoted message's pieces and body.
  *
