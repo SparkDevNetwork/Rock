@@ -232,6 +232,18 @@ test('a change to the framework or to what every spec runs with runs the whole c
   }
 });
 
+test('every jest run keeps to the same few workers, the whole suite as the related specs', () => {
+  // Left to itself jest starts one worker per thread. Nineteen of them took a 32 GB machine's memory,
+  // and a spec that passes in 80 s timed out.
+  const runsJest = (gate) => gate.args.includes('jest') || gate.args.some((arg) => /jest\.js$/.test(arg));
+  const jest = [...allGates(true), ...fast([chatSource])].filter(runsJest);
+
+  assert.equal(jest.length, 4, names(jest).join(', '));
+  for (const gate of jest) {
+    assert.ok(gate.args.includes('--maxWorkers=4'), `${gate.name} starts a worker for every thread`);
+  }
+});
+
 test('the fast run is measured from the merge-base with origin/chat-platform unless --base names another', () => {
   assert.deepEqual(parseOptions([]), { fast: false, base: 'origin/chat-platform' });
   assert.deepEqual(parseOptions(['--fast']), { fast: true, base: 'origin/chat-platform' });
