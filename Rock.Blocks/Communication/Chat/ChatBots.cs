@@ -170,15 +170,16 @@ namespace Rock.Blocks.Communication.Chat
         #region Block Actions
 
         /// <summary>
-        /// Opens a bot: its posts in the channels the person can read, who may post as it, and,
-        /// where the person may, who posted each post and the workflows posting as it.
+        /// Opens a bot: a page of its posts in the channels the person can read, who may post as
+        /// it, and, where the person may, who posted each post and the workflows posting as it.
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
+        /// <param name="cursor">The cursor of the older page wanted, from the last page; null for the newest.</param>
         /// <returns>The bot's detail.</returns>
         [BlockAction]
-        public BlockActionResult OpenBot( string botIdKey )
+        public BlockActionResult OpenBot( string botIdKey, long? cursor = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.OpenBot( bot, person, context, RockContext ) );
+            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.OpenBot( bot, person, cursor, context, RockContext ) );
         }
 
         /// <summary>

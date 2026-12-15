@@ -115,7 +115,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                             WorkflowTypeId = ( int ) row["workflow_type_id"],
                             LastPostedAt = ReadTime( row["last_posted_at"] )
                         } )
-                        .ToList()
+                        .ToList(),
+                    NextCursor = body["next_cursor"]?.Type == JTokenType.Integer ? ( long? ) body["next_cursor"] : null
                 };
             }
 

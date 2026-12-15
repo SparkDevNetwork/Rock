@@ -173,7 +173,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( var rockContext = new RockContext() )
                 {
                     var person = new PersonService( rockContext ).Get( poster );
-                    var opened = ChatDoorHelper.OpenBot( scene.Load( bot.Id, rockContext ), person, scene.Context( person, rockContext ), rockContext );
+                    var opened = ChatDoorHelper.OpenBot( scene.Load( bot.Id, rockContext ), person, null, scene.Context( person, rockContext ), rockContext );
 
                     Assert.IsTrue( opened.IsOk, opened.Refusal );
                     Assert.IsTrue( opened.Value.Bot.CanPost );
@@ -210,7 +210,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( var rockContext = new RockContext() )
                 {
                     var person = new PersonService( rockContext ).Get( viewer );
-                    var opened = ChatDoorHelper.OpenBot( scene.Load( bot.Id, rockContext ), person, scene.Context( person, rockContext ), rockContext );
+                    var opened = ChatDoorHelper.OpenBot( scene.Load( bot.Id, rockContext ), person, null, scene.Context( person, rockContext ), rockContext );
 
                     Assert.IsTrue( opened.IsOk, opened.Refusal );
                     Assert.IsFalse( opened.Value.Bot.CanPost );

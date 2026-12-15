@@ -30,6 +30,9 @@ export type ChatBotDetailBag = {
     /** Gets or sets the bot. */
     bot?: ChatBotBag | null;
 
+    /** Gets or sets the cursor the next older page of posts is read from; null where these are the oldest. */
+    nextCursor?: number | null;
+
     /** Gets or sets who may post as it, by the names Rock security gives them. */
     posterNames?: string[] | null;
 

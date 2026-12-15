@@ -229,16 +229,18 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Opens one bot: its posts in the channels the person can read, who may post as it and,
-        /// for those allowed, who posted each post and the workflows posting as it. Opening never
-        /// enrols the person in chat: it only reads.
+        /// Opens one bot: a page of its posts in the channels the person can read, who may post as
+        /// it and, for those allowed, who posted each post and the workflows posting as it. The
+        /// newest page opens it; each older page is read the same way from the last page's cursor,
+        /// as chat pages a conversation's history. Opening never enrols the person in chat: it only reads.
         /// </summary>
         /// <param name="bot">The bot.</param>
         /// <param name="viewer">The signed-in person.</param>
+        /// <param name="cursor">The cursor of the older page wanted, from the last page's answer; null for the newest.</param>
         /// <param name="context">The church's chat settings.</param>
         /// <param name="rockContext">The context read in.</param>
         /// <returns>The detail, or the refusal.</returns>
-        internal static BotAnswer<ChatBotDetailBag> OpenBot( ChatBot bot, Person viewer, ChatSessionContext context, RockContext rockContext )
+        internal static BotAnswer<ChatBotDetailBag> OpenBot( ChatBot bot, Person viewer, long? cursor, ChatSessionContext context, RockContext rockContext )
         {
             var rights = BotRightsOf( bot, viewer, context, rockContext );
             if ( !rights.CanView )
@@ -249,7 +251,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             var timeline = new ChatPlatformSyncHelper.BotTimeline();
             if ( viewer.PrimaryAliasGuid.HasValue && bot.Person.PrimaryAliasGuid.HasValue )
             {
-                var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).ReadBotTimelineAsync( bot.Person.PrimaryAliasGuid.Value, viewer.PrimaryAliasGuid.Value, null, token ) );
+                var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).ReadBotTimelineAsync( bot.Person.PrimaryAliasGuid.Value, viewer.PrimaryAliasGuid.Value, cursor, token ) );
                 if ( !answer.IsOk )
                 {
                     return BotAnswer<ChatBotDetailBag>.Refused( SentenceFor( answer, "The bot's posts could not be read" ) );
@@ -286,6 +288,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                     .OrderBy( p => p.MessageId )
                     .Select( p => ToPostBag( p, rights.CanPost, names ) )
                     .ToList(),
+                NextCursor = timeline.NextCursor,
                 PosterNames = posterNames,
                 SecurityEntityTypeIdKey = rights.CanEdit ? EntityTypeCache.Get<ChatBot>()?.IdKey : null,
                 Workflows = rights.CanEdit ? WorkflowRows( configuredWorkflowTypeIds, timeline.Workflows, DescribeWorkflowType ) : new List<ChatBotWorkflowBag>()
