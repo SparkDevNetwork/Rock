@@ -30,6 +30,8 @@
                         :channels="channels"
                         :refusal="refusal"
                         :posterNames="detail.posterNames"
+                        :mentionSource="mentionSource"
+                        @mentionQuery="onMentionQuery"
                         @post="onPost"
                         @clearRefusal="refusal = null" />
             </template>
@@ -105,7 +107,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, ref } from "vue";
+    import { computed, ComponentPublicInstance, ref, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
@@ -119,14 +121,19 @@
     import { BotDetail, BotFacts, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
+    import type { MentionPickerSource } from "./ChatShell/components/mentionPicker.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
-    import { RoomPick } from "./ChatShell/types.partial";
+    import { MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
 
     /** Which dialog is open: New bot, Edit for the open bot, or none. */
     type DialogKind = "create" | "edit";
+
+    type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
+
+    const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
     const config = useConfigurationValues<BotsPageConfig>();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
@@ -168,9 +175,30 @@
     const dialog = ref<DialogKind | null>(null);
     const dialogError = ref<string | null>(null);
 
+    /** The @ picker's people for the newest query, whether its answer is out, and whether any has come since it opened. */
+    const mention = ref<MentionState>(noMention);
+
+    // Each query asked, or picker closed, moves this on, so only the newest query's answer is drawn.
+    let mentionAsk = 0;
+
     // #endregion Values
 
     const isPanelShown = computed((): boolean => !!detail.value && !isPanelClosed.value);
+
+    /**
+     * What the box's @ picker lists: the people the platform says the bot may mention in the
+     * picked channel, nobody where the room hides its members, and never @all; with no channel
+     * picked, no picker, as there is no room to ask about.
+     */
+    const mentionSource = computed((): MentionPickerSource | null => channel.value
+        ? {
+            canMention: true,
+            people: mention.value.people,
+            isAllOffered: false,
+            isAwaitingAnswer: mention.value.isAwaiting,
+            isAwaitingFirstAnswer: mention.value.isAwaiting && !mention.value.hasAnswered
+        }
+        : null);
 
     // #region Functions
 
@@ -255,6 +283,23 @@
         keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: body });
     }
 
+    /** Asks who the bot may mention in the picked channel for what follows the @; a closed picker drops any answer still out. */
+    async function onMentionQuery(query: string | null): Promise<void> {
+        const ask = ++mentionAsk;
+        const opened = detail.value;
+        const picked = channel.value;
+        if (query === null || !opened || !picked) {
+            mention.value = noMention;
+            return;
+        }
+
+        mention.value = { ...mention.value, isAwaiting: true };
+        const answer = await data.mentionable(opened.bot.idKey, picked.channel_id, query);
+        if (ask === mentionAsk) {
+            mention.value = { people: answer.isOk ? answer.value : [], isAwaiting: false, hasAnswered: true };
+        }
+    }
+
     async function onSetActive(isActive: boolean): Promise<void> {
         const opened = detail.value;
         if (!opened) {
@@ -307,6 +352,12 @@
     }
 
     // #endregion Event Handlers
+
+    // Another channel or bot is another room to ask about, so what the picker held is dropped.
+    watch([channel, selectedIdKey], () => {
+        mentionAsk++;
+        mention.value = noMention;
+    });
 
     if (!config.errorMessage && bots.value.length > 0) {
         openBot(bots.value[0].idKey);

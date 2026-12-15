@@ -22,7 +22,7 @@
 
 import { InvokeBlockActionFunc } from "@Obsidian/Types/Utility/block";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
-import { RoomPick } from "../ChatShell/types.partial";
+import { MentionPerson, RoomPick } from "../ChatShell/types.partial";
 import { BotAnswer, BotDetail, BotFacts, BotPost, ChatBot } from "./types.partial";
 
 /** Uploads one file as Rock's binary file of the type named, as Rock's own uploader does. */
@@ -35,6 +35,9 @@ export type BotData = {
 
     /** The channels the reader could post in themselves, which are the only ones they may post in as the bot. */
     channels(botIdKey: string): Promise<BotAnswer<RoomPick[]>>;
+
+    /** The people the reader may mention as the bot in the channel, for what was typed; nobody where the room hides its members. */
+    mentionable(botIdKey: string, channelId: string, query: string): Promise<BotAnswer<MentionPerson[]>>;
 
     /** Posts as the bot in the channel at once, under the reader's own right to post there. */
     postNow(botIdKey: string, channelId: string, body: string): Promise<BotAnswer<BotPost>>;
@@ -83,6 +86,7 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
     return {
         openBot: botIdKey => ask<BotDetail>("OpenBot", { botIdKey }),
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
+        mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
         postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
         editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
