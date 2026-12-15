@@ -123,4 +123,82 @@ describe("pendingPieces", () => {
     test("an address with nothing after the scheme is text", () => {
         expect(pendingPieces("go https:// now", names)).toEqual([{ type: "text", text: "go https:// now" }]);
     });
+
+    // Formatting, drawn at once as the platform will store it, so the row never flashes its
+    // markers between Enter and the answer.
+    describe("formatting", () => {
+        test("marks are drawn and their markers are not", () => {
+            expect(pendingPieces("*hi* there _you_", names)).toEqual([
+                { type: "text", text: "hi", marks: ["bold"] },
+                { type: "text", text: " there " },
+                { type: "text", text: "you", marks: ["italic"] }
+            ]);
+        });
+
+        test("formatted lines open with their line piece", () => {
+            expect(pendingPieces("> said\n- one\n2. two", names)).toEqual([
+                { type: "line", text: "> ", line: "quote" },
+                { type: "text", text: "said\n" },
+                { type: "line", text: "- ", line: "bullet" },
+                { type: "text", text: "one\n" },
+                { type: "line", text: "2. ", line: "ordered", number: 2 },
+                { type: "text", text: "two" }
+            ]);
+        });
+
+        test("code is drawn as code, a fenced block and a one-line block as blocks", () => {
+            expect(pendingPieces("`x` and ```npm i```\n```js\nlet a;\n```", names)).toEqual([
+                { type: "text", text: "x", marks: ["code"] },
+                { type: "text", text: " and " },
+                { type: "code_block", text: "npm i" },
+                { type: "text", text: "\n" },
+                { type: "code_block", text: "let a;", lang: "js" }
+            ]);
+        });
+
+        test("a labelled link draws its label", () => {
+            expect(pendingPieces("read [the docs](https://x.org/d) now", names)).toEqual([
+                { type: "text", text: "read " },
+                { type: "link", text: "the docs", url: "https://x.org/d" },
+                { type: "text", text: " now" }
+            ]);
+        });
+
+        test("a bare link stops at a backtick and gives a trailing star back to close its bold", () => {
+            expect(pendingPieces("*see https://x.org*", names)).toEqual([
+                { type: "text", text: "see ", marks: ["bold"] },
+                { type: "link", text: "https://x.org", url: "https://x.org", marks: ["bold"] }
+            ]);
+            expect(pendingPieces("`https://x.org`", names)).toEqual([{ type: "text", text: "https://x.org", marks: ["code"] }]);
+        });
+
+        test("a chip picked into a bold run is its pending chip, the run split around it", () => {
+            const picked: DisplayPiece[] = [{ type: "mention", text: "@Lee Leader", person_alias_guid: lee }];
+
+            expect(pendingPieces(`*hi <@${lee}> there*`, names, { mentions: picked })).toEqual([
+                { type: "text", text: "hi ", marks: ["bold"] },
+                { type: "pending-mention", text: "@Lee Leader", person_alias_guid: lee },
+                { type: "text", text: " there", marks: ["bold"] }
+            ]);
+        });
+
+        test("any other token is the name the client holds, with the marks of its run", () => {
+            expect(pendingPieces(`*hi <@${lee}>* and \`<@${stranger}>\``, names)).toEqual([
+                { type: "text", text: "hi @Lee Leader", marks: ["bold"] },
+                { type: "text", text: " and " },
+                { type: "text", text: "@someone", marks: ["code"] }
+            ]);
+        });
+
+        test("a catalog code in a run is its glyph, unmarked", () => {
+            expect(pendingPieces("*yay :tada:*", names, { emoji: catalog })).toEqual([
+                { type: "text", text: "yay ", marks: ["bold"] },
+                { type: "emoji", text: ":tada:", code: "tada", emoji: "\u{1F389}", label: "party popper" }
+            ]);
+        });
+
+        test("markers that stay text draw as typed", () => {
+            expect(pendingPieces("a * b and snake_case", names)).toEqual([{ type: "text", text: "a * b and snake_case" }]);
+        });
+    });
 });
