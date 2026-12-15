@@ -21,7 +21,12 @@
                         @action="dialog = 'create'" />
 
             <template v-else-if="detail">
-                <ChatHeader :title="detail.bot.name" :subtitle="`What ${detail.bot.name} has posted, in every channel you can read`" />
+                <ChatHeader :title="detail.bot.name"
+                            tag="Bot"
+                            :subtitle="`What ${detail.bot.name} has posted, in every channel you can read`"
+                            isAboutOffered
+                            :isAboutOpen="isPanelShown"
+                            @about="isPanelClosed = !isPanelClosed" />
                 <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
                 <BotFeed :posts="detail.posts" :botName="detail.bot.name" :canPost="detail.bot.canPost" />
                 <BotBox v-model:channel="channel"

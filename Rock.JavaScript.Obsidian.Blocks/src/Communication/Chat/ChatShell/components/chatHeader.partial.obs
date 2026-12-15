@@ -44,6 +44,7 @@
                        data-testid="header-title"
                        :tabindex="kind ? undefined : -1"
                        :data-focus-stop="kind ? undefined : 'header'">{{ title }}</b>
+                    <Badge v-if="tag" tone="tag" :label="tag" isSpoken class="chat-header-tag" data-testid="header-tag" />
                     <span v-if="kind" class="chat-header-chev"><Icon name="down" size="xs" /></span>
                 </component>
                 <span v-if="isBehind" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
@@ -126,6 +127,14 @@
                         :aria-pressed="isStarred ? 'true' : 'false'"
                         data-testid="header-star"
                         @click="emit('star')" />
+
+            <!-- A page outside a conversation, such as a bot's feed, opens and closes its side panel here. -->
+            <IconButton v-if="isAboutOffered"
+                        icon="info"
+                        label="About"
+                        data-testid="header-about"
+                        :aria-expanded="isAboutOpen ? 'true' : 'false'"
+                        @click="emit('about')" />
 
             <!--
                 A compact header, a tablet's or a phone's, folds the panels' buttons and the push
@@ -222,6 +231,12 @@ button.chat-header-name-row:hover::before {
 
 button.chat-header-name-row:active::before {
     background: var(--chat-press);
+}
+
+/* A tag beside the title, centred on it as Leader is on a message's head. */
+.chat-header-tag {
+    flex: none;
+    align-self: center;
 }
 
 /* The chevron says the title opens something, and nudges down on hover. */
@@ -385,6 +400,7 @@ button.chat-header-name-row:hover .chat-header-chev {
     import { ChannelFacts, ChatPerson, RoomKind } from "../types.partial";
     import { useChatSession } from "../chatSession.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
+    import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import Dot from "../ui/dot.partial.obs";
@@ -420,7 +436,9 @@ button.chat-header-name-row:hover .chat-header-chev {
         /** Add to or remove from favorites, from the header or the phone's More. */
         (e: "star"): void,
         /** The sidebar folded away while a panel is open is asked back over the conversation. */
-        (e: "sidebar"): void
+        (e: "sidebar"): void,
+        /** About, which opens or closes the page's side panel where it is offered. */
+        (e: "about"): void
     }>();
 
     // The one-pane phone layout leads with Back and folds the actions into a menu; a compact
@@ -431,6 +449,24 @@ button.chat-header-name-row:hover .chat-header-chev {
         title: {
             type: String,
             default: ""
+        },
+
+        /** A word beside the title saying what it names, such as Bot, in the tag pill; null for none. */
+        tag: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether to offer About, for a page outside a conversation whose side panel says what it is. */
+        isAboutOffered: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the side panel About opens is open, which its button shows as expanded. */
+        isAboutOpen: {
+            type: Boolean,
+            default: false
         },
 
         /**
