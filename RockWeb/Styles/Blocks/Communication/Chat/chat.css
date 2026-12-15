@@ -1390,16 +1390,17 @@ body:has(#cms-admin-footer) .chat-shell {
     elsewhere. Its cap is a fixed width, never a percentage: in a bubble sized by its content a
     percentage cannot be resolved, so the cap would be dropped and the bubble grow to the card's
     longest line; a block still fills a column narrower than the cap. The holder is one grid row,
-    so a card that leaves can give its height back as a row collapse.
+    so a card that leaves can give its height back as a row collapse. It is named for its source:
+    chat-card is the block post's own card, which this shell must not reach.
 */
-.chat-shell .chat-card-slot {
+.chat-shell .chat-source-card-slot {
     display: grid;
     grid-template-rows: 1fr;
     max-width: 420px;
     margin-top: 6px;
 }
 
-.chat-shell .chat-card {
+.chat-shell .chat-source-card {
     position: relative;
     display: flex;
     gap: 10px;
@@ -1420,29 +1421,29 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 /* A card that opens something takes the hover wash over its raised fill, so it darkens as the file tile does and stays opaque in a bubble. */
-.chat-shell .chat-card:has(.chat-card-cover):hover {
+.chat-shell .chat-source-card:has(.chat-source-card-cover):hover {
     background: linear-gradient(var(--chat-hover), var(--chat-hover)), var(--chat-raised);
 }
 
 /* The card's one link reaches over the whole card, as a file's tile is pressed anywhere, so the ring is the card's, at its own corners. */
-.chat-shell .chat-card-cover::after {
+.chat-shell .chat-source-card-cover::after {
     position: absolute;
     inset: 0;
     content: "";
     border-radius: inherit;
 }
 
-.chat-shell .chat-card-cover:focus-visible {
+.chat-shell .chat-source-card-cover:focus-visible {
     outline: none;
 }
 
-.chat-shell .chat-card:has(.chat-card-cover:focus-visible) {
+.chat-shell .chat-source-card:has(.chat-source-card-cover:focus-visible) {
     outline: var(--chat-focus-ring);
     outline-offset: 1px;
 }
 
 /* The file tile's mark: its size, tint and corners, the card's glyph in place of the file's. */
-.chat-shell .chat-card-mark {
+.chat-shell .chat-source-card-mark {
     display: grid;
     flex: none;
     place-items: center;
@@ -1453,7 +1454,7 @@ body:has(#cms-admin-footer) .chat-shell {
     border-radius: var(--chat-r-control);
 }
 
-.chat-shell .chat-card-words {
+.chat-shell .chat-source-card-words {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -1462,7 +1463,7 @@ body:has(#cms-admin-footer) .chat-shell {
 }
 
 /* The card's first line, where it came from, quiet at the small size. */
-.chat-shell .chat-card-site {
+.chat-shell .chat-source-card-site {
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
 }

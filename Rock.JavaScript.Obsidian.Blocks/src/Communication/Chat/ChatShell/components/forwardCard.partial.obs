@@ -1,11 +1,11 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-card-slot" data-testid="forward-card">
-        <div class="chat-card chat-fwd-card">
-            <span class="chat-card-mark" data-testid="forward-card-mark" aria-hidden="true"><Icon name="forward" /></span>
-            <div class="chat-card-words">
-                <div class="chat-card-site" data-testid="forward-card-site">
-                    <a v-if="href" class="chat-card-cover chat-fwd-from" :href="href" :aria-label="openLabel" data-testid="forward-card-link">{{ siteWords }}</a>
+    <div class="chat-source-card-slot" data-testid="forward-card">
+        <div class="chat-source-card chat-fwd-card">
+            <span class="chat-source-card-mark" data-testid="forward-card-mark" aria-hidden="true"><Icon name="forward" /></span>
+            <div class="chat-source-card-words">
+                <div class="chat-source-card-site" data-testid="forward-card-site">
+                    <a v-if="href" class="chat-source-card-cover chat-fwd-from" :href="href" :aria-label="openLabel" data-testid="forward-card-link">{{ siteWords }}</a>
                     <template v-else>{{ siteWords }}</template>
                 </div>
                 <div v-if="authorName" class="chat-fwd-author">

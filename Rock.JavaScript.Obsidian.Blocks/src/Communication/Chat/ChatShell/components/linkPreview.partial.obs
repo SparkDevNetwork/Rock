@@ -1,13 +1,13 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Transition name="chat-link-slot" :appear="isArriving">
-        <div v-if="link" class="chat-card-slot" data-testid="link-preview">
-            <div class="chat-card chat-link-card" :class="{ 'is-removable': isRemovable }">
-                <span class="chat-card-mark" data-testid="link-preview-mark" aria-hidden="true"><Icon name="link" /></span>
-                <div class="chat-card-words">
-                    <div class="chat-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
+        <div v-if="link" class="chat-source-card-slot" data-testid="link-preview">
+            <div class="chat-source-card chat-link-card" :class="{ 'is-removable': isRemovable }">
+                <span class="chat-source-card-mark" data-testid="link-preview-mark" aria-hidden="true"><Icon name="link" /></span>
+                <div class="chat-source-card-words">
+                    <div class="chat-source-card-site" data-testid="link-preview-site"><span class="chat-link-card-host" data-testid="link-preview-host">{{ link.host }}</span><template v-if="link.site">{{ " " }}<bdi class="chat-link-card-name">{{ `· ${link.site}` }}</bdi></template></div>
                     <div class="chat-link-card-title" dir="auto">
-                        <a class="chat-card-cover" :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
+                        <a class="chat-source-card-cover" :href="link.href" target="_blank" rel="noopener noreferrer nofollow" data-testid="link-preview-title">{{ link.title }}</a>
                     </div>
                     <div v-if="link.description" class="chat-link-card-description" dir="auto" data-testid="link-preview-description">{{ link.description }}</div>
                 </div>
@@ -33,7 +33,7 @@
 */
 
 /* Room at the top right for Remove, so the host line never runs under it; the lines below it pass under its corner. */
-.chat-link-card.is-removable .chat-card-site {
+.chat-link-card.is-removable .chat-source-card-site {
     padding-right: 24px;
 }
 
