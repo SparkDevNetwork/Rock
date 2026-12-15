@@ -3521,6 +3521,66 @@ describe("a quoted send", () => {
     });
 });
 
+// A forward and a reply in a direct message are ordinary sends whose quote names a message in
+// another room, and how it crossed: chat_send_message's p_quote_kind, "forward" or "reply".
+describe("a send that carries a message across rooms", () => {
+    type CrossingShell = {
+        forwards: {
+            ask: (channelId: string, message: TimelineMessage) => void,
+            chooseRoom: (room: { channel_id: string, name: string, is_public: boolean, icon_url: string | null }) => void,
+            state: { note: string },
+            confirm: () => Promise<void>
+        },
+        replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>
+    };
+
+    test("a forward sends its note once to each conversation chosen, naming the original and its kind", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell;
+        shell.forwards.ask(channelA, page(10).messages[0]);
+        shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        shell.forwards.state.note = "For your list";
+
+        await shell.forwards.confirm();
+        await settle();
+
+        expect(h.sent.map(sent => sent.args)).toEqual([expect.objectContaining({ p_channel_id: channelB, p_body: "For your list", p_quoted_message_id: 10, p_quote_kind: "forward" })]);
+        await h.shell.stop();
+    });
+
+    test("Reply in direct message opens the author's direct message with the original quoted, and its send names the kind reply", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell;
+        h.foundDm.value = channelB;
+
+        const replying = shell.replyInDm(channelA, page(10).messages[0]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await replying;
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelB)]).toEqual(expect.objectContaining({ id: 10 }));
+
+        await h.shell.send("Praying with you");
+        await settle();
+
+        expect(h.sent.map(sent => sent.args)).toEqual([expect.objectContaining({ p_channel_id: channelB, p_body: "Praying with you", p_quoted_message_id: 10, p_quote_kind: "reply" })]);
+        await h.shell.stop();
+    });
+
+    test("a quote of a message in the same room names no kind", async () => {
+        const h = await started();
+        h.shell.messageActions.startQuote(quoteKey(channelA), page(10).messages[0]);
+
+        await h.shell.send("count me in");
+        await settle();
+
+        expect("p_quote_kind" in h.sent[0].args).toBe(false);
+        await h.shell.stop();
+    });
+});
+
 // Without the browser's cryptographic generator a send makes no key and so no row: nothing in the
 // feed would say what became of the text, so the shell says it, in the direct message's words.
 describe("a send in a browser that cannot make a send key", () => {
