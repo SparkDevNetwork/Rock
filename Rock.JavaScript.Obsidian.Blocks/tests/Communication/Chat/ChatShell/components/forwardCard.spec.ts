@@ -19,8 +19,9 @@
 // when, the author's face and name, the words whole at message size, and its files. The words and
 // files are the ones the platform froze when it was forwarded, so a later edit never reaches them.
 //
-// A room is named only while the platform names it, which it does only for a public channel: a
-// private group's name would tell a reader outside it that it exists. An original deleted or hidden
+// A room is named only where the platform names it: to a reader in the original's room, and to
+// anyone else only for a public channel, since a private group's name would tell a reader outside it
+// that it exists. An original deleted or hidden
 // since says so in the words' place, its author line kept; one by someone the reader blocked says
 // no more than the blocked row would. The card opens the original only where the platform names
 // the original's room, as a link to the message inside chat that the frame opens in place;
@@ -98,6 +99,13 @@ describe("the card", () => {
 
         expect(plain(w.get("[data-testid='forward-card-site']").text())).toBe("Forwarded · Dec 7");
         expect(plain(w.get("[data-testid='forward-card-author']").text())).toBe("Linda Hayes");
+    });
+
+    test("names a private group the platform names to a reader in it, and opens the original there", () => {
+        const w = draw(original({ room_name: "Decker Group" }));
+
+        expect(plain(w.get("[data-testid='forward-card-site']").text())).toBe("Forwarded from Decker Group · Dec 7");
+        expect(w.get("[data-testid='forward-card-link']").attributes("aria-label")).toBe("Open the original message in Decker Group");
     });
 
     test("names the year of a message from another year", () => {
