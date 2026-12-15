@@ -313,10 +313,15 @@ describe("the format corpus", () => {
 
     // One assertion over every body, so a failing run names each body that differs with both
     // answers, rather than stopping at the first.
+    // The database writes an object's keys shortest first, so pieces are compared with their keys sorted.
+    const canonical = (value: unknown): string => JSON.stringify(value, (_key, each: unknown) => each !== null && typeof each === "object" && !Array.isArray(each)
+        ? Object.fromEntries(Object.entries(each as Record<string, unknown>).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+        : each);
+
     test("formatPieces gives the builder's answer for every body", () => {
         const differing = corpus.bodies
             .map(({ body, pieces: answer }) => ({ body, answer, ours: pieces(body, known) }))
-            .filter(({ answer, ours }) => JSON.stringify(ours) !== JSON.stringify(answer));
+            .filter(({ answer, ours }) => canonical(ours) !== canonical(answer));
 
         expect(differing.slice(0, 20)).toEqual([]);
         expect(differing.length).toBe(0);
@@ -352,19 +357,19 @@ describe("the format corpus", () => {
 });
 
 // The builder's own guard bodies: each shaped to make the most candidates, so a copy that rescans
-// the rest of the body per unit shows it as about four times the time for twice the body. As the
-// builder's guard does, a comparison is taken up to three times and one clean reading passes: a
-// busy machine put one reading in about a hundred at 2.51 for a linear copy (2026-12-15), and a
-// rescanning copy is over the line every time.
+// the rest of the body per unit grows with the square of it. The builder's guard doubles the body
+// and draws the line at 2.5, but its readings are tens of milliseconds and these are one to three,
+// where a busy machine read a linear copy at 4.2. So the body grows eight times here, with the line
+// at 24: both lines are crossed once rescanning is about a third of the cost, and this one leaves
+// three times the room for noise. Measured 2026-12-15 on a machine also building and running
+// browsers: 4 to 16 for this copy, 42 to 56 for one made to rescan. The sizes take turns, so a burst
+// of load falls on them all, and each keeps its fastest reading, since load only ever adds. Seven
+// rounds at least, so none is judged on an unoptimized reading, and more only while it is over.
 describe("cost grows with the body", () => {
-    const fastest = (body: string): number => {
-        let best = Infinity;
-        for (let i = 0; i < 7; i++) {
-            const started = performance.now();
-            formatPieces(body, parseFormat(body), admitted);
-            best = Math.min(best, performance.now() - started);
-        }
-        return best;
+    const reading = (body: string): number => {
+        const started = performance.now();
+        formatPieces(body, parseFormat(body), admitted);
+        return performance.now() - started;
     };
 
     test.each<[string, number]>([
@@ -381,14 +386,17 @@ describe("cost grows with the body", () => {
         ["`a` ", 625],
         ["*a* ", 625]
     ])("%j repeated", (unit, n) => {
-        let half = 0;
-        let full = Infinity;
-        for (let attempt = 0; attempt < 3 && !(full < 50 && Math.max(full, 1) / Math.max(half, 1) < 2.5); attempt++) {
-            half = fastest(`${unit.repeat(n)} *x*`);
-            full = fastest(`${unit.repeat(2 * n)} *x*`);
+        const bodies = [n, 2 * n, 8 * n].map(count => `${unit.repeat(count)} *x*`);
+        const fastest = bodies.map(() => Infinity);
+        const growth = (): number => Math.max(fastest[2], 1) / Math.max(fastest[0], 1);
+        const started = performance.now();
+        for (let round = 0; round < 7 || (performance.now() - started < 2000 && !(fastest[1] < 50 && growth() < 24)); round++) {
+            bodies.forEach((body, size) => {
+                fastest[size] = Math.min(fastest[size], reading(body));
+            });
         }
 
-        expect(full).toBeLessThan(50);
-        expect(Math.max(full, 1) / Math.max(half, 1)).toBeLessThan(2.5);
+        expect(fastest[1]).toBeLessThan(50);
+        expect(growth()).toBeLessThan(24);
     });
 });
