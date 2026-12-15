@@ -231,6 +231,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var bot = scene.AddBot( "Chip" );
                 var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
 
+                // The group enrolment writes to, which the test database lacks.
+                scene.Doors.Fixture.EnsureChatPeopleGroup();
+
                 // In Rock and allowed to post as the bot, but never in chat.
                 var poster = scene.Doors.Fixture.AddPerson( "Poster" );
                 scene.AllowPost( bot, poster );
@@ -486,19 +489,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 return ChatSessionHelper.BuildSessionContext( person, Doors.Configuration, rockContext );
             }
 
+            /// <summary>
+            /// Lets one person post as the bot, taken away again when disposed.
+            /// </summary>
             public void AllowPost( ChatBot bot, int personId )
             {
-                using ( var rockContext = new RockContext() )
-                {
-                    var saved = new ChatBotService( rockContext ).Get( bot.Id );
-                    Authorization.AllowPerson( saved, ChatBot.PostAction, new PersonService( rockContext ).Get( personId ), rockContext );
-
-                    var entityTypeId = EntityTypeCache.GetId<ChatBot>().Value;
-                    _ruleGuids.AddRange( new AuthService( rockContext ).Queryable()
-                        .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == bot.Id )
-                        .Select( a => a.Guid )
-                        .ToList() );
-                }
+                Allow( Load( bot.Id ), ChatBot.PostAction, personId );
             }
 
             public bool IsEnrolled( int personId )
@@ -524,7 +520,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     var sendEntityTypeId = EntityTypeCache.Get( typeof( ChatPlatformChannelMessageSend ) ).Id;
                     Rock.Attribute.Helper.UpdateAttributes( typeof( ChatPlatformChannelMessageSend ), actionEntityTypeId, "EntityTypeId", sendEntityTypeId.ToString(), rockContext );
 
-                    var workflowType = new WorkflowType { Name = name, IsActive = true, ForeignKey = Doors.Fixture.ForeignKey };
+                    var workflowType = new WorkflowType { Name = name, WorkTerm = "Post", IsActive = true, ForeignKey = Doors.Fixture.ForeignKey };
                     var activityType = new WorkflowActivityType { Name = "Start", IsActive = true, IsActivatedWithWorkflow = true };
                     var actionType = new WorkflowActionType { Name = "Post", EntityTypeId = sendEntityTypeId };
                     activityType.ActionTypes.Add( actionType );
