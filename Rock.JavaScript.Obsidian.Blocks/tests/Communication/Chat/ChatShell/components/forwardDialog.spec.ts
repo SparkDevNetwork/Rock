@@ -244,6 +244,7 @@ describe("Forward", () => {
             global: { provide }
         });
         const w = wrapper;
+        await nextTick();
 
         await w.setProps({ stopped });
         await nextTick();

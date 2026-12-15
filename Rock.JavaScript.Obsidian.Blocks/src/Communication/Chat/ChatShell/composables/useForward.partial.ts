@@ -370,7 +370,13 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         opening++;
         waiting.clear();
         clearQuery();
-        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
+        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
+    }
+
+    /** What the dialog says of the last forward goes as its choices change or Forward is pressed again. */
+    function clearFailure(): void {
+        state.refusal = null;
+        state.stopped = null;
     }
 
     /**
@@ -452,14 +458,16 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
         // The connection stopped it, or every conversation refused it, and the dialog is still
         // open: it keeps only the conversations not sent, and the note, Forward ready again once
-        // chat is back. The open dialog is the record of who did not get it, so no notice says it
-        // again beside the connection's state; a refusal is said inside it, since a notice sits
-        // under the dialog's scrim.
+        // chat is back. The open dialog is the record of who did not get it and says why inside it,
+        // since a notice sits under the dialog's scrim.
         if (isDropped || (forwarded === 0 && refused.length > 0 && isStillAsked())) {
             state.chosenRooms = targets.filter(target => target.room && !sent.has(target)).map(target => target.room as RoomPick);
             state.chosen = targets.filter(target => target.person && !sent.has(target)).map(target => target.person as PersonRow);
             state.isSending = false;
             state.refusal = refused.length > 0 ? refusalOf(refused) : null;
+            // none when the connection's state showed before the next send, which says why itself
+            const error = unsent[0]?.error;
+            state.stopped = error ? { text: refusalOf(unsent), error } : null;
             return;
         }
 
@@ -507,27 +515,27 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         choose: (person: PersonRow): void => {
             if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {
                 state.chosen.push(person);
-                state.refusal = null;
+                clearFailure();
                 clearQuery();
             }
         },
 
         unchoose: (person: PersonRow): void => {
             state.chosen = state.chosen.filter(p => p.person_alias_guid !== person.person_alias_guid);
-            state.refusal = null;
+            clearFailure();
         },
 
         chooseRoom: (room: RoomPick): void => {
             if (count() < forwardMax && !state.chosenRooms.some(r => r.channel_id === room.channel_id)) {
                 state.chosenRooms.push(room);
-                state.refusal = null;
+                clearFailure();
                 clearQuery();
             }
         },
 
         unchooseRoom: (room: RoomPick): void => {
             state.chosenRooms = state.chosenRooms.filter(r => r.channel_id !== room.channel_id);
-            state.refusal = null;
+            clearFailure();
         },
 
         confirm: async (): Promise<void> => {
@@ -538,7 +546,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             }
 
             state.isSending = true;
-            state.refusal = null;
+            clearFailure();
             const asked = opening;
             const note = state.note;
             const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);

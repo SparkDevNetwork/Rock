@@ -50,9 +50,9 @@
                    :modelValue="note"
                    @update:modelValue="emit('update:note', $event)" />
 
-            <div v-if="refusal" class="chat-refusal chat-fw-err" data-testid="fw-refused">
+            <div v-if="refusedLine" class="chat-refusal chat-fw-err" data-testid="fw-refused">
                 <Icon name="alert" size="xs" />
-                <span>{{ refusal }}</span>
+                <span>{{ refusedLine }}</span>
             </div>
 
             <template #actions>
@@ -197,6 +197,12 @@
             default: null
         },
 
+        /** The failure that stopped the last forward before it reached everyone, with its words; null otherwise. */
+        stopped: {
+            type: Object as PropType<{ text: string, error: ChatError } | null>,
+            default: null
+        },
+
         /** The most conversations one forward reaches. */
         max: {
             type: Number,
@@ -219,6 +225,10 @@
     const emit = defineEmits<{
         (e: "close"): void;
         (e: "confirm"): void;
+
+        /** The connection's state speaks for the failure that stopped the forward, so its owner lets it go. */
+        (e: "dismissStopped"): void;
+
         (e: "query", text: string): void;
         (e: "choose", person: PersonRow): void;
         (e: "unchoose", person: PersonRow): void;
@@ -305,6 +315,12 @@
         return room.room_kind === "group" && (room.dm_names?.length ?? 0) > 0;
     }
 
+    /** Whether the failure that stopped the forward is the connection state's to explain, which shows. */
+    const isStoppedHeld = computed((): boolean => isHeldByConnection(props.stopped?.error, connection?.value));
+
+    /** Why not everyone chosen got it: the conversations that refused it, then what stopped it. */
+    const refusedLine = computed((): string => [props.refusal, isStoppedHeld.value ? null : props.stopped?.text].filter(part => !!part).join(" "));
+
     const capText = computed((): string => `You can forward to ${props.max} conversations at most.`);
 
     /**
@@ -354,10 +370,18 @@
         }
     });
 
-    // A refusal is said at once and assertively as its line is drawn; the line is no live region.
-    watch(() => props.refusal, text => {
-        if (text) {
+    // The line is said at once and assertively as it is drawn, since it is no live region; what is
+    // left of one already said is not said again.
+    watch(refusedLine, (text, was) => {
+        if (text && !was.includes(text)) {
             announcer.announce(text, "assertive");
+        }
+    });
+
+    // Let go for good, as a notice the state explains is: once chat is back its words are not true.
+    watch(isStoppedHeld, isHeld => {
+        if (isHeld) {
+            emit("dismissStopped");
         }
     });
 
