@@ -90,7 +90,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[FirstAttendedDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstAttendedDate]), 126),
 		av.[ValueAsDateTime] = f.[FirstAttendedDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -109,7 +109,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.[PersonId]
 		, @FirstAttendedAttributeId
-		, f.[FirstAttendedDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstAttendedDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -179,7 +179,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[LastAttendedDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastAttendedDate]), 126),
 		av.[ValueAsDateTime] = f.[LastAttendedDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -198,7 +198,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.PersonId
 		, @LastAttendedAttributeId
-		, f.[LastAttendedDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastAttendedDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -233,7 +233,7 @@ BEGIN
 			[RecordStatusValueId] = @ActiveRecordStatusValueId -- record is active
 			AND [RecordTypeValueId] = @PersonRecordTypeValueId  -- person record type (not business)
 	  )
-	SELECT [PersonId], [CheckinCount], av.[Id] AttributeValueId, av.[ValueAsDateTime] ExistingValue
+	SELECT [PersonId], [CheckinCount], av.[Id] AttributeValueId, av.[ValueAsNumeric] ExistingValue
 	INTO #checkInCount
 	FROM 
 		(SELECT 
