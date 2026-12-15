@@ -59,6 +59,10 @@
                                                  :isConversation="!theCase.isChannel" />
                                     <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
                                     <ForwardCard v-if="message.forwarded" :quoted="message.forwarded" />
+                                    <!-- A bot's post names the bot as its author, so the case says who really posted it. -->
+                                    <div v-if="message.isSubject && theCase.botPostedBy" class="chat-report-message-poster" data-testid="report-bot-posted-by">
+                                        {{ theCase.botPostedBy }}
+                                    </div>
                                     <div v-if="message.isSubject && theCase.isRemoved" class="chat-report-message-gone">
                                         Members see "Removed by a moderator." in its place.
                                     </div>
@@ -510,6 +514,7 @@
 }
 
 .chat-report-message-time,
+.chat-report-message-poster,
 .chat-report-message-gone {
     color: var(--color-interface-medium);
     font-size: var(--font-size-small);
