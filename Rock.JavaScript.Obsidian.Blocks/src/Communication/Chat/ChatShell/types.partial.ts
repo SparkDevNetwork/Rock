@@ -849,7 +849,10 @@ export type RoomPick = Pick<SidebarRow, "channel_id" | "is_public" | "icon_url">
     /** A direct message's other people, which its face draws; none for a channel. */
     dm_people?: ChatPerson[] | null;
 
-    /** The same people by name only, from a platform older than the people. */
+    /**
+     * The same people by name only, which a platform older than the people sends alone; sent only
+     * for a conversation titled by its people, so a named group's list is empty.
+     */
     dm_names?: string[] | null;
 
     /** How many other people a direct message has, which a group's face counts. */

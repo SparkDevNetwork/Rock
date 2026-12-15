@@ -266,13 +266,16 @@
     const line = computed((): string => {
         const author = isReaders.value ? "you" : authorName.value;
         // A direct message chosen as a conversation is named as one with a person chosen is, its
-        // name its person's; a channel or a group by everyone in it.
-        const rooms = props.chosenRooms.filter(room => room.room_kind !== "person").map(room => room.name);
+        // name its person's. A group titled by its people ("Pete and Ted") is a group message with
+        // them, so the "and" in its title never runs into the next name; a channel, or a group with
+        // a name of its own, by everyone in it.
+        const rooms = props.chosenRooms.filter(room => room.room_kind === "channel" || (room.room_kind === "group" && !isTitledByPeople(room))).map(room => room.name);
         const people = [
             ...props.chosenRooms.filter(room => room.room_kind === "person").map(room => room.name),
             ...props.chosen.map(person => [person.nick_name, person.last_name].filter(part => !!part).join(" "))
         ];
-        if (rooms.length + people.length === 0) {
+        const groups = props.chosenRooms.filter(isTitledByPeople).map(room => `your group message with ${room.name}`);
+        if (rooms.length + people.length + groups.length === 0) {
             return `Choose up to ${props.max} conversations. Everyone in them will see this message and that ${author} wrote it.`;
         }
 
@@ -283,10 +286,24 @@
         if (people.length > 0) {
             parts.push(`your direct ${people.length === 1 ? "message" : "messages"} with ${joinedNames(people)}`);
         }
+        parts.push(...groups);
 
-        const who = parts.join(" and ");
+        const who = joinedNames(parts);
         return `${who.charAt(0).toUpperCase()}${who.slice(1)} will see this message and that ${author} wrote it.`;
     });
+
+    /**
+     * Whether a chosen conversation is a group the platform titles by its people's names, which it
+     * sends as the group's list of names only then; a group with a name of its own keeps that name
+     * and an empty list.
+     *
+     * @param room The conversation chosen.
+     *
+     * @returns True for a group titled by its people.
+     */
+    function isTitledByPeople(room: RoomPick): boolean {
+        return room.room_kind === "group" && (room.dm_names?.length ?? 0) > 0;
+    }
 
     const capText = computed((): string => `You can forward to ${props.max} conversations at most.`);
 
