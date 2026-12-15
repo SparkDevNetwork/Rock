@@ -34,10 +34,11 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick, shallowRef } from "vue";
+import { createForwards, Forwards } from "../../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
 import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
 import PeoplePicker from "../../../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
-import { PersonRow, RoomPick, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
 
 const me = "a0000001-0000-4000-8000-000000000000";
@@ -342,5 +343,154 @@ describe("the choices and the note, the owner's", () => {
 
         expect(w.find("[data-testid='fw-input']").exists()).toBe(false);
         expect(w.findAll("[data-testid='fw-chip']")).toHaveLength(5);
+    });
+});
+
+// The shell redraws with every message, its sidebar's rows replaced as they sort again. Drawn from
+// the forward's own owner, as the shell draws it, none of that may move the mark or pick.
+describe("messages landing while a name is typed", () => {
+    const carl: PersonRow = { person_alias_guid: "a0000006-0000-4000-8000-000000000000", nick_name: "Carl", last_name: "Cole", avatar_url: null };
+    const cindy: PersonRow = { person_alias_guid: "a0000007-0000-4000-8000-000000000000", nick_name: "Cindy", last_name: "Decker", avatar_url: null };
+    const garza: PersonRow = { person_alias_guid: "a0000008-0000-4000-8000-000000000000", nick_name: "Pete", last_name: "Garza", avatar_url: null };
+
+    /** A sidebar row of the reader's, a direct message where a person is given. */
+    function sidebarRow(channelId: string, title: string, person?: PersonRow): SidebarRow {
+        return { channel_id: channelId, name: person ? null : title, title, icon_url: null, is_public: false, is_member: true, room_kind: person ? "person" : "channel", dm_people: person ? [person] : null, dm_other_count: person ? 1 : null } as SidebarRow;
+    }
+
+    const staff = sidebarRow("c0000007-0000-4000-8000-000000000000", "Staff");
+    const youth = sidebarRow("c0000008-0000-4000-8000-000000000000", "Youth");
+
+    /** The dialog over its owner, each people search answered by hand, and a message that lands by sorting the rows anew. */
+    function drawOwned(first: SidebarRow[]): { w: VueWrapper, forwards: Forwards, type: (text: string) => Promise<void>, press: (key: string) => Promise<void>, answer: (people: PersonRow[]) => Promise<void>, land: () => Promise<void> } {
+        const rows = shallowRef(first);
+        const asks: ((people: PersonRow[]) => void)[] = [];
+        const forwards = createForwards({
+            searchPeople: () => new Promise(resolve => asks.push(people => resolve({ ok: true, people }))),
+            rooms: () => rows.value,
+            reach: async () => ({ ok: true, channelId: staff.channel_id }),
+            send: async () => ({ ok: true }),
+            notify: () => undefined,
+            noteLimit: () => 2000,
+            isConnectionDown: () => false,
+            searchPause: 0
+        });
+        forwards.ask(staff.channel_id, original());
+
+        const settle = async (): Promise<void> => {
+            for (let i = 0; i < 4; i++) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+        };
+        const shell = defineComponent(() => () => h(ForwardDialog, {
+            // the sidebar beside it draws the same rows, so the shell redraws with them
+            "data-rows": rows.value.map(row => row.channel_id).join(),
+            message: forwards.state.message,
+            chosen: forwards.state.chosen,
+            chosenRooms: forwards.state.chosenRooms,
+            query: forwards.state.query,
+            results: forwards.results(),
+            roomResults: forwards.roomResults(),
+            isSearching: forwards.isSearching(),
+            note: forwards.state.note,
+            noteLimit: 2000,
+            onQuery: forwards.setQuery,
+            onChoose: forwards.choose,
+            onChooseRoom: forwards.chooseRoom,
+            "onUpdate:note": (note: string) => forwards.state.note = note
+        }));
+        const w = mount(shell, { attachTo: document.body, global: { provide: providedSession({ me: { personAliasGuid: me } }) } });
+        wrapper = w;
+        const input = (): HTMLInputElement => w.get("[data-testid='fw-input']").element as HTMLInputElement;
+        input().focus();
+        return {
+            w,
+            forwards,
+            type: async text => {
+                await w.get("[data-testid='fw-input']").setValue(text);
+                await settle();
+            },
+            press: async key => {
+                await w.get("[data-testid='fw-input']").trigger("keydown", { key });
+                await settle();
+            },
+            answer: async people => {
+                asks.shift()?.(people);
+                await settle();
+            },
+            land: async () => {
+                rows.value = [...rows.value].reverse();
+                await settle();
+            }
+        };
+    }
+
+    test("the person the arrows marked is the one Enter picks", async () => {
+        const { forwards, type, press, answer, land } = drawOwned([staff, youth]);
+        await type("pete");
+        await answer([pete, garza]);
+        await press("ArrowDown");
+
+        await land();
+        await press("Enter");
+
+        expect(forwards.state.chosen).toEqual([garza]);
+    });
+
+    test("an Enter waiting for its answer picks from that answer, never from the last one", async () => {
+        const { forwards, type, press, answer, land } = drawOwned([staff, youth]);
+        await type("c");
+        await answer([carl, cindy]);
+        await type("cindy");
+        await press("Enter");
+
+        await land();
+        expect(forwards.state.chosen).toEqual([]);
+
+        await answer([cindy]);
+        expect(forwards.state.chosen).toEqual([cindy]);
+    });
+
+    test("a conversation that moves up the sidebar does not take the mark from the one it is on", async () => {
+        const carlDm = sidebarRow("c0000009-0000-4000-8000-000000000000", "Carl Cole", carl);
+        const cindyDm = sidebarRow("c000000a-0000-4000-8000-000000000000", "Cindy Decker", cindy);
+        const { forwards, type, press, answer, land } = drawOwned([carlDm, cindyDm]);
+        await type("c");
+        await answer([carl, cindy]);
+
+        await land();
+        await press("Enter");
+
+        expect(forwards.state.chosenRooms.map(one => one.name)).toEqual(["Carl Cole"]);
+    });
+
+    test("what was found is said once, not again as messages land or the note is written", async () => {
+        const { w, forwards, type, answer, land } = drawOwned([staff, youth]);
+        await type("pete");
+        await answer([pete, garza]);
+        const picker = w.findComponent(PeoplePicker);
+        expect(picker.emitted("announce")).toEqual([["2 people found"]]);
+
+        await land();
+        forwards.state.note = "For";
+        await nextTick();
+
+        expect(picker.emitted("announce")).toEqual([["2 people found"]]);
+    });
+
+    // Conversations are offered at once and the people a moment later, so the mark is often moved,
+    // and Enter pressed, before the answer lands.
+    test("the conversation the arrows marked before the people were answered is the one a waiting Enter picks", async () => {
+        const carlDm = sidebarRow("c0000009-0000-4000-8000-000000000000", "Carl Cole", carl);
+        const cindyDm = sidebarRow("c000000a-0000-4000-8000-000000000000", "Cindy Decker", cindy);
+        const { forwards, type, press, answer } = drawOwned([carlDm, cindyDm]);
+        await type("c");
+        await press("ArrowDown");
+        await press("Enter");
+        expect(forwards.state.chosenRooms).toEqual([]);
+
+        await answer([carl, cindy]);
+
+        expect(forwards.state.chosenRooms.map(one => one.name)).toEqual(["Cindy Decker"]);
     });
 });

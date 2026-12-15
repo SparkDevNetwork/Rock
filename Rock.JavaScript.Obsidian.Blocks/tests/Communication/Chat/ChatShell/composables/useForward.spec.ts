@@ -170,6 +170,52 @@ describe("the forward dialog's state", () => {
         expect(forwards.results()).toEqual([peggy]);
     });
 
+    // The sidebar's rows change with every message anywhere. What To offers changes only as the
+    // person types or is answered, or a message landing would hand Enter another conversation.
+    test("what is offered stays as it was, in its order, while messages land, and is worked out again for the next letter", async () => {
+        let sidebar = rows;
+        const { forwards } = setup({ rooms: () => sidebar });
+        forwards.ask(prayer, source);
+        forwards.setQuery("e");
+        await settle();
+        const people = forwards.results();
+        const rooms = forwards.roomResults();
+        const names = rooms.map(room => room.name);
+
+        sidebar = [...rows].reverse();
+
+        expect(forwards.results()).toBe(people);
+        expect(forwards.roomResults()).toBe(rooms);
+        expect(forwards.roomResults().map(room => room.name)).toEqual(names);
+
+        forwards.setQuery("el");
+        expect(forwards.roomResults().map(room => room.name)).toEqual(["Elders"]);
+    });
+
+    // An answer to other words finds no one for these.
+    test("a direct message found for the last words is not offered for the next until they are answered", async () => {
+        const { forwards } = setup({ searchPeople: async query => query === "Theo" ? { ok: true, people: [ted] } : { ok: false, error: { code: "rpc.transport", severity: "failed" } } });
+        forwards.ask(prayer, source);
+        forwards.setQuery("Theo");
+        await settle();
+        expect(forwards.roomResults()).toEqual([pick(deckerDm)]);
+
+        forwards.setQuery("Cindy");
+        expect(forwards.roomResults()).toEqual([]);
+        await settle();
+        expect(forwards.roomResults()).toEqual([]);
+    });
+
+    test("a person's own direct message comes before the groups they are in, wherever the sidebar has them", async () => {
+        const { forwards } = setup({ rooms: () => [...rows].reverse(), searchPeople: async () => ({ ok: true, people: [ted] }) });
+        forwards.ask(prayer, source);
+
+        forwards.setQuery("Ted");
+        await settle();
+
+        expect(forwards.roomResults().map(room => room.name)).toEqual(["Ted Decker", "Pete Foster and Ted Decker"]);
+    });
+
     test("a direct message and a group chosen are each sent to once, in their own room", async () => {
         const { forwards, sent, calls } = setup();
         forwards.ask(prayer, source);

@@ -211,6 +211,58 @@ describe("Enter", () => {
         expect(w.emitted("choose")).toEqual([[aaron]]);
     });
 
+    // The list can change under the mark: an answer lands, or its owner lists it in another order.
+    test("picks the one the arrows marked wherever the list moves them, and the first again for the next name typed", async () => {
+        const w = draw({ isInline: true });
+        await answer(w, "a", [aaron, andre]);
+        await press(w, "ArrowDown");
+
+        await answer(w, "a", [andre, aaron]);
+        expect(input(w).getAttribute("aria-activedescendant")).toContain(andre.person_alias_guid);
+        await answer(w, "a", [aaron, andre]);
+        expect(input(w).getAttribute("aria-activedescendant")).toContain(andre.person_alias_guid);
+
+        await w.get("[data-testid='pp-input']").setValue("an");
+        await answer(w, "an", [aaron, andre]);
+        await press(w, "Enter");
+        expect(w.emitted("choose")).toEqual([[aaron]]);
+    });
+
+    test("with the one marked gone from the list picks the first", async () => {
+        const w = draw({ isInline: true });
+        await answer(w, "a", [aaron, andre]);
+        await press(w, "ArrowDown");
+
+        await answer(w, "a", [aaron]);
+        await press(w, "Enter");
+
+        expect(w.emitted("choose")).toEqual([[aaron]]);
+    });
+
+    // A browser says the pointer entered a row that came to it, though no one moved onto it.
+    test("picks the first where the list comes to a still pointer, and the one the pointer moves onto", async () => {
+        const w = draw({ isInline: true });
+        await answer(w, "a", [aaron, andre]);
+
+        await w.findAll("[data-testid='pp-option']")[1].trigger("mouseenter");
+        expect(input(w).getAttribute("aria-activedescendant")).toContain(aaron.person_alias_guid);
+
+        await w.findAll("[data-testid='pp-option']")[1].trigger("mousemove");
+        await press(w, "Enter");
+        expect(w.emitted("choose")).toEqual([[andre]]);
+    });
+
+    test("waiting on a search that fails is let go, so a later answer picks no one", async () => {
+        const w = draw({ isInline: true, query: "a", isSearching: true });
+        await press(w, "Enter");
+
+        await w.setProps({ isSearching: false, searchError: "Couldn't search people." });
+        await w.setProps({ query: "an", isSearching: true, searchError: null });
+        await answer(w, "an", [aaron]);
+
+        expect(w.emitted("choose")).toBeUndefined();
+    });
+
     test("on an empty field is the owner's next step", async () => {
         const w = draw({ isInline: true });
 
