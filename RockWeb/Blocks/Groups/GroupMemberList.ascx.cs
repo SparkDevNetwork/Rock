@@ -207,6 +207,12 @@ namespace RockWeb.Blocks.Groups
                 groupId = new GroupService( RockApp.Current.CreateRockContext() )
                     .GetSelect( PageParameter( "GroupId" ), g => ( int? ) g.Id, !PageCache.Layout.Site.DisablePredictableIds ) ?? 0;
 
+                // Fall ahead logic to allow working with Obsidian IdKey passing.
+                if ( groupId == 0 && IdHasher.Instance.TryGetId( PageParameter( "GroupId" ), out var groupIdFromIdKey ) )
+                {
+                    groupId = groupIdFromIdKey;
+                }
+
                 /*
                  * 1/15/2020 - JPH
                  * Since we have established a relationship between Campuses and Groups (by way of the Campus.TeamGroup property),
