@@ -187,6 +187,68 @@ describe("the Chat Bots page", () => {
         expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
     });
 
+    // The @ picker offers the people the platform says the bot may mention in the picked channel,
+    // nobody where the room hides its members, and never @all.
+    test("offers the people the bot may mention in the picked channel, asked for what was typed", async () => {
+        const chip = bot("b1", "Chip");
+        const anna = { person_alias_guid: "a1", nick_name: "Anna", last_name: "Reyes", avatar_url: null };
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), GetMentionable: () => ok([anna]) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+        wrapper.findComponent(Composer).vm.$emit("mentionQuery", "an");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("GetMentionable", { botIdKey: "b1", channelId: "ch-prayer", query: "an" });
+        expect(wrapper.findComponent(Composer).props("mentionSource")).toEqual({ canMention: true, people: [anna], isAllOffered: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false });
+    });
+
+    test("with no channel picked, offers no picker and asks for nobody", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), GetMentionable: () => ok([]) });
+        const wrapper = await draw({ bots: [chip] });
+
+        wrapper.findComponent(Composer).vm.$emit("mentionQuery", "an");
+        await flushPromises();
+
+        expect(actions()).not.toContain("GetMentionable");
+        expect(wrapper.findComponent(Composer).props("mentionSource")).toBeNull();
+    });
+
+    test("draws only the newest query's answer, and offers nobody when the answer is refused", async () => {
+        const chip = bot("b1", "Chip");
+        const anna = { person_alias_guid: "a1", nick_name: "Anna", last_name: "Reyes", avatar_url: null };
+        const ted = { person_alias_guid: "t1", nick_name: "Ted", last_name: "Decker", avatar_url: null };
+        let releaseFirst: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            GetMentionable: payload => payload.query === "a" ? new Promise(resolve => releaseFirst = resolve) : ok([ted])
+        });
+        const wrapper = await draw({ bots: [chip] });
+        await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+        const composer = wrapper.findComponent(Composer);
+
+        composer.vm.$emit("mentionQuery", "a");
+        await flushPromises();
+        expect(composer.props("mentionSource")).toMatchObject({ people: [], isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+
+        composer.vm.$emit("mentionQuery", "te");
+        await flushPromises();
+        releaseFirst(ok([anna]));
+        await flushPromises();
+        expect(composer.props("mentionSource")).toMatchObject({ people: [ted], isAwaitingAnswer: false });
+
+        answer({ OpenBot: () => ok(detail(chip)), GetMentionable: () => ({ isSuccess: false, data: null, errorMessage: "No." }) });
+        composer.vm.$emit("mentionQuery", "x");
+        await flushPromises();
+        expect(composer.props("mentionSource")).toMatchObject({ people: [], isAwaitingAnswer: false });
+    });
+
     test("turns a bot off: it moves under Turned off and the box gives way to how to post again", async () => {
         const chip = bot("b1", "Chip");
         answer({
