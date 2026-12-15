@@ -55,7 +55,10 @@ function room(channelId: string, name: string, extra: Partial<RoomPick> = {}): R
 const deckers = room("c0000002-0000-4000-8000-000000000000", "Decker Group");
 const prayerTeam = room("c0000003-0000-4000-8000-000000000000", "Prayer Team");
 const tedDm = room("c0000004-0000-4000-8000-000000000000", "Ted Decker", { room_kind: "person", dm_people: [ted], dm_other_count: 1 });
-const petesGroup = room("c0000005-0000-4000-8000-000000000000", "Pete Foster and Ted Decker", { room_kind: "group", dm_people: [pete, ted], dm_other_count: 2 });
+// The platform titles a group with no name of its own by its people's first names, and sends that
+// list of names only for such a group; a named group keeps its name and an empty list.
+const petesGroup = room("c0000005-0000-4000-8000-000000000000", "Pete and Ted", { room_kind: "group", dm_people: [pete, ted], dm_names: ["Pete", "Ted"], dm_other_count: 2 });
+const leaders = room("c0000006-0000-4000-8000-000000000000", "Youth Leaders", { room_kind: "group", dm_people: [pete, ted], dm_names: [], dm_other_count: 2 });
 
 function original(extra: Partial<TimelineMessage> = {}): TimelineMessage {
     return {
@@ -141,10 +144,15 @@ describe("the line, following the choices", () => {
         expect(line(draw({ chosen: [peggy] }))).toBe("Your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
     });
 
-    // A direct message the reader has is named as one with a person chosen is, and a group, like a
-    // channel, by everyone in it.
-    test("names a direct message chosen as a conversation with the people chosen, and a group by everyone in it", () => {
-        expect(line(draw({ chosenRooms: [petesGroup, tedDm], chosen: [peggy] }))).toBe("Everyone in Pete Foster and Ted Decker and your direct messages with Ted Decker and Peggy Carter will see this message and that Linda Hayes wrote it.");
+    // A direct message the reader has is named as one with a person chosen is. A group titled by its
+    // people is a group message with them, so the "and" in its title never runs into the next name
+    // ("Everyone in Pete and Ted and outreach"); a group with a name of its own is, like a channel,
+    // everyone in it.
+    test("names a direct message chosen as a conversation with the people chosen, a group titled by its people as a group message with them, and a named group by everyone in it", () => {
+        expect(line(draw({ chosenRooms: [petesGroup, tedDm], chosen: [peggy] }))).toBe("Your direct messages with Ted Decker and Peggy Carter and your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [deckers, petesGroup, tedDm] }))).toBe("Everyone in Decker Group, your direct message with Ted Decker and your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [petesGroup] }))).toBe("Your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [leaders, tedDm] }))).toBe("Everyone in Youth Leaders and your direct message with Ted Decker will see this message and that Linda Hayes wrote it.");
         expect(line(draw({ chosenRooms: [tedDm] }))).toBe("Your direct message with Ted Decker will see this message and that Linda Hayes wrote it.");
     });
 
@@ -254,7 +262,7 @@ describe("the choices and the note, the owner's", () => {
 
         const option = w.get("[data-testid='fw-option']");
         expect(option.find("[data-testid='group-face']").exists()).toBe(true);
-        expect(plain(option.get(".chat-pk-o-main b").text())).toBe("Pete Foster and Ted Decker");
+        expect(plain(option.get(".chat-pk-o-main b").text())).toBe("Pete and Ted");
         expect(plain(option.get("[data-testid='fw-option-kind']").text())).toBe("Group message");
         await option.trigger("mousedown");
 
