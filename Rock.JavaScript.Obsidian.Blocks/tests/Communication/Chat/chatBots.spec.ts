@@ -589,6 +589,136 @@ describe("the Chat Bots page", () => {
 
         expect(wrapper.get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
     });
+
+    test("makes one bot however often Create is pressed while the save is out", async () => {
+        const chip = bot("b1", "Chip");
+        const missions = bot("b3", "Missions");
+        let release: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b3" ? missions : chip)),
+            GetChannels: () => ok([prayer]),
+            SaveBot: () => new Promise(resolve => release = resolve)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='new-bot']").trigger("click");
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        release(ok(missions));
+        await flushPromises();
+
+        expect(actions().filter(action => action === "SaveBot")).toHaveLength(1);
+        expect(wrapper.findAll("[data-testid='row-name']").map(name => name.text())).toEqual(["Chip", "Missions"]);
+    });
+
+    // The sidebar's line is what members read, as the server previews it on load: a mention by
+    // name, never its token.
+    test("shows a post just made in the sidebar's line as members read it, a mention by its name", async () => {
+        const chip = bot("b1", "Chip");
+        const token = "<@a0000001-0000-4000-8000-000000000000>";
+        const made = post(9, `${token} prayer meeting tonight`);
+        made.message.pieces = [{ type: "mention", text: "@Anna Reyes", person_alias_guid: "a0000001-0000-4000-8000-000000000000" }, { type: "text", text: " prayer meeting tonight" }];
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), PostNow: () => ok(made) });
+        const wrapper = await draw({ bots: [chip] });
+
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("send", `${token} prayer meeting tonight`);
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='row-preview']").text()).toBe("@Anna Reyes prayer meeting tonight");
+    });
+
+    // An answer about a bot no longer open is that bot's: it moves the bot in the list, and says
+    // nothing on the bot now open, nor gives it the first bot's channels.
+    test("keeps a late on or off answer to its own bot", async () => {
+        const chip = bot("b1", "Chip", { isActive: false });
+        const github = bot("b2", "GitHub");
+        let release: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)),
+            GetChannels: payload => ok(payload.botIdKey === "b1" ? [prayer] : []),
+            SetActive: () => new Promise(resolve => release = resolve)
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
+        // GitHub is listed first, as Chip is under Turned off
+        await wrapper.findAll("[data-testid='bot-row']").find(row => row.text().includes("GitHub"))?.trigger("click");
+        await flushPromises();
+        release(ok({ ...chip, isActive: true }));
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
+        expect(actions().filter(action => action === "GetChannels")).toHaveLength(1);
+        await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        expect(wrapper.find("[data-testid='bot-to-option']").exists()).toBe(false);
+    });
+
+    test("says a late refusal to turn a bot on or off only on that bot", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        let release: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)),
+            GetChannels: () => ok([prayer]),
+            SetActive: () => new Promise(resolve => release = resolve)
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        release({ isSuccess: false, data: null, errorMessage: "Chip could not be turned off." });
+        await flushPromises();
+
+        expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
+    });
+
+    // Words typed for one bot are that bot's, as chat keeps a draft for each conversation: they
+    // never post as another, and they are there again on coming back.
+    test("keeps the words typed for each bot with that bot, and never carries them to another", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Chip's words");
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("text")).toBe("");
+
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("text")).toBe("Chip's words");
+    });
+
+    test("empties only the box of the bot a post went out as, when it lands after another bot is opened", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        let release: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => new Promise(resolve => release = resolve)
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Hello");
+        wrapper.findComponent(Composer).vm.$emit("send", "Hello");
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        wrapper.findComponent(Composer).vm.$emit("update:text", "GitHub's words");
+        release(ok(post(9, "Hello")));
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("text")).toBe("GitHub's words");
+
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("text")).toBe("");
+    });
 });
 
 // A phone is chat's one-column frame: one pane at a time, the list of bots first, then the bot's
@@ -654,6 +784,25 @@ describe("the Chat Bots page on a phone", () => {
         await wrapper.get("[data-testid='panel-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("bot");
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
+    });
+
+    test("keeps Back when a bot fails to open, so the list is one press away", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        answer({
+            OpenBot: payload => payload.botIdKey === "b1" ? ok(detail(chip)) : { isSuccess: false, data: null, errorMessage: "Chat could not be reached. Try again in a few minutes." },
+            GetChannels: () => ok([prayer])
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+        widths.forEach(told => told([{ contentRect: { width: 375 } }]));
+        await flushPromises();
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='bots-load-error']").text()).toContain("Chat could not be reached. Try again in a few minutes.");
+
+        await wrapper.get("[data-testid='header-back']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
     });
 
     test("wider than a phone, keeps the columns side by side with the first bot and its panel open", async () => {

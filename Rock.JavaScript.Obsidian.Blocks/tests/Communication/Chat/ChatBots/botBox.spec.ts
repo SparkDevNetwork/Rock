@@ -107,6 +107,18 @@ describe("the bot's message box", () => {
         expect(document.activeElement).toBe(wrapper.get("[data-testid='bot-to-input']").element);
     });
 
+    test("says why Enter posted nothing before a channel is picked, takes the person to To, and lets the words go once one is", async () => {
+        const wrapper = draw({ text: "Hello" });
+        await wrapper.get("form").trigger("submit");
+
+        expect(wrapper.emitted("post")).toBeUndefined();
+        expect(wrapper.get("[data-testid='bot-to-needed']").text()).toBe("Pick a channel to post this in.");
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='bot-to-input']").element);
+
+        await wrapper.setProps({ channel: prayer });
+        expect(wrapper.find("[data-testid='bot-to-needed']").exists()).toBe(false);
+    });
+
     test("keeps the words in the box when it hands them over, so a refusal never loses them", () => {
         expect(draw().findComponent(Composer).props("isTextKeptOnSend")).toBe(true);
     });

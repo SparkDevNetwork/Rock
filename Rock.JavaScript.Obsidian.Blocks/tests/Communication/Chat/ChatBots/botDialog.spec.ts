@@ -127,4 +127,30 @@ describe("the bot dialog", () => {
         await wrapper.get("[data-testid='dialog-cancel']").trigger("click");
         expect(wrapper.emitted("close")).toHaveLength(1);
     });
+
+    // A press while the photo is still uploading would make the bot without it, and a press while
+    // the save is out would make a second bot, so Create is held through both.
+    test("holds Create while the photo uploads and while the save is out", async () => {
+        let finish: (value: unknown) => void = () => undefined;
+        const upload = jest.fn(() => new Promise(resolve => finish = resolve));
+        const wrapper = draw({ upload });
+        await wrapper.get("[data-testid='bot-name']").setValue("Missions");
+        const input = wrapper.get("[data-testid='bot-photo-file']");
+        Object.defineProperty(input.element, "files", { value: [new File(["x"], "missions.png", { type: "image/png" })] });
+        await input.trigger("change");
+
+        expect(wrapper.get("[data-testid='dialog-confirm']").attributes("aria-busy")).toBe("true");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        expect(wrapper.emitted("save")).toBeUndefined();
+
+        finish({ isOk: true, value: "f9" });
+        await flushPromises();
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        expect(wrapper.emitted("save")).toEqual([[{ name: "Missions", description: "", isPhotoChanged: true, photoFileGuid: "f9" }]]);
+
+        await wrapper.setProps({ isSaving: true });
+        expect(wrapper.get("[data-testid='dialog-confirm']").attributes("aria-busy")).toBe("true");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        expect(wrapper.emitted("save")).toHaveLength(1);
+    });
 });

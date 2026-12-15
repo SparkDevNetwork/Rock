@@ -412,6 +412,19 @@ describe("the composer's send button", () => {
         expect(wrapper.emitted("send")?.[0]?.[0]).toBe("hello");
     });
 
+    // Enter on words the owner holds is the person asking to send, so the owner is told, to say
+    // what it still needs; an empty box asks for nothing.
+    test("held by its owner, tells the owner of an Enter on words it held, and of none on an empty box", async () => {
+        const wrapper = mountComposer({ props: { isSendHeld: true } });
+        await wrapper.get("form").trigger("submit");
+        expect(wrapper.emitted("sendHeld")).toBeUndefined();
+
+        await type(wrapper, "hello");
+        await wrapper.get("form").trigger("submit");
+        expect(wrapper.emitted("sendHeld")).toHaveLength(1);
+        expect(wrapper.emitted("send")).toBeUndefined();
+    });
+
     // Send is the one control in the row with no word beside it, so it says what it does on a
     // rest, as every other control there does, in the shared tip.
     test("shows its tip, Send, once the pointer rests on it, and takes it away as the pointer leaves", async () => {

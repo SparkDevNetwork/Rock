@@ -21,6 +21,7 @@
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import BotFeed from "../../../../src/Communication/Chat/ChatBots/botFeed.partial.obs";
 import { BotPost } from "../../../../src/Communication/Chat/ChatBots/types.partial";
+import MessageRow from "../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs";
 import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
 import { pageRow } from "../ChatShell/messageShapes";
 
@@ -123,6 +124,15 @@ describe("the bot's feed", () => {
 describe("a post's Edit and Delete", () => {
     const toolsOf = (wrapper: VueWrapper): string[][] => wrapper.findAll("[data-testid='bot-post']").map(one =>
         one.findAll("[data-testid='bot-post-tools'] button").map(button => button.attributes("aria-label") ?? ""));
+
+    // Chat's own actions (reply, quote, react, report) do not apply here, so its row draws no bar
+    // and, on a phone, a long press opens no sheet: the post's two tools are all it offers.
+    test("draws each post as a row chat's own actions never open on, its bar or a phone's sheet", () => {
+        const rows = draw().findAllComponents(MessageRow);
+
+        expect(rows).toHaveLength(3);
+        expect(rows.every(row => row.props("isPreviewing") === true)).toBe(true);
+    });
 
     test("offers Edit and Delete on each live post to someone who may post as the bot, and nothing to a viewer", () => {
         expect(toolsOf(draw())).toEqual([["Edit post", "Delete post"], ["Edit post", "Delete post"], ["Edit post", "Delete post"]]);
