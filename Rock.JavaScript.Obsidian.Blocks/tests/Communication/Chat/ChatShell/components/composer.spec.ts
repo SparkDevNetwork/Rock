@@ -1395,6 +1395,16 @@ describe("the composer's quote of files alone", () => {
     });
 });
 
+// A forward sent with no note has no words or files of its own, so quoting it once left the strip blank.
+describe("the composer's quote of a forward with no note", () => {
+    test("reads as the platform previews the forward", () => {
+        const quote = { id: 40, person_alias_guid: "a0000002-0000-4000-8000-000000000000", sender_nick_name: "Anna", sender_last_name: "Reyes", message_type: "text", body: null, pieces: null, attachments: null, created_at: "2026-10-15T09:00:00Z" };
+        const wrapper = mountComposer({ props: { title: "Anna Reyes", quote } as Record<string, unknown> });
+
+        expect(wrapper.get("[data-testid='composer-quote-preview']").text()).toBe("Forwarded a message");
+    });
+});
+
 // GIFs ride with the box too, where the church has them on: the paperclip becomes a "+" whose menu
 // holds GIF and Photo or file; a pick waits above the box, playing, until it is sent or removed.
 // With GIFs off the box is exactly as it was, the paperclip and nothing else.

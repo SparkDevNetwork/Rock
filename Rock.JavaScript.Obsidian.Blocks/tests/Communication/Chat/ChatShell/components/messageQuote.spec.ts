@@ -252,6 +252,16 @@ describe("a quote of files alone", () => {
     });
 });
 
+// A forward sent with no note has no words or files of its own; the platform sends its quote so,
+// and it reads as the platform previews that forward, never as a blank quote.
+describe("a quote of a forward with no note", () => {
+    test.each([["a direct message", false], ["a channel", true]])("in %s reads as the platform previews the forward", (_where, isCommunity) => {
+        const wrapper = draw(reply(ben, quoted({ body: null, pieces: null, attachments: null })), { isCommunity });
+
+        expect(plain(wrapper.get("[data-testid='quote-body']").text())).toBe("Forwarded a message");
+    });
+});
+
 // A GIF is shown by the one word the platform's previews use, never its title or a file name.
 describe("a quote of a GIF alone", () => {
     test("reads as GIF", () => {
