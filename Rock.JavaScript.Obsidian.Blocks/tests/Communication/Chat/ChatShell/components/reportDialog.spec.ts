@@ -195,6 +195,8 @@ describe("Report", () => {
 
         const line = w.get("[data-testid='report-error']");
         expect(line.text()).toBe("You've sent a lot of reports. Try again later.");
+        // the token sheet's one refusal line, as Forward's and the editor's
+        expect(line.classes()).toContain("chat-refusal");
         // said in the chat's one voice from inside the open dialog; the line itself is no live region
         expect(line.attributes("role")).toBeUndefined();
         expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe("You've sent a lot of reports. Try again later.");

@@ -147,6 +147,8 @@ describe("an empty editor", () => {
 
         await w.setProps({ error: { code: "authz.not_editable", severity: "permission", text: "This message can't be edited." } });
         expect(w.get("[data-testid='edit-error']").text()).toBe("This message can't be edited.");
+        // the token sheet's one refusal line, as Report's and Forward's
+        expect(w.get("[data-testid='edit-error']").classes()).toContain("chat-refusal");
     });
 
     test("Escape still cancels", async () => {

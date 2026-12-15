@@ -31,9 +31,12 @@
 //   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
 //          fw-option, fw-none, fw-search-error, fw-message, fw-refused, fw-confirm
 /* eslint-disable @typescript-eslint/naming-convention */
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
+import PeoplePicker from "../../../../../src/Communication/Chat/ChatShell/ui/peoplePicker.partial.obs";
 import { PersonRow, RoomPick, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
 
@@ -200,6 +203,21 @@ describe("Forward", () => {
         expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe("Couldn't forward to Decker Group: Only leaders post here.");
         expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
     });
+
+    // One refusal line for every view that says why inside itself, as Report and the editor do:
+    // its look is the token sheet's one rule, and the dialog keeps only where the line stands.
+    test("the refusal line is the sheet's one refusal line, the dialog keeping only its place", async () => {
+        const w = draw({ chosenRooms: [deckers], refusal: "Couldn't forward to Decker Group: Only leaders post here." });
+        await nextTick();
+
+        expect(w.get("[data-testid='fw-refused']").classes()).toContain("chat-refusal");
+        const sheet = readFileSync(resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
+        const shared = /\n\.chat-refusal\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+        expect(shared).toMatch(/color:\s*var\(--chat-danger-ink\)/);
+        expect(shared).toMatch(/font-size:\s*var\(--chat-fs-small\)/);
+        const own = readFileSync(resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs"), "utf8");
+        expect(own).not.toMatch(/--chat-danger-ink/);
+    });
 });
 
 describe("the choices and the note, the owner's", () => {
@@ -246,6 +264,24 @@ describe("the choices and the note, the owner's", () => {
         await nextTick();
 
         expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    // What the list says is said once as it changes; writing the note changes nothing in the list.
+    test("a held search's list is said once, not again with each letter of the note", async () => {
+        const provide = providedSession({ me: { personAliasGuid: me }, connection: "offline" });
+        wrapper = mount(ForwardDialog, {
+            props: { message: original(), chosen: [], chosenRooms: [], query: "pe", results: [], roomResults: [], noteLimit: 2000, searchFailure: { code: "rpc.transport", severity: "failed" } },
+            attachTo: document.body,
+            global: { provide }
+        });
+        const picker = wrapper.findComponent(PeoplePicker);
+        const saidBefore = picker.emitted("announce")?.length ?? 0;
+
+        for (const note of ["F", "Fo", "For"]) {
+            await wrapper.setProps({ note });
+        }
+
+        expect(picker.emitted("announce")?.length ?? 0).toBe(saidBefore);
     });
 
     test("a search that failed for its own reason says so beside Try again, and is not searched again on its own", async () => {
