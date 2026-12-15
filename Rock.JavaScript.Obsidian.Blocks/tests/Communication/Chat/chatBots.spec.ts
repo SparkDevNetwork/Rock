@@ -88,6 +88,13 @@ async function draw(config: Record<string, unknown>): Promise<VueWrapper> {
 
 const actions = (): string[] => mockInvoke.mock.calls.map(call => call[0] as string);
 
+/** Picks Prayer Requests in To, as typing its name and choosing it would. */
+async function pickPrayer(wrapper: VueWrapper): Promise<void> {
+    await wrapper.get("[data-testid='bot-to-input']").setValue("pray");
+    await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+    await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+}
+
 /** Replaces the open editor's words, as typing over them would. */
 async function typeEdit(wrapper: VueWrapper, text: string): Promise<void> {
     const input = wrapper.get("[data-testid='edit-input']").element as HTMLElement;
@@ -320,6 +327,37 @@ describe("the Chat Bots page", () => {
         wrapper.findComponent(Composer).vm.$emit("update:text", "Hello again");
         await flushPromises();
         expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
+    });
+
+    test("holds Send while a post is out, so a second Enter never posts it twice", async () => {
+        const chip = bot("b1", "Chip");
+        let release: () => void = () => undefined;
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => new Promise(resolve => release = () => resolve(ok(post(9, "Hello"))))
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await pickPrayer(wrapper);
+        const composer = wrapper.findComponent(Composer);
+        composer.vm.$emit("update:text", "Hello");
+        await flushPromises();
+        expect(composer.props("isSendHeld")).toBe(false);
+
+        composer.vm.$emit("send", "Hello");
+        await flushPromises();
+        expect(composer.props("isSendHeld")).toBe(true);
+
+        // The box keeps the words until the answer, so a second Enter would send them again.
+        composer.vm.$emit("send", "Hello");
+        await flushPromises();
+        expect(actions().filter(action => action === "PostNow")).toHaveLength(1);
+
+        release();
+        await flushPromises();
+        expect(composer.props("isSendHeld")).toBe(false);
+        expect(wrapper.findAll("[data-testid='bot-post']")).toHaveLength(1);
     });
 
     // The @ picker offers the people the platform says the bot may mention in the picked channel,
