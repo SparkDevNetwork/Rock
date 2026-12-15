@@ -1016,17 +1016,20 @@ describe("the components' own styles", () => {
 
     // The Full Worksurface page pads its zone, keeps an empty Feature row and shows a margined
     // main content area under the block, which left a gap and a scrolling page. The chat's sheet
-    // takes them off pages that hold the chat, so the shell's height subtracts only the header and
-    // the slicer; the shell itself draws no card. It runs to the window's foot even under Rock's
-    // admin footer, so no strip of the page shows below it.
-    test("a page holding the chat gives up its padding, empty row and main content area, and the shell subtracts only the header and the slicer", () => {
-        const holder = ".full-work-surface:has(.chat-shell)";
+    // takes them off pages that hold a chat page frame, so the frame's height, said once in the
+    // sheet for every chat page, subtracts only the header and the slicer; the shell itself draws
+    // no card. It runs to the window's foot even under Rock's admin footer, so no strip of the page
+    // shows below it.
+    test("a page holding the chat gives up its padding, empty row and main content area, and the frame subtracts only the header and the slicer", () => {
+        const holder = ".full-work-surface:has(.chat-page)";
         expect(declarationOf(sheetPath, holder, "padding")).toBe("0");
         expect(declarationOf(sheetPath, `${holder} > .row:not(:has(.block-instance))`, "display")).toBe("none");
         expect(declarationOf(sheetPath, `#content-wrapper ${holder} > .main-content`, "display")).toBe("none");
+        expect(declarationOf(sheetPath, ".chat-page", "height")).toBe(normalize("calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px))"));
 
         const shellPath = resolve(components, "../../chatShell.obs");
-        expect(declarationOf(shellPath, ".chat-shell", "height")).toBe(normalize("calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px))"));
+        expect(readFileSync(shellPath, "utf8")).toMatch(/class="chat-shell chat-page"/);
+        expect(declarationOf(shellPath, ".chat-shell", "height")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "border-radius")).toBe("");
         expect(declarationOf(shellPath, ".chat-shell", "box-shadow")).toBe("");
         expect(readFileSync(shellPath, "utf8")).not.toContain(":global(.full-work-surface");

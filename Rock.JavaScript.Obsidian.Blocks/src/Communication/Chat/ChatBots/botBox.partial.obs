@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-bots-box" data-testid="bot-box">
+    <div ref="boxElement" class="chat-bots-box" data-testid="bot-box">
         <div v-if="isOpen" class="chat-bots-box-to">
             <PeoplePicker ref="picker"
                           :chosen="[]"
@@ -84,7 +84,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref, watch } from "vue";
+    import { computed, nextTick, PropType, ref, watch } from "vue";
     import { ChatBot } from "./types.partial";
     import Composer from "../ChatShell/components/composer.partial.obs";
     import type { PickerSource } from "../ChatShell/components/emojiPicker.partial.obs";
@@ -171,6 +171,7 @@
     }>();
 
     const picker = ref<InstanceType<typeof PeoplePicker>>();
+    const boxElement = ref<HTMLElement>();
 
     /** What is typed in To, which narrows the channels offered by name. */
     const query = ref("");
@@ -195,9 +196,13 @@
         return null;
     });
 
+    /**
+     * The channels To lists: those whose name holds what is typed, and every one before anything
+     * is, as New message opens on its Recent list, so the choice is seen rather than guessed at.
+     */
     const matches = computed((): RoomPick[] => {
         const typed = query.value.trim().toLocaleLowerCase();
-        return typed ? props.channels.filter(room => room.name.toLocaleLowerCase().includes(typed)) : [];
+        return typed ? props.channels.filter(room => room.name.toLocaleLowerCase().includes(typed)) : props.channels;
     });
 
     const refusalNote = computed((): Note => ({ kind: "error", text: props.refusal ?? "" }));
@@ -212,9 +217,15 @@
         return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
     }
 
-    function onChoose(room: RoomPick): void {
+    /**
+     * Picks the channel. To holds one, so its field goes once it is drawn; the words are what
+     * comes next, so focus goes to the box rather than falling to the page with the field.
+     */
+    async function onChoose(room: RoomPick): Promise<void> {
         query.value = "";
         emit("update:channel", room);
+        await nextTick();
+        boxElement.value?.querySelector<HTMLElement>("[data-focus-stop='composer']")?.focus({ preventScroll: true });
     }
 
     function onText(text: string): void {

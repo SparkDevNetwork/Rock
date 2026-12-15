@@ -814,7 +814,21 @@
     to edge and its own height (the header and slicer subtracted) is all the page holds. The
     main content rule carries the theme's id to outrank the theme's own display rule.
 */
-.full-work-surface:has(.chat-shell) {
+/*
+    The chat's page frame, worn by every chat page that fills a Full Worksurface page: chat and
+    the Chat Bots page alike, so the two can never differ in height. Its height is the room Rock's
+    header and the context slicer leave, written out because Rock wraps a block in containers a
+    percentage cannot reach through; the page's own padding and empty rows are taken away below,
+    so nothing else remains to subtract. It runs to the window's foot even under Rock's admin
+    footer: each surface reaching the foot pads its own by the footer's room. Positioned, so a
+    dialog's shade, laid over the frame rather than the page, covers it whole.
+*/
+.chat-page {
+    position: relative;
+    height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
+}
+
+.full-work-surface:has(.chat-page) {
     padding: 0;
 }
 
@@ -828,8 +842,8 @@ body:has(#cms-admin-footer) .chat-shell {
     --chat-page-foot: 36px;
 }
 
-.full-work-surface:has(.chat-shell) > .row:not(:has(.block-instance)),
-#content-wrapper .full-work-surface:has(.chat-shell) > .main-content {
+.full-work-surface:has(.chat-page) > .row:not(:has(.block-instance)),
+#content-wrapper .full-work-surface:has(.chat-page) > .main-content {
     display: none;
 }
 

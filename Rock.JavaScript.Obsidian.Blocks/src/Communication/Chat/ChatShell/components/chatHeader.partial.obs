@@ -133,6 +133,7 @@
                         icon="info"
                         label="About"
                         data-testid="header-about"
+                        data-focus-stop="about-button"
                         :aria-expanded="isAboutOpen ? 'true' : 'false'"
                         @click="emit('about')" />
 

@@ -47,13 +47,15 @@
 /*
     The sidebar's column, as tall as the chat's own, its head the conversation header's 64px so
     the two columns' tops line up. Its rows are chat's own sidebar row: the face beside both lines,
-    the name and time over the last post.
+    the name and time over the last post. Its colour and rule run to the window's foot; its foot
+    sits above the admin footer's room, as chat's sidebar does.
 */
 .chat-bots-side {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
     background: var(--chat-sidebar);
     border-right: 1px solid var(--chat-line);
 }

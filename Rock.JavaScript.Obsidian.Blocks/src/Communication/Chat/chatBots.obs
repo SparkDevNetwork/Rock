@@ -6,7 +6,7 @@
 
     <div v-else
          :ref="onRoot"
-         class="chat-shell chat-bots"
+         class="chat-shell chat-page chat-bots"
          :data-panel-open="isPanelShown ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'"
          :data-pane="isPhone ? pane : undefined"
@@ -23,6 +23,7 @@
                         text="A bot posts in chat under its own name and face, from this page or from a workflow."
                         :actionLabel="config.canCreate ? 'New bot' : undefined"
                         actionIcon="plus"
+                        :actionAttrs="{ kind: 'brand' }"
                         data-testid="bots-empty"
                         @action="dialog = 'create'" />
 
@@ -70,7 +71,7 @@
             </template>
         </div>
 
-        <div v-if="isPanelShown && detail" class="chat-bots-panel-col">
+        <div v-if="isPanelShown && detail" ref="panelColumn" class="chat-bots-panel-col">
             <BotPanel :detail="detail"
                       :workflowHelpUrl="config.workflowHelpUrl ?? null"
                       @close="onPanelClose"
@@ -108,7 +109,7 @@
 <style scoped>
 /*
     The page's frame: the bots, the open bot's feed and box, and the panel about it, in chat's own
-    columns and widths, as tall as the chat's own page.
+    columns and widths. Its height and place are the sheet's page frame, chat's own.
 */
 .chat-bots {
     display: grid;
@@ -133,6 +134,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
 }
 
 .chat-bots-empty {
@@ -143,9 +145,11 @@
     margin: 8px 20px 0;
 }
 
+/* The panel's column reaches the window's foot and keeps its content above the admin footer's room, as chat's panel does. */
 .chat-bots-panel-col {
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--chat-page-foot, 0px);
     overflow: hidden;
     border-left: 1px solid var(--chat-line);
 }
@@ -178,7 +182,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, onBeforeUnmount, ref, watch } from "vue";
+    import { computed, ComponentPublicInstance, nextTick, onBeforeUnmount, ref, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
@@ -218,6 +222,9 @@
      * the channel picked in To, which the words were written for.
      */
     type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null };
+
+    /** The line under a bot's name in the sidebar: its last post's time and words. */
+    type BotLine = Pick<ChatBot, "lastPostAt" | "lastPostPreview">;
 
     /** The post open in chat's editor: its message, whether its save is out, and the refusal the last save met. */
     type EditState = { id: number, isSaving: boolean, error: ChatError | null };
@@ -316,6 +323,9 @@
     let mentionAsk = 0;
 
     let rootElement: HTMLElement | null = null;
+
+    /** The panel's column, whose first control a phone's About gives focus to. */
+    const panelColumn = ref<HTMLElement>();
     let resizeObserver: ResizeObserver | null = null;
 
     // #endregion Values
@@ -399,13 +409,24 @@
         drafts.value = { ...drafts.value, [idKey]: { ...(drafts.value[idKey] ?? noDraft), ...change } };
     }
 
-    /** Puts the server's newer copy of a bot in the list, in its place, or at the end for a new one. */
+    /**
+     * Puts the server's newer copy of a bot's facts in the list, in its place, or at the end for a
+     * new one. The line under its name is kept as listed: only the page's list reads a bot's last
+     * post, so a bot answered by turning it on or off, saving it or opening it carries no line, and
+     * only a post moves it (keepLine).
+     */
     function keepBot(bot: ChatBot): void {
-        const index = bots.value.findIndex(one => one.idKey === bot.idKey);
-        bots.value = index >= 0 ? bots.value.map(one => one.idKey === bot.idKey ? bot : one) : [...bots.value, bot];
+        const listed = bots.value.find(one => one.idKey === bot.idKey);
+        const kept = listed ? { ...bot, lastPostAt: listed.lastPostAt, lastPostPreview: listed.lastPostPreview } : bot;
+        bots.value = listed ? bots.value.map(one => one.idKey === bot.idKey ? kept : one) : [...bots.value, kept];
         if (detail.value?.bot.idKey === bot.idKey) {
-            detail.value = { ...detail.value, bot };
+            detail.value = { ...detail.value, bot: kept };
         }
+    }
+
+    /** Moves the line under a listed bot's name to a post's: one just made, edited or deleted. */
+    function keepLine(idKey: string, line: BotLine): void {
+        bots.value = bots.value.map(one => one.idKey === idKey ? { ...one, ...line } : one);
     }
 
     /**
@@ -460,13 +481,18 @@
 
         const posts = opened.posts.map(one => one.message.id === changed.message.id ? changed : one);
         detail.value = { ...opened, posts };
-        keepBot(withNewestLine(opened.bot, posts));
+        keepLine(opened.bot.idKey, newestLine(posts));
     }
 
-    /** The bot with the sidebar's line from the newest of these posts still live, or no line. */
-    function withNewestLine(bot: ChatBot, posts: BotPost[]): ChatBot {
+    /** The sidebar's line from the newest of these posts still live, or no line. */
+    function newestLine(posts: BotPost[]): BotLine {
         const newest = [...posts].reverse().find(one => messageDisplay(one.message).kind === "message");
-        return { ...bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest ? messageText(newest.message) : null };
+        return lineOf(newest ?? null);
+    }
+
+    /** The sidebar's line a post gives, as members read it; none without a post. */
+    function lineOf(post: BotPost | null): BotLine {
+        return { lastPostAt: post?.message.created_at ?? null, lastPostPreview: post ? messageText(post.message) : null };
     }
 
     /**
@@ -490,7 +516,8 @@
             detail.value = answer.value;
         }
 
-        keepBot(withNewestLine(answer.value.bot, answer.value.posts));
+        keepBot(answer.value.bot);
+        keepLine(idKey, newestLine(answer.value.posts));
     }
 
     function closeDialog(): void {
@@ -508,16 +535,25 @@
         openBot(idKey);
     }
 
-    /** About opens and closes the panel; on a phone it is a pane over the feed. */
+    /**
+     * About opens and closes the panel; on a phone it is a pane over the feed, which takes the
+     * feed's place and its header's About with it, so focus goes to the panel's first control, as
+     * a phone's panel takes it in chat. Beside the feed, focus stays on About, still drawn.
+     */
     function onAbout(): void {
         if (isPhone.value) {
             pane.value = pane.value === "panel" ? "bot" : "panel";
+            if (pane.value === "panel") {
+                focusOnceDrawn(() => panelColumn.value?.querySelector<HTMLElement>("[data-autofocus]")
+                    ?? panelColumn.value?.querySelector<HTMLElement>("[data-focus-stop='panel-back'], [data-focus-stop='panel-close']"));
+            }
         }
         else {
             isPanelClosed.value = !isPanelClosed.value;
         }
     }
 
+    /** The panel's X or Back closes it, and gives focus back to About, which opened it, as chat's panels give theirs back. */
     function onPanelClose(): void {
         if (isPhone.value) {
             pane.value = "bot";
@@ -525,6 +561,14 @@
         else {
             isPanelClosed.value = true;
         }
+
+        focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>("[data-focus-stop='about-button']"));
+    }
+
+    /** Puts focus on a control once the change that draws it is drawn, so focus never falls to the page. */
+    async function focusOnceDrawn(find: () => HTMLElement | null | undefined): Promise<void> {
+        await nextTick();
+        find()?.focus({ preventScroll: true });
     }
 
     /**
@@ -563,15 +607,11 @@
             return;
         }
 
-        // The open bot's own copy is the server's newest; a bot no longer open has the list's.
-        const posted = isOpen && detail.value ? detail.value.bot : bots.value.find(one => one.idKey === idKey);
         if (isOpen && detail.value) {
             detail.value = { ...detail.value, posts: [...detail.value.posts, made] };
         }
 
-        if (posted) {
-            keepBot({ ...posted, lastPostAt: made.message.created_at ?? null, lastPostPreview: messageText(made.message) });
-        }
+        keepLine(idKey, lineOf(made));
     }
 
     /**

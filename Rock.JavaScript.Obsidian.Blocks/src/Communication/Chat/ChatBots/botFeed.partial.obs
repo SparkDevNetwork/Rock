@@ -25,8 +25,8 @@
                          :failure="olderError ?? ''" />
             <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
                 <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
-                <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
-                    <div v-if="isToolOffered(post)" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
+                <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" :data-bot-post-id="post.message.id" data-long-press data-testid="bot-post">
+                    <div v-if="isToolOffered(post) && !isTouchLayout" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
                         <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
                         <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
                     </div>
@@ -48,6 +48,18 @@
                 </div>
             </section>
         </div>
+
+        <!-- A phone has no hover, so a long press on a post opens its two tools as a sheet, as a message's actions open in chat. -->
+        <Sheet v-if="isTouchLayout" :isOpen="!!sheetPost" :label="`${botName}'s post`" @dismiss="sheetPost = null">
+            <button type="button" class="chat-sheet-item" @click="chooseFromSheet('edit')">
+                <Icon name="pencil" />
+                <span class="chat-sheet-label">Edit post</span>
+            </button>
+            <button type="button" class="chat-sheet-item is-danger" @click="chooseFromSheet('delete')">
+                <Icon name="trash" />
+                <span class="chat-sheet-label">Delete post</span>
+            </button>
+        </Sheet>
     </div>
 </template>
 
@@ -99,8 +111,8 @@
 /*
     A post's two tools, in the look of chat's message bar (one hairline, a soft shadow, the shared
     icon buttons) on the post's top corner, where chat's bar sits on a channel's row. They show
-    while the pointer is on the post or focus is in it; a screen with no hover shows them always,
-    as it has no other way to them.
+    while the pointer is on the post or focus is in it; a screen with no hover draws none, and a
+    long press opens them as a sheet instead, as chat's own rows do.
 */
 .chat-bots-tools {
     position: absolute;
@@ -124,13 +136,6 @@
     pointer-events: auto;
 }
 
-@media (hover: none) {
-    .chat-bots-tools {
-        opacity: 1;
-        pointer-events: auto;
-    }
-}
-
 /* The quiet line under a post's words, in the row's own text column. */
 .chat-bots-post-line {
     display: flex;
@@ -145,16 +150,21 @@
 <script setup lang="ts">
     import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
     import { BotPost, BotPoster } from "./types.partial";
+    import { useChatSession } from "../ChatShell/chatSession.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
     import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
+    import { useLongPress } from "../ChatShell/composables/useLongPress.partial";
     import { useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
     import { messageDisplay } from "../ChatShell/heldMessage.partial";
     import { ChatError } from "../ChatShell/types.partial";
     import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
     import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
+    import Icon from "../ChatShell/ui/icon.partial.obs";
     import IconButton from "../ChatShell/ui/iconButton.partial.obs";
     import LoadMoreRow from "../ChatShell/ui/loadMoreRow.partial.obs";
+    import Sheet from "../ChatShell/ui/sheet.partial.obs";
+    import { isHoverless } from "../ChatShell/ui/viewport.partial";
 
     const props = defineProps({
         /** The bot's posts, oldest first. */
@@ -224,6 +234,25 @@
     /** Where the reader is in the feed, and every scroll the feed makes, as chat's conversation keeps its reader. */
     const reader = useNewestEnd(() => scrollElement.value, contentElement);
 
+    const session = useChatSession();
+
+    /** A phone's width or a screen with no hover, where chat's rows offer their actions by a long press, as a post does here. */
+    const isTouchLayout = computed((): boolean => session.isPhone.value || isHoverless());
+
+    /** The post a long press opened the sheet on; null while it is closed. */
+    const sheetPost = ref<BotPost | null>(null);
+
+    // One long press for the whole feed, on the post under the finger.
+    useLongPress(scrollElement, {
+        isOn: () => isTouchLayout.value && props.canPost,
+        heldOf: target => target.closest("[data-bot-post-id]"),
+        onPress: target => {
+            const id = Number(target.closest<HTMLElement>("[data-bot-post-id]")?.dataset.botPostId);
+            const post = props.posts.find(one => one.message.id === id);
+            sheetPost.value = post && isToolOffered(post) ? post : null;
+        }
+    });
+
     /** The posts by the reader's calendar day, each day named as the chat names a conversation's. */
     const days = computed(() => {
         const now = new Date();
@@ -250,6 +279,18 @@
      */
     function isToolOffered(post: BotPost): boolean {
         return props.canPost && post.message.id !== props.editingId && messageDisplay(post.message).kind === "message";
+    }
+
+    /** A tool chosen from the sheet asks for it on the sheet's post, and the sheet closes. */
+    function chooseFromSheet(tool: "edit" | "delete"): void {
+        const post = sheetPost.value;
+        sheetPost.value = null;
+        if (post && tool === "edit") {
+            emit("edit", post);
+        }
+        else if (post) {
+            emit("delete", post);
+        }
     }
 
     /** The editor's Save and Cancel, which chat's row hands up as requests about its message. */

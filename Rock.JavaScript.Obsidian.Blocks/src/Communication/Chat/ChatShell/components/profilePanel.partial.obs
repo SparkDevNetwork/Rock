@@ -5,10 +5,19 @@
                @close="emit('close')"
                @back="emit('back')">
         <div class="chat-pp" data-testid="profile-panel">
-            <!-- One column, the head centred: the face drawn large, the name with no pill, then the status words and campus. -->
+            <!--
+                One column, the head centred: the face drawn large, the name with no pill, then the status
+                words and campus. A bot's is its card's: the name with the Bot tag, and its description
+                under, as Rock gives it in plain text.
+            -->
             <div class="chat-pp-id" data-testid="profile-identity">
                 <Avatar :key="alias" :people="[{ name: fullName, photoUrl: person.avatar_url }]" :size="88" :status="faceStatus" :own="person.is_self" :hasStatusTip="false" />
-                <b class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
+                <div v-if="isBot" class="chat-pp-title">
+                    <b class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
+                    <Badge tone="tag" label="Bot" isSpoken data-testid="profile-bot-tag" />
+                </div>
+                <b v-else class="chat-pp-name" data-testid="profile-name">{{ fullName }}</b>
+                <p v-if="isBot && botDescription" class="chat-pp-about" data-testid="profile-about">{{ botDescription }}</p>
                 <div v-if="campusName || statusWords" class="chat-pp-line" data-testid="profile-line">
                     <span v-if="statusWords" class="chat-pp-status" data-testid="profile-status">{{ statusWords }}</span>
                     <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
@@ -26,7 +35,7 @@
                     <Icon class="chat-pp-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ person.nick_name }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message" class="chat-pp-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
                     <span><b>Direct messages aren't available with {{ person.nick_name }}.</b> You can still mention them in a channel you share.</span>
                 </div>
@@ -46,7 +55,7 @@
                                     data-testid="profile-message"
                                     @click="emit('message', person)">Message</Button>
                         </span>
-                        <span v-if="profileUrl" class="chat-pp-wide">
+                        <span v-if="profileUrl && !isBot" class="chat-pp-wide">
                             <Button block
                                     :href="profileUrl"
                                     target="_blank"
@@ -66,7 +75,7 @@
                 Shown only when the person shows their details. Rock's rows are reserved at their own
                 heights while it answers, and its answer fades in over them.
             -->
-            <div v-if="isDetailsShown"
+            <div v-if="isDetailsShown && !isBot"
                  class="chat-pp-details"
                  :aria-busy="isRockLoading ? 'true' : undefined"
                  data-testid="profile-details">
@@ -113,7 +122,7 @@
                      data-testid="profile-lava"
                      v-html="rockDetails.lavaHtml"></div>
             </div>
-            <p v-else-if="!person.is_self" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ person.nick_name }} keeps profile details private.</p>
+            <p v-else-if="!person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ person.nick_name }} keeps profile details private.</p>
 
             <!-- The rooms the two are both in, newest activity first as the platform sends them, each opening its room. -->
             <section v-if="sharedRooms.length > 0" class="chat-pp-sec" data-testid="profile-shared">
@@ -153,6 +162,28 @@
     gap: 4px;
     align-items: center;
     text-align: center;
+}
+
+/* A bot's name and its tag on one line, centred under the face, as its card puts them. */
+.chat-pp-title {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    margin-top: 8px;
+}
+
+.chat-pp-title > .chat-pp-name {
+    margin-top: 0;
+}
+
+.chat-pp-about {
+    margin: 4px 0 0;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.45;
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
 }
 
 .chat-pp-name {
@@ -455,6 +486,7 @@
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
     import Avatar from "../ui/avatar.partial.obs";
+    import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import Icon from "../ui/icon.partial.obs";
@@ -515,6 +547,12 @@
         backLabel: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /** A bot's description, as Rock answers it in plain text; null until it answers, and for a person. */
+        botDescription: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -550,8 +588,15 @@
 
     // #region Computed Values
 
-    /** What the face draws of the person's status: her own, her Appear offline included, on her own panel. */
-    const faceStatus = computed(() => shownStatus(statusOf(alias.value), props.person.is_self));
+    /**
+     * A bot's profile is its card's, drawn in the panel a phone opens in the card's place: what it
+     * is, not a way to reach it. No status, campus, Message, View profile, details, shared
+     * conversations, nor any word about direct messages or mentions, which a bot takes neither of.
+     */
+    const isBot = computed((): boolean => props.person.is_bot === true);
+
+    /** What the face draws of the person's status: her own, her Appear offline included, on her own panel; none for a bot. */
+    const faceStatus = computed(() => isBot.value ? null : shownStatus(statusOf(alias.value), props.person.is_self));
 
     const statusWords = computed((): string | null => faceStatus.value ? cardStatusWords(faceStatus.value, new Date()) : null);
 
@@ -559,7 +604,7 @@
 
     /** The campus by its name, whatever the person's setting, while the church still lists it. */
     const campusName = computed((): string => {
-        const id = props.person.campus_id?.toLowerCase();
+        const id = isBot.value ? null : props.person.campus_id?.toLowerCase();
         return id ? props.campuses.find(campus => campus.guid?.toLowerCase() === id)?.name ?? "" : "";
     });
 
@@ -579,17 +624,18 @@
 
     /**
      * Block for anyone else, Unblock for someone blocked, held while either is out; then Report
-     * either way, since blocking first and reporting later is the common order.
+     * either way, since blocking first and reporting later is the common order. A bot is never
+     * reported as a person, which the platform refuses too; its posts are reported as messages.
      */
     const moreItems = computed((): MenuItem[] => [
         props.person.is_blocked
             ? { key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }
             : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
-        { key: "report", label: "Report", icon: "flag" }
+        ...(isBot.value ? [] : [{ key: "report", label: "Report", icon: "flag" }])
     ]);
 
-    /** The conversations the two share as the platform listed them; none on the person's own panel. */
-    const sharedRooms = computed((): SharedConversation[] => props.person.is_self ? [] : props.person.shared_conversations ?? []);
+    /** The conversations the two share as the platform listed them; none on the person's own panel, nor a bot's. */
+    const sharedRooms = computed((): SharedConversation[] => props.person.is_self || isBot.value ? [] : props.person.shared_conversations ?? []);
 
     /** Whether they share more than the ones listed, which the platform says without counting them. */
     const hasMoreShared = computed((): boolean => props.person.shared_conversations_more === true);

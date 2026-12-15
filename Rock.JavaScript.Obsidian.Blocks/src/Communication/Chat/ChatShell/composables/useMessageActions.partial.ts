@@ -480,9 +480,23 @@ export function isCarriable(message: TimelineMessage): boolean {
 }
 
 /**
+ * Whether a message's author may be answered in a direct message: another person's channel
+ * message, signed by a person, who is no bot, since a bot takes no direct message.
+ *
+ * @param message The message.
+ * @param isOwn Whether the reader sent it.
+ * @param isChannel Whether its room is a channel, the one kind whose messages are answered so.
+ *
+ * @returns True when its menu offers Reply in direct message.
+ */
+export function isRepliableInDm(message: TimelineMessage, isOwn: boolean, isChannel: boolean): boolean {
+    return !isOwn && isChannel && !!message.person_alias_guid && !message.sender_is_bot;
+}
+
+/**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
  * the reader's own, Copy text and Copy link to message; for a reader with DM Access, Forward, and
- * Reply in direct message on another person's channel message, both disabled while chat cannot
+ * Reply in direct message on another person's channel message (never a bot's), both disabled while chat cannot
  * reach its server; Mark unread on another's message in the feed, and Pin or Unpin for
  * one who may pin there; the server's actions,
  * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own,
@@ -511,7 +525,7 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
     if (context.canDirectMessage && isCarriable(message)) {
         const offline = context.isOffline ? { isDisabled: true } : {};
         entries.push({ key: "forward", label: "Forward", icon: "forward", group: "message", ...offline });
-        if (!context.isOwn && context.isChannel && !!message.person_alias_guid) {
+        if (isRepliableInDm(message, context.isOwn, !!context.isChannel)) {
             entries.push({ key: "replyInDm", label: "Reply in direct message", icon: "message", group: "message", ...offline });
         }
     }

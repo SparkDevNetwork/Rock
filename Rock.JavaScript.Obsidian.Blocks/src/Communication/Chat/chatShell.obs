@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div ref="rootElement"
-         class="chat-shell"
+         class="chat-shell chat-page"
          data-testid="chat-shell"
          :data-phase="shell.state.phase"
          :data-phone="isPhone ? 'true' : 'false'">
@@ -569,6 +569,7 @@
                                       :mayViewProfile="config.mayViewProfile === true"
                                       :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
                                       :backLabel="personOrigin === 'members' ? 'Members' : null"
+                                      :botDescription="cardBotDescription"
                                       @close="closePersonPanel"
                                       @back="onPersonBack"
                                       @message="onCardMessage"
@@ -752,20 +753,10 @@
 </template>
 
 <style scoped>
-/*
-    The height is the room Rock's header and the context slicer leave on a Full Worksurface page,
-    written out because Rock wraps a block in containers a percentage cannot reach through. The
-    page's own padding and empty rows are taken away in the chat's sheet, so nothing else remains
-    to subtract. It runs to the window's foot even under Rock's admin footer, so no strip of the
-    page shows below it: each surface reaching the foot pads its own by the footer's room, which
-    the chat's sheet names (none without the footer), so its background reaches the foot and its
-    content ends above the footer.
-*/
+/* The frame's height and place are the sheet's page frame, which the Chat Bots page wears too. */
 .chat-shell {
-    position: relative;
     display: flex;
     flex-direction: column;
-    height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
 }
 
 /*
@@ -1417,7 +1408,7 @@
         return id ? campuses.find(campus => campus.guid.toLowerCase() === id)?.name ?? null : null;
     });
 
-    /** The open card's bot description, from Rock's half of the card once it answers; null for a person. */
+    /** The open profile's bot description, for its card and its panel, from Rock's half once it answers; null for a person. */
     const cardBotDescription = computed((): string | null => {
         const rock = shell.value.profile.state.card?.rock;
         return rock?.kind === "answered" ? rock.details.botDescription ?? null : null;

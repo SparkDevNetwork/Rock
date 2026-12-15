@@ -35,6 +35,9 @@ export type ChatReportMessageBag = {
     /** Gets or sets the message's id. */
     id: number;
 
+    /** Gets or sets whether it was sent as a chat bot, as members saw it, so the page tags it as chat does. */
+    isBot: boolean;
+
     /** Gets or sets whether this is the message the case is about. */
     isSubject: boolean;
 

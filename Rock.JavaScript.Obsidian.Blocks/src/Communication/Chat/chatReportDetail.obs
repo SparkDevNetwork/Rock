@@ -50,6 +50,7 @@
                                 <div class="chat-report-message-body">
                                     <div class="chat-report-message-head">
                                         <span class="chat-report-message-name">{{ message.senderName }}</span>
+                                        <Badge v-if="message.isBot" tone="tag" label="Bot" isSpoken data-testid="report-bot-tag" />
                                         <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
                                         <span v-if="message.isSubject" class="label" :class="subjectMark.cssClass">{{ subjectMark.text }}</span>
                                     </div>
@@ -135,6 +136,7 @@
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import Attachments from "./ChatShell/components/attachments.partial.obs";
     import ForwardCard from "./ChatShell/components/forwardCard.partial.obs";
+    import Badge from "./ChatShell/ui/badge.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import { AttachmentItem, QuotedMessage } from "./ChatShell/types.partial";
 
@@ -146,6 +148,7 @@
         createdAt: string | null;
         text: string | null;
         isSubject: boolean;
+        isBot: boolean;
         pieces: unknown[] | null;
         blocks: unknown[] | null;
         attachments: AttachmentItem[];
@@ -238,6 +241,7 @@
         createdAt: message.createdAt ?? null,
         text: message.text ?? null,
         isSubject: message.isSubject,
+        isBot: message.isBot === true,
         pieces: parseList<unknown>(message.piecesJson),
         blocks: parseList<unknown>(message.blocksJson),
         attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? [],

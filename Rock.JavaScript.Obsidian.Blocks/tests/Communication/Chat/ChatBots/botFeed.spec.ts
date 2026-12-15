@@ -326,7 +326,11 @@ describe("a post's Edit and Delete on a phone", () => {
         await hold(wrapper.findAll("[data-testid='bot-post']")[2].get("[data-testid='message-row']").element);
         expect(sheetItems()).toEqual(["Edit post", "Delete post"]);
 
-        document.querySelectorAll<HTMLElement>(".chat-sheet-item")[0].click();
+        // A finger's tap on Edit post: down, up and the click it makes.
+        const edit = document.querySelectorAll<HTMLElement>(".chat-sheet-item")[0];
+        edit.dispatchEvent(touch("pointerdown"));
+        window.dispatchEvent(touch("pointerup"));
+        edit.click();
         await flushPromises();
         expect(wrapper.emitted("edit")).toEqual([[posts[2]]]);
     });
