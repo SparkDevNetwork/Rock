@@ -496,6 +496,17 @@ describe("the composer's quote strip", () => {
         expect(strip.get("[data-testid='composer-quote-preview']").text()).toBe("Morning all");
     });
 
+    // Reply in direct message quotes a channel message in its author's direct message; the strip
+    // names the channel as the sent message's label will, a public channel alone.
+    test("names the room a quote crosses from, as the platform names it", () => {
+        const named = mountComposer({ props: { title: "Anna Reyes", quote: annasMessage, quoteRoom: "Prayer Requests" } as Record<string, unknown> });
+        expect(named.get("[data-testid='composer-quote']").text()).toContain("Quoting Anna Reyes in Prayer Requests");
+
+        const unnamed = mountComposer({ props: { title: "Anna Reyes", quote: annasMessage, quoteRoom: null } as Record<string, unknown> });
+        expect(unnamed.get("[data-testid='composer-quote']").text()).toContain("Quoting Anna Reyes");
+        expect(unnamed.get("[data-testid='composer-quote']").text()).not.toContain(" in ");
+    });
+
     test("says Quoting yourself for the person's own message", () => {
         const own = { ...annasMessage, person_alias_guid: "a0000001-0000-4000-8000-000000000000", sender_nick_name: "Jordan", sender_last_name: "Ellis" };
         const wrapper = mountComposer({ props: { title: "Anna Reyes", quote: own, isQuoteOwn: true } as Record<string, unknown> });
