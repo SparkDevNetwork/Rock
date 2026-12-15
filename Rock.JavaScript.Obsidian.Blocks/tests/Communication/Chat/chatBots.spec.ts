@@ -87,6 +87,14 @@ async function draw(config: Record<string, unknown>): Promise<VueWrapper> {
 
 const actions = (): string[] => mockInvoke.mock.calls.map(call => call[0] as string);
 
+/** Replaces the open editor's words, as typing over them would. */
+async function typeEdit(wrapper: VueWrapper, text: string): Promise<void> {
+    const input = wrapper.get("[data-testid='edit-input']").element as HTMLElement;
+    input.replaceChildren(document.createTextNode(text));
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await flushPromises();
+}
+
 describe("the Chat Bots page", () => {
     beforeEach(() => {
         mockInvoke.mockReset();
@@ -197,6 +205,96 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Prayer meeting tonight");
         expect(wrapper.findComponent(Composer).props("text")).toBe("");
         expect(wrapper.get("[data-testid='bot-row-preview']").text()).toBe("Prayer meeting tonight");
+    });
+
+    test("edits a post in chat's editor in its place: Save asks the bot's EditPost and the post shows as edited", async () => {
+        const chip = bot("b1", "Chip");
+        const edited = post(1, "Serve Day is next Saturday!");
+        let release: () => void = () => undefined;
+        answer({
+            OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])),
+            GetChannels: () => ok([prayer]),
+            EditPost: () => new Promise(resolve => release = () => resolve(ok({ ...edited, message: { ...edited.message, edited_at: new Date().toISOString() } })))
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Edit post']").trigger("click");
+        await typeEdit(wrapper, "Serve Day is next Saturday!");
+        await wrapper.get("[data-testid='edit-save']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("EditPost", { botIdKey: "b1", messageId: 1, body: "Serve Day is next Saturday!" });
+        expect(wrapper.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
+
+        release();
+        await flushPromises();
+        expect(wrapper.find("[data-testid='message-editor']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Serve Day is next Saturday!");
+    });
+
+    test("keeps a refused edit open in the editor with the server's reason, and Cancel closes it asking nothing", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])),
+            GetChannels: () => ok([prayer]),
+            EditPost: () => ({ isSuccess: false, data: null, errorMessage: "You can no longer post in Prayer Requests, so you can't edit this post." })
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Edit post']").trigger("click");
+        await typeEdit(wrapper, "Serve Day moved");
+        await wrapper.get("[data-testid='edit-save']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='edit-error']").text()).toBe("You can no longer post in Prayer Requests, so you can't edit this post.");
+
+        await wrapper.get("[data-testid='edit-cancel']").trigger("click");
+        expect(wrapper.find("[data-testid='message-editor']").exists()).toBe(false);
+        expect(actions().filter(action => action === "EditPost")).toHaveLength(1);
+    });
+
+    test("asks before deleting a post, then deletes it with the bot's RemovePost, leaving chat's deleted mask", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])),
+            GetChannels: () => ok([prayer]),
+            RemovePost: () => ok(null)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Delete post']").trigger("click");
+        expect(wrapper.get(".chat-dialog-title").text()).toBe("Delete this message?");
+        expect(wrapper.get(".chat-dialog-body").text()).toBe("It will be removed for everyone in Prayer Requests. You can't undo this.");
+        expect(wrapper.get("[data-testid='dialog-preview']").text()).toBe("Serve Day is this Saturday!");
+
+        await wrapper.get("[data-testid='dialog-cancel']").trigger("click");
+        expect(actions()).not.toContain("RemovePost");
+
+        await wrapper.get("[aria-label='Delete post']").trigger("click");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("RemovePost", { botIdKey: "b1", messageId: 1 });
+        expect(wrapper.find("[data-testid='dialog']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-row']").attributes("data-state")).toBe("deleted");
+        expect(wrapper.find("[aria-label='Delete post']").exists()).toBe(false);
+    });
+
+    test("says a refused delete in the page's red notice and leaves the post", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])),
+            GetChannels: () => ok([prayer]),
+            RemovePost: () => ({ isSuccess: false, data: null, errorMessage: "This post can't be deleted now." })
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Delete post']").trigger("click");
+        await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='bots-error']").text()).toContain("This post can't be deleted now.");
+        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-row']").attributes("data-state")).toBe("message");
     });
 
     test("says a refusal above the box and keeps the words", async () => {
