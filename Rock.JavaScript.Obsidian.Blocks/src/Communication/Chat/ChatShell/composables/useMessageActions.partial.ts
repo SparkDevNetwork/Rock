@@ -44,6 +44,7 @@ import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction } from "../ui/notices.partial";
+import type { QuoteCrossing } from "./useSend.partial";
 
 export type { MessageAction } from "../types.partial";
 
@@ -152,6 +153,12 @@ export type MessageActionsState = {
 
     /** The message being quoted into the next send, by conversation or thread key. */
     quotes: Record<string, TimelineMessage>;
+
+    /**
+     * How a waiting quote crosses from another room, by the same key, for a reply in a direct
+     * message to a channel message: the strip names the room, and the send names the kind.
+     */
+    crossings: Record<string, QuoteCrossing>;
 };
 
 /** The actions a shell holds. */
@@ -220,8 +227,8 @@ export type MessageActions = {
     /** Copies the link to a message in a conversation, which opens the chat page landed on it. */
     copyLink: (channelId: string, message: TimelineMessage) => Promise<void>;
 
-    /** Quotes a message into the next send of a conversation or thread. */
-    startQuote: (key: string, message: TimelineMessage) => void;
+    /** Quotes a message into the next send of a conversation or thread, with how it crosses from another room when it does. */
+    startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing) => void;
 
     /** Drops the quote of a conversation or thread. */
     cancelQuote: (key: string) => void;
@@ -668,7 +675,7 @@ function copyText(message: TimelineMessage): string {
  * @returns The actions.
  */
 export function createMessageActions(dependencies: MessageActionsDependencies): MessageActions {
-    const state = reactive<MessageActionsState>({ editing: null, confirmingDelete: null, quotes: {} }) as MessageActionsState;
+    const state = reactive<MessageActionsState>({ editing: null, confirmingDelete: null, quotes: {}, crossings: {} }) as MessageActionsState;
     const mask = dependencies.mask;
 
     let isStopped = false;
@@ -1015,10 +1022,17 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return writeToClipboard(pageHref ? () => messageLinkOf(pageHref(), channelId, message) : null, linkCopiedNotice);
         },
 
-        startQuote: (key: string, message: TimelineMessage): void => {
+        startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing): void => {
             if (!isStopped) {
                 // the message may be one kept since the people blocked changed, as a quote an expired GIF gives back
                 state.quotes[key] = mask(message);
+                // a quote started in place of one that crossed rooms crosses nothing
+                if (crossing) {
+                    state.crossings[key] = crossing;
+                }
+                else {
+                    delete state.crossings[key];
+                }
             }
         },
 
@@ -1028,6 +1042,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
         cancelQuote: (key: string): void => {
             delete state.quotes[key];
+            delete state.crossings[key];
         },
 
         // The quotes stay, each kept to its own conversation, so going back finds it still there;

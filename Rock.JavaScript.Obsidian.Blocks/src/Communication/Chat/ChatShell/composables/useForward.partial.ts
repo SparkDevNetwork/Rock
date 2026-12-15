@@ -28,7 +28,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { messageForError, peopleSearchFailed } from "../errors.partial";
-import { ChatError, PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
+import { ChatError, PersonRow, QuoteKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { Reached } from "./useDirectMessage.partial";
 import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
 import { ActionNotice } from "./useMessageActions.partial";
@@ -136,6 +136,24 @@ function nameOf(person: PersonRow): string {
 }
 
 /**
+ * The original as a quote that crosses rooms carries it, a forward's card or a reply's quote: its
+ * room named only while that room is a public channel, so a private group is never named to
+ * someone outside it, as the platform names it in its own copy.
+ *
+ * @param kind How it crosses.
+ * @param rows The sidebar's rows, the original's room among them.
+ * @param channelId The original's room.
+ * @param message The original, as the reader holds it.
+ *
+ * @returns The crossing a send carries.
+ */
+export function crossingOf(kind: QuoteKind, rows: readonly SidebarRow[], channelId: string, message: TimelineMessage): QuoteCrossing {
+    const room = rows.find(row => row.channel_id === channelId);
+    const roomName = room?.room_kind === "channel" && room.is_public ? room.name ?? room.title : null;
+    return { kind, quoted: { ...quotePreview(message), kind, room_name: roomName } };
+}
+
+/**
  * Creates the forward.
  *
  * @param dependencies What the forward reaches outside itself.
@@ -156,13 +174,6 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     }, { pause: dependencies.searchPause ?? defaultSearchPause, isSearchable: query => query.trim() !== "" });
 
     const count = (): number => state.chosen.length + state.chosenRooms.length;
-
-    /** The original as its card draws it, its room named only while that room is a public channel. */
-    function crossingOf(channelId: string, message: TimelineMessage): QuoteCrossing {
-        const room = dependencies.rooms().find(row => row.channel_id === channelId);
-        const isNamed = room?.room_kind === "channel" && room.is_public;
-        return { kind: "forward", quoted: { ...quotePreview(message), kind: "forward", room_name: isNamed ? room.name ?? room.title : null } };
-    }
 
     function clear(): void {
         search.set("");
@@ -236,7 +247,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
             state.isSending = true;
             const note = state.note;
-            const crossing = crossingOf(sourceChannelId, message);
+            const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);
             const targets: Target[] = [
                 ...state.chosenRooms.map(room => ({ name: room.name, channelId: async (): Promise<Reached> => ({ ok: true, channelId: room.channel_id }) })),
                 ...state.chosen.map(person => ({ name: nameOf(person), channelId: () => dependencies.reach(person) }))

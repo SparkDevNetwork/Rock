@@ -38,8 +38,9 @@ import { PushDependencies, PushSound, PushState, SoundAudio } from "./composable
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
+import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, QuoteCrossing, Sender } from "./composables/useSend.partial";
 import { AttachmentTypes, ChatSettings, PlatformLimits, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
@@ -56,7 +57,7 @@ import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
-import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
@@ -319,6 +320,15 @@ export type ChatShell = {
 
     /** Reporting a message or a person to the church's chat moderators: the dialog's choices and the call. */
     reports: Reports;
+
+    /** Forwarding a message: the dialog's choices and one ordinary send per conversation chosen. */
+    forwards: Forwards;
+
+    /**
+     * Reply in direct message: opens the reader's direct message with a channel message's author,
+     * started if there is none, with the message quoted in its box, its room named while public.
+     */
+    replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
 
     /** What the person typed and has not sent, for each conversation and thread. */
     drafts: Drafts;
@@ -629,6 +639,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         prefs.stop();
         blocks.stop();
         reports.stop();
+        forwards.stop();
         presence.stop();
         connection.stop();
         session.stop();
@@ -1216,7 +1227,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             drafts.setAlsoSent(place, row.isShownInChannel === true);
             const quote = takenQuotes.get(place);
             if (quote && quote.id === row.quotedMessageId) {
-                messageActions.startQuote(place, quote);
+                messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
             attachments.trayFor(place, row.channelId).notice = notice;
             // A hand-back is a failed send, so it is said at once and assertively, as a failed row
@@ -1242,8 +1253,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
      * Uses up the quote waiting under a key, for the send about to go. The strip leaves with the
      * text; the quote stays on the send's row, so every retry of it names the same message.
      */
-    function takeQuote(key: string): number | undefined {
+    function takeQuote(key: string): { id: number, crossing?: QuoteCrossing } | undefined {
         const quoted = messageActions.state.quotes[key];
+        const crossing = messageActions.state.crossings[key];
         messageActions.cancelQuote(key);
         // kept for the place's latest send only, so a hand-back can give the quote back whole
         if (quoted) {
@@ -1252,7 +1264,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         else {
             takenQuotes.delete(key);
         }
-        return quoted?.id;
+        return quoted ? { id: quoted.id, ...(crossing ? { crossing } : {}) } : undefined;
     }
 
     const drafts = createDrafts({
@@ -1263,16 +1275,19 @@ export function createChatShell(options: ShellOptions): ChatShell {
         window: options.pageTargets.window
     });
 
+    /** The people search New message and Forward both offer, by the church's campus rule. */
+    async function searchPeople(query: string): Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }> {
+        const result = await call("chat_search_people", { p_query: query, p_limit: session.settings().limits.people_search_size, p_campus_only: options.areSharedChannelsFilteredByCampus ?? false });
+        if (!result.ok) {
+            return { ok: false, error: result.error };
+        }
+        const people = (result.data as Partial<PeopleSearchAnswer> | null)?.people ?? [];
+        presence.status.told(people);
+        return { ok: true, people };
+    }
+
     const directMessages = createDirectMessages({
-        search: async query => {
-            const result = await call("chat_search_people", { p_query: query, p_limit: session.settings().limits.people_search_size, p_campus_only: options.areSharedChannelsFilteredByCampus ?? false });
-            if (!result.ok) {
-                return { ok: false, error: result.error };
-            }
-            const people = (result.data as Partial<PeopleSearchAnswer> | null)?.people ?? [];
-            presence.status.told(people);
-            return { ok: true, people };
-        },
+        search: searchPeople,
         findConversation: async personAliasGuids => {
             const result = await call("chat_find_dm", { p_person_alias_guids: personAliasGuids });
             return result.ok
@@ -1451,6 +1466,23 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isStopped: () => isStopped
     });
 
+    const forwards = createForwards({
+        searchPeople,
+        rooms: () => channels.rows,
+        reach: person => directMessages.reach(person),
+        // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry.
+        send: async (channelId, note, message, crossing) => {
+            if (!isSendKeyed()) {
+                return { ok: false, text: noKeySentence };
+            }
+            const isSent = await sender.send(channelId, note, undefined, undefined, message.id, undefined, crossing);
+            shellPush.noteSend();
+            return isSent ? { ok: true } : { ok: false, text: sender.lastFailure()?.reason ?? null };
+        },
+        notify: notice => options.notify?.(notice),
+        noteLimit: () => session.settings().limits.body_max_length
+    });
+
     return {
         state,
         connection,
@@ -1474,6 +1506,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         prefs,
         blocks,
         reports,
+        forwards,
         drafts,
         attachments,
         gifs,
@@ -1616,7 +1649,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 presence.sent(state.activeChannelId, null);
                 // and a Mark unread's hold: sending means they have caught up, as the feed's line says
                 tracker.release();
-                await sender.send(state.activeChannelId, body, undefined, undefined, takeQuote(place), attachments.take(place) ?? undefined);
+                const quote = takeQuote(place);
+                await sender.send(state.activeChannelId, body, undefined, undefined, quote?.id, attachments.take(place) ?? undefined, quote?.crossing);
                 shellPush.noteSend();
             }
         },
@@ -1629,9 +1663,32 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 // the thread's own quote, never the conversation's, which waits for a send there
                 const place = quoteKey(channelId, rootId);
                 presence.sent(channelId, rootId);
-                await sender.send(channelId, body, undefined, { parentId: rootId, isShownInChannel }, takeQuote(place), attachments.take(place) ?? undefined);
+                const quote = takeQuote(place);
+                await sender.send(channelId, body, undefined, { parentId: rootId, isShownInChannel }, quote?.id, attachments.take(place) ?? undefined, quote?.crossing);
                 shellPush.noteSend();
             }
+        },
+
+        replyInDm: async (channelId: string, message: TimelineMessage): Promise<void> => {
+            const author: PersonRow = {
+                person_alias_guid: message.person_alias_guid ?? "",
+                nick_name: message.sender_nick_name ?? null,
+                last_name: message.sender_last_name ?? null,
+                avatar_url: message.sender_avatar_url ?? null
+            } as PersonRow;
+            const reached = await directMessages.reach(author);
+            if (isStopped) {
+                return;
+            }
+            if (!reached.ok) {
+                options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert" });
+                return;
+            }
+
+            // The quote waits in the direct message's box before it opens, so the box opens with it.
+            messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rows, channelId, message));
+            rooms.conversationStarted(reached.channelId, [author]);
+            await opener.open(reached.channelId);
         },
 
         turnOnPush: shellPush.turnOn,
@@ -1718,6 +1775,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             prefs.stop();
             blocks.stop();
             reports.stop();
+            forwards.stop();
             presence.stop();
             drafts.stop();
             attachments.stop();
