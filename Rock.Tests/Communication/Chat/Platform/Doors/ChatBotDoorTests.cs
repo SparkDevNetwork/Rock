@@ -155,6 +155,35 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void ManyBotsAskTheViewersChatGatesOnce()
+        {
+            // The gates read the database four times, and they depend on the viewer alone, so the
+            // page's list of 20 bots asks them once, not 20 times.
+            var asked = 0;
+            var gate = new Lazy<ChatMintGate>( () => { asked++; return ChatMintGate.Ok; } );
+            var viewer = new Person { Id = 5 };
+
+            foreach ( var _ in Enumerable.Range( 1, 3 ) )
+            {
+                Assert.IsTrue( ChatDoorHelper.BotRightsOf( AuthorizedBot( true ), viewer, gate ).CanPost );
+            }
+
+            Assert.AreEqual( 1, asked );
+        }
+
+        [TestMethod]
+        public void AViewerWithoutPostIsNeverAskedTheGates()
+        {
+            var asked = 0;
+            var gate = new Lazy<ChatMintGate>( () => { asked++; return ChatMintGate.Ok; } );
+
+            var rights = ChatDoorHelper.BotRightsOf( AuthorizedBot( false ), new Person { Id = 5 }, gate );
+
+            Assert.IsFalse( rights.CanPost );
+            Assert.AreEqual( 0, asked, "the gates read the database, so only someone who would post asks them" );
+        }
+
+        [TestMethod]
         public void PostAndEditEachImplyView()
         {
             Assert.IsTrue( ChatDoorHelper.RightsFrom( false, true, false, ChatMintGate.Ok ).CanView );
@@ -525,6 +554,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
             Assert.IsNotNull( directory, "the test runs outside the repository" );
             return directory.FullName;
+        }
+
+        /// <summary>
+        /// A bot whose every Rock security right is granted, or every one but Post.
+        /// </summary>
+        private static ChatBot AuthorizedBot( bool mayPost )
+        {
+            var bot = new Moq.Mock<ChatBot> { CallBase = true };
+            bot.Setup( b => b.IsAuthorized( Moq.It.IsAny<string>(), Moq.It.IsAny<Person>() ) ).Returns( true );
+            bot.Setup( b => b.IsAuthorized( ChatBot.PostAction, Moq.It.IsAny<Person>() ) ).Returns( mayPost );
+
+            return bot.Object;
         }
 
         private static string CaseRow( string botPost )
