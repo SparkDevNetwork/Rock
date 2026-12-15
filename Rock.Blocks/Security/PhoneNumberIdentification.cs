@@ -468,7 +468,20 @@ namespace Rock.Blocks.Security
 
                     if ( userLogin != null )
                     {
-                        Authorization.SetAuthCookie( userLogin.UserName, isPersisted: false, isImpersonated: false, isTwoFactorAuthenticated: false );
+                        // Start a PersonSession-backed component session for the
+                        // phone-verified login and write the new-format cookie.
+                        // The phone verification does not count as a second
+                        // factor, so no MFA recency is stamped.
+                        var personSessionService = new PersonSessionService( RockContext );
+                        var session = personSessionService.StartComponentSession(
+                            RequestContext,
+                            person.PrimaryAliasId.Value,
+                            userLogin.Id,
+                            userLogin.EntityTypeId.Value,
+                            isPersistent: false,
+                            null );
+
+                        personSessionService.SignInWithSession( session, RequestContext );
 
                         new HistoryLogin
                         {

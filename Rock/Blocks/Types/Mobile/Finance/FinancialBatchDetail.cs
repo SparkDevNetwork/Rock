@@ -378,7 +378,9 @@ namespace Rock.Blocks.Types.Mobile.Finance
 
             if ( isCheck )
             {
-                _ = Task.Run( () => ExtractAndPopulateMicrDataAsync( imageId, financialTransaction.IdKey ) );
+                // Runs with a background copy of the request context so the
+                // transaction update is credited to the person scanning.
+                _ = RequestContext.RunInBackground( () => ExtractAndPopulateMicrDataAsync( imageId, financialTransaction.IdKey ) );
             }
 
             // Create the FinancialTransactionImage

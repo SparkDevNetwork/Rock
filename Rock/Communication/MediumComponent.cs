@@ -117,9 +117,7 @@ namespace Rock.Communication
 
                 if ( rockMessage.CurrentPerson == null )
                 {
-#if REVIEW_NETFRAMEWORK
-                    rockMessage.CurrentPerson = HttpContext.Current?.Items["CurrentPerson"] as Person;
-#endif
+                    rockMessage.CurrentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                 }
 
                 // Use the transport to send communication

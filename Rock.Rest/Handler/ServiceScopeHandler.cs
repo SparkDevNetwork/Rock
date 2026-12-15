@@ -54,23 +54,40 @@ namespace Rock.Rest.Handler
             try
             {
                 var accessor = scope.ServiceProvider.GetRequiredService<IRockRequestContextAccessor>();
-                var rockContext = scope.ServiceProvider.GetRequiredService<RockContext>();
 
                 request.Properties["RockServiceProvider"] = scope.ServiceProvider;
 
-                var wrapper = new HttpRequestMessageWrapper( request );
-                var responseContext = new RockMessageResponseContext( wrapper );
-                var user = UserLoginService.GetCurrentUser( false, rockContext );
-                var rockRequestContext = new RockRequestContext( wrapper, responseContext, user );
+                // The RockRequestContext is created in Global.asax.cs
+                // Application_BeginRequest and attached to the accessor
+                // before any handler runs. Missing it here means the
+                // BeginRequest hook did not run for this request, which
+                // ASP.NET guarantees should not happen.
+                var rockRequestContext = accessor.RockRequestContext
+                    ?? throw new InvalidOperationException( "Request information was incomplete: no RockRequestContext was attached during Application_BeginRequest." );
 
-                if ( accessor is RockRequestContextAccessor internalAccessor )
-                {
-                    internalAccessor.RockRequestContext = rockRequestContext;
-                }
-
+                // CurrentUser / CurrentPerson resolve from this context: lazily
+                // from the .ROCK cookie through the session factory installed
+                // in Application_BeginRequest, or from AuthenticateAttribute
+                // later in the pipeline (apikey / JWT / OIDC), so there is no
+                // need to re-resolve them here.
                 if ( rockRequestContext.IsClientForbidden() )
                 {
                     return request.CreateResponse( HttpStatusCode.Forbidden );
+                }
+
+                // Tick session activity for cookie-authenticated REST requests.
+                // This is the API-pipeline counterpart to RockPage firing it for
+                // page requests; Application_BeginRequest intentionally does not
+                // fire it (it runs for static assets too). Apikey/JWT requests
+                // have no PersonSession resolved at this point (AuthenticateAttribute
+                // sets and ticks those later), so this only fires for cookie auth.
+                if ( rockRequestContext.PersonSession != null )
+                {
+                    new Rock.Tasks.UpdatePersonSessionLastActivity.Message
+                    {
+                        PersonSessionId = rockRequestContext.PersonSession.Id,
+                        LastActivityDateTime = Rock.RockDateTime.Now,
+                    }.SendIfNeeded();
                 }
 
                 var responseMessage = await base.SendAsync( request, cancellationToken );
@@ -92,8 +109,6 @@ namespace Rock.Rest.Handler
                     // No content? Dispose immediately.
                     scope.Dispose();
                 }
-
-                responseContext.Update( responseMessage );
 
                 return responseMessage;
             }

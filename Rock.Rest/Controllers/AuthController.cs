@@ -21,6 +21,7 @@ using System.Web.Http;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Rest.Jwt;
 using Rock.Security;
 
@@ -50,12 +51,64 @@ namespace Rock.Rest.Controllers
                 throw new HttpResponseException( errorResponse );
             }
 
-            // TODO: Add 2FA support to API authentication.
-            Rock.Security.Authorization.SetAuthCookie(
-                userName,
-                loginParameters.Persisted,
-                isImpersonated: false,
-                isTwoFactorAuthenticated: true );
+            /*
+                6/23/26 - DSH
+
+                This endpoint mints a full interactive PersonSession from
+                credentials and returns its auth cookie for use in subsequent
+                REST calls. It stamps MFA recency (mfaRecency) on purpose, so the
+                resulting session reports MultiFactor strength WITHOUT verifying
+                an actual second factor. Any caller with a valid
+                username/password lands a session that bypasses MFA-gated pages.
+
+                This is a deliberate rule-break. It is NOT secure and it is NOT a
+                pattern to follow. It exists only because existing v1 REST API
+                consumers depend on this endpoint granting two-factor-authenticated
+                status. That was the pre-PersonSession behavior (the legacy auth
+                ticket carried isTwoFactorAuthenticated: true), and dropping the
+                MFA stamp here would silently break those consumers, so we
+                preserve it through the migration.
+
+                Do NOT replicate this anywhere. New code must never stamp MFA
+                recency without a verified second factor. This compatibility shim
+                stays until the v1 REST API is deprecated. The v2 replacement
+                endpoint MUST coordinate with the product owner on the desired
+                behavior before going live; retrofitting this endpoint risks
+                breaking the consumers that depend on it.
+
+                Reason: Preserve v1 REST MFA-granting behavior that existing API
+                consumers depend on; remove when the v1 API is deprecated.
+            */
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                var userLogin = new UserLoginService( rockContext ).GetByUserName( userName );
+                var personAliasId = userLogin?.Person?.PrimaryAliasId;
+
+                if ( userLogin == null || !personAliasId.HasValue || !userLogin.EntityTypeId.HasValue )
+                {
+                    var errorResponse = ControllerContext.Request.CreateErrorResponse( HttpStatusCode.Unauthorized, "Unable to establish a session for this account." );
+                    throw new HttpResponseException( errorResponse );
+                }
+
+                var requestContext = RockRequestContextAccessor.Current;
+                var personSessionService = new PersonSessionService( rockContext );
+
+                // Stamps MFA recency intentionally to preserve the v1 endpoint's
+                // two-factor-authenticated behavior. See the engineering note
+                // above: this is a documented rule-break, not a pattern to follow.
+                var session = personSessionService.StartComponentSession(
+                    requestContext,
+                    personAliasId.Value,
+                    userLogin.Id,
+                    userLogin.EntityTypeId.Value,
+                    loginParameters.Persisted,
+                    mfaRecency: Rock.RockDateTime.Now );
+
+                personSessionService.Add( session );
+                rockContext.SaveChanges();
+
+                personSessionService.SetAuthCookie( session, requestContext );
+            }
         }
 
         /// <summary>

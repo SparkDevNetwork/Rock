@@ -1260,9 +1260,6 @@ namespace Rock.WebStartup
 
                 BundleConfig.RegisterBundles( BundleTable.Bundles );
 
-                // mark any user login stored as 'IsOnline' in the database as offline
-                MarkOnlineUsersOffline();
-
                 SqlServerTypes.Utilities.LoadNativeAssemblies( RockApp.Current.MapPath( "~" ) );
 
                 ShowDebugTimingMessage( "Register Types" );
@@ -1533,22 +1530,6 @@ namespace Rock.WebStartup
         }
 
         /// <summary>
-        /// Marks any user login stored as online in the database as offline.
-        /// </summary>
-        private static void MarkOnlineUsersOffline()
-        {
-            using var rockContext = RockApp.Current.CreateRockContext();
-            var userLoginService = new UserLoginService( rockContext );
-
-            foreach ( var user in userLoginService.Queryable().Where( u => u.IsOnLine == true ) )
-            {
-                user.IsOnLine = false;
-            }
-
-            rockContext.SaveChanges();
-        }
-
-        /// <summary>
         /// Run any custom startup methods
         /// </summary>
         public static void RunStartups()
@@ -1667,9 +1648,6 @@ namespace Rock.WebStartup
 
             // Process the transaction queue
             DrainTransactionQueue();
-
-            // Mark any user login stored as 'IsOnline' in the database as offline
-            MarkOnlineUsersOffline();
 
 #if NETFRAMEWORK
             // Auto-restart appdomain restarts (triggered by web.config changes, new dlls in the bin folder, etc.)

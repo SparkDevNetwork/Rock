@@ -536,7 +536,7 @@ namespace Rock.Blocks.Types.Mobile.Cms
         [BlockAction]
         public object UpdateProfile( MobilePerson profile )
         {
-            var user = UserLoginService.GetCurrentUser( false );
+            var user = RequestContext.CurrentUser;
 
             if ( user == null )
             {
@@ -547,7 +547,7 @@ namespace Rock.Blocks.Types.Mobile.Cms
 
             if ( user != null )
             {
-                updatedPerson.AuthToken = MobileHelper.GetAuthenticationToken( user.UserName );
+                updatedPerson.AuthToken = MobileHelper.GetAuthenticationToken( user.UserName, RequestContext );
             }
 
             return ActionOk( updatedPerson );

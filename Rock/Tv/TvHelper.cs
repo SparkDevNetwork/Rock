@@ -24,12 +24,15 @@ using System.Net;
 using System.Net.Http;
 using System.Web;
 
+using Microsoft.Extensions.DependencyInjection;
+
 #if REVIEW_NETFRAMEWORK
 using Rock.Common.Tv;
 #endif
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Tv.Classes;
 using Rock.Web.Cache;
 
@@ -113,6 +116,22 @@ namespace Rock.Tv
         /// <returns></returns>
         public static TvPerson GetTvPerson( Person person )
         {
+            return GetTvPerson( person, true );
+        }
+
+        /// <summary>
+        /// Gets the TV person, optionally without minting an authentication token.
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="isAuthTokenIncluded">
+        /// <c>true</c> to mint a sign-in token from the person's first usable
+        /// login, as the pairing flow needs. <c>false</c> leaves
+        /// <see cref="TvPerson.AuthToken"/> null so the caller decides whether
+        /// the current session may be handed a token at all.
+        /// </param>
+        /// <returns>The <see cref="TvPerson"/> for <paramref name="person"/>.</returns>
+        internal static TvPerson GetTvPerson( Person person, bool isAuthTokenIncluded )
+        {
             var baseUrl = GlobalAttributesCache.Value( "PublicApplicationRoot" );
             var homePhoneTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_HOME.AsGuid() ).Id;
             var mobilePhoneTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid() ).Id;
@@ -139,7 +158,9 @@ namespace Rock.Tv
                 PersonGuid = person.Guid,
                 PersonId = person.Id,
                 AlternateId = alternateId,
-                AuthToken = TvHelper.GetAuthenticationTokenFromPerson( person )
+                AuthToken = isAuthTokenIncluded
+                    ? TvHelper.GetAuthenticationTokenFromPerson( person, Rock.Net.RockRequestContextAccessor.Current )
+                    : null
             };
         }
 
@@ -169,9 +190,37 @@ namespace Rock.Tv
         /// <summary>
         /// Gets the authentication token.
         /// </summary>
+        /// <remarks>
+        /// Obsolete because callers should pass an explicit
+        /// <see cref="RockRequestContext"/>. This shim resolves the
+        /// context from the ambient <see cref="IRockRequestContextAccessor"/>
+        /// and delegates to the internal overload.
+        /// </remarks>
         /// <param name="person">The person.</param>
         /// <returns></returns>
+        [Obsolete( "Use the GetAuthenticationTokenFromPerson( Person, RockRequestContext ) overload (internal) that accepts an explicit request context. This shim resolves the context from the ambient accessor and delegates." )]
+        [RockObsolete( "21.0" )]
         public static string GetAuthenticationTokenFromPerson( Person person )
+        {
+            var requestContext = RockApp.Current
+                .GetRequiredService<IRockRequestContextAccessor>()
+                ?.RockRequestContext;
+
+            return GetAuthenticationTokenFromPerson( person, requestContext );
+        }
+
+        /// <summary>
+        /// Generate a new-format <see cref="PersonSession"/>-backed
+        /// authentication token for the supplied <paramref name="person"/>.
+        /// Picks the person's first confirmed, non-locked-out
+        /// <see cref="UserLogin"/>; creates one via the Database
+        /// authentication component when none exists (defensive only — the
+        /// caller should have just logged the person in).
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="requestContext">The current <see cref="RockRequestContext"/>, or <c>null</c> when no request is in scope.</param>
+        /// <returns>The opaque encrypted cookie value the device should send back as <c>.ROCK</c>.</returns>
+        internal static string GetAuthenticationTokenFromPerson( Person person, RockRequestContext requestContext )
         {
             var username = person.Users.FirstOrDefault( a => ( a.IsConfirmed ?? true ) && !( a.IsLockedOut ?? false ) )?.UserName;
 
@@ -196,29 +245,59 @@ namespace Rock.Tv
 #endif
             }
 
-            return GetAuthenticationTokenFromUsername( username );
+            return GetAuthenticationTokenFromUsername( username, requestContext );
         }
 
         /// <summary>
         /// Gets the authentication token from username.
         /// </summary>
+        /// <remarks>
+        /// Obsolete because callers should pass an explicit
+        /// <see cref="RockRequestContext"/>. This shim resolves the
+        /// context from the ambient <see cref="IRockRequestContextAccessor"/>
+        /// and delegates to the internal overload.
+        /// </remarks>
         /// <param name="username">The username.</param>
         /// <returns></returns>
+        [Obsolete( "Use the GetAuthenticationTokenFromUsername( string, RockRequestContext ) overload (internal) that accepts an explicit request context. This shim resolves the context from the ambient accessor and delegates." )]
+        [RockObsolete( "21.0" )]
         public static string GetAuthenticationTokenFromUsername( string username )
         {
 #if REVIEW_NET
             throw new System.NotImplementedException();
 #else
-            // Get the auth ticket from the username
-            var ticket = new System.Web.Security.FormsAuthenticationTicket( 1,
-                username,
-                RockDateTime.Now,
-                RockDateTime.Now.Add( System.Web.Security.FormsAuthentication.Timeout ),
-                true,
-                username.StartsWith( "rckipid=" ).ToString() );
+            var requestContext = RockApp.Current
+                .GetRequiredService<IRockRequestContextAccessor>()
+                ?.RockRequestContext;
 
-            return System.Web.Security.FormsAuthentication.Encrypt( ticket );
+            return GetAuthenticationTokenFromUsername( username, requestContext );
 #endif
+        }
+
+        /// <summary>
+        /// Generate a new-format <see cref="PersonSession"/>-backed
+        /// authentication token for the resolved <see cref="UserLogin"/>.
+        /// Reuses an existing active
+        /// <see cref="Enums.Security.PersonSessionCreationSource.Component"/> session when
+        /// present (device-token-refresh case); otherwise creates one via
+        /// <see cref="PersonSessionService.FindOrCreateDeviceComponentSession"/>.
+        /// </summary>
+        /// <param name="username">The username.</param>
+        /// <param name="requestContext">The current <see cref="RockRequestContext"/>, or <c>null</c> when no request is in scope.</param>
+        /// <returns>The opaque encrypted cookie value the device should send back as <c>.ROCK</c>.</returns>
+        internal static string GetAuthenticationTokenFromUsername( string username, RockRequestContext requestContext )
+        {
+            var rockContext = RockApp.Current.CreateRockContext();
+            var userLogin = new UserLoginService( rockContext ).GetByUserName( username );
+            if ( userLogin == null )
+            {
+                throw new InvalidOperationException( $"UserLogin '{username}' not found; cannot generate authentication token." );
+            }
+
+            var personSessionService = new PersonSessionService( rockContext );
+            var session = personSessionService.FindOrCreateDeviceComponentSession( requestContext, userLogin );
+
+            return personSessionService.GetCookieValue( session );
         }
 
         #region Roku

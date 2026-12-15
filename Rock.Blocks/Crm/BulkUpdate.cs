@@ -22,13 +22,9 @@ using System.Data.Entity;
 using System.Linq;
 using System.Threading.Tasks;
 
-using Microsoft.Extensions.DependencyInjection;
-
 using Rock.Attribute;
-using Rock.Configuration;
 using Rock.Crm.BulkUpdate;
 using Rock.Model;
-using Rock.Net;
 using Rock.RealTime;
 using Rock.RealTime.Topics;
 using Rock.Security;
@@ -1122,11 +1118,23 @@ namespace Rock.Blocks.Crm
                 return ActionBadRequest( "None of the selected updates could be applied. You may not have permission for them, or they are no longer available." );
             }
 
-            // Captured on the request thread; re-established on the background thread below so
-            // the bulk update's writes record the initiating user in their audit columns.
-            var capturedRequestContext = RequestContext;
+            /*
+                10/27/26 - CLAUDE
 
-            Task.Run( async () =>
+                When Rock saves an entity it fills the CreatedByPersonAliasId and
+                ModifiedByPersonAliasId columns with the current person from the
+                RockRequestContext. This processor runs after the Save action has
+                returned, when the request's context has been cleared, so it runs with
+                a background copy of the request context instead. The copy also flows
+                into the processor's Parallel.ForEach workers.
+
+                This replaces setting the accessor directly inside the task, which
+                cleared the context of the request that started it.
+
+                Reason: Records changed by the bulk update process are credited to the person
+                who ran it, instead of being left without an author.
+            */
+            RequestContext.RunInBackground( async () =>
             {
                 /*
                     5/27/2026 - MSE
@@ -1152,34 +1160,6 @@ namespace Rock.Blocks.Crm
                         StartNotificationDelayMilliseconds = 0
                     };
                     progress.StartTask( $"Updating {bag.UpdatePersons.Count} {( bag.UpdatePersons.Count == 1 ? "person" : "people" )}..." );
-
-                    /*
-                        5/28/2026 - MSE
-
-                        When Rock saves an entity it automatically fills the CreatedByPersonAliasId
-                        and ModifiedByPersonAliasId columns with whoever
-                        DbContext.GetCurrentPersonAliasId() reports as the current person (the
-                        BulkInsert and SaveAttributeValues paths do the same). That lookup only
-                        works inside a live request. This processor runs on a background Task after
-                        the Save action has already returned, so the lookup finds no current person
-                        and those columns would be saved with no one recorded.
-
-                        Re-establishing the captured RockRequestContext restores it, matching the
-                        request pipeline's own accessor-set pattern (RockPage / ServiceScopeHandler)
-                        and the fake HttpContext the legacy WebForms block used
-                        (GetDataContextForCurrentUser).
-
-                        This must run before Process() starts its Parallel.ForEach: the AsyncLocal
-                        set here flows into the workers, where the framework resolves the user on
-                        every write.
-
-                        Reason: Records changed by the bulk update process are credited to the person
-                        who ran it, instead of being left without an author.
-                    */
-                    if ( RockApp.Current.GetRequiredService<IRockRequestContextAccessor>() is RockRequestContextAccessor requestContextAccessor )
-                    {
-                        requestContextAccessor.RockRequestContext = capturedRequestContext;
-                    }
 
                     var processor = new BulkUpdateProcessor( settings, progress );
 

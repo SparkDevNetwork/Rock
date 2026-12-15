@@ -44,7 +44,7 @@ namespace Rock.Model
             get
             {
                 // only get notes they have auth to VIEW ( note that VIEW has special rules based on approval status, etc. See Note.IsAuthorized for details )
-                var currentPerson = System.Web.HttpContext.Current?.Items["CurrentPerson"] as Person;
+                var currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
 
                 var viewableChildNotes = ChildNotes.ToList().Where( a => a.IsViewableBy( currentPerson?.Id ) && a.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) ).ToList();
 
@@ -63,7 +63,7 @@ namespace Rock.Model
         {
             get
             {
-                var currentPerson = System.Web.HttpContext.Current?.Items["CurrentPerson"] as Person;
+                var currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                 var currentPersonId = currentPerson?.Id;
                 if ( currentPersonId.HasValue )
                 {

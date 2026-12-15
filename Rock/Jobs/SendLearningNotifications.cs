@@ -759,9 +759,7 @@ namespace Rock.Jobs
 
                     if ( smsMessage.CurrentPerson == null )
                     {
-#if REVIEW_NETFRAMEWORK
-                        smsMessage.CurrentPerson = HttpContext.Current?.Items["CurrentPerson"] as Person;
-#endif
+                        smsMessage.CurrentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                     }
 
                     if ( smsMessage.FromSystemPhoneNumber == null )

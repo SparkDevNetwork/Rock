@@ -384,6 +384,15 @@ namespace Rock.Transactions
         /// </value>
         public Guid? BrowserSessionId { get; set; }
 
+        /// <inheritdoc cref="InteractionSession.PersonSessionId"/>
+        /// <remarks>
+        /// This usually doesn't need to be set; the default is the current
+        /// request's <c>PersonSession.Id</c> (or <c>null</c> for anonymous
+        /// requests). When set, the <c>InteractionSession</c> upsert stamps
+        /// this value onto the row keyed by <see cref="BrowserSessionId"/>.
+        /// </remarks>
+        public int? PersonSessionId { get; set; }
+
         #endregion InteractionSession Properties
 
         #region InteractionSessionLocation Properties
@@ -616,15 +625,20 @@ namespace Rock.Transactions
                 this.IPAddress = string.Empty;
             }
 
+            // The browser-session identifier is the cookie-backed
+            // RockRequestContext.SessionGuid, not ASP.NET Session["RockSessionId"].
             this.BrowserSessionId = this.BrowserSessionId
-                ?? rockPage?.Session["RockSessionId"]?.ToString().AsGuidOrNull()
                 ?? RockRequestContextAccessor.Current?.SessionGuid;
+
+            this.PersonSessionId = this.PersonSessionId
+                ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
 
             this.PersonAliasId = this.PersonAliasId ?? rockPage?.CurrentPersonAliasId ?? rockPage?.CurrentVisitor?.Id;
 #else
             // The request context accessor does not depend on System.Web, so
             // the session fallback still works without a RockPage.
             this.BrowserSessionId = this.BrowserSessionId ?? RockRequestContextAccessor.Current?.SessionGuid;
+            this.PersonSessionId = this.PersonSessionId ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
 #endif
 
             // Make sure we don't exceed this field's character limit.

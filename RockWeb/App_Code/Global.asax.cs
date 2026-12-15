@@ -13,10 +13,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // </copyright>
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
 using Rock.Communication;
 using Rock.Configuration;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
@@ -207,6 +210,11 @@ namespace RockWeb
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void Application_EndRequest( object sender, EventArgs e )
         {
+            // Release the RockRequestContext attached in
+            // Application_BeginRequest. Done before any early return so
+            // every request that opens a context also closes it.
+            RockRequestContext.DetachFromCurrentRequest( Context );
+
             /*
             4/28/2019 - JME
             The goal of the code below is to ensure that all cookies are set to be secured if
@@ -244,12 +252,10 @@ namespace RockWeb
         {
             try
             {
-                // get a current context so that we can set it inside the thread (which doesn't have a context)
-                var thisContext = HttpContext.Current;
+                var currentUserName = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentUser?.UserName;
+
                 Task.Run( () =>
                 {
-                    HttpContext.Current = thisContext;
-                    var currentUserName = UserLogin.GetCurrentUserName();
                     UserLoginService.UpdateLastLogin(
                         new UpdateLastLoginArgs {
                             UserName = currentUserName,
@@ -263,8 +269,11 @@ namespace RockWeb
                 // ignore exception
             }
 
-            // add new session id
-            Session["RockSessionId"] = Guid.NewGuid();
+            // The browser-session identifier is no longer stored in ASP.NET Session
+            // ("RockSessionId"). It now lives in the cookie-backed
+            // RockRequestContext.SessionGuid (see RequestCookieKey.ROCK_SESSION_ID),
+            // established in Application_BeginRequest, because ASP.NET Session state is
+            // not available that early in the pipeline.
         }
 
         /// <summary>
@@ -274,26 +283,10 @@ namespace RockWeb
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void Session_End( object sender, EventArgs e )
         {
-            try
-            {
-                // mark user offline
-                if ( this.Session["RockUserId"] != null )
-                {
-                    using ( var rockContext = RockApp.Current.CreateRockContext() )
-                    {
-                        var userLoginService = new UserLoginService( rockContext );
-
-                        var user = userLoginService.Get( int.Parse( this.Session["RockUserId"].ToString() ) );
-                        user.IsOnLine = false;
-
-                        rockContext.SaveChanges();
-                    }
-                }
-            }
-            catch
-            {
-                // ignore exception
-            }
+            // Online state is no longer tracked on UserLogin; it is derived
+            // from PersonSession. The session-end offline-flag write was removed
+            // with the PersonSession migration. The handler shell is retained
+            // for any future Session_End work.
         }
 
         /// <summary>
@@ -305,6 +298,15 @@ namespace RockWeb
         {
             Context.AddOrReplaceItem( "Request_Start_Time", RockDateTime.Now );
 
+            // Legacy cookie kill-switch.
+            //
+            // Remove this block when legacy cookie support is sunset
+            // alongside FindOrCreateLegacyUpgradeSession (currently targeted
+            // around Rock v23). New-format cookies are kill-switched inside
+            // PersonSessionService.ResolveSessionForRequest below against
+            // PersonSession.IssuedDateTime; for those, the Decrypt call
+            // here is a harmless no-op (the new format is not a
+            // FormsAuthenticationTicket and the Decrypt result is dropped).
             try
             {
                 var cookie = Request.Cookies[System.Web.Security.FormsAuthentication.FormsCookieName];
@@ -315,14 +317,16 @@ namespace RockWeb
                         .SecuritySettings?
                         .RejectAuthenticationCookiesIssuedBefore;
 
-                    // Ensure the rejection date and time are not set in the future, 
+                    // Ensure the rejection date and time are not set in the future,
                     // as this will block all logins until the date is in the past.
                     if ( rejectAuthenticationCookiesIssuedBefore.HasValue
                          && rejectAuthenticationCookiesIssuedBefore.Value <= RockDateTime.Now )
                     {
                         var ticket = System.Web.Security.FormsAuthentication.Decrypt( cookie.Value );
 
-                        if ( ticket != null && ticket.IssueDate < rejectAuthenticationCookiesIssuedBefore.Value )
+#pragma warning disable CS0618 // Type or member is obsolete
+                        if ( ticket != null && PersonSessionService.GetLegacyTicketIssuedDateTime( ticket ) < rejectAuthenticationCookiesIssuedBefore.Value )
+#pragma warning restore CS0618 // Type or member is obsolete
                         {
                             // This runs before the person is authenticated, so removing the cookie
                             // prevents them from being authenticated.
@@ -340,6 +344,89 @@ namespace RockWeb
             }
 
             WebRequestHelper.SetThreadCultureFromRequest( HttpContext.Current?.Request );
+
+            // Build the single RockRequestContext for this request and
+            // register it on the accessor so downstream handlers (RockPage,
+            // REST ServiceScopeHandler, etc.) consume the same instance
+            // instead of constructing their own. This also snapshots the
+            // request cookies (see RockRequestContext), so the new-format
+            // .ROCK cookie can still be resolved later in the pipeline even
+            // though this handler does not read it.
+            //
+            // New-format .ROCK cookie resolution (the database session lookup)
+            // is not done here. Application_BeginRequest runs for every request,
+            // including the 70+ static asset requests a single authenticated page
+            // load can generate; resolving here would do a database hit per asset.
+            // Instead a lazy factory is installed below, so the lookup only happens
+            // when something first reads the current identity.
+            RockRequestContext rockRequestContext;
+
+            try
+            {
+                rockRequestContext = RockRequestContext.AttachToCurrentRequest( Context );
+            }
+            catch ( Exception ex )
+            {
+                /*
+                    10/27/26 - CLAUDE
+
+                    An exception here would fail every request before a handler is
+                    chosen, including static files and the error page. The request
+                    continues without a context instead: RockPage and the REST
+                    handler report the missing context through normal error
+                    handling, and everything else keeps working.
+
+                    The exception is intentionally not written to the exception log.
+                    This should never happen, and the most likely cause (an
+                    unavailable database) would make logging throw as well.
+
+                    Reason: Failing to build the request context must not fail every request.
+                */
+                Debug.WriteLine( ex.Message );
+
+                return;
+            }
+
+            /*
+                9/10/26 - CLAUDE
+
+                Install a lazily-invoked identity resolver on the request context. It
+                resolves the PersonSession - the FULL, side-effecting resolution
+                (reissue, kill-switch mark-inactive, locked-out sign-out) - only when
+                the current identity is first read, so:
+                  - static-asset requests that never read identity pay nothing, which
+                    is the same reason the eager per-asset lookup was deferred above;
+                  - OWIN-terminated requests (SignalR, OIDC, plugins) - which never run
+                    Application_PostMapRequestHandler - resolve AND invalidate a session
+                    when they ask for the current person;
+                  - managed requests resolve exactly once: PostMapRequestHandler reads
+                    PersonSession (triggering this factory) rather than resolving
+                    separately, then applies the managed-only side effects
+                    (Context.User, HttpContext.Items).
+
+                The closure MUST NOT throw: Lazy caches an exception and would then
+                fault every identity read for the request, so a resolve failure is
+                swallowed to null - the same way PostMapRequestHandler treats a bad
+                cookie. Cookie reissue inside ResolveSessionForRequest is itself
+                best-effort, so a late/OWIN cookie-write failure does not discard the
+                resolved session. The RockContext is intentionally not disposed so the
+                resolved Person / UserLogin stay usable for the rest of the request.
+
+                Reason: Give OWIN and lazy consumers a single, pipeline-agnostic identity source that also invalidates.
+            */
+            rockRequestContext.SetPersonSessionFactory( () =>
+            {
+                try
+                {
+                    var rockContext = RockApp.Current.CreateRockContext();
+                    return new PersonSessionService( rockContext ).ResolveSessionForRequest( rockRequestContext );
+                }
+                catch ( Exception ex )
+                {
+                    Debug.WriteLine( ex.Message );
+                    return null;
+                }
+            } );
         }
 
         /// <summary>
@@ -349,6 +436,219 @@ namespace RockWeb
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void Application_AuthenticateRequest( object sender, EventArgs e )
         {
+        }
+
+        /// <summary>
+        /// Handles the PostMapRequestHandler event of the Application control.
+        /// By this stage the request's handler has been selected, so a dynamic
+        /// request (which maps to a managed handler) can be told apart from a
+        /// natively served static file (which has no managed handler). For dynamic
+        /// requests this reads <c>RockRequestContext.PersonSession</c>, which triggers
+        /// the lazy identity factory installed in <c>Application_BeginRequest</c> (or
+        /// returns the session set by a legacy upgrade), then applies the managed-only
+        /// side effects (<c>Context.User</c> and <c>HttpContext.Items</c>). Static
+        /// files are skipped so the many static asset requests a single authenticated
+        /// page load generates do not each incur a database session lookup.
+        /// </summary>
+        /// <remarks>
+        /// Legacy cookies are resolved earlier, in
+        /// <c>Application_PostAuthenticateRequest</c>, via
+        /// <c>FormsAuthenticationModule</c> plus the upgrade shim; that path sets the
+        /// session explicitly, so reading <c>PersonSession</c> here returns it without
+        /// re-triggering the factory (no re-resolve, no clobber).
+        /// </remarks>
+        /// <param name="sender">The source of the event.</param>
+        /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
+        protected void Application_PostMapRequestHandler( object sender, EventArgs e )
+        {
+            // A null handler means the request is being served by a native IIS
+            // module (static files: CSS, JS, fonts, images). No block or REST
+            // code will run, so there is nothing to resolve a person for; skip
+            // the database lookup entirely. Managed handlers that serve
+            // near-static content (bundles, ScriptResource.axd, WebResource.axd)
+            // are non-null and still resolve, but that is a small bounded set
+            // and the lookup is harmless for them.
+            if ( Context.Handler == null )
+            {
+                return;
+            }
+
+            // Bridge-code escape hatch, same as Application_PostAuthenticateRequest:
+            // the canonical IRockRequestContextAccessor is internal and cannot be
+            // reached from RockWeb's runtime-generated assembly, so read the
+            // request context back out of HttpContext.Items where
+            // AttachToCurrentRequest stashed it in Application_BeginRequest.
+            var rockRequestContext = Context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext;
+            if ( rockRequestContext == null )
+            {
+                return;
+            }
+
+            try
+            {
+                // Reading PersonSession triggers the lazy identity factory installed
+                // in Application_BeginRequest (the full, side-effecting resolution:
+                // reissue, kill-switch mark-inactive, locked-out sign-out) for a
+                // new-format cookie, or returns the session already set explicitly by
+                // the legacy upgrade in Application_PostAuthenticateRequest. Either way
+                // resolution happens exactly once, and the identity is then available
+                // on the request context (CurrentPerson / CurrentUser derive from the
+                // session, so Impersonation / UserToken sessions resolve a person even
+                // without a backing UserLogin).
+                var personSession = rockRequestContext.PersonSession;
+
+                // Apply the managed-only side effects the factory does not: mirror the
+                // resolved identity into HttpContext.Items (read by the Model<T> audit
+                // path and WebForms / Lava CurrentPerson) and set an authenticated
+                // principal. Only UserLogin-backed sessions get a principal;
+                // Impersonation / UserToken sessions do not (core reads the person from
+                // RockRequestContext, not the principal). Null propagation makes this a
+                // clean no-op for anonymous requests.
+                Context.Items["CurrentPerson"] = rockRequestContext.CurrentPerson;
+                Context.Items["CurrentUser"] = rockRequestContext.CurrentUser;
+
+                /*
+                    9/11/26 - CLAUDE
+
+                    LEGACY PLUGIN-COMPATIBILITY. Setting Context.User (and the matching
+                    HttpContext.Items write above) exists only so plugins that still read
+                    HttpContext.Current.User / Thread.CurrentPrincipal / Items["CurrentPerson"]
+                    keep working during the deprecation window. Core Rock no longer reads
+                    the principal for the current person: RockPage proxies RockRequestContext,
+                    the REST cookie path and FileUploader read RockRequestContext, and the
+                    audit / Lava / workflow readers were migrated to RockRequestContext.
+
+                    It is also inherently incomplete - a principal is set only for
+                    UserLogin-backed sessions, so Impersonation / UserToken sessions (which
+                    have a CurrentPerson but no UserLogin) never get one - which is exactly
+                    why core must not depend on it.
+
+                    Remove this principal write (and the matching one in
+                    Application_PostAuthenticateRequest) in a future major version once
+                    plugin guidance has moved to RockRequestContext. See the spec's
+                    "The principal (Context.User) is a managed-pipeline convenience" note.
+
+                    Reason: Context.User is a plugin-compat shim; core reads identity from RockRequestContext.
+                */
+                if ( personSession?.UserLogin != null )
+                {
+                    var identity = new System.Security.Principal.GenericIdentity( personSession.UserLogin.UserName );
+                    Context.User = new System.Security.Principal.GenericPrincipal( identity, null );
+                }
+
+                // NOTE: Activity tracking (UpdatePersonSessionLastActivity) is
+                // intentionally NOT fired here. This event still runs for many
+                // near-static requests (bundles, .axd), so firing here would
+                // over-count. Activity is ticked at the request entry points that
+                // represent real usage: RockPage (page requests) and the REST
+                // pipeline (ServiceScopeHandler / AuthenticateAttribute).
+            }
+            catch ( Exception ex )
+            {
+                // ResolveSessionForRequest handles tampered/invalid cookies
+                // internally by returning null, so anything that escapes here is
+                // an infrastructure-level failure. Swallow it so a single bad
+                // cookie cannot 500 the whole request pipeline; the request
+                // proceeds unauthenticated.
+                Debug.WriteLine( ex.Message );
+            }
+        }
+
+        /// <summary>
+        /// Handles the PostAuthenticateRequest event of the Application
+        /// control. By this point <c>FormsAuthenticationModule</c> has run;
+        /// if it decrypted a legacy <c>FormsAuthenticationTicket</c> and set
+        /// <c>Context.User</c> to a <c>FormsIdentity</c>, this hook upgrades
+        /// the ticket to a new-format <see cref="Rock.Model.PersonSession"/>
+        /// and reissues the <c>.ROCK</c> cookie in the new format.
+        /// </summary>
+        /// <remarks>
+        /// New-format cookies are not handled here. They resolve lazily through
+        /// the session factory installed in <c>Application_BeginRequest</c>,
+        /// and <c>FormsAuthenticationModule</c> cannot decrypt them, so no
+        /// <c>FormsIdentity</c> is set and the upgrade helper's
+        /// <c>FormsIdentity</c> cast returns null and correctly skips them.
+        ///
+        /// Bridge code; sunsets alongside
+        /// <c>PersonSessionService.UpgradeLegacyCookieForRequest</c>
+        /// (currently targeted around Rock v23).
+        /// </remarks>
+        /// <param name="sender">The source of the event.</param>
+        /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
+        protected void Application_PostAuthenticateRequest( object sender, EventArgs e )
+        {
+            // The canonical lookup inside Rock.dll goes through
+            // IRockRequestContextAccessor, but that interface is internal
+            // and RockWeb's assembly name is generated at runtime so
+            // [InternalsVisibleTo] is not viable. Reading the context
+            // back out of HttpContext.Items (where AttachToCurrentRequest
+            // also stashed it) is the agreed escape hatch for bridge
+            // code in this file that sunsets alongside the legacy
+            // cookie reader.
+            var rockRequestContext = Context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext;
+            if ( rockRequestContext == null )
+            {
+                return;
+            }
+
+            try
+            {
+                /*
+                    9/14/26 - DH
+
+                    The RockContext is intentionally NOT disposed. The upgraded
+                    session and its UserLogin.Person are stashed on the request
+                    context below and must stay lazy-loadable for the rest of the
+                    request. A non-WebForms consumer - e.g. the mobile / TV
+                    GetLaunchPacket handler, which builds the MobilePerson from
+                    the person's navigation properties - reads
+                    RockRequestContext.CurrentPerson directly and never re-binds
+                    the person on its own context, so disposing here threw an
+                    ObjectDisposedException on the first navigation-property
+                    access. This matches the BeginRequest identity factory, which
+                    leaves its RockContext open for the same reason.
+
+                    Reason: Keep the upgraded Person / UserLogin usable for the
+                    whole request, including non-WebForms (mobile / TV) handlers.
+                */
+                var rockContext = RockApp.Current.CreateRockContext();
+
+#pragma warning disable CS0618 // UpgradeLegacyCookieForRequest is intentionally obsolete from day one
+                var upgradedSession = new PersonSessionService( rockContext ).UpgradeLegacyCookieForRequest( rockRequestContext );
+#pragma warning restore CS0618
+
+                if ( upgradedSession != null && upgradedSession.UserLogin != null )
+                {
+                    // Stash the upgraded session on the request context so
+                    // downstream callers see the same instance for the rest of
+                    // the request (matches the BeginRequest path's contract).
+                    rockRequestContext.SetPersonSession( upgradedSession );
+
+                    // LEGACY PLUGIN-COMPATIBILITY. This Context.User write is the same
+                    // plugin-compat shim as the one in Application_PostMapRequestHandler
+                    // (see the engineering note there); core reads identity from
+                    // RockRequestContext, not the principal. Remove both in a future
+                    // major version.
+                    var identity = new System.Security.Principal.GenericIdentity( upgradedSession.UserLogin.UserName );
+                    Context.User = new System.Security.Principal.GenericPrincipal( identity, null );
+
+                    // Legacy upgrades are always backed by a UserLogin, so the
+                    // current person is that user's person.
+                    rockRequestContext.SetCurrentIdentity( upgradedSession.UserLogin.Person, upgradedSession.UserLogin );
+                }
+            }
+            catch ( Exception ex )
+            {
+                // UpgradeLegacyCookieForRequest handles ticket-content
+                // failures (impersonation tickets, unknown UserLogin) by
+                // returning null, so anything that escapes here is an
+                // infrastructure-level failure. Swallow it so a single bad
+                // legacy cookie cannot 500 the whole request pipeline; the
+                // request proceeds with whatever principal
+                // FormsAuthenticationModule already set (i.e. legacy
+                // behavior).
+                Debug.WriteLine( ex.Message );
+            }
         }
 
         /// <summary>
@@ -814,12 +1114,8 @@ namespace RockWeb
 
             try
             {
-                var user = UserLoginService.GetCurrentUser();
-                if ( user != null && user.Person != null )
-                {
-                    person = user.Person;
-                    personAlias = user.Person.PrimaryAlias;
-                }
+                person = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
+                personAlias = person?.PrimaryAlias;
             }
             catch
             {

@@ -23,6 +23,7 @@ using System.Linq;
 using Humanizer;
 
 using Rock.Attribute;
+using Rock.Enums.Security;
 using Rock.Field.Types;
 using Rock.Model;
 using Rock.Security;
@@ -738,6 +739,13 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return;
             }
 
+            // An email link session cannot start an impersonation, see
+            // PersonSessionService.ImpersonatePerson.
+            if ( RequestContext.PersonSession?.CreationSource == PersonSessionCreationSource.UserToken )
+            {
+                return;
+            }
+
             box.IsImpersonateVisible = true;
             box.IsImpersonateEnabled = person.IsPersonTokenUsageAllowed();
         }
@@ -1095,15 +1103,33 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return ActionForbidden( "Impersonation is not allowed for this person." );
             }
 
-            var impersonationToken = person.GetImpersonationToken( RockDateTime.Now.AddMinutes( 5 ), 1, null );
-            var queryParams = new Dictionary<string, string>
+            if ( !person.PrimaryAliasId.HasValue )
             {
-                ["rckipid"] = impersonationToken
-            };
+                return ActionBadRequest( "The person cannot be impersonated because they have no primary alias." );
+            }
 
+            // Admin impersonation is now a cookie-based handoff through
+            // PersonSessionService.ImpersonatePerson: it creates an Impersonation-source
+            // PersonSession, writes the new .ROCK cookie on this response, and records the
+            // HistoryLogin. It replaces the legacy GetImpersonationToken path (which minted a
+            // PersonToken row and carried an rckipid in the redirect URL); the URL now carries no token.
+            try
+            {
+                PersonSessionService.ImpersonatePerson( RequestContext, person.PrimaryAliasId.Value );
+            }
+            catch ( InvalidOperationException ex )
+            {
+                // The admin's own session/InteractionSession was not available
+                // (e.g. it expired between rendering the button and clicking it).
+                return ActionBadRequest( ex.Message );
+            }
+
+            // The redirect URL carries no token. Framework route keys such as
+            // MS_SubRoutes are filtered out of page parameters at the source
+            // (RockRequestContext), so the current-page fallback stays clean.
             var url = GetAttributeValue( AttributeKey.ImpersonationStartPage ).IsNotNullOrWhiteSpace()
-                ? this.GetLinkedPageUrl( AttributeKey.ImpersonationStartPage, queryParams )
-                : this.GetCurrentPageUrl( queryParams );
+                ? this.GetLinkedPageUrl( AttributeKey.ImpersonationStartPage )
+                : this.GetCurrentPageUrl();
 
             return ActionOk( url );
         }

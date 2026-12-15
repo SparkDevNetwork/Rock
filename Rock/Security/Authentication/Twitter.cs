@@ -96,7 +96,7 @@ namespace Rock.Security.ExternalAuthentication
         /// <returns></returns>
         public override Uri GenerateLoginUrl( HttpRequest request )
         {
-            string returnUrl = FormsAuthentication.DefaultUrl;
+            string returnUrl = Rock.Web.RockPageHelper.FallbackLoginReturnUrl;
             if ( !string.IsNullOrWhiteSpace( request.QueryString.ToString() ) )
             {
                 returnUrl = HttpUtility.UrlDecode( request.UrlProxySafe().GetLeftPart( UriPartial.Authority ) + request.QueryString["returnurl"] );

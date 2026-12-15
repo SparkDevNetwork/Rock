@@ -23,10 +23,13 @@ using System.Data.Entity;
 using System.IO;
 using System.Linq;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
@@ -67,8 +70,8 @@ namespace Rock.Badge.Component
                 noteTypes = Array.ConvertAll( GetAttributeValue( badge, "NoteTypes" ).Split( ',' ), s => new Guid( s ) ).ToList();
             }
 
-            var currentUser = UserLoginService.GetCurrentUser();
-            int? currentPersonId = currentUser != null ? currentUser.PersonId : null;
+            var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
+            var currentPersonId = currentPerson?.Id;
 
             // check for alert note
             var alertNotes = new NoteService( RockApp.Current.CreateRockContext() ).Queryable().AsNoTracking()
@@ -80,7 +83,6 @@ namespace Rock.Badge.Component
                                         )
                                 .ToList();
 
-            var currentPerson = currentUser?.Person;
             var alertNotesExist = alertNotes.Any( n => n.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) );
 
             if ( alertNotesExist )

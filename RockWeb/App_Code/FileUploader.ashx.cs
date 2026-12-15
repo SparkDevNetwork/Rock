@@ -18,16 +18,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Principal;
 using System.ServiceModel.Web;
 using System.Text.RegularExpressions;
 using System.Web;
 using System.Web.SessionState;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Security.SecurityGrantRules;
 using Rock.Web.Cache;
@@ -81,32 +83,45 @@ namespace RockWeb
         /// <exception cref="WebFaultException">Must be logged in</exception>
         public virtual void ProcessRequest( HttpContext context )
         {
-            if ( !context.User.Identity.IsAuthenticated )
+            var requestContext = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext;
+
+            // The current person comes from the PersonSession on RockRequestContext,
+            // which is authoritative for every authenticated session, including
+            // Impersonation and UserToken sessions that have no backing UserLogin and
+            // therefore never populate Context.User. Gate on this rather than on the
+            // principal so those sessions are not incorrectly treated as anonymous.
+            var currentPerson = requestContext?.CurrentPerson;
+
+            if ( currentPerson == null )
             {
-                // If not, see if there's a valid token
+                // No authenticated session; fall back to this handler's own API-key
+                // authentication. PersonSessionService applies the same rules as the
+                // REST API (unconfirmed, locked-out and revoked REST keys are refused),
+                // attaches the ApiKey session and records activity. MCP keys are never
+                // valid here. HttpContext.Items is still written for plugins that read it.
                 string authToken = context.Request.Headers[Rock.Rest.HeaderTokens.AuthorizationToken];
                 if ( string.IsNullOrWhiteSpace( authToken ) )
                 {
                     authToken = context.Request.Params[ParameterKey.ApiKey];
                 }
 
-                if ( !string.IsNullOrWhiteSpace( authToken ) )
+                if ( !string.IsNullOrWhiteSpace( authToken ) && requestContext != null )
                 {
-                    var userLoginService = new UserLoginService( RockApp.Current.CreateRockContext() );
-                    var userLogin = userLoginService.Queryable().Where( u => u.ApiKey == authToken
-                            && ( u.ApiKeyPurpose == null || u.ApiKeyPurpose != Rock.Enums.Security.ApiKeyPurpose.Mcp ) )
-                        .FirstOrDefault();
-                    if ( userLogin != null )
+                    // The RockContext is intentionally not disposed: the resolved Person
+                    // must remain usable (including navigation) for the rest of the
+                    // request, matching the auth pipeline's own pattern.
+                    var personSessionService = new PersonSessionService( RockApp.Current.CreateRockContext() );
+                    var userLogin = personSessionService.GetApiKeyUserLogin( authToken );
+
+                    if ( userLogin?.Person != null && userLogin.ApiKeyPurpose != Rock.Enums.Security.ApiKeyPurpose.Mcp )
                     {
-                        var identity = new GenericIdentity( userLogin.UserName );
-                        var principal = new GenericPrincipal( identity, null );
-                        context.User = principal;
+                        personSessionService.SignInWithApiKey( requestContext, userLogin );
+                        context.Items["CurrentPerson"] = userLogin.Person;
+                        context.Items["CurrentUser"] = userLogin;
+                        currentPerson = userLogin.Person;
                     }
                 }
             }
-
-            var currentUser = UserLoginService.GetCurrentUser();
-            Person currentPerson = currentUser != null ? currentUser.Person : null;
 
             try
             {
@@ -138,7 +153,7 @@ namespace RockWeb
                 }
                 else
                 {
-                    if ( !context.User.Identity.IsAuthenticated )
+                    if ( currentPerson == null )
                     {
                         throw new Rock.Web.FileUploadException( "Must be logged in.", System.Net.HttpStatusCode.Forbidden );
                     }

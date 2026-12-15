@@ -274,7 +274,7 @@ namespace Rock.Web.Cache
                 return false;
             }
 
-            var person = httpContext.Items["CurrentPerson"] as Person;
+            var person = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
             var pageId = httpContext.Items["Rock:PageId"] as int?;
             if ( person == null || pageId == null )
             {

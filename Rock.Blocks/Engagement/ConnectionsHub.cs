@@ -1776,7 +1776,10 @@ namespace Rock.Blocks.Engagement
             var qualifierValue = connectionWorkflow.QualifierValue;
             var workTerm = connectionWorkflow.WorkflowType.WorkTerm;
 
-            Task.Run( () =>
+            // Runs with a background copy of the request context so the
+            // workflows and the records they save are credited to the person
+            // who made the change.
+            RequestContext.RunInBackground( () =>
             {
                 foreach ( var requestId in requestIds )
                 {

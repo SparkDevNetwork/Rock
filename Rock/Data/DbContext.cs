@@ -610,18 +610,20 @@ namespace Rock.Data
 
             try
             {
-#if REVIEW_NETFRAMEWORK
-                if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
-                {
-                    currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
-                }
-                else if ( RockRequestContextAccessor.Current != null )
-#else
+                // RockRequestContext is the source of truth for the current person.
+                // HttpContext.Items["CurrentPerson"] is a write-only backward-compat
+                // shim retained only as a last-resort fallback (e.g. a plugin that
+                // still writes it directly) for the deprecation window.
                 if ( RockRequestContextAccessor.Current != null )
-#endif
                 {
                     currentPerson = RockRequestContextAccessor.Current.CurrentPerson;
                 }
+#if NETFRAMEWORK
+                else if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
+                {
+                    currentPerson = HttpContext.Current.Items["CurrentPerson"] as Person;
+                }
+#endif
                 else
                 {
                     currentPerson = null;

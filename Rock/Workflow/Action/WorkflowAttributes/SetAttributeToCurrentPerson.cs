@@ -116,12 +116,20 @@ namespace Rock.Workflow.Action
         /// <returns>The current person or <c>null</c> if no one is signed in.</returns>
         private static Person GetCurrentPerson()
         {
+            // RockRequestContext is the source of truth for the current person.
+            // HttpContext.Items["CurrentPerson"] is only a backward-compat fallback.
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+            if ( requestContext != null )
+            {
+                return requestContext.CurrentPerson;
+            }
+
             if ( HttpContext.Current != null && HttpContext.Current.Items["CurrentPerson"] is Person currentPerson )
             {
                 return currentPerson;
             }
 
-            return Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+            return null;
         }
     }
 }

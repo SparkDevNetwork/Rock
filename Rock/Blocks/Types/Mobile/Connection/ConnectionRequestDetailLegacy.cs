@@ -2011,14 +2011,22 @@ namespace Rock.Blocks.Types.Mobile.Connection
                 rockContext.SaveChanges();
 
                 // If we have any new mentioned person ids, start a background
-                // task to create the notifications.
-                if ( mentionedPersonIds.Any() )
+                // task to create the notifications. They name the person who
+                // wrote the content, so they are skipped when there is none.
+                // The person is read before the work starts, since the request
+                // may have ended by the time it runs.
+                var currentPersonId = RequestContext.CurrentPerson?.Id;
+
+                if ( mentionedPersonIds.Any() && currentPersonId.HasValue )
                 {
-                    Task.Run( () =>
+                    var pageId = PageCache.Id;
+                    var pageParameters = RequestContext.GetPageParameters();
+
+                    RequestContext.RunInBackground( () =>
                     {
                         foreach ( var personId in mentionedPersonIds )
                         {
-                            ConnectionRequestMention.CreateNotificationMessage( request, personId, RequestContext.CurrentPerson.Id, PageCache.Id, RequestContext.GetPageParameters() );
+                            ConnectionRequestMention.CreateNotificationMessage( request, personId, currentPersonId.Value, pageId, pageParameters );
                         }
                     } );
                 }
@@ -2131,14 +2139,22 @@ namespace Rock.Blocks.Types.Mobile.Connection
                 rockContext.SaveChanges();
 
                 // If we have any new mentioned person ids, start a background
-                // task to create the notifications.
-                if ( mentionedPersonIds.Any() )
+                // task to create the notifications. They name the person who
+                // wrote the content, so they are skipped when there is none.
+                // The person is read before the work starts, since the request
+                // may have ended by the time it runs.
+                var currentPersonId = RequestContext.CurrentPerson?.Id;
+
+                if ( mentionedPersonIds.Any() && currentPersonId.HasValue )
                 {
-                    Task.Run( () =>
+                    var pageId = PageCache.Id;
+                    var pageParameters = RequestContext.GetPageParameters();
+
+                    RequestContext.RunInBackground( () =>
                     {
                         foreach ( var personId in mentionedPersonIds )
                         {
-                            ConnectionRequestMention.CreateNotificationMessage( request, personId, RequestContext.CurrentPerson.Id, PageCache.Id, RequestContext.GetPageParameters() );
+                            ConnectionRequestMention.CreateNotificationMessage( request, personId, currentPersonId.Value, pageId, pageParameters );
                         }
                     } );
                 }

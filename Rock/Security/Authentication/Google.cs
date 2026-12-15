@@ -493,7 +493,7 @@ namespace Rock.Security.ExternalAuthentication
                 "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id={0}&redirect_uri={1}&state={2}&scope=https://www.googleapis.com/auth/userinfo.email+https://www.googleapis.com/auth/userinfo.profile",
                 GetAttributeValue( "ClientID" ),
                 HttpUtility.UrlEncode( externalProviderReturnUrl ),
-                HttpUtility.UrlEncode( ExternalRedirectStateCookie.Start( "Google", successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) ) );
+                HttpUtility.UrlEncode( ExternalRedirectStateCookie.Start( "Google", successfulAuthenticationRedirectUrl ?? Rock.Web.RockPageHelper.FallbackLoginReturnUrl ) ) ) );
         }
 
         /// <inheritdoc/>

@@ -207,6 +207,29 @@ namespace Rock.Rest.v2
                     return new NotFoundResult( controller );
                 }
 
+                /*
+                    10/28/26 - CLAUDE
+
+                    A page-scoped UserToken (rckipid) session is checked against
+                    its token's page on page loads only, so it could run the
+                    block actions of any page its person can view. A block action
+                    carries its page, so check it here. A miss ends the session
+                    and clears the identity, and the permission checks below then
+                    run the action as an anonymous visitor, the same as loading
+                    that page would.
+
+                    Reason: A page-scoped token must not reach another page's block actions.
+                */
+                var requestSession = controller.RockRequestContext?.PersonSession;
+
+                if ( requestSession?.CreationSource == Enums.Security.PersonSessionCreationSource.UserToken )
+                {
+                    using ( var rockContext = RockApp.Current.CreateRockContext() )
+                    {
+                        new PersonSessionService( rockContext ).RevalidateUserTokenSession( controller.RockRequestContext, pageCache.Id );
+                    }
+                }
+
                 if ( controller.RockRequestContext?.IsClientForbidden( pageCache ) == true )
                 {
                     return new StatusCodeResult( HttpStatusCode.Forbidden, controller );

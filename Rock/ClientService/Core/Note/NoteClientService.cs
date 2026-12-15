@@ -393,7 +393,7 @@ namespace Rock.ClientService.Core.Note
                 // The request context will not be safe to use inside Task.Run.
                 var pageParameters = requestContext.GetPageParameters();
 
-                Task.Run( () =>
+                requestContext.RunInBackground( () =>
                 {
                     foreach ( var personId in mentionedPersonIds )
                     {

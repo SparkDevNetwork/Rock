@@ -710,13 +710,33 @@ namespace Rock.Blocks.Security
         #region Private Methods
 
         /// <summary>
-        /// Authenticates a Rock end-user.
+        /// Authenticates a Rock end-user by creating a new
+        /// <see cref="PersonSession"/> with <c>CreationSource = Component</c>
+        /// and writing the new-format auth cookie.
         /// </summary>
-        /// <param name="userLogin">The <see cref="UserLogin"> associated with the account to authenticate.</param>
+        /// <remarks>
+        /// <para>
+        /// Marked <c>internal</c> so the test project can drive the
+        /// post-credential-validation handoff (<c>StartComponentSession</c>
+        /// + save + <c>SetAuthCookie</c>) without booting a full block
+        /// host. Callers outside Rock.Blocks should NOT depend on this
+        /// signature.
+        /// </para>
+        /// <para>
+        /// <c>LastStepUpAuthenticationDateTime</c> is always stamped on
+        /// the new session. <c>LastMultiFactorAuthenticationDateTime</c>
+        /// is stamped when <paramref name="isTwoFactorAuthenticated"/> is
+        /// true; each caller computes that flag in a way that is correct
+        /// for its specific flow (external 2FA-configured provider,
+        /// credentials + MFA satisfied, passwordless, etc.).
+        /// </para>
+        /// </remarks>
+        /// <param name="userLogin">The <see cref="UserLogin"/> associated with the account to authenticate.</param>
+        /// <param name="authComponent">The <see cref="AuthenticationComponent"/> that handled the request. Used to stamp <see cref="PersonSession.AuthenticationComponentId"/>.</param>
         /// <param name="isPersisted">Whether the individual should be authenticated across browsing sessions.</param>
         /// <param name="isTwoFactorAuthenticated">Whether the individual is two-factor authenticated.</param>
-        /// <param name="expiresIn">The duration that the authentication is valid.</param>
-        private void Authenticate( UserLogin userLogin, bool isPersisted, bool isTwoFactorAuthenticated, TimeSpan? expiresIn = null )
+        /// <param name="expiresIn">The duration that the authentication is valid. When supplied, becomes the session's <see cref="PersonSession.ExpiresDateTime"/>.</param>
+        internal void Authenticate( UserLogin userLogin, AuthenticationComponent authComponent, bool isPersisted, bool isTwoFactorAuthenticated, TimeSpan? expiresIn = null )
         {
             UserLoginService.UpdateLastLogin(
                 new UpdateLastLoginArgs
@@ -726,13 +746,138 @@ namespace Rock.Blocks.Security
                 }
             );
 
-            if ( expiresIn.HasValue )
             {
-                Authorization.SetAuthCookie( userLogin.UserName, isPersisted, isImpersonated: false, isTwoFactorAuthenticated, expiresIn.Value );
-            }
-            else
-            {
-                Authorization.SetAuthCookie( userLogin.UserName, isPersisted, isImpersonated: false, isTwoFactorAuthenticated );
+                /*
+                    9/14/26 - CLAUDE
+
+                    This RockContext is intentionally NOT wrapped in a `using`. The session
+                    created / reused below is handed to RequestContext.SetPersonSession and may
+                    be read later in the SAME request (identity resolution, a redirect handler,
+                    audit stamping). Disposing the context here would sever lazy loading for that
+                    session - per the Rock rule "do not dispose RockContext prematurely; it kills
+                    lazy loading for any entities retrieved from that context" - so a later walk of
+                    session.PersonAlias / .UserLogin would throw ObjectDisposedException. The
+                    context is reachable (and thus alive) as long as the request holds the session,
+                    and is released by GC once the request completes. The enclosing braces are kept
+                    to scope the session-building locals. This becomes unnecessary once full-request
+                    DI provides a request-scoped RockContext that survives the whole request.
+
+                    Reason: Keep the session's context alive for the rest of the request so lazy loading survives.
+                */
+                var rockContext = RockApp.Current.CreateRockContext();
+
+                var personAliasId = userLogin.Person?.PrimaryAliasId
+                    ?? new UserLoginService( rockContext ).GetInclude( userLogin.Id, u => u.Person )?.Person?.PrimaryAliasId
+                    ?? throw new InvalidOperationException( $"UserLogin {userLogin.Id} has no associated PersonAlias; cannot start session." );
+
+                var mfaRecency = isTwoFactorAuthenticated ? ( DateTime? ) RockDateTime.Now : null;
+
+                // Capture the prior PersonSession (if any) BEFORE creating or
+                // reusing a session. It drives two transition rules from the
+                // spec's InteractionSession sync table:
+                //   * "Login, already authenticated, same person (step-up only)
+                //     | Reuse existing" - a re-login as the same person reuses
+                //     the current Component session (re-stamping its recency)
+                //     instead of creating a duplicate. Creating a new row here
+                //     would leave a growing pile of active sessions for the
+                //     same person and would reset IssuedDateTime, breaking the
+                //     kill switch.
+                //   * "Login, already authenticated, different person | Create
+                //     new" - a different person creates a fresh session AND
+                //     regenerates RockSessionId below so a new InteractionSession
+                //     is started.
+                // Login-when-not-already-authenticated keeps the existing
+                // RockSessionId so the SQL upsert's UPDATE path adopts the
+                // anonymous browser's pre-auth journey onto the new session.
+                var priorSession = RequestContext.PersonSession;
+
+                var personSessionService = new PersonSessionService( rockContext );
+
+                // Only a same-person re-login onto an existing Component session
+                // is a reuse. A prior session with a different CreationSource
+                // (Impersonation, UserToken, Legacy) is intentionally NOT reused
+                // - a credential login transitions those to a fresh Component
+                // session.
+                var isSamePersonReauthentication = priorSession != null
+                    && priorSession.PersonAliasId == personAliasId
+                    && priorSession.CreationSource == PersonSessionCreationSource.Component;
+
+                PersonSession session = null;
+
+                if ( isSamePersonReauthentication )
+                {
+                    // Re-load the prior session into THIS context;
+                    // RequestContext.PersonSession was resolved on a different
+                    // context and cannot be saved through here. If it is missing
+                    // or no longer active (e.g. expired / killed between
+                    // resolution and now), fall through to creating a new one.
+                    var existingSession = personSessionService.Get( priorSession.Guid );
+
+                    if ( existingSession != null && existingSession.IsActive )
+                    {
+                        /*
+                            12/10/26 - CLAUDE
+
+                            The person may re-authenticate with a different
+                            login than the one that started the session (for
+                            example passwordless first, then a password). The
+                            session follows the login that just signed in, so
+                            its UserLoginId moves along with its
+                            AuthenticationComponentId. Otherwise the locked-out
+                            check and the current user would keep following
+                            the earlier login.
+
+                            Reason: A reused session must point at the login that last signed in.
+                        */
+                        existingSession.UserLoginId = userLogin.Id;
+                        existingSession.AuthenticationComponentId = authComponent.TypeId;
+                        existingSession.IsPersistent = isPersisted;
+                        existingSession.LastStepUpAuthenticationDateTime = RockDateTime.Now;
+
+                        // Advance MFA recency only when this authentication
+                        // actually completed MFA; a password-only re-login must
+                        // NOT clear an MFA recency window the session already
+                        // earned.
+                        if ( mfaRecency.HasValue )
+                        {
+                            existingSession.LastMultiFactorAuthenticationDateTime = mfaRecency;
+                        }
+
+                        session = existingSession;
+                    }
+                }
+
+                if ( session == null )
+                {
+                    // SignInWithSession ends the prior session this browser
+                    // carried. Sessions on the prior person's OTHER devices are
+                    // untouched because they have their own rows.
+                    session = personSessionService.StartComponentSession(
+                        RequestContext,
+                        personAliasId,
+                        userLogin.Id,
+                        authComponent.TypeId,
+                        isPersisted,
+                        mfaRecency );
+                }
+
+                /*
+                    10/28/26 - CLAUDE
+
+                    Always set the expiration from THIS login, including clearing
+                    it. A same-person login reuses the existing session, so
+                    leaving ExpiresDateTime alone when expiresIn is null let a
+                    short passwordless expiration carry over to a later password
+                    login. Each login used to issue its own ticket with its own
+                    lifetime, and this keeps that behavior.
+
+                    Reason: The most recent login decides how long the session lasts.
+                */
+                session.ExpiresDateTime = expiresIn.HasValue
+                    ? RockDateTime.Now.Add( expiresIn.Value )
+                    : ( DateTime? ) null;
+
+                personSessionService.SignInWithSession( session, RequestContext );
             }
 
             CheckBrowserRecognition( userLogin.Person );
@@ -1432,6 +1577,7 @@ namespace Rock.Blocks.Security
                 // Authenticate the end-user in Rock and redirect.
                 Authenticate(
                     userLogin,
+                    authProvider,
                     isPersisted: true,
                     isTwoFactorAuthenticated );
 
@@ -1775,6 +1921,7 @@ namespace Rock.Blocks.Security
                     // Authenticate the user in Rock if credentials were valid and 2FA is not required.
                     Authenticate(
                         userLogin,
+                        authenticationComponent,
                         bag.RememberMe,
                         isTwoFactorAuthenticated: false );
                     return Response( ResponseHelper.CredentialLogin.Authenticated( GetRedirectUrlAfterLogin() ) );
@@ -1793,6 +1940,7 @@ namespace Rock.Blocks.Security
 
                         Authenticate(
                             userLogin,
+                            authenticationComponent,
                             bag.RememberMe,
                             isTwoFactorAuthenticated: true );
                         return Response( ResponseHelper.CredentialLogin.Authenticated( GetRedirectUrlAfterLogin() ) );
@@ -1834,6 +1982,7 @@ namespace Rock.Blocks.Security
                 {
                     Authenticate(
                         userLogin,
+                        authenticationComponent,
                         mfaTicket.AuthCookieSettings.IsPersisted,
                         isTwoFactorAuthenticated: true,
                         mfaTicket.AuthCookieSettings.ExpiresIn );
@@ -2142,6 +2291,7 @@ namespace Rock.Blocks.Security
                 // Authenticate the user in Rock.
                 Authenticate(
                     passwordlessAuthenticationResult.AuthenticatedUser,
+                    passwordlessAuthentication,
                     isPersisted: true,
                     isTwoFactorAuthenticated: false,
                     expiresIn: TimeSpan.FromMinutes( new SecuritySettingsService().SecuritySettings.PasswordlessSignInSessionDuration ) );
@@ -2189,6 +2339,7 @@ namespace Rock.Blocks.Security
             {
                 Authenticate(
                     passwordlessAuthenticationResult.AuthenticatedUser,
+                    passwordlessAuthentication,
                     mfaTicket.AuthCookieSettings.IsPersisted,
                     isTwoFactorAuthenticated: true,
                     mfaTicket.AuthCookieSettings.ExpiresIn );

@@ -1579,13 +1579,24 @@ Update Family Status: {updateFamilyStatus}
             {
                 var startDate = RockDateTime.Now.AddDays( -periodInDays );
 
-                return new UserLoginService( rockContext )
+                /*
+                    12/10/26 - CLAUDE
+
+                    Admin impersonation and email-link (user token) sessions
+                    are not the person signing in, so they do not count. This
+                    matches the legacy UserLogin.LastActivityDateTime source,
+                    which was never updated for impersonated or rckipid
+                    requests. Normal logins, upgraded legacy cookies and API
+                    key requests still count, as they did before.
+
+                    Reason: Only count sessions where the person actually signed in.
+                */
+                return new PersonSessionService( rockContext )
                     .Queryable().AsNoTracking()
-                    .Where( u =>
-                        u.LastActivityDateTime >= startDate ||
-                        u.LastActivityDateTime >= startDate )
-                    .Where( u => u.PersonId != null )
-                    .Select( u => u.PersonId ?? 0 )
+                    .Where( s => s.LastActivityDateTime >= startDate
+                        && s.CreationSource != Rock.Enums.Security.PersonSessionCreationSource.Impersonation
+                        && s.CreationSource != Rock.Enums.Security.PersonSessionCreationSource.UserToken )
+                    .Select( s => s.PersonAlias.PersonId )
                     .Distinct()
                     .ToList();
             }

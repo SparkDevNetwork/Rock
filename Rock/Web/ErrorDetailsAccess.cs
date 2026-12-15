@@ -16,8 +16,11 @@
 //
 using System;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock.Attribute;
-using Rock.Model;
+using Rock.Configuration;
+using Rock.Net;
 using Rock.Web.Cache;
 
 namespace Rock.Web
@@ -40,9 +43,9 @@ namespace Rock.Web
         {
             try
             {
-                var userLogin = UserLoginService.GetCurrentUser();
+                var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
 
-                return IsActiveAdministrator( userLogin?.Person?.Guid );
+                return IsActiveAdministrator( currentPerson?.Guid );
             }
             catch
             {

@@ -14,18 +14,20 @@
 // limitations under the License.
 // </copyright>
 //
+using Rock;
+using Rock.Configuration;
+using Rock.Data;
+using Rock.Model;
+using Rock.Net;
+using Rock.Security;
+using Rock.Utility;
+using Rock.Web.Cache;
+
 using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
-using Rock;
-using Rock.Configuration;
-using Rock.Data;
-using Rock.Model;
-using Rock.Security;
-using Rock.Utility;
-using Rock.Web.Cache;
 
 namespace RockWeb
 {
@@ -105,25 +107,29 @@ namespace RockWeb
                 {
                     binaryFile.BinaryFileType = binaryFile.BinaryFileType ?? new BinaryFileTypeService( rockContext ).Get( binaryFile.BinaryFileTypeId.Value );
 
-                    // Resolve the current person from the request's HttpContext directly rather than via
-                    // UserLoginService.GetCurrentUser(). That helper reads identity through HttpContext.Current /
-                    // Thread.CurrentPrincipal, which is not reliable inside this IHttpAsyncHandler's EndProcessRequest
-                    // continuation: the ADO.NET completion callback runs on a thread pool worker where
-                    // HttpContext.Current can be null and Thread.CurrentPrincipal may not carry the request's identity.
-                    // The passed-in `context` (via IAsyncResult.AsyncState) IS the request's HttpContext, so read
-                    // Identity.Name from it and translate "rckipid=<token>" ourselves via PersonTokenService.
-                    Person currentPerson = null;
-                    var identityName = context.User?.Identity?.Name ?? string.Empty;
-                    if ( identityName.StartsWith( "rckipid=" ) )
-                    {
-                        var personToken = new PersonTokenService( rockContext ).GetByImpersonationToken( identityName.Substring( 8 ) );
-                        currentPerson = personToken?.PersonAlias?.Person;
-                    }
-                    else if ( identityName.IsNotNullOrWhiteSpace() )
-                    {
-                        currentPerson = new UserLoginService( rockContext ).GetByUserName( identityName )?.Person;
-                    }
+                    /*
+                        9/14/26 - CLAUDE
 
+                        Resolve the current person from the RockRequestContext stored on the
+                        request's HttpContext.Items (attached in Application_BeginRequest under
+                        RockRequestContext.HttpContextItemsKey), NOT from the ambient
+                        IRockRequestContextAccessor. This runs in EndProcessRequest, the async
+                        completion of the IHttpAsyncHandler, which executes on an APM completion
+                        thread. The accessor is AsyncLocal-backed and its value is not guaranteed
+                        to flow across that raw completion boundary (OnExecuteRequestStep re-seats
+                        it per pipeline step, but the ADO.NET completion is not a pipeline step),
+                        so reading the accessor here can return null and deny an authorized user.
+                        `context` (from IAsyncResult.AsyncState) is the real request HttpContext,
+                        and Items survives the boundary because it lives on that object.
+
+                        When this handler is converted to OWIN / HttpTaskAsyncHandler, resolve
+                        from IRockRequestContextAccessor instead: an awaited continuation restores
+                        the ExecutionContext (and the AsyncLocal), and OWIN endpoints do not
+                        populate HttpContext.Items the same way.
+
+                        Reason: AsyncLocal accessor is unreliable in the APM completion; read the context from Items.
+                    */
+                    var currentPerson = ( context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext )?.CurrentPerson;
                     var parentEntityAllowsView = binaryFile.ParentEntityAllowsView( currentPerson );
 
                     // If no parent entity is specified then check if there is security on the BinaryFileType

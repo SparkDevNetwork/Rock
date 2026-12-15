@@ -504,7 +504,8 @@ namespace Rock.Blocks.Types.Mobile.Core
         /// </summary>
         /// <param name="group">The group.</param>
         /// <param name="noteText">The note text.</param>
-        private void SendNoteAddedCommunicationToGroup( Group group, string noteText )
+        /// <param name="senderPersonAliasId">The primary alias identifier of the person who added the note.</param>
+        private void SendNoteAddedCommunicationToGroup( Group group, string noteText, int? senderPersonAliasId )
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -516,8 +517,8 @@ namespace Rock.Blocks.Types.Mobile.Core
                 var communication = new Rock.Model.Communication();
                 communication.Status = CommunicationStatus.Approved;
                 communication.ReviewedDateTime = RockDateTime.Now;
-                communication.ReviewerPersonAliasId = RequestContext.CurrentPerson.PrimaryAliasId;
-                communication.SenderPersonAliasId = RequestContext.CurrentPerson.PrimaryAliasId;
+                communication.ReviewerPersonAliasId = senderPersonAliasId;
+                communication.SenderPersonAliasId = senderPersonAliasId;
                 communication.CommunicationType = CommunicationType.RecipientPreference;
                 communication.IsBulkCommunication = true;
 
@@ -829,24 +830,38 @@ namespace Rock.Blocks.Types.Mobile.Core
                     // If there is a Group context, send the communication. Even in the cases where the note entity type is Group.
                     var contextGroupEntity = RequestContext.GetContextEntity<Group>();
 
-                    if ( contextGroupEntity != null )
+                    // The communication is sent as the person who added the
+                    // note, so it is skipped when there is none. The person is
+                    // read before the work starts, since the request may have
+                    // ended by the time it runs.
+                    var senderPersonAliasId = RequestContext.CurrentPerson?.PrimaryAliasId;
+
+                    if ( contextGroupEntity != null && senderPersonAliasId.HasValue )
                     {
-                        Task.Run( () =>
+                        RequestContext.RunInBackground( () =>
                         {
-                            SendNoteAddedCommunicationToGroup( contextGroupEntity, text );
+                            SendNoteAddedCommunicationToGroup( contextGroupEntity, text, senderPersonAliasId );
                         } );
                     }
                 }
 
                 // If we have any new mentioned person ids, start a background
-                // task to create the notifications.
-                if ( mentionedPersonIds.Any() )
+                // task to create the notifications. They name the person who
+                // wrote the content, so they are skipped when there is none.
+                // The person is read before the work starts, since the request
+                // may have ended by the time it runs.
+                var currentPersonId = RequestContext.CurrentPerson?.Id;
+
+                if ( mentionedPersonIds.Any() && currentPersonId.HasValue )
                 {
-                    Task.Run( () =>
+                    var pageId = PageCache.Id;
+                    var pageParameters = RequestContext.GetPageParameters();
+
+                    RequestContext.RunInBackground( () =>
                     {
                         foreach ( var personId in mentionedPersonIds )
                         {
-                            NoteMention.CreateNotificationMessage( note, personId, RequestContext.CurrentPerson.Id, PageCache.Id, RequestContext.GetPageParameters() );
+                            NoteMention.CreateNotificationMessage( note, personId, currentPersonId.Value, pageId, pageParameters );
                         }
                     } );
                 }

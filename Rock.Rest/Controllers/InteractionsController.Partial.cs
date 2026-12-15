@@ -109,6 +109,9 @@ namespace Rock.Rest.Controllers
                     return;
                 }
 
+                // The session always comes from this request, never from the posted value.
+                interactionTransactionInfo.PersonSessionId = null;
+
                 var interactionTransaction = new Rock.Transactions.InteractionTransaction( interactionTransactionInfo );
 
                 // Either queue the interaction to be sent or

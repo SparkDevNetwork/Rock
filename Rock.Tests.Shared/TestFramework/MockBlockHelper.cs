@@ -97,6 +97,7 @@ namespace Rock.Tests.Shared.TestFramework
                     LayoutId = layout.Id,
                     Layout = layout
                 };
+                SetComputedSiteId( parentPage, site.Id );
                 rockContext.Set<Page>().Add( parentPage );
             }
 
@@ -110,6 +111,7 @@ namespace Rock.Tests.Shared.TestFramework
                 ParentPageId = parentPage?.Id,
                 ParentPage = parentPage
             };
+            SetComputedSiteId( page, site.Id );
             rockContext.Set<Page>().Add( page );
 
             return page;
@@ -162,13 +164,13 @@ namespace Rock.Tests.Shared.TestFramework
 
             if ( currentPerson != null )
             {
-                requestContext.CurrentUser = new UserLogin
+                requestContext.SetCurrentIdentity( currentPerson, new UserLogin
                 {
                     Guid = Guid.NewGuid(),
                     UserName = $"{currentPerson.FirstName}.{currentPerson.LastName}",
                     PersonId = currentPerson.Id,
                     Person = currentPerson
-                };
+                } );
             }
 
             return new TBlock
@@ -178,6 +180,19 @@ namespace Rock.Tests.Shared.TestFramework
                 RequestContext = requestContext,
                 RockContext = rockContext
             };
+        }
+
+        /// <summary>
+        /// Sets <see cref="Page.SiteId"/>, which the database computes from the
+        /// page's layout and so has no public setter. Without it the seeded
+        /// page's <see cref="PageCache.SiteId"/> is 0 and the site does not
+        /// resolve from the page.
+        /// </summary>
+        /// <param name="page">The page being seeded.</param>
+        /// <param name="siteId">The identifier of the site that owns the page's layout.</param>
+        private static void SetComputedSiteId( Page page, int siteId )
+        {
+            typeof( Page ).GetProperty( nameof( Page.SiteId ) ).SetValue( page, siteId );
         }
 
         /// <summary>
