@@ -864,6 +864,9 @@ export type PersonProfile = PersonRow & {
     /** Whether the caller blocked them, which the card offers to undo; never whether they blocked the caller. */
     is_blocked?: boolean;
 
+    /** Whether they are a church's bot, whose card says what it is and is no way to reach it; sent only when they are. */
+    is_bot?: boolean;
+
     /** The two-person conversation the caller already has with them, or null. */
     dm_channel_id: string | null;
 

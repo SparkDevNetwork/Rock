@@ -744,3 +744,88 @@ describe("online status", () => {
         expect(badgesIn(card(w))).toHaveLength(to === carl ? 0 : 1);
     });
 });
+
+/*
+    A bot's card: what it is, not a way to reach it. Its face, its name with the Bot tag and the
+    description Rock gives as plain text; no status, campus, Message or Details, and a More holding
+    only Block, since a bot is never reported as a person (its posts are reported as messages).
+*/
+describe("a bot's card", () => {
+    const chip = (overrides: Partial<PersonProfile> = {}): PersonProfile => profile({
+        person_alias_guid: anna,
+        nick_name: "Chip",
+        last_name: "",
+        campus_id: downtown.guid,
+        details: null,
+        can_message: false,
+        is_bot: true,
+        ...overrides
+    });
+
+    const description = "Rock Solid Church's helper: reminders, news and the weekly leader questions.";
+
+    let unprovide: () => void;
+
+    beforeEach(() => {
+        unprovide = provideStatus(createStatusStore());
+    });
+
+    afterEach(() => {
+        unprovide();
+    });
+
+    test("names the bot with the Bot tag beside its name, in the one pill recipe", () => {
+        const w = mountCard(chip());
+
+        expect(w.get("[data-testid='profile-name']").text()).toBe("Chip");
+        const tag = w.get("[data-testid='profile-bot-tag']");
+        expect(tag.text()).toBe("Bot");
+        expect(tag.classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
+        expect(tag.element.previousElementSibling?.getAttribute("data-testid")).toBe("profile-name");
+    });
+
+    test("draws the description Rock gives as plain text, never as markup", () => {
+        const w = mountCard(chip(), { botDescription: `${description} <b>not bold</b>` });
+
+        const about = w.get("[data-testid='profile-about']");
+        expect(about.text()).toBe(`${description} <b>not bold</b>`);
+        expect(about.find("b").exists()).toBe(false);
+    });
+
+    test("draws no description line while Rock has given none", () => {
+        expect(mountCard(chip()).find("[data-testid='profile-about']").exists()).toBe(false);
+    });
+
+    test("draws no status, campus or status badge, whatever the store says", () => {
+        const w = mountCard(chip());
+
+        expect(w.find("[data-testid='profile-line']").exists()).toBe(false);
+        expect(badgesIn(w.get("[data-testid='profile-identity']").element)).toEqual([]);
+    });
+
+    test("offers no Message or Details, and says nothing about direct messages", () => {
+        const w = mountCard(chip());
+
+        expect(actionIds(w)).toEqual(["profile-more"]);
+        expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
+    });
+
+    test("its More holds Block alone, and Unblock alone once blocked, never Report", async () => {
+        const w = mountCard(chip());
+        expect(await openMore(w)).toEqual(["block"]);
+        document.querySelector<HTMLElement>("[data-key='block']")!.click();
+        await settle();
+        expect(w.emitted("block")).toHaveLength(1);
+        w.unmount();
+        document.body.innerHTML = "";
+
+        expect(await openMore(mountCard(chip({ is_blocked: true })))).toEqual(["unblock"]);
+    });
+
+    test("a person's card is drawn as before: no tag and no description, even with one given", () => {
+        const w = mountCard(profile(), { botDescription: description });
+
+        expect(w.find("[data-testid='profile-bot-tag']").exists()).toBe(false);
+        expect(w.find("[data-testid='profile-about']").exists()).toBe(false);
+    });
+});
