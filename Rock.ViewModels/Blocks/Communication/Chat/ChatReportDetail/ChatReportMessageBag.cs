@@ -68,5 +68,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         /// Gets or sets the files' and GIF's summaries, as JSON, or null. Never a file itself.
         /// </summary>
         public string AttachmentsJson { get; set; }
+
+        /// <summary>
+        /// Gets or sets the message a forward carries, as the chat's forward card draws it, as
+        /// JSON, or null for any other message. Never where the original opens.
+        /// </summary>
+        public string QuotedJson { get; set; }
     }
 }

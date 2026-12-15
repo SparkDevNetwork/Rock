@@ -275,6 +275,71 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// A forward's words are another message's, frozen in its card, so a forward reported with
+        /// no note of its own still shows the moderator what was forwarded: the card goes to the
+        /// page as the chat drew it, without where the original opens, since the case page is no
+        /// room it could open in. Any other quote goes as before, as nothing.
+        /// </summary>
+        [TestMethod]
+        public void TheCasePageShowsWhatAReportedForwardCarried()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                var theCase = Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel );
+                var report = Report( scene.Fixture.PrimaryAliasGuid( moderator ), "2026-12-04T15:00:00+00:00", "unused" );
+                report["snapshot"] = new JArray
+                {
+                    new JObject
+                    {
+                        ["id"] = 101,
+                        ["body"] = null,
+                        ["visibility"] = "visible",
+                        ["created_at"] = "2026-12-04T14:59:00+00:00",
+                        ["quoted"] = new JObject
+                        {
+                            ["id"] = 40,
+                            ["kind"] = "forward",
+                            ["channel_id"] = "c0000009-0000-4000-8000-000000000000",
+                            ["parent_id"] = null,
+                            ["room_name"] = null,
+                            ["sender_nick_name"] = "Ted",
+                            ["sender_last_name"] = "Decker",
+                            ["body"] = "the words that were forwarded",
+                            ["visibility"] = "visible"
+                        }
+                    },
+                    new JObject
+                    {
+                        ["id"] = 100,
+                        ["body"] = "a plain quote",
+                        ["visibility"] = "visible",
+                        ["created_at"] = "2026-12-04T14:58:00+00:00",
+                        ["quoted"] = new JObject
+                        {
+                            ["id"] = 99,
+                            ["body"] = "the room's own message",
+                            ["visibility"] = "visible"
+                        }
+                    }
+                };
+                theCase["reports"] = new JArray { report };
+                scene.Platform.Cases = new[] { theCase };
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                var forward = bag.Snapshot.Single( m => m.Id == 101 );
+                Assert.IsNotNull( forward.QuotedJson, "the forward's card was not sent to the page" );
+                var card = JObject.Parse( forward.QuotedJson );
+                Assert.AreEqual( "the words that were forwarded", ( string ) card["body"] );
+                Assert.AreEqual( "Ted", ( string ) card["sender_nick_name"] );
+                Assert.IsFalse( card.ContainsKey( "channel_id" ) || card.ContainsKey( "parent_id" ), "the card says where the original opens" );
+                Assert.IsNull( bag.Snapshot.Single( m => m.Id == 100 ).QuotedJson );
+            }
+        }
+
+        /// <summary>
         /// The case page's times are the organization's, as the Chat Reports list shows them, never
         /// the platform's UTC.
         /// </summary>

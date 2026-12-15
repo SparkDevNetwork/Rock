@@ -272,6 +272,28 @@ describe("an open message case", () => {
         expect(files.findAll("button, a")).toHaveLength(0);
     });
 
+    // A forward's words are another message's, frozen in its card, so a forward reported with no
+    // note of its own shows the moderator what was forwarded, in the chat's own card, as a link to
+    // nowhere: the case page is not a room the original could open in.
+    test("draws a reported forward's card, the words it carried and their author, with nothing to open", async () => {
+        const bag = openCase();
+        bag.snapshot = [{
+            ...message(3, "Cindy Decker", "59", null as unknown as string, true),
+            quotedJson: JSON.stringify({
+                id: 40, kind: "forward", room_name: null, person_alias_guid: "a0000002-0000-4000-8000-000000000000",
+                sender_nick_name: "Ted", sender_last_name: "Decker", sender_avatar_url: null,
+                body: "The words that were forwarded.", pieces: null, attachments: null,
+                visibility: "visible", visibility_notice: null, created_at: "2026-12-04T12:00:00Z", deleted_at: null
+            })
+        }];
+        const w = await draw(bag);
+
+        const card = w.get(".chat-report-message.is-subject [data-testid='forward-card']");
+        expect(card.get("[data-testid='forward-card-body']").text()).toBe("The words that were forwarded.");
+        expect(card.get("[data-testid='forward-card-author']").text()).toBe("Ted Decker");
+        expect(card.find("[data-testid='forward-card-link']").exists()).toBe(false);
+    });
+
     test("offers Remove Message first, then Dismiss, and Ban from Chat on the right, never Reopen", async () => {
         const w = await draw(openCase());
 

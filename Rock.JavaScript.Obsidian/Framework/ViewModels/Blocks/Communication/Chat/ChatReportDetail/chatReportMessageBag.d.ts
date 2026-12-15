@@ -41,6 +41,12 @@ export type ChatReportMessageBag = {
     /** Gets or sets the body's pieces as the chat builds them, as JSON, or null for a plain body. */
     piecesJson?: string | null;
 
+    /**
+     * Gets or sets the message a forward carries, as the chat's forward card draws it, as
+     * JSON, or null for any other message. Never where the original opens.
+     */
+    quotedJson?: string | null;
+
     /** Gets or sets the name the message was sent under. */
     senderName?: string | null;
 
