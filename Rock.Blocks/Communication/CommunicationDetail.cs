@@ -408,7 +408,9 @@ namespace Rock.Blocks.Communication
                 ? $"Communication #{communication.Id}"
                 : communication.Name;
 
-            ResponseContext.SetPageTitle( communicationName );
+            ResponseContext.SetPageTitle( communicationName.EncodeHtml() );
+
+            // The page encodes the browser title when it writes it.
             ResponseContext.SetBrowserTitle( communicationName );
 
             box.CommunicationDetail = GetCommunicationDetailBag( communicationInfo );
