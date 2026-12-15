@@ -341,4 +341,50 @@ describe("a post's Edit and Delete on a phone", () => {
         await hold(wrapper.findAll("[data-testid='bot-post']")[2].get("[data-testid='message-row']").element);
         expect(sheetItems()).toEqual([]);
     });
+
+    // The keyboard's way to the same sheet, as chat's rows give it: the posts are one tab stop,
+    // the newest holding it at first, the arrows move between them, and Enter opens the sheet.
+    const rowsOf = (wrapper: VueWrapper): HTMLElement[] => wrapper.findAll("[data-testid='bot-post'] [data-testid='message-row']").map(row => row.element as HTMLElement);
+
+    function press(element: Element, key: string): void {
+        element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    }
+
+    test("makes the posts one tab stop, held by the newest, as chat's rows are", async () => {
+        const wrapper = drawOnPhone();
+        await nextTick();
+
+        expect(rowsOf(wrapper).map(row => row.getAttribute("tabindex"))).toEqual(["-1", "-1", "0"]);
+    });
+
+    test("opens the sheet from the keyboard: Enter on the focused post, which asks for the tool chosen on that post", async () => {
+        const wrapper = drawOnPhone();
+        await nextTick();
+        const rows = rowsOf(wrapper);
+
+        rows[2].focus();
+        press(rows[2], "ArrowUp");
+        expect(document.activeElement).toBe(rows[1]);
+
+        press(rows[1], "Enter");
+        await nextTick();
+        await nextTick();
+        expect(sheetItems()).toEqual(["Edit post", "Delete post"]);
+
+        document.querySelectorAll<HTMLElement>(".chat-sheet-item")[1].click();
+        await flushPromises();
+        expect(wrapper.emitted("delete")).toEqual([[posts[1]]]);
+    });
+
+    test("opens nothing from the keyboard for someone who may only view the bot", async () => {
+        const wrapper = drawOnPhone({ canPost: false });
+        await nextTick();
+        const newest = rowsOf(wrapper)[2];
+
+        newest.focus();
+        press(newest, "Enter");
+        await nextTick();
+        await nextTick();
+        expect(sheetItems()).toEqual([]);
+    });
 });
