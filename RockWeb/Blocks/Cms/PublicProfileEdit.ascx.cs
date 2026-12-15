@@ -928,6 +928,14 @@ namespace RockWeb.Blocks.Cms
             var rockContext = new RockContext();
             var personGuid = hfEditPersonGuid.Value.AsGuid();
 
+            // Some checks only run on the server, such as the address control requiring a City
+            // for the selected country. Stop here so the validation summary shows the message
+            // instead of the save failing with an error.
+            if ( !Page.IsValid )
+            {
+                return;
+            }
+
             if ( !hfGroupId.Value.AsIntegerOrNull().HasValue )
             {
                 return;
