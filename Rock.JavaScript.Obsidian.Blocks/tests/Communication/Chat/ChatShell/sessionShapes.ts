@@ -45,6 +45,9 @@ export type SessionShape = {
 
     /** Whether chat reaches its server, as the connection owner says; it does by default. */
     connection?: "ok" | "offline" | "ourSide";
+
+    /** Whether the reader has DM Access, which Forward and Reply in direct message need; not by default. */
+    canDirectMessage?: boolean;
 };
 
 /**
@@ -70,7 +73,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             highlightWords: ref(shape.highlightWords ?? []),
             isChatAdministrator: ref(shape.isChatAdministrator ?? false),
             campusNames: ref(shape.campusNames ?? {}),
-            connection: ref({ cause: shape.connection ?? "ok", isFirstLoad: false, isTrying: false })
+            connection: ref({ cause: shape.connection ?? "ok", isFirstLoad: false, isTrying: false }),
+            canDirectMessage: ref(shape.canDirectMessage ?? false)
         }
     };
 }

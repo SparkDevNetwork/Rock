@@ -50,10 +50,12 @@ const noLinksYet = { localCopyOf: () => null, links: { subscribe: () => () => un
  * them: a spec names them with the rest of a mount's props, and they move into the session here.
  */
 function inSession(options: { props?: Record<string, unknown>, global?: { provide?: Record<string | symbol, unknown> } } & Record<string, unknown>): never {
-    const { isPhone, isChatAdministrator, personAliasGuid, personName, personPhotoUrl, organizationName, ...props } = options.props ?? {};
+    const { isPhone, isChatAdministrator, canDirectMessage, connection, personAliasGuid, personName, personPhotoUrl, organizationName, ...props } = options.props ?? {};
     const session = providedSession({
         isPhone: !!isPhone,
         isChatAdministrator: !!isChatAdministrator,
+        canDirectMessage: !!canDirectMessage,
+        connection: (connection as "ok" | "offline" | "ourSide" | undefined) ?? "ok",
         me: { personAliasGuid: (personAliasGuid as string | undefined) ?? "", name: (personName as string | undefined) ?? "", photoUrl: (personPhotoUrl as string | null | undefined) ?? null },
         churchName: (organizationName as string | undefined) ?? ""
     });
@@ -118,6 +120,8 @@ type RowProps = {
     isPreviewing?: boolean;
     isInThread?: boolean;
     isChatAdministrator?: boolean;
+    canDirectMessage?: boolean;
+    connection?: "ok" | "offline" | "ourSide";
     reactionHost?: unknown;
     blockedRun?: TimelineMessage[] | null;
 };
@@ -1865,6 +1869,34 @@ describe("the phone's action sheet", () => {
 
             await openSheet({ message: message(), isChannel: true, isChatAdministrator: true });
             expect(itemLabels()).toContain("Pin message");
+        });
+
+        // Forward and Reply in direct message follow Copy link to message for a reader with DM
+        // Access, the reply only on a channel's message, and wait while chat cannot reach its server.
+        test("offer Forward, and in a channel Reply in direct message, to a reader with DM Access, disabled while chat cannot reach its server", async () => {
+            const target = message();
+            const w = await openSheet({ message: target, isChannel: true, canDirectMessage: true });
+            expect(itemLabels()).toEqual(["Reply in thread", "Quote", "Copy text", "Copy link to message", "Forward", "Reply in direct message", "Mark unread", "Block", "Report"]);
+            sheetItem("Forward").click();
+            await nextTick();
+            expect(w.emitted("messageAction")).toEqual([[{ kind: "forward", message: target }]]);
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: false, canDirectMessage: true });
+            expect(itemLabels()).toContain("Forward");
+            expect(itemLabels()).not.toContain("Reply in direct message");
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: true, canDirectMessage: true, connection: "offline" });
+            expect((sheetItem("Forward") as HTMLButtonElement).disabled).toBe(true);
+            expect((sheetItem("Reply in direct message") as HTMLButtonElement).disabled).toBe(true);
+            mounted?.unmount();
+            mounted = null;
+
+            await openSheet({ message: message(), isChannel: true });
+            expect(itemLabels()).not.toContain("Forward");
         });
 
         // A moderator acts on a channel's messages; a direct message or a group has none.
