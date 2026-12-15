@@ -17,6 +17,7 @@
 // A message as every holder keeps it: one shape whichever path brought the copy, its send's key in
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
+import { formatPieces, parseFormat } from "./formatGrammar.partial";
 import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, TimelineMessage } from "./types.partial";
 
 /** What a message row draws: what kind of row, and its text. */
@@ -319,14 +320,6 @@ export type PendingKnown = {
     emoji?: readonly EmojiGlyph[] | null;
 };
 
-/**
- * The platform's cut of a body into chunks, as chat_display_pieces makes it: a token, a link, a
- * shortcode's opening (its closing colon left to the next chunk, so an unknown code gives it back
- * to open the next one), or ordinary text. The platform takes the longest alternative at each
- * place; each alternative here begins with its own character, so the first that matches is it.
- */
-const chunkPattern = /<@(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>|https?:\/\/[^\s<]+|:[a-z0-9_+-]{1,64}(?=:)(?!:\/\/)|[^<h:]+|[\s\S]/gi;
-
 /** Each catalog's codes, built once per catalog the client holds, not once per row drawn. */
 const catalogCodes = new WeakMap<readonly EmojiGlyph[], ReadonlyMap<string, EmojiGlyph>>();
 
@@ -339,36 +332,27 @@ function codesOf(catalog: readonly EmojiGlyph[]): ReadonlyMap<string, EmojiGlyph
     return codes;
 }
 
-/**
- * A link's address as the platform keeps it: trailing punctuation, and a closing bracket with no
- * opening one inside, end the sentence rather than the link.
- */
-function linkAddress(chunk: string): string {
-    const tail = /[.,;:!?)]*$/.exec(chunk)?.[0] ?? "";
-    const open = chunk.split("(").length - 1;
-    let close = chunk.split(")").length - 1;
-    let cut = 0;
-    for (let index = tail.length - 1; index >= 0; index--) {
-        if (tail[index] === ")") {
-            if (close <= open) {
-                break;
-            }
-            close--;
-        }
-        cut++;
-    }
-    return chunk.slice(0, chunk.length - cut);
+/** A token as the box writes a chip: a person's guid, or the room. */
+const pendingTokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/gi;
+
+/** Words with each token written as the name this client holds, else "someone", and the room's as @all. */
+function withNames(words: string, names: ReadonlyMap<string, string>): string {
+    return words.includes("<@")
+        ? words.replace(pendingTokenPattern, (_token, key: string) => key.toLowerCase() === "all" ? "@all" : `@${names.get(key.toLowerCase()) ?? "someone"}`)
+        : words;
 }
 
 /**
- * What a message not yet stored draws: the pieces the platform will store for it, where the
- * client can know them. A link and a catalog code are the platform's rule over the body alone, so
- * they are drawn as it will draw them; an alias, or a code while the catalog is not loaded, waits
- * for the platform. Who may be mentioned is the platform's call, made when the message is stored:
- * a chip picked in this send draws as a pending chip, the stored chip's look claiming nothing,
- * since nothing that reads mentions counts it; any other token is the name this client holds,
- * else "someone". Never a mention piece, which would claim an admission the platform has not
- * made, and never the raw token.
+ * What a message not yet stored draws: the pieces the platform will store for it, read by the
+ * client's copy of its grammar, so its formatting shows from the moment it is sent and no marker
+ * flashes before the answer. A link, a mark, a formatted line, code and a catalog code are the
+ * platform's rule over the body alone, so they are drawn as it will draw them; an alias, or a code
+ * while the catalog is not loaded, waits for the platform. Who may be mentioned is the platform's
+ * call, made when the message is stored: a chip picked in this send draws as a pending chip, the
+ * stored chip's look claiming nothing, since nothing that reads mentions counts it; any other token
+ * is the name this client holds, else "someone". Never a mention piece, which would claim an
+ * admission the platform has not made, and never the raw token. Where the copy ever reads a body
+ * otherwise, the stored pieces replace these when the answer lands.
  *
  * @param body The body as typed.
  * @param names Each person's name this client holds, by alias guid in lower case.
@@ -377,79 +361,23 @@ function linkAddress(chunk: string): string {
  * @returns The body as pieces.
  */
 export function pendingPieces(body: string, names: ReadonlyMap<string, string>, known: PendingKnown = {}): DisplayPiece[] {
-    const codes = known.emoji ? codesOf(known.emoji) : null;
     const picked = new Map<string, DisplayPiece>();
     for (const piece of known.mentions ?? []) {
         const key = piece.all === true ? "all" : typeof piece.person_alias_guid === "string" ? piece.person_alias_guid.toLowerCase() : null;
         if (key) {
-            picked.set(key, piece);
+            picked.set(key, { ...piece, type: "pending-mention" });
         }
     }
 
-    const pieces: DisplayPiece[] = [];
-    let text = "";
-    let isClosing = false;
-    const push = (piece: DisplayPiece): void => {
-        if (text) {
-            pieces.push({ type: "text", text });
-            text = "";
-        }
-        pieces.push(piece);
-    };
-
-    for (const match of body.matchAll(chunkPattern)) {
-        let chunk = match[0];
-
-        // the closing colon of the glyph just drawn, which may have opened this chunk
-        if (isClosing) {
-            isClosing = false;
-            text += chunk.slice(1);
-            continue;
-        }
-
-        if (chunk.startsWith("<@")) {
-            const key = chunk.slice(2, -1).toLowerCase();
-            const chip = picked.get(key);
-            if (chip) {
-                push({ ...chip, type: "pending-mention" });
-            }
-            else {
-                text += key === "all" ? "@all" : `@${names.get(key) ?? "someone"}`;
-            }
-            continue;
-        }
-
-        if (chunk.startsWith(":") && chunk.length > 1) {
-            const glyph = codes?.get(chunk.slice(1));
-            if (glyph) {
-                push({
-                    type: "emoji",
-                    text: `${chunk}:`,
-                    code: glyph.code,
-                    ...(glyph.emoji ? { emoji: glyph.emoji } : {}),
-                    ...(glyph.image_url ? { image_url: glyph.image_url } : {}),
-                    label: glyph.label
-                });
-                isClosing = true;
-                continue;
-            }
-        }
-        else if (/^https?:\/\//i.test(chunk)) {
-            const url = linkAddress(chunk);
-            if (/^https?:\/\/./i.test(url)) {
-                push({ type: "link", text: url, url });
-                chunk = chunk.slice(url.length);
-            }
-        }
-
-        text += chunk;
+    const pieces = formatPieces(body, parseFormat(body), { mentions: picked, emoji: known.emoji ? codesOf(known.emoji) : undefined });
+    if (!pieces) {
+        return [{ type: "text", text: withNames(body, names) }];
     }
 
-    if (text || pieces.length === 0) {
-        pieces.push({ type: "text", text });
-    }
-
-    return pieces;
+    // A token the send did not pick stays in its words, in code too, so it is written as a name there.
+    return pieces.map(piece => (piece.type === "text" || piece.type === "code_block") && piece.text.includes("<@")
+        ? { ...piece, text: withNames(piece.text, names) }
+        : piece);
 }
 
 /**
