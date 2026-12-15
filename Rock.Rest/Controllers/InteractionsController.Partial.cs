@@ -238,8 +238,8 @@ namespace Rock.Rest.Controllers
 
         /// <summary>
         /// Gets the user key to record a page interaction under. The posted key is used only when it belongs to the
-        /// caller: the signed-in person's own alias, or the visitor key cookie Rock gave this browser. A signed-in
-        /// person who posts another key is recorded under their own primary alias.
+        /// caller: the signed-in person's own alias, or this browser's visitor key cookie when it is an anonymous
+        /// visitor alias. A signed-in person who posts another key is recorded under their own primary alias.
         /// </summary>
         /// <param name="rockContext">The rock context.</param>
         /// <param name="httpContext">The HTTP context of the current request.</param>
@@ -263,8 +263,10 @@ namespace Rock.Rest.Controllers
             }
 
             var visitorKeyCookie = WebRequestHelper.GetCookieFromContext( httpContext, Rock.Personalization.RequestCookieKey.ROCK_VISITOR_KEY );
+            var isOwnVisitorKey = visitorKeyCookie?.Value == postedKey
+                && new PersonAliasService( rockContext ).GetAnonymousVisitorAliasId( postedKey ).HasValue;
 
-            return visitorKeyCookie?.Value == postedKey ? postedKey : null;
+            return isOwnVisitorKey ? postedKey : null;
         }
 
         #endregion
