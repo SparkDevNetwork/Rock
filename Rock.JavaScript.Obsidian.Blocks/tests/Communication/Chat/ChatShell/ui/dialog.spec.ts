@@ -118,7 +118,8 @@ describe("the preview box", () => {
         const style = styleOf("dialog.partial.obs");
 
         expect(ruleOf(style, ".chat-dialog-preview")).toMatch(/margin-bottom:\s*12px/);
-        expect(ruleOf(style, ".chat-dialog-preview + .chat-dialog-actions")).toMatch(/margin-top:\s*4px/);
+        // The larger of two margins that meet is the gap, so the actions' own is the whole 16px.
+        expect(ruleOf(style, ".chat-dialog-preview + .chat-dialog-actions")).toMatch(/margin-top:\s*16px/);
     });
 });
 
