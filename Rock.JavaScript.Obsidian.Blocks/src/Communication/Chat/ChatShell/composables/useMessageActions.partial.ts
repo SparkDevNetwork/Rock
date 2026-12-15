@@ -660,14 +660,14 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
 }
 
 /**
- * The text a copy writes: what the person reads, so a mention copies as its name rather than its
- * token.
+ * A message's words as the person reads them, so a mention is its name rather than its token:
+ * what a copy writes, and the line a bot's post is listed by.
  *
  * @param message The message.
  *
  * @returns The text.
  */
-function copyText(message: TimelineMessage): string {
+export function messageText(message: Pick<TimelineMessage, "body" | "pieces">): string {
     return message.pieces ? message.pieces.map(piece => piece.text).join("") : message.body ?? "";
 }
 
@@ -1017,7 +1017,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: (message: TimelineMessage, text: string = copyText(message)): Promise<void> => writeToClipboard(() => text, copiedNotice),
+        copy: (message: TimelineMessage, text: string = messageText(message)): Promise<void> => writeToClipboard(() => text, copiedNotice),
 
         // The page's address is read as the link is asked for, so a page reached by another
         // address since still writes its own.

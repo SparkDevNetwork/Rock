@@ -26,44 +26,48 @@
                         data-testid="bots-empty"
                         @action="dialog = 'create'" />
 
-            <template v-else-if="detail">
-                <ChatHeader :title="detail.bot.name"
+            <template v-else-if="shownBot">
+                <!-- The header stays when a bot fails to open, so a phone's Back still returns to the list. -->
+                <ChatHeader :title="shownBot.name"
                             tag="Bot"
-                            :subtitle="`What ${detail.bot.name} has posted, in every channel you can read`"
-                            isAboutOffered
+                            :subtitle="`What ${shownBot.name} has posted, in every channel you can read`"
+                            :isAboutOffered="!!detail"
                             :isAboutOpen="isPanelShown"
                             @about="onAbout"
                             @back="pane = 'list'" />
-                <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
-                <BotFeed :posts="detail.posts"
-                         :botName="detail.bot.name"
-                         :canPost="detail.bot.canPost"
-                         :editingId="editing?.id ?? null"
-                         :editError="editing?.error ?? null"
-                         :isEditSaving="!!editing?.isSaving"
-                         :hasOlder="typeof detail.nextCursor === 'number'"
-                         :loadOlder="onLoadOlder"
-                         :olderError="olderError"
-                         @edit="onEdit"
-                         @saveEdit="onSaveEdit"
-                         @cancelEdit="editing = null"
-                         @delete="deleting = $event" />
-                <BotBox v-model:channel="channel"
-                        v-model:text="text"
-                        :bot="detail.bot"
-                        :channels="channels"
-                        :refusal="refusal"
-                        :isPosting="isPosting"
-                        :posterNames="detail.posterNames"
-                        :mentionSource="mentionSource"
-                        :emojiSource="emojiSource"
-                        @mentionQuery="onMentionQuery"
-                        @emojiPickerOpen="onEmojiPickerOpen"
-                        @post="onPost"
-                        @clearRefusal="refusal = null" />
+                <EmptyState v-if="!detail" tone="error" :title="loadError" data-testid="bots-load-error" />
+                <template v-else>
+                    <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
+                    <BotFeed :posts="detail.posts"
+                             :botName="detail.bot.name"
+                             :canPost="detail.bot.canPost"
+                             :editingId="editing?.id ?? null"
+                             :editError="editing?.error ?? null"
+                             :isEditSaving="!!editing?.isSaving"
+                             :hasOlder="typeof detail.nextCursor === 'number'"
+                             :loadOlder="onLoadOlder"
+                             :olderError="olderError"
+                             @edit="onEdit"
+                             @saveEdit="onSaveEdit"
+                             @cancelEdit="editing = null"
+                             @delete="deleting = $event" />
+                    <BotBox v-model:channel="channel"
+                            v-model:text="text"
+                            :mentions="draft.mentions"
+                            :bot="detail.bot"
+                            :channels="channels"
+                            :refusal="refusal"
+                            :isPosting="isPosting"
+                            :posterNames="detail.posterNames"
+                            :mentionSource="mentionSource"
+                            :emojiSource="emojiSource"
+                            @mentionQuery="onMentionQuery"
+                            @emojiPickerOpen="onEmojiPickerOpen"
+                            @mention="onMention"
+                            @post="onPost"
+                            @clearRefusal="refusal = null" />
+                </template>
             </template>
-
-            <EmptyState v-else-if="loadError" tone="error" :title="loadError" data-testid="bots-load-error" />
         </div>
 
         <div v-if="isPanelShown && detail" class="chat-bots-panel-col">
@@ -80,6 +84,7 @@
                    :posterNames="dialog === 'edit' ? detail?.posterNames ?? [] : config.defaultPosterNames ?? []"
                    :canChangeSecurity="dialog === 'edit' && !!detail?.securityEntityTypeIdKey"
                    :error="dialogError"
+                   :isSaving="isSaving"
                    :upload="data.uploadPhoto"
                    @close="closeDialog"
                    @save="onSave"
@@ -192,8 +197,9 @@
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
     import { phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
+    import { messageText } from "./ChatShell/composables/useMessageActions.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
-    import { ChatError, MentionPerson, RoomPick } from "./ChatShell/types.partial";
+    import { ChatError, DisplayPiece, MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
@@ -207,10 +213,15 @@
 
     type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
 
+    /** What the box holds for one bot: its words, and a mention piece for each chip drawn in them. */
+    type BotDraft = { text: string, mentions: DisplayPiece[] };
+
     /** The post open in chat's editor: its message, whether its save is out, and the refusal the last save met. */
     type EditState = { id: number, isSaving: boolean, error: ChatError | null };
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
+
+    const noDraft: BotDraft = { text: "", mentions: [] };
 
     const config = useConfigurationValues<BotsPageConfig>();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
@@ -264,7 +275,12 @@
     /** The channel picked in To, kept as the reader moves between bots; never a default. */
     const channel = ref<RoomPick | null>(null);
 
-    const text = ref("");
+    /**
+     * What the box holds for each bot, kept for the page's life as chat keeps a draft for each
+     * conversation: words typed for one bot never post as another, and are there on coming back.
+     */
+    const drafts = ref<Record<string, BotDraft>>({});
+
     const refusal = ref<string | null>(null);
 
     /** Whether a post is out, which holds the box's Send until it is answered. */
@@ -286,6 +302,9 @@
     const dialog = ref<DialogKind | null>(null);
     const dialogError = ref<string | null>(null);
 
+    /** Whether a bot's save is out, which holds the dialog's Save, so one press makes one bot. */
+    const isSaving = ref(false);
+
     /** The @ picker's people for the newest query, whether its answer is out, and whether any has come since it opened. */
     const mention = ref<MentionState>(noMention);
 
@@ -296,6 +315,25 @@
     let resizeObserver: ResizeObserver | null = null;
 
     // #endregion Values
+
+    /**
+     * The bot the main column is about: the one open, or the one picked that failed to open,
+     * which keeps its header and Back.
+     */
+    const shownBot = computed((): ChatBot | null => detail.value?.bot ?? (loadError.value ? bots.value.find(one => one.idKey === selectedIdKey.value) ?? null : null));
+
+    /** The open bot's draft. */
+    const draft = computed((): BotDraft => detail.value ? drafts.value[detail.value.bot.idKey] ?? noDraft : noDraft);
+
+    /** The open bot's words, which the box types into. */
+    const text = computed({
+        get: (): string => draft.value.text,
+        set: (value: string) => {
+            if (detail.value) {
+                writeDraft(detail.value.bot.idKey, { text: value });
+            }
+        }
+    });
 
     /** The panel beside the feed until closed; on a phone, only while it is the pane shown. */
     const isPanelShown = computed((): boolean => !!detail.value && (isPhone.value ? pane.value === "panel" : !isPanelClosed.value));
@@ -338,6 +376,10 @@
             });
             resizeObserver.observe(element);
         }
+    }
+
+    function writeDraft(idKey: string, change: Partial<BotDraft>): void {
+        drafts.value = { ...drafts.value, [idKey]: { ...(drafts.value[idKey] ?? noDraft), ...change } };
     }
 
     /** Puts the server's newer copy of a bot in the list, in its place, or at the end for a new one. */
@@ -401,7 +443,7 @@
         detail.value = { ...opened, posts };
 
         const newest = [...posts].reverse().find(one => messageDisplay(one.message).kind === "message");
-        keepBot({ ...opened.bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest?.message.body ?? null });
+        keepBot({ ...opened.bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest ? messageText(newest.message) : null });
     }
 
     function closeDialog(): void {
@@ -447,6 +489,11 @@
 
         isPosting.value = true;
         const answer = await data.postNow(opened.bot.idKey, channelId, body).finally(() => isPosting.value = false);
+        // The words went out as this bot, so its box empties wherever the reader is now.
+        if (answer.isOk) {
+            writeDraft(opened.bot.idKey, noDraft);
+        }
+
         if (detail.value?.bot.idKey !== opened.bot.idKey) {
             return;
         }
@@ -457,9 +504,8 @@
         }
 
         refusal.value = null;
-        text.value = "";
         detail.value = { ...detail.value, posts: [...detail.value.posts, answer.value] };
-        keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: body });
+        keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: messageText(answer.value.message) });
     }
 
     /**
@@ -574,6 +620,17 @@
         }
     }
 
+    /** A chip drawn in the open bot's box, kept with its words so the box draws it again on coming back. */
+    function onMention(piece: DisplayPiece): void {
+        if (detail.value) {
+            writeDraft(detail.value.bot.idKey, { mentions: [...draft.value.mentions, piece] });
+        }
+    }
+
+    /**
+     * Turns the open bot on or off. The answer moves the bot in the list wherever the reader is;
+     * its refusal, and the channels a bot turned on offers, are only for that bot while it is open.
+     */
     async function onSetActive(isActive: boolean): Promise<void> {
         const opened = detail.value;
         if (!opened) {
@@ -582,25 +639,38 @@
 
         pageError.value = "";
         const answer = await data.setActive(opened.bot.idKey, isActive);
+        if (answer.isOk) {
+            keepBot(answer.value);
+        }
+
+        if (detail.value?.bot.idKey !== opened.bot.idKey) {
+            return;
+        }
+
         if (!answer.isOk) {
             pageError.value = answer.reason;
             return;
         }
 
-        keepBot(answer.value);
         if (isActive && answer.value.canPost && channels.value.length === 0) {
             const offered = await data.channels(opened.bot.idKey);
-            if (offered.isOk) {
+            if (offered.isOk && detail.value?.bot.idKey === opened.bot.idKey) {
                 channels.value = offered.value;
             }
         }
     }
 
+    /** Saves the dialog's bot, once: a second press while the save is out is dropped. */
     async function onSave(facts: BotFacts): Promise<void> {
+        if (isSaving.value) {
+            return;
+        }
+
         const editing = dialog.value === "edit" ? detail.value?.bot ?? null : null;
         dialogError.value = null;
 
-        const answer = await data.saveBot(editing?.idKey ?? null, facts);
+        isSaving.value = true;
+        const answer = await data.saveBot(editing?.idKey ?? null, facts).finally(() => isSaving.value = false);
         if (!answer.isOk) {
             dialogError.value = answer.reason;
             return;

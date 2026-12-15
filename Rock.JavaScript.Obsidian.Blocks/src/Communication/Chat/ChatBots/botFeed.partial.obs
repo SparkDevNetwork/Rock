@@ -30,8 +30,10 @@
                         <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
                         <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
                     </div>
+                    <!-- Chat's own actions (reply, quote, react, report) do not apply on this page: no bar, no phone sheet. -->
                     <MessageRow :message="post.message"
                                 isChannel
+                                isPreviewing
                                 :isEditing="post.message.id === editingId"
                                 :editError="post.message.id === editingId ? editError : null"
                                 :isEditSaving="post.message.id === editingId && isEditSaving"

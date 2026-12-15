@@ -816,6 +816,8 @@
         (e: "update:isAlsoSent", isAlsoSent: boolean): void;
         /** A chip was drawn in the box, with the name and photo it shows. */
         (e: "mention", piece: DisplayPiece): void;
+        /** Enter or Send on words the owner holds Send for, so the owner can say what it still needs. */
+        (e: "sendHeld"): void;
         /** Up in an empty box: the person asks to edit their newest message. */
         (e: "editLast"): void;
         (e: "cancelQuote"): void;
@@ -1078,6 +1080,12 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
+        // Words the owner holds are a send asked for, so the owner is told, to say what it still needs.
+        if (props.isSendHeld && isReady.value) {
+            emit("sendHeld");
+            return;
+        }
+
         if (!canSend.value) {
             return;
         }

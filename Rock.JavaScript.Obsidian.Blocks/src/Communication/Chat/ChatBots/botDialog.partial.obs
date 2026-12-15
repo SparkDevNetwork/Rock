@@ -2,7 +2,6 @@
 <template>
     <Dialog :isOpen="isOpen"
             :title="bot ? `Edit ${bot.name}` : 'New bot'"
-            :confirmLabel="bot ? 'Save' : 'Create'"
             @close="emit('close')"
             @confirm="onConfirm">
         <div class="chat-bots-dialog">
@@ -58,6 +57,16 @@
 
             <InlineNotice v-if="error" :note="{ kind: 'error', text: error }" data-testid="bot-dialog-error" />
         </div>
+
+        <!-- Chat's dialog buttons, Create held while the photo uploads or the save is out, as Report is held while it sends. -->
+        <template #actions>
+            <Button kind="line" size="lg" data-testid="dialog-cancel" @click="emit('close')">Cancel</Button>
+            <Button kind="brand"
+                    size="lg"
+                    :busy="isHeld"
+                    data-testid="dialog-confirm"
+                    @click="onConfirm">{{ bot ? "Save" : "Create" }}</Button>
+        </template>
     </Dialog>
 </template>
 
@@ -141,6 +150,12 @@
             default: null
         },
 
+        /** Whether the save is out, which holds Save until it is answered, so one press makes one bot. */
+        isSaving: {
+            type: Boolean,
+            default: false
+        },
+
         /** Uploads a picked photo, answering its file. */
         upload: {
             type: Function as PropType<(file: File) => Promise<BotAnswer<string>>>,
@@ -173,6 +188,9 @@
 
     const isNameMissing = computed((): boolean => isNameAsked.value && name.value.trim() === "");
 
+    /** Save waits for the photo being uploaded, which it would otherwise go without, and for a save already out. */
+    const isHeld = computed((): boolean => isUploading.value || props.isSaving);
+
     /** Reads a picked file for the face shown while the dialog is open. */
     function readPreview(file: File): Promise<string> {
         return new Promise(resolve => {
@@ -191,20 +209,16 @@
 
         photoError.value = "";
         isUploading.value = true;
-        try {
-            const answer = await props.upload(file);
-            if (!answer.isOk) {
-                photoError.value = answer.reason;
-                return;
-            }
+        const answer = await props.upload(file).finally(() => isUploading.value = false);
+        if (!answer.isOk) {
+            photoError.value = answer.reason;
+            return;
+        }
 
-            photoFileGuid.value = answer.value;
-            isPhotoChanged.value = true;
-            photoUrl.value = await readPreview(file) || photoUrl.value;
-        }
-        finally {
-            isUploading.value = false;
-        }
+        // The file is the bot's from here, so Save may go; the face shown follows once read.
+        photoFileGuid.value = answer.value;
+        isPhotoChanged.value = true;
+        photoUrl.value = await readPreview(file) || photoUrl.value;
     }
 
     function onRemovePhoto(): void {
@@ -214,6 +228,10 @@
     }
 
     function onConfirm(): void {
+        if (isHeld.value) {
+            return;
+        }
+
         isNameAsked.value = true;
         if (isNameMissing.value) {
             return;

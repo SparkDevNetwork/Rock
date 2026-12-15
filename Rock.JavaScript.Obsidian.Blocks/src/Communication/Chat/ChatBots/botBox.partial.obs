@@ -23,6 +23,7 @@
                           @input="query = $event"
                           @chooseRoom="onChoose"
                           @unchooseRoom="emit('update:channel', null)" />
+            <InlineNotice v-if="isChannelAsked && !channel" class="chat-bots-box-asked" :note="channelNote" data-testid="bot-to-needed" />
         </div>
 
         <InlineNotice v-if="isOpen && refusal" class="chat-bots-box-refusal" :note="refusalNote" data-testid="bot-refusal">
@@ -30,6 +31,7 @@
         </InlineNotice>
 
         <Composer :text="text"
+                  :mentions="mentions"
                   :lockedReason="lockedReason"
                   :conversationKey="`bot-${bot.idKey}`"
                   isChannel
@@ -40,8 +42,10 @@
                   :emojiSource="emojiSource"
                   @mentionQuery="emit('mentionQuery', $event)"
                   @emojiPickerOpen="emit('emojiPickerOpen')"
+                  @mention="emit('mention', $event)"
                   @update:text="onText"
-                  @send="onSend">
+                  @send="onSend"
+                  @sendHeld="onSendHeld">
             <template #lead>
                 <span class="chat-bots-box-face" data-testid="bot-box-face"><Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="24" /></span>
             </template>
@@ -73,6 +77,10 @@
 .chat-bots-box-refusal {
     margin: 0 20px 8px;
 }
+
+.chat-bots-box-asked {
+    margin-top: 8px;
+}
 </style>
 
 <script setup lang="ts">
@@ -81,7 +89,7 @@
     import Composer from "../ChatShell/components/composer.partial.obs";
     import type { PickerSource } from "../ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "../ChatShell/components/mentionPicker.partial.obs";
-    import { RoomPick } from "../ChatShell/types.partial";
+    import { DisplayPiece, RoomPick } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
     import Avatar from "../ChatShell/ui/avatar.partial.obs";
     import InlineNotice, { Note } from "../ChatShell/ui/inlineNotice.partial.obs";
@@ -117,6 +125,12 @@
             default: ""
         },
 
+        /** A mention piece for each chip the words hold, kept by the page with them. */
+        mentions: {
+            type: Array as PropType<DisplayPiece[]>,
+            default: () => []
+        },
+
         /** Why the last post was refused, in the server's words; null when it was not. */
         refusal: {
             type: String as PropType<string | null>,
@@ -148,6 +162,8 @@
         (e: "mentionQuery", query: string | null): void;
         /** The emoji picker opened, for the page to read the catalog it draws. */
         (e: "emojiPickerOpen"): void;
+        /** A chip was drawn in the box, for the page to keep with the words. */
+        (e: "mention", piece: DisplayPiece): void;
         (e: "update:channel", channel: RoomPick | null): void;
         (e: "update:text", text: string): void;
         /** The words changed after a refusal, so its notice has done its job. */
@@ -186,6 +202,11 @@
 
     const refusalNote = computed((): Note => ({ kind: "error", text: props.refusal ?? "" }));
 
+    /** Enter was pressed on words with no channel picked, which To then asks for until one is. */
+    const isChannelAsked = ref(false);
+
+    const channelNote: Note = { kind: "info", text: "Pick a channel to post this in." };
+
     /** "A", "A and B", "A, B and C", as a sentence names a list. */
     function joinNames(names: string[]): string {
         return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -203,15 +224,28 @@
         }
     }
 
-    /** Posts to the picked channel; with none picked yet, nothing goes and To takes focus to ask for one. */
+    /** Posts to the picked channel; with none picked yet, nothing goes and To asks for one. */
     function onSend(body: string): void {
         if (!props.channel) {
-            picker.value?.focus();
+            onSendHeld();
             return;
         }
 
         emit("post", props.channel.channel_id, body);
     }
+
+    /** Enter held for want of a channel says so under To and takes the person there; held while a post is out, it waits. */
+    function onSendHeld(): void {
+        if (!props.channel) {
+            isChannelAsked.value = true;
+            picker.value?.focus();
+        }
+    }
+
+    // Another bot's box has not been asked anything yet.
+    watch(() => props.bot.idKey, () => {
+        isChannelAsked.value = false;
+    });
 
     // A refusal is said once as it happens, by the chat's one announcer.
     watch(() => props.refusal, refusal => {
