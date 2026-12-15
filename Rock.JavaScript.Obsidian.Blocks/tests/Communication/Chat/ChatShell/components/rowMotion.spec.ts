@@ -19,7 +19,7 @@
 // a room switch and back, a page read again, a catch-up and a remount only state what is, and play
 // nothing. Driven through the real stores, wired and fed the live events in the order the shell
 // does, and the real feed and thread drawer, fed the platform's own message shapes.
-import { enableAutoUnmount, flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import { enableAutoUnmount, mount, VueWrapper } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref } from "vue";
 import MessageFeed from "../../../../../src/Communication/Chat/ChatShell/components/messageFeed.partial.obs";
 import ThreadDrawer from "../../../../../src/Communication/Chat/ChatShell/components/threadDrawer.partial.obs";
@@ -157,9 +157,17 @@ function wire() {
 
 type Wired = ReturnType<typeof wire>;
 
+/**
+ * Lets every answer given land and every view draw it. Each turn waits on a next tick, which runs
+ * once every pending promise has, rather than on flushPromises, which waits on a real timer here
+ * since a jsdom page has no setImmediate: a real timer waits for the system clock's next tick,
+ * about 15 ms on Windows and longer on a busy machine, and the sweep waits some ninety turns.
+ * A row's motion is drawn from the stores as they change, never after a timer or a frame, so a
+ * turn on a timer would let nothing more land that these cells read.
+ */
 async function settle(): Promise<void> {
     for (let i = 0; i < 6; i++) {
-        await flushPromises();
+        await new Promise(resolve => process.nextTick(resolve));
         await nextTick();
     }
 }
