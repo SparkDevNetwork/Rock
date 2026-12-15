@@ -1,0 +1,353 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <button :ref="onHitRef"
+            type="button"
+            class="chat-row"
+            :class="{
+                'is-cs': isOneLine,
+                'is-unread': isUnread,
+                'is-muted': isMuted,
+                'is-mention': isMention,
+                'is-out': isOut,
+                'is-browse': isBrowse,
+                'is-dimmed': isDimmed,
+                'is-compact': isCompact,
+                'is-phone': isPhone
+            }"
+            :aria-current="isCurrent ? 'true' : undefined">
+        <span class="chat-row-face" aria-hidden="true"><slot name="face"></slot></span>
+
+        <span v-if="isOneLine" class="chat-row-title">
+            <span class="chat-row-name" data-testid="row-name">{{ name }}</span>
+            <slot name="marks"></slot>
+        </span>
+
+        <span v-else class="chat-row-main">
+            <span class="chat-row-top">
+                <span class="chat-row-name" data-testid="row-name">{{ name }}</span>
+                <slot name="marks"></slot>
+                <span class="chat-row-time" data-testid="row-time">{{ time }}</span>
+            </span>
+            <span class="chat-row-sub">
+                <span class="chat-row-prev" data-testid="row-preview">{{ preview }}</span>
+                <span class="chat-row-end"><slot name="end"></slot></span>
+            </span>
+        </span>
+
+        <span v-if="isOneLine && $slots.end" class="chat-row-end"><slot name="end"></slot></span>
+
+        <slot></slot>
+    </button>
+</template>
+
+<style scoped>
+/*
+    A row: a 36px column first, a direct message's face or a channel's tile centred in it, so every
+    row starts on one edge. Heights and lines are whole pixels, so the badge's layer and the text in
+    it land on the pixel grid.
+*/
+.chat-row {
+    /*
+        The row's fill, set by its state alone: a group's mark rings its faces in the same fill over
+        the sidebar, so the ring always matches what is behind it.
+    */
+    --chat-row-fill: transparent;
+    --chat-av-ring: var(--chat-sidebar);
+    --chat-av-ring-over: var(--chat-row-fill);
+
+    position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    height: 52px;
+    padding: 0 8px;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: var(--chat-row-fill);
+    border: 0;
+    border-radius: var(--chat-r-row);
+    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
+}
+
+.chat-row:hover {
+    --chat-row-fill: var(--chat-hover);
+}
+
+.chat-row[aria-current="true"] {
+    --chat-row-fill: var(--chat-brand-wash);
+}
+
+/* A person's face, a group's mark or a channel's tile, centred in 36px. */
+.chat-row-face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+}
+
+.chat-row-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.chat-row-top {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.chat-row-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--chat-fs-body);
+    font-weight: 450;
+    line-height: 20px;
+    color: var(--chat-row-name);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-row-time {
+    flex: none;
+    font-size: var(--chat-fs-small);
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    color: var(--chat-muted);
+}
+
+.chat-row-sub {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+}
+
+.chat-row-prev {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--chat-fs-ui);
+    line-height: 18px;
+    color: var(--chat-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* One mark per row, on the preview's line under the time: the mention badge or the dot. */
+.chat-row-end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 18px;
+    height: 18px;
+}
+
+.chat-row.is-muted .chat-row-name,
+.chat-row.is-muted .chat-row-prev {
+    color: var(--chat-muted);
+}
+
+/* A muted room that is unread still reads bold, its name and preview kept muted. */
+.chat-row.is-unread .chat-row-name {
+    font-weight: 700;
+}
+
+.chat-row.is-unread:not(.is-muted) .chat-row-name {
+    color: var(--chat-text);
+}
+
+.chat-row.is-unread:not(.is-muted) .chat-row-prev {
+    color: var(--chat-text-2);
+}
+
+.chat-row.is-mention .chat-row-time {
+    font-weight: 600;
+    color: var(--chat-brand-ink);
+}
+
+/*
+    Kept in place while it is off: its face and words fade by the list row's dimmed amount, and its
+    fill stays whole, so its hover and current wash read as every row's.
+*/
+.chat-row.is-dimmed > .chat-row-face,
+.chat-row.is-dimmed > .chat-row-main,
+.chat-row.is-dimmed > .chat-row-title {
+    opacity: .62;
+}
+
+.chat-row.is-phone {
+    height: 56px;
+}
+
+/* A channel's room: one line, 44px (48px on a phone), a 32px tile in the face column. */
+.chat-row.is-cs {
+    height: 44px;
+}
+
+.chat-row.is-phone.is-cs {
+    height: 48px;
+}
+
+/* The name, then the marks, which stay beside it however long it is. */
+.chat-row-title {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+}
+
+.chat-row-title .chat-row-name {
+    flex: 0 1 auto;
+}
+
+.chat-row.is-cs .chat-row-end {
+    min-width: 0;
+    height: 20px;
+}
+
+.chat-row.is-cs[aria-current="true"] .chat-row-name {
+    font-weight: 600;
+    color: var(--chat-text);
+}
+
+/* The open room marked unread is bold as any unread row is, over the current row's weight. */
+.chat-row.is-cs.is-unread[aria-current="true"] .chat-row-name {
+    font-weight: 700;
+}
+
+.chat-row.is-cs.is-out .chat-row-name {
+    color: var(--chat-muted);
+}
+
+/* A way on to more, as Browse channels, reads as a way on rather than a room: its name quiet, as a room not joined is. */
+.chat-row.is-browse .chat-row-name,
+.chat-row.is-browse[aria-current="true"] .chat-row-name {
+    font-weight: 500;
+    color: var(--chat-muted);
+}
+
+/*
+    Compact: one tighter rhythm, every row one line from 44px to 32px (44px on a phone, a finger's
+    target) in a face column of the mention chip's 20px (22px on a phone). It keeps the comfortable
+    row's corner, so the two densities are one row drawn tighter.
+*/
+.chat-row.is-compact.is-cs {
+    gap: 8px;
+    height: 32px;
+}
+
+.chat-row.is-phone.is-compact.is-cs {
+    height: 44px;
+}
+
+.chat-row.is-compact .chat-row-face {
+    width: 20px;
+}
+
+.chat-row.is-phone.is-compact .chat-row-face {
+    width: 22px;
+}
+</style>
+
+<script setup lang="ts">
+    import { PropType } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+
+    // One row of a sidebar's list: the chat's rooms and the Chat Bots page's bots. The row is its
+    // own button, so the list's keys, tip and motion bind on it as on any element: the list passes
+    // its attributes and listeners through, and keeps its own motion, keys and tips.
+    const props = defineProps({
+        /** What the row is called, its first words. */
+        name: {
+            type: String,
+            required: true
+        },
+
+        /** When its last message was, beside the name on a two-line row; empty for none. */
+        time: {
+            type: String,
+            default: ""
+        },
+
+        /** Its last message, under the name on a two-line row; empty for none. */
+        preview: {
+            type: String,
+            default: ""
+        },
+
+        /** Drawn as one line, the name and its marks alone: a channel, and every row in Compact. */
+        isOneLine: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The list's current row: the church's wash, and its button says so. */
+        isCurrent: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Holds something new for the reader: its name bold. */
+        isUnread: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Silenced by the reader: its words quiet, bold still while unread. */
+        isMuted: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Holds a mention of the reader: its time in the church's ink. */
+        isMention: {
+            type: Boolean,
+            default: false
+        },
+
+        /** A room the reader has not joined: its name quiet. */
+        isOut: {
+            type: Boolean,
+            default: false
+        },
+
+        /** A way on to more rather than a room, as Browse channels: its name quiet and lighter. */
+        isBrowse: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Kept in place while it is off: its face and words faded. */
+        isDimmed: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the reader chose Compact, which draws the one-line row tighter. */
+        isCompact: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Hands the list the row's button as it is drawn, and null as it goes, for the list's keys to move focus to. */
+        hitRef: {
+            type: Function as PropType<(element: unknown) => void>,
+            default: null
+        }
+    });
+
+    // A phone draws every row a finger's height.
+    const { isPhone } = useChatSession();
+
+    /** Passes the button to the list as it is drawn and as it goes. */
+    function onHitRef(element: unknown): void {
+        props.hitRef?.(element);
+    }
+</script>

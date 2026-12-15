@@ -175,7 +175,7 @@ describe("a group's face ring", () => {
     /** Each rule of a component's style block whose selector matches, as its declarations. */
     function rules(file: string, selector: RegExp): string[] {
         const text = readFileSync(join(shell, file), "utf8");
-        const style = text.slice(text.indexOf("<style"), text.indexOf("</style>"));
+        const style = text.slice(text.indexOf(">", text.indexOf("<style")) + 1, text.indexOf("</style>"));
         return Array.from(style.matchAll(/([^{}]+)\{([^{}]*)\}/g))
             .filter(match => match[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").some(part => selector.test(part.trim())))
             .map(match => match[2]);

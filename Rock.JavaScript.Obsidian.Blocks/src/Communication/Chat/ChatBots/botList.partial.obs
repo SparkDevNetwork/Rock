@@ -23,24 +23,21 @@
             <EmptyState v-if="isNoMatch" icon="search" title="No bots match" data-testid="bots-no-match" />
             <div v-for="section in sections" :key="section.key" data-testid="bot-section">
                 <h3 class="chat-section-label chat-list-heading" data-testid="bot-section-heading">{{ section.title }}</h3>
-                <ListRow v-for="bot in section.bots"
+                <SideRow v-for="bot in section.bots"
                          :key="bot.idKey"
-                         interactive
-                         :selected="bot.idKey === selectedIdKey"
-                         :dimmed="!bot.isActive"
+                         :name="bot.name"
+                         :time="timeOf(bot)"
+                         :preview="previewOf(bot)"
+                         :isCurrent="bot.idKey === selectedIdKey"
+                         :isDimmed="!bot.isActive"
+                         :hitRef="listKeys.itemRef(bot.idKey)"
                          data-testid="bot-row"
-                         @press="emit('select', bot.idKey)">
-                    <template #lead>
-                        <Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="32" />
+                         v-bind="listKeys.itemAttrs(bot.idKey)"
+                         @click="emit('select', bot.idKey)">
+                    <template #face>
+                        <Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="36" />
                     </template>
-                    <span class="chat-bots-side-name" data-testid="bot-row-name">{{ bot.name }}</span>
-                    <template v-if="timeOf(bot)" #meta>
-                        <span class="chat-bots-side-time" data-testid="bot-row-time">{{ timeOf(bot) }}</span>
-                    </template>
-                    <template #detail>
-                        <span class="chat-bots-side-preview" data-testid="bot-row-preview">{{ previewOf(bot) }}</span>
-                    </template>
-                </ListRow>
+                </SideRow>
             </div>
         </nav>
     </div>
@@ -49,8 +46,8 @@
 <style scoped>
 /*
     The sidebar's column, as tall as the chat's own, its head the conversation header's 64px so
-    the two columns' tops line up. Its rows are the shared list row, stacked: the face beside both
-    lines, the name and time over the last post.
+    the two columns' tops line up. Its rows are chat's own sidebar row: the face beside both lines,
+    the name and time over the last post.
 */
 .chat-bots-side {
     display: flex;
@@ -88,36 +85,18 @@
     overflow-y: auto;
     scrollbar-width: thin;
 }
-
-.chat-bots-side-name {
-    font-size: var(--chat-fs-body);
-    color: var(--chat-text);
-}
-
-.chat-bots-side-time {
-    font-size: var(--chat-fs-small);
-    font-variant-numeric: tabular-nums;
-}
-
-.chat-bots-side-preview {
-    display: block;
-    overflow: hidden;
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
 </style>
 
 <script setup lang="ts">
-    import { computed, PropType, ref } from "vue";
+    import { computed, PropType, ref, watch } from "vue";
     import { ChatBot } from "./types.partial";
     import { dayLabel, timeLabel } from "../ChatShell/feedLayout.partial";
     import Avatar from "../ChatShell/ui/avatar.partial.obs";
     import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
     import Field from "../ChatShell/ui/field.partial.obs";
     import IconButton from "../ChatShell/ui/iconButton.partial.obs";
-    import ListRow from "../ChatShell/ui/listRow.partial.obs";
+    import SideRow from "../ChatShell/ui/sideRow.partial.obs";
+    import { useListKeys } from "../ChatShell/composables/useListKeys.partial";
 
     const props = defineProps({
         /** Every bot the reader may view, on and off, in the order the server lists them. */
@@ -166,6 +145,16 @@
     ].filter(section => section.bots.length > 0));
 
     const isNoMatch = computed((): boolean => query.value.trim() !== "" && shown.value.length === 0);
+
+    // The bots are one list to the keyboard, as chat's conversations are: one Tab stop, held by the
+    // open bot, and the arrows between the rows.
+    const listKeys = useListKeys(() => sections.value.flatMap(section => section.bots.map(bot => bot.idKey)));
+
+    watch(() => props.selectedIdKey, idKey => {
+        if (idKey) {
+            listKeys.current.value = idKey;
+        }
+    }, { immediate: true });
 
     /** The time of its last post today, otherwise the day, as the chat's sidebar says a conversation's. */
     function timeOf(bot: ChatBot): string {

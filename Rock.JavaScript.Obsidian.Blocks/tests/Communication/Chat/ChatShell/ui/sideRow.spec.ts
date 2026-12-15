@@ -171,6 +171,22 @@ describe("the sidebar row", () => {
         expect(ruleOf(style, ".chat-row.is-dimmed")).not.toMatch(/opacity/);
     });
 
+    // Moved from the sidebar's Compact table with the rows: one line 32px, 44px on a phone, a gap
+    // of 8px, the comfortable row's own corner kept; the face column 20px, 22px on a phone.
+    test("draws Compact as the same row tighter", () => {
+        const style = styleOf("sideRow.partial.obs");
+
+        expect(ruleOf(style, ".chat-row.is-compact.is-cs")).toMatch(/height:\s*32px/);
+        expect(ruleOf(style, ".chat-row.is-compact.is-cs")).toMatch(/gap:\s*8px/);
+        expect(ruleOf(style, ".chat-row")).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
+        for (const compactRow of [".chat-row.is-compact.is-cs", ".chat-row.is-phone.is-compact.is-cs"]) {
+            expect(ruleOf(style, compactRow)).not.toMatch(/border-radius/);
+        }
+        expect(ruleOf(style, ".chat-row.is-phone.is-compact.is-cs")).toMatch(/height:\s*44px/);
+        expect(ruleOf(style, ".chat-row.is-compact .chat-row-face")).toMatch(/width:\s*20px/);
+        expect(ruleOf(style, ".chat-row.is-phone.is-compact .chat-row-face")).toMatch(/width:\s*22px/);
+    });
+
     test("keeps the parts' style rules", () => {
         expect(partRuleBreaks("sideRow.partial.obs")).toEqual([]);
     });

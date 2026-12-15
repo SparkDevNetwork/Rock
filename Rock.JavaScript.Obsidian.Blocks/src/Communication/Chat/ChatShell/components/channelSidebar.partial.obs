@@ -128,88 +128,75 @@
                         the list's only motion: a row leaving its section, made a favorite or hidden,
                         goes in the same frame, so the rows under it glide into its place and no copy
                         lingers. After every channel, a room only previewed included, comes the way to
-                        the ones not listed, a row of the list's keys like the rooms.
+                        the ones not listed, a row of the list's keys like the rooms. Each row is the
+                        shared sidebar row: its face column holds a channel's tile, a person's face or
+                        a group's mark; beside its name, a person's status in words, heard before the
+                        time, a private channel's lock and the muted mark; at its end, the mention
+                        badge or the dot.
                     -->
                     <TransitionGroup moveClass="chat-move" :css="false">
-                        <button v-for="row in section.rows"
-                                :key="row.channel_id"
-                                type="button"
-                                class="chat-row"
-                                :class="rowClasses(row)"
-                                data-testid="channel-row"
-                                data-focus-stop="row"
-                                v-bind="listKeys.itemAttrs(row.channel_id)"
-                                :ref="listKeys.itemRef(row.channel_id)"
-                                :data-channel-id="row.channel_id"
-                                :data-layout="lookOf(row)"
-                                :data-unread="isUnread(row) ? 'true' : 'false'"
-                                :data-muted="isMuted(row) ? 'true' : 'false'"
-                                :data-mentioned="mentionsOf(row) > 0 ? 'true' : 'false'"
-                                :aria-current="isActive(row) && !isBrowseOpen && !isNewMessageOpen ? 'true' : undefined"
-                                @mouseenter="onRowEnter($event, row)"
-                                @mouseleave="nameTip.hideTip"
-                                @focus="onRowFocus($event, row)"
-                                @blur="nameTip.onBlur"
-                                @click="emit('select', row.channel_id)">
-                            <!-- A channel's tile, a person's face or a group's mark, in the one face column. -->
-                            <span class="chat-row-face" aria-hidden="true">
+                        <SideRow v-for="row in section.rows"
+                                 :key="row.channel_id"
+                                 :name="row.title"
+                                 :time="timeOf(row)"
+                                 :preview="row.preview_line"
+                                 :isOneLine="isOneLine(row)"
+                                 :isCurrent="isActive(row) && !isBrowseOpen && !isNewMessageOpen"
+                                 :isUnread="isUnread(row)"
+                                 :isMuted="isMuted(row)"
+                                 :isMention="mentionsOf(row) > 0"
+                                 :isOut="!row.is_member"
+                                 :isCompact="isCompact"
+                                 :hitRef="listKeys.itemRef(row.channel_id)"
+                                 data-testid="channel-row"
+                                 data-focus-stop="row"
+                                 v-bind="listKeys.itemAttrs(row.channel_id)"
+                                 :data-channel-id="row.channel_id"
+                                 :data-layout="lookOf(row)"
+                                 :data-unread="isUnread(row) ? 'true' : 'false'"
+                                 :data-muted="isMuted(row) ? 'true' : 'false'"
+                                 :data-mentioned="mentionsOf(row) > 0 ? 'true' : 'false'"
+                                 @mouseenter="onRowEnter($event, row)"
+                                 @mouseleave="nameTip.hideTip"
+                                 @focus="onRowFocus($event, row)"
+                                 @blur="nameTip.onBlur"
+                                 @click="emit('select', row.channel_id)">
+                            <template #face>
                                 <ChannelMark v-if="lookOf(row) === 'community'" class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
                                 <Avatar v-else-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="faceSize" :status="rowStatus(row)" />
                                 <GroupFace v-else :people="rowPeople(row).map(personFace)" :count="row.dm_other_count" :size="faceSize" />
-                            </span>
+                            </template>
 
-                            <!--
-                                One dense line: a channel always, and every row in Compact. Its name,
-                                the private lock and the muted mark beside it, bold when unread.
-                            -->
-                            <span v-if="isOneLine(row)" class="chat-row-title">
-                                <span class="chat-row-name" data-testid="row-name">{{ row.title }}</span>
+                            <template #marks>
                                 <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
                                 <Icon v-if="lookOf(row) === 'community' && !row.is_public" name="lock" class="chat-row-lock" data-testid="row-lock" />
                                 <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
-                            </span>
+                            </template>
 
-                            <!-- A direct message's two lines: the name and time over the preview and the end mark. -->
-                            <span v-else class="chat-row-main">
-                                <span class="chat-row-top">
-                                    <span class="chat-row-name" data-testid="row-name">{{ row.title }}</span>
-                                    <!-- The person's status is heard as part of their name, before the time and the preview. -->
-                                    <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
-                                    <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
-                                    <span class="chat-row-time" data-testid="row-time">{{ timeOf(row) }}</span>
-                                </span>
-                                <span class="chat-row-sub">
-                                    <span class="chat-row-prev" data-testid="row-preview">{{ row.preview_line }}</span>
-                                    <span class="chat-row-end">
-                                        <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
-                                        <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
-                                    </span>
-                                </span>
-                            </span>
-
-                            <span v-if="isOneLine(row)" class="chat-row-end">
+                            <template #end>
                                 <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
                                 <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
-                            </span>
+                            </template>
 
                             <span class="chat-sr-only" data-testid="row-label-suffix">{{ labelSuffixOf(row) }}</span>
-                        </button>
+                        </SideRow>
 
-                        <button v-if="section.key === 'channels'"
-                                key="browse"
-                                type="button"
-                                class="chat-row is-cs is-browse"
-                                data-testid="sidebar-browse"
-                                data-layout="community"
-                                v-bind="listKeys.itemAttrs(browseKey)"
-                                :ref="listKeys.itemRef(browseKey)"
-                                :aria-current="isBrowseOpen ? 'true' : undefined"
-                                @click="emit('browse')">
-                            <span class="chat-row-face" aria-hidden="true">
+                        <SideRow v-if="section.key === 'channels'"
+                                 key="browse"
+                                 name="Browse channels"
+                                 isOneLine
+                                 isBrowse
+                                 :isCurrent="isBrowseOpen"
+                                 :isCompact="isCompact"
+                                 :hitRef="listKeys.itemRef(browseKey)"
+                                 data-testid="sidebar-browse"
+                                 data-layout="community"
+                                 v-bind="listKeys.itemAttrs(browseKey)"
+                                 @click="emit('browse')">
+                            <template #face>
                                 <span class="chat-ch-tile is-browse"><Icon name="search" size="sm" /></span>
-                            </span>
-                            <span class="chat-row-title"><span class="chat-row-name">Browse channels</span></span>
-                        </button>
+                            </template>
+                        </SideRow>
                     </TransitionGroup>
                 </div>
             </template>
@@ -469,154 +456,16 @@
 }
 
 /*
-    A room: a 36px column first, a direct message's face or a channel's tile centred in it, so
-    every row starts on one edge. Heights and lines are whole pixels, so the badge's layer and the
-    text in it land on the pixel grid.
+    The rows are the shared sidebar row, which owns their box, lines, states and density; the
+    sidebar styles only what it puts in them: the muted mark and the private lock beside a name,
+    and a channel's tile in the face column.
 */
-.chat-row {
-    /*
-        The row's fill, set by its state alone: a group's mark rings its faces in the same fill over
-        the sidebar, so the ring always matches what is behind it.
-    */
-    --chat-row-fill: transparent;
-    --chat-av-ring: var(--chat-sidebar);
-    --chat-av-ring-over: var(--chat-row-fill);
-
-    position: relative;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    width: 100%;
-    height: 52px;
-    padding: 0 8px;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    background: var(--chat-row-fill);
-    border: 0;
-    border-radius: var(--chat-r-row);
-    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
-}
-
-.chat-row:hover {
-    --chat-row-fill: var(--chat-hover);
-}
-
-.chat-row[aria-current="true"] {
-    --chat-row-fill: var(--chat-brand-wash);
-}
-
-/* A person's face, a group's mark or a channel's tile, centred in 36px. */
-.chat-row-face {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 36px;
-}
-
-.chat-row-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.chat-row-top {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-}
-
-.chat-row-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--chat-fs-body);
-    font-weight: 450;
-    line-height: 20px;
-    color: var(--chat-row-name);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.chat-row-time {
-    flex: none;
-    font-size: var(--chat-fs-small);
-    line-height: 20px;
-    font-variant-numeric: tabular-nums;
-    color: var(--chat-muted);
-}
-
-.chat-row-sub {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    min-width: 0;
-}
-
-.chat-row-prev {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    line-height: 18px;
-    color: var(--chat-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-/* One mark per row, on the preview's line under the time: the mention badge or the dot. */
-.chat-row-end {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: flex-end;
-    min-width: 18px;
-    height: 18px;
-}
-
 .chat-row .chat-row-mute {
     flex: none;
     align-self: center;
     width: 13px;
     height: 13px;
     color: var(--chat-icon);
-}
-
-.chat-row.is-muted .chat-row-name,
-.chat-row.is-muted .chat-row-prev {
-    color: var(--chat-muted);
-}
-
-/* A muted room that is unread still reads bold, its name and preview kept muted. */
-.chat-row.is-unread .chat-row-name {
-    font-weight: 700;
-}
-
-.chat-row.is-unread:not(.is-muted) .chat-row-name {
-    color: var(--chat-text);
-}
-
-.chat-row.is-unread:not(.is-muted) .chat-row-prev {
-    color: var(--chat-text-2);
-}
-
-.chat-row.is-mention .chat-row-time {
-    font-weight: 600;
-    color: var(--chat-brand-ink);
-}
-
-.is-phone .chat-row {
-    height: 56px;
-}
-
-/* A channel's room: one line, 44px (48px on a phone), a 32px tile in the face column. */
-.chat-row.is-cs {
-    height: 44px;
-}
-
-.is-phone .chat-row.is-cs {
-    height: 48px;
 }
 
 /*
@@ -635,50 +484,11 @@
     border-radius: var(--chat-r-control);
 }
 
-/* The name, then the private lock and the muted mark, which stay beside it however long it is. */
-.chat-row-title {
-    display: flex;
-    flex: 1;
-    gap: 4px;
-    align-items: center;
-    min-width: 0;
-}
-
-.chat-row-title .chat-row-name {
-    flex: 0 1 auto;
-}
-
 .chat-row .chat-row-lock {
     --chat-ic-size: 12px;
     --chat-ic-stroke: 2;
     flex: none;
     color: var(--chat-icon);
-}
-
-.chat-row.is-cs .chat-row-end {
-    min-width: 0;
-    height: 20px;
-}
-
-.chat-row.is-cs[aria-current="true"] .chat-row-name {
-    font-weight: 600;
-    color: var(--chat-text);
-}
-
-/* The open room marked unread is bold as any unread row is, over the current row's weight. */
-.chat-row.is-cs.is-unread[aria-current="true"] .chat-row-name {
-    font-weight: 700;
-}
-
-.chat-row.is-cs.is-out .chat-row-name {
-    color: var(--chat-muted);
-}
-
-/* Browse channels reads as a way on rather than a room: a dashed tile, its name quiet, as a room not joined is. */
-.chat-row.is-browse .chat-row-name,
-.chat-row.is-browse[aria-current="true"] .chat-row-name {
-    font-weight: 500;
-    color: var(--chat-muted);
 }
 
 .chat-ch-tile.is-browse {
@@ -719,23 +529,6 @@
 
 .is-phone .is-compact .chat-sec {
     padding: 10px 8px 4px 10px;
-}
-
-.is-compact .chat-row.is-cs {
-    gap: 8px;
-    height: 32px;
-}
-
-.is-phone .is-compact .chat-row.is-cs {
-    height: 44px;
-}
-
-.is-compact .chat-row-face {
-    width: 20px;
-}
-
-.is-phone .is-compact .chat-row-face {
-    width: 22px;
 }
 
 .is-compact .chat-ch-tile {
@@ -796,6 +589,7 @@
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
+    import SideRow from "../ui/sideRow.partial.obs";
     import { dayLabel, FeedLayout, timeLabel } from "../feedLayout.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { notifyIconFor, StatusChoice } from "../composables/usePrefs.partial";
@@ -1201,16 +995,6 @@
     /** The dot marks an unread direct message only; an unread channel is bold alone. */
     function isDotShown(row: SidebarRow): boolean {
         return row.room_kind !== "channel" && isUnread(row) && !isMuted(row);
-    }
-
-    function rowClasses(row: SidebarRow): Record<string, boolean> {
-        return {
-            "is-cs": isOneLine(row),
-            "is-unread": isUnread(row),
-            "is-muted": isMuted(row),
-            "is-mention": mentionsOf(row) > 0,
-            "is-out": !row.is_member
-        };
     }
 
     /** Today's last message by its time, an older one by its day. */

@@ -1477,7 +1477,7 @@ describe("online status", () => {
     });
 
     test("rings a row's badge in its fill", () => {
-        expect(setsBothRings(join(shellFolder, "components/channelSidebar.partial.obs"), /^\.chat-row(\[|:|$)/)).toBe(true);
+        expect(setsBothRings(join(shellFolder, "ui/sideRow.partial.obs"), /^\.chat-row(\[|:|$)/)).toBe(true);
     });
 });
 
@@ -1637,7 +1637,8 @@ describe("the open room marked unread", () => {
      * attribute alone never proves the bold is seen.
      */
     function drawnWeight(element: Element): string | null {
-        const source = readFileSync(join(shellFolder, "components/channelSidebar.partial.obs"), "utf8");
+        // The row's weights are the shared sidebar row's.
+        const source = readFileSync(join(shellFolder, "ui/sideRow.partial.obs"), "utf8");
         const style = source.slice(source.indexOf(">", source.indexOf("<style")) + 1, source.indexOf("</style>")).replace(/\/\*[\s\S]*?\*\//g, "");
         const specificity = (selector: string): number => {
             const plain = selector.replace(/:not\(([^)]*)\)/g, " $1");
@@ -1914,21 +1915,14 @@ describe("Compact", () => {
         expect(person.map(avatar => avatar.props("size"))).toEqual([size]);
         expect(rowOf(w, dmGroup.channel_id).get(".chat-gf").attributes("style")).toMatch(new RegExp(`--chat-gf-s:\\s*${size}px`));
         expect(faces.length).toBe(allRows.length);
+        // every row, Browse channels too, is drawn at the list's density by the shared row
+        expect(w.findAll("[data-testid='channel-row'], [data-testid='sidebar-browse']").every(row => row.classes().includes("is-compact"))).toBe(true);
     });
 
     test("sets the table's sizes under one class on the list: rows, faces, tiles, headings and the list's foot", () => {
         expect(rule(/^\.chat-side-list\.is-compact$/)).toMatch(/padding:\s*4px 8px 8px/);
-        // rows: 32px, 44px on a phone, a gap of 8px, and the comfortable row's own corner kept
-        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*32px/);
-        expect(rule(/^\.is-compact \.chat-row\.is-cs$/)).toMatch(/gap:\s*8px/);
-        expect(rule(/^\.chat-row$/)).toMatch(/border-radius:\s*var\(--chat-r-row\)/);
-        for (const compactRow of [/^\.is-compact \.chat-row\.is-cs$/, /^\.is-phone \.is-compact \.chat-row\.is-cs$/]) {
-            expect(rule(compactRow)).not.toMatch(/border-radius/);
-        }
-        expect(rule(/^\.is-phone \.is-compact \.chat-row\.is-cs$/)).toMatch(/height:\s*44px/);
-        // the face column and a channel's tile: 20px, 22px on a phone, the tile at the inline radius
-        expect(rule(/^\.is-compact \.chat-row-face$/)).toMatch(/width:\s*20px/);
-        expect(rule(/^\.is-phone \.is-compact \.chat-row-face$/)).toMatch(/width:\s*22px/);
+        // rows and their face column are the shared sidebar row's, drawn at the list's density
+        // (its own spec holds their sizes); a channel's tile: 20px, 22px on a phone, at the inline radius
         expect(rule(/^\.is-compact \.chat-ch-tile$/)).toMatch(/width:\s*20px[\s\S]*height:\s*20px/);
         expect(rule(/^\.is-compact \.chat-ch-tile$/)).toMatch(/border-radius:\s*var\(--chat-r-inline\)/);
         expect(rule(/^\.is-phone \.is-compact \.chat-ch-tile$/)).toMatch(/width:\s*22px[\s\S]*height:\s*22px/);
