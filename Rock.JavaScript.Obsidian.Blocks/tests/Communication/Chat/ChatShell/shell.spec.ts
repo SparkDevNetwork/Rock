@@ -1308,15 +1308,19 @@ describe("the page load", () => {
 
     // A first sidebar the connection may have failed is the whole chat's to tell: the owner checks
     // with one more read, then shows its state centred in place of the chat, offline here as Rock
-    // does not answer either, and the list keeps loading under it with no line of its own.
-    test("a first sidebar that cannot reach the platform leaves the list loading under the whole chat's centred state, and the page no longer opening", async () => {
+    // does not answer either, and the list keeps loading under it with no line of its own. The page
+    // load waits for the rows the owner's check brings, so the page is still opening under it.
+    test("a first sidebar that cannot reach the platform leaves the list loading under the whole chat's centred state, and the page still opening", async () => {
         const h = build({ linkedChannelId: null });
         h.bootstrap.value = new Error("offline");
 
-        await h.shell.start();
+        void h.shell.start();
+        // the token exchange answers on a timer, so the start's reads begin after it
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await settle();
 
         expect(h.shell.channels.loadState).toBe("loading");
-        expect(h.shell.state.isOpening).toBe(false);
+        expect(h.shell.state.isOpening).toBe(true);
         expect(h.shell.state.connection).toEqual({ cause: "offline", isFirstLoad: true, isTrying: false });
         expect(h.counts.bootstraps).toBe(2);
         expect(h.probes).toEqual([expect.objectContaining({ method: "HEAD" })]);
@@ -7643,8 +7647,8 @@ describe("the connection owner's check", () => {
         const h = build({ linkedChannelId: null });
         h.bootstrap.value = new Error("offline");
 
-        await h.shell.start();
-        await settle();
+        void h.shell.start();
+        await advance(0);
 
         expect(h.shell.state.connection.isFirstLoad).toBe(true);
         expect(h.shell.reveal.state).toEqual(expect.objectContaining({ isSidebarRevealed: true, isMainRevealed: true, isSkeletonShown: false }));

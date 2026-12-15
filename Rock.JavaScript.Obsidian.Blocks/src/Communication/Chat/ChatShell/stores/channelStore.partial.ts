@@ -148,6 +148,13 @@ export type ChannelStore = {
     /** Reads the first sidebar again after it failed, loading once more meanwhile. */
     retryLoad: () => void;
 
+    /**
+     * The first sidebar's landing, by whichever read brings it: its rows once arrived, or null
+     * once it failed with one of our codes, which the list's own line tells. Answers at once when
+     * either has happened already; a failure the connection may have caused keeps it waiting.
+     */
+    landed: () => Promise<SidebarRow[] | null>;
+
     /** Replaces the church's badges with the ones a fresh bootstrap listed. */
     setBadges: (badges: ChatBadge[]) => void;
 
@@ -328,6 +335,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         isUnreadFirst: false,
         heldUnreadId: null as string | null
     });
+
+    // Whatever waits for the first sidebar's landing, answered as it lands or fails with our code.
+    let landings: Array<(rows: SidebarRow[] | null) => void> = [];
+
+    /** Answers every wait for the first sidebar's landing. */
+    function answerLandings(rows: SidebarRow[] | null): void {
+        const waiting = landings;
+        landings = [];
+        waiting.forEach(answer => answer(rows));
+    }
 
     /**
      * A room opened from Browse channels or a link has no row in the platform's sidebar until the
@@ -750,6 +767,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             store.rows = [...rows, ...kept];
             sortUnreadFirst();
             store.loadState = "loaded";
+            answerLandings(store.rows);
             answerPointers = new Map(rows.map(row => [row.channel_id, row.last_message_id]));
             // the fresh counts are the platform's, which name no message
             liveMentions = new Map();
@@ -761,6 +779,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         setLoadFailed: (): void => {
             if (store.loadState !== "loaded") {
                 store.loadState = "failed";
+                answerLandings(null);
             }
         },
 
@@ -769,6 +788,13 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 store.loadState = "loading";
                 dependencies.retryFirstLoad();
             }
+        },
+
+        landed: (): Promise<SidebarRow[] | null> => {
+            if (store.loadState !== "loading") {
+                return Promise.resolve(store.loadState === "loaded" ? store.rows : null);
+            }
+            return new Promise(answer => landings.push(answer));
         },
 
         setBadges: (badges: ChatBadge[]): void => {

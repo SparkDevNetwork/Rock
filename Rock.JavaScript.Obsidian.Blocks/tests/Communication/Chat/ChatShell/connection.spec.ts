@@ -60,12 +60,6 @@ function owner(overrides: Partial<ConnectionDependencies> = {}): {
             checks.push(d);
             return d.promise;
         },
-        loadFirst: () => {
-            calls.push("loadFirst");
-            const d = deferred<boolean>();
-            checks.push(d);
-            return d.promise;
-        },
         probe: () => {
             calls.push("probe");
             const d = deferred<boolean>();

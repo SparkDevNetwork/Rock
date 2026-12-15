@@ -1410,11 +1410,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // reached unless the read failed in a way the connection may have caused; a refusal of ours
         // is the list's own to tell
         check: () => live.loadSidebar().then(() => true, error => !isConnectionCause(classifyPlatformError(error))),
-        // nothing drawn yet: the page load is the try, opening the first room once it is answered
-        loadFirst: () => opener.runPageLoad().catch(() => false),
         probe: () => probeRock(options.fetch),
         isBrowserOffline: () => globalThis.navigator?.onLine === false,
-        isAnswered: () => opener.isAnswered(),
+        // the first load is the sidebar's, answered once its rows or a refusal of ours have come
+        isAnswered: () => channels.loadState !== "loading",
         isShown: () => options.pageTargets.document.visibilityState === "visible",
         session,
         onOutage: () => {

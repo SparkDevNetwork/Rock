@@ -42,14 +42,8 @@ export type ConnectionState = {
 
 /** What the owner reaches outside itself. */
 export type ConnectionDependencies = {
-    /** The check: one sidebar read, answering whether it was answered. */
+    /** The check, every try's read: one sidebar read, answering whether it was answered. */
     check: () => Promise<boolean>;
-
-    /**
-     * The first load's try once signed in: the page load itself, whose reads are the check,
-     * answering whether the platform answered it. Nothing was on screen, so nothing is read again after.
-     */
-    loadFirst: () => Promise<boolean>;
 
     /** One request to the church's own Rock, answering whether anything answered at all. */
     probe: () => Promise<boolean>;
@@ -58,8 +52,9 @@ export type ConnectionDependencies = {
     isBrowserOffline: () => boolean;
 
     /**
-     * Whether the platform has answered the first load, with its sidebar or a refusal of ours the
-     * list tells, or its first room; a later outage then keeps what is on screen.
+     * Whether the platform has answered the first load, which is the sidebar's: its rows, or a
+     * refusal of ours the list tells. A room's answer is its own and never counts. A later outage
+     * then keeps what is on screen.
      */
     isAnswered: () => boolean;
 
@@ -72,7 +67,10 @@ export type ConnectionDependencies = {
     /** The state turned on, its form already decided. */
     onOutage?: () => void;
 
-    /** Chat is reached again after an outage once chat has drawn: everything on screen is read again. */
+    /**
+     * Chat is reached again after an outage: everything is read again, the list and the room chosen
+     * included, the first load's too.
+     */
     onRecovered: () => void;
 
     /** The poll's read of the open room's newer messages. */
@@ -290,12 +288,11 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         }
         isChecking = true;
         state.isTrying = true;
-        const isFirstLoad = state.isFirstLoad;
         const offlinesAtAsk = offlines;
         let isReached = false;
         let probing: Promise<ConnectionCause> | null = null;
         try {
-            const trying = (async (): Promise<boolean> => (!session.owesRefresh() || await session.refresh("retry")) && await (isFirstLoad ? dependencies.loadFirst() : dependencies.check()))();
+            const trying = (async (): Promise<boolean> => (!session.owesRefresh() || await session.refresh("retry")) && await dependencies.check())();
             // Once the network came back the cause is owed, asked beside this try and read only if
             // it fails: Rock answering says the network is back, not that chat is.
             if (isCauseOwed) {
@@ -313,7 +310,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         }
         // A read asked before the browser said it went offline speaks for a network that is gone.
         if (isReached && offlinesAtAsk === offlines) {
-            recover(isFirstLoad);
+            recover();
             return;
         }
         if (probing !== null && !isReached) {
@@ -327,11 +324,13 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
     }
 
     /**
-     * Chat is reached again: the state closes and everything on screen is read again, unless the
-     * first load is what recovered, whose page load reads everything for the first time. A stopped
+     * Chat is reached again: the state closes and everything is read again, unless the start is
+     * what recovered, whose page load follows and reads everything for the first time. A stopped
      * owner recovers nothing, so a late answer reads nothing for a shell that is gone.
+     *
+     * @param isStart Whether the first load's start signed in, its page load still to come.
      */
-    function recover(isFirstLoad = false): void {
+    function recover(isStart = false): void {
         if (!isOutage || isStopped) {
             return;
         }
@@ -339,7 +338,7 @@ export function createConnection(dependencies: ConnectionDependencies): Connecti
         state.cause = "ok";
         state.isFirstLoad = false;
         session.succeeded();
-        if (!isFirstLoad) {
+        if (!isStart) {
             dependencies.onRecovered();
         }
         if (isLiveDown) {

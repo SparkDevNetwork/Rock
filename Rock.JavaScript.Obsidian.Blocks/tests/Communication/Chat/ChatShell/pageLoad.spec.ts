@@ -171,6 +171,7 @@ describe("startPageLoad", () => {
                 log.push("sidebar");
                 return sidebar.promise;
             },
+            landed: async () => null,
             open: async id => {
                 log.push(`open ${id}`);
                 return options.outcomes?.[id] ?? "opened";
