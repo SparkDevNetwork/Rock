@@ -3548,6 +3548,24 @@ describe("a send that carries a message across rooms", () => {
         await h.shell.stop();
     });
 
+    // Nothing is queued or sent again while chat cannot reach its server, as Send sends nothing.
+    test("a forward sends nothing while the connection owner's state shows", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell;
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.fireOffline();
+        await settle();
+        expect(h.shell.state.connection.cause).toBe("offline");
+
+        shell.forwards.ask(channelA, page(10).messages[0]);
+        shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        await shell.forwards.confirm();
+        await settle();
+
+        expect(h.sent).toEqual([]);
+        await h.shell.stop();
+    });
+
     test("Reply in direct message opens the author's direct message with the original quoted, and its send names the kind reply", async () => {
         const h = await started();
         const shell = h.shell as unknown as CrossingShell;

@@ -55,7 +55,7 @@
                 <Button kind="brand"
                         size="lg"
                         data-testid="fw-confirm"
-                        :disabled="!hasChoice"
+                        :disabled="!canForward"
                         :busy="isSending"
                         @click="onConfirm">{{ isSending ? "Forwarding" : "Forward" }}</Button>
             </template>
@@ -209,7 +209,7 @@
 
     // #region Values
 
-    const { me } = useChatSession();
+    const { me, connection } = useChatSession();
 
     /** The message last asked about, kept while the dialog plays its close. */
     const shown = ref<TimelineMessage | null>(props.message);
@@ -222,6 +222,12 @@
     // #region Computed Values
 
     const hasChoice = computed((): boolean => props.chosen.length + props.chosenRooms.length > 0);
+
+    /**
+     * Forward waits for a choice, and while chat cannot reach its server, as Send does: nothing is
+     * queued or sent again then, and the connection's own strip says why.
+     */
+    const canForward = computed((): boolean => hasChoice.value && (connection?.value.cause ?? "ok") === "ok");
 
     const isReaders = computed((): boolean => !!shown.value?.person_alias_guid && !!me.value.personAliasGuid
         && shown.value.person_alias_guid.toLowerCase() === me.value.personAliasGuid.toLowerCase());
@@ -263,9 +269,9 @@
 
     // #region Event Handlers
 
-    /** A press before a choice, or while the forwards are out, asks nothing. */
+    /** A press before a choice, while chat cannot reach its server, or while the forwards are out, asks nothing. */
     function onConfirm(): void {
-        if (hasChoice.value && !props.isSending) {
+        if (canForward.value && !props.isSending) {
             emit("confirm");
         }
     }

@@ -76,6 +76,9 @@ export type ForwardDependencies = {
     /** The longest note, the platform's limit on a message. */
     noteLimit: () => number;
 
+    /** Whether chat cannot reach its server, as the one connection owner says: nothing is sent then, as Send sends nothing. */
+    isConnectionDown: () => boolean;
+
     /** The wait after the last keystroke before people are searched; the shared pause by default. */
     searchPause?: number;
 };
@@ -113,9 +116,13 @@ export type Forwards = {
 
     unchooseRoom: (room: RoomPick) => void;
 
-    /** Sends to every conversation chosen, then closes and says how it went. */
+    /**
+     * Sends to every conversation chosen, then closes and says how it went. Nothing while chat
+     * cannot reach its server; after an earlier forward's last send, as one forward goes at a time.
+     */
     confirm: () => Promise<void>;
 
+    /** Closes the dialog; while Forwarding, no conversation not yet begun is sent to. */
     close: () => void;
 
     stop: () => void;
@@ -165,6 +172,16 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     let isStopped = false;
 
+    // Each opening of the dialog takes the next number, and so does its closing. A forward goes on
+    // only while the dialog it was sent from is still the one open: Cancel while Forwarding stops it
+    // before its next conversation, and its end never clears a dialog opened since.
+    let opening = 0;
+
+    // The forward whose sends are out, if any. A send already out cannot be called back, so a
+    // forward cancelled mid-send finishes it; the next forward waits for that, so two never send at
+    // once and the sends keep their order.
+    let forwarding: Promise<void> = Promise.resolve();
+
     const search = useLatestSearch<PersonRow[]>(async query => {
         const answer = await dependencies.searchPeople(query);
         if (!answer.ok) {
@@ -176,8 +193,53 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     const count = (): number => state.chosen.length + state.chosenRooms.length;
 
     function clear(): void {
+        opening++;
         search.set("");
         Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+    }
+
+    /**
+     * Sends to each conversation in turn, one at a time, so each refusal is told by its own words
+     * and the sends keep their order, until the dialog it was sent from closes; then says how it went.
+     *
+     * @param asked The opening of the dialog it was sent from.
+     * @param message The original.
+     * @param note The person's note.
+     * @param crossing The original as each send carries it.
+     * @param targets The conversations chosen.
+     */
+    async function forwardTo(asked: number, message: TimelineMessage, note: string, crossing: QuoteCrossing, targets: Target[]): Promise<void> {
+        const isStillAsked = (): boolean => !isStopped && asked === opening;
+
+        let forwarded = 0;
+        for (const target of targets) {
+            if (!isStillAsked()) {
+                break;
+            }
+            const reached = await target.channelId();
+            const sent = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing) : reached;
+            if (isStopped) {
+                return;
+            }
+            if (sent.ok) {
+                forwarded++;
+            }
+            else {
+                const reason = sent.text ?? messageForError({ code: "rpc.transport", severity: "failed" });
+                dependencies.notify({ code: "forward-refused", text: `Couldn't forward to ${target.name}: ${reason}`, icon: "alert" });
+            }
+        }
+
+        // Told even after Cancel, since what was sent stays sent; nothing once the session ended.
+        if (isStopped) {
+            return;
+        }
+        if (forwarded > 0) {
+            dependencies.notify({ code: "forwarded", text: `Forwarded to ${forwarded} ${forwarded === 1 ? "conversation" : "conversations"}`, icon: "forward" });
+        }
+        if (isStillAsked()) {
+            clear();
+        }
     }
 
     return {
@@ -241,11 +303,12 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         confirm: async (): Promise<void> => {
             const message = state.message;
             const sourceChannelId = state.sourceChannelId;
-            if (isStopped || state.isSending || !message || !sourceChannelId || count() === 0) {
+            if (isStopped || state.isSending || !message || !sourceChannelId || count() === 0 || dependencies.isConnectionDown()) {
                 return;
             }
 
             state.isSending = true;
+            const asked = opening;
             const note = state.note;
             const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);
             const targets: Target[] = [
@@ -253,30 +316,10 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 ...state.chosen.map(person => ({ name: nameOf(person), channelId: () => dependencies.reach(person) }))
             ];
 
-            // One at a time, so each refusal is told by its own words and the sends keep their order.
-            let forwarded = 0;
-            for (const target of targets) {
-                if (isStopped) {
-                    return;
-                }
-                const reached = await target.channelId();
-                const sent = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing) : reached;
-                if (sent.ok) {
-                    forwarded++;
-                }
-                else {
-                    const reason = sent.text ?? messageForError({ code: "rpc.transport", severity: "failed" });
-                    dependencies.notify({ code: "forward-refused", text: `Couldn't forward to ${target.name}: ${reason}`, icon: "alert" });
-                }
-            }
-
-            if (isStopped) {
-                return;
-            }
-            if (forwarded > 0) {
-                dependencies.notify({ code: "forwarded", text: `Forwarded to ${forwarded} ${forwarded === 1 ? "conversation" : "conversations"}`, icon: "forward" });
-            }
-            clear();
+            const forward = forwarding.then(() => forwardTo(asked, message, note, crossing, targets));
+            // a forward that threw still lets the next one go
+            forwarding = forward.catch(() => undefined);
+            await forward;
         },
 
         close: clear,

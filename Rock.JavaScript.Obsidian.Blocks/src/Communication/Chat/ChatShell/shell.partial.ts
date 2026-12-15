@@ -1480,7 +1480,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             return isSent ? { ok: true } : { ok: false, text: sender.lastFailure()?.reason ?? null };
         },
         notify: notice => options.notify?.(notice),
-        noteLimit: () => session.settings().limits.body_max_length
+        noteLimit: () => session.settings().limits.body_max_length,
+        isConnectionDown: () => state.connection.cause !== "ok"
     });
 
     return {
