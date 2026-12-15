@@ -62,6 +62,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string BotMentionablePath = "/rest/v1/rpc/chat_bot_mentionable";
 
+            private const string RockEmojisPath = "/rest/v1/rpc/chat_rock_emojis";
+
             /// <summary>
             /// Reads a page of the bot's posts in the channels the viewer can read, newest first,
             /// with the workflows the record shows posting as it.
@@ -276,6 +278,27 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// The church's emoji catalog in the picker's order, the same list chat gives the
+            /// church's people. The platform reads the church from the sync credential alone.
+            /// </summary>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The emoji in chat's own shape, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<JArray>> ReadRockEmojisAsync( CancellationToken cancellationToken )
+            {
+                var answer = await CallBotAsync( RockEmojisPath, new JObject(), cancellationToken ).ConfigureAwait( false );
+                if ( !answer.IsOk )
+                {
+                    return BotCall<JArray>.From( answer );
+                }
+
+                var catalog = ReadEmojiCatalog( answer.Value );
+
+                return catalog != null
+                    ? BotCall<JArray>.Ok( catalog )
+                    : BotCall<JArray>.Failed( "the chat platform answered the emoji catalog with something that is not one" );
+            }
+
+            /// <summary>
             /// A post or an edit's answer, which names the message by its id.
             /// </summary>
             private static BotCall<long> ReadMessageId( BotCall<JToken> answer )
@@ -402,7 +425,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <returns>The emoji, or null.</returns>
         internal static JArray ReadEmojiCatalog( JToken answer )
         {
-            return null;
+            // Only whole entries are kept, so the picker never draws a row it cannot read.
+            return answer?["emojis"] is JArray rows ? new JArray( rows.OfType<JObject>() ) : null;
         }
 
         /// <summary>

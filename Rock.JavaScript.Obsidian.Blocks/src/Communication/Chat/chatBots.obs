@@ -52,7 +52,9 @@
                         :refusal="refusal"
                         :posterNames="detail.posterNames"
                         :mentionSource="mentionSource"
+                        :emojiSource="emojiSource"
                         @mentionQuery="onMentionQuery"
+                        @emojiPickerOpen="onEmojiPickerOpen"
                         @post="onPost"
                         @clearRefusal="refusal = null" />
             </template>
@@ -181,6 +183,7 @@
     import { BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
+    import type { PickerEmoji, PickerSource } from "./ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "./ChatShell/components/mentionPicker.partial.obs";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
@@ -218,12 +221,28 @@
     /** The pane a phone shows: the bots, the open bot, or its panel over it. */
     const pane = ref<PhonePane>("list");
 
+    /**
+     * The church's emoji, the list chat gives its people, read through the block the first time
+     * the picker opens and kept; null until then, and again after a failed read, so the next
+     * open asks again, as chat forgets a failed fetch.
+     */
+    const emojiCatalog = ref<PickerEmoji[] | null>(null);
+
+    /** Whether the catalog's read is out, so a second open while it is does not ask twice. */
+    let isEmojiAsked = false;
+
+    /**
+     * What the box's emoji picker draws, and what the feed's rows read a church emoji's image
+     * from: the catalog alone, as the page has no favorites or recents of the person's chat.
+     */
+    const emojiSource = computed((): PickerSource => ({ favorites: [], catalog: emojiCatalog.value, recents: [], churchName: "" }));
+
     provideChatSession({
         isPhone,
         isCompact: isPhone,
         me: computed((): ChatMe => ({ personAliasGuid: config.personAliasGuid ?? "", name: config.personName ?? "", photoUrl: config.personPhotoUrl ?? null })),
         church: { name: "" },
-        emojiSource: null,
+        emojiSource,
         mentionSource: () => null,
         backStack: noBackStack
     });
@@ -481,6 +500,21 @@
         }
 
         keepPost({ ...post, message: { ...post.message, deleted_at: new Date().toISOString() } });
+    }
+
+    /** Reads the church's emoji for the picker that opened, once; the open bot's key carries the reader's rights. */
+    async function onEmojiPickerOpen(): Promise<void> {
+        const opened = detail.value;
+        if (emojiCatalog.value || isEmojiAsked || !opened) {
+            return;
+        }
+
+        isEmojiAsked = true;
+        const answer = await data.emojis(opened.bot.idKey);
+        isEmojiAsked = false;
+        if (answer.isOk) {
+            emojiCatalog.value = answer.value;
+        }
     }
 
     /** Asks who the bot may mention in the picked channel for what follows the @; a closed picker drops any answer still out. */

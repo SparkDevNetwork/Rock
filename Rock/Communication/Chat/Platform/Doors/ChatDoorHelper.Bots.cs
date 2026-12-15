@@ -393,6 +393,23 @@ WHERE av.[AttributeId] = @AttributeId
             return answer.IsOk ? BotAnswer<JArray>.Ok( answer.Value ) : BotAnswer<JArray>.Refused( SentenceFor( answer, "The people could not be read" ) );
         }
 
+        /// <summary>
+        /// The church's emoji for the box's picker, to someone who may post as the bot, as the box
+        /// is theirs alone. The list is the church's, the one chat gives its people.
+        /// </summary>
+        internal static BotAnswer<JArray> GetBotEmojis( ChatBot bot, Person viewer, ChatSessionContext context, RockContext rockContext )
+        {
+            var refused = RefusalToPost( bot, BotRightsOf( bot, viewer, context, rockContext ) );
+            if ( refused != null )
+            {
+                return BotAnswer<JArray>.From( refused );
+            }
+
+            var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).ReadRockEmojisAsync( token ) );
+
+            return answer.IsOk ? BotAnswer<JArray>.Ok( answer.Value ) : BotAnswer<JArray>.Refused( SentenceFor( answer, "The emoji could not be read" ) );
+        }
+
         #endregion The page's reads
 
         #region The page's writes

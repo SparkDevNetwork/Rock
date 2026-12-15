@@ -37,7 +37,9 @@
                   :placeholder="`Posting as ${bot.name}`"
                   :isSendHeld="!channel"
                   :mentionSource="mentionSource"
+                  :emojiSource="emojiSource"
                   @mentionQuery="emit('mentionQuery', $event)"
+                  @emojiPickerOpen="emit('emojiPickerOpen')"
                   @update:text="onText"
                   @send="onSend">
             <template #lead>
@@ -77,6 +79,7 @@
     import { computed, PropType, ref, watch } from "vue";
     import { ChatBot } from "./types.partial";
     import Composer from "../ChatShell/components/composer.partial.obs";
+    import type { PickerSource } from "../ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "../ChatShell/components/mentionPicker.partial.obs";
     import { RoomPick } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
@@ -124,6 +127,12 @@
         mentionSource: {
             type: Object as PropType<MentionPickerSource | null>,
             default: null
+        },
+
+        /** What the emoji picker draws: the church's catalog once read; null offers no picker. */
+        emojiSource: {
+            type: Object as PropType<PickerSource | null>,
+            default: null
         }
     });
 
@@ -131,6 +140,8 @@
         (e: "post", channelId: string, body: string): void;
         /** What follows an @ the caret is in, or null once it is in none, for the page to ask who may be mentioned. */
         (e: "mentionQuery", query: string | null): void;
+        /** The emoji picker opened, for the page to read the catalog it draws. */
+        (e: "emojiPickerOpen"): void;
         (e: "update:channel", channel: RoomPick | null): void;
         (e: "update:text", text: string): void;
         /** The words changed after a refusal, so its notice has done its job. */

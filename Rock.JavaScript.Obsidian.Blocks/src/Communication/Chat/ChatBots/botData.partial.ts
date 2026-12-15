@@ -91,7 +91,7 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
         openBot: botIdKey => ask<BotDetail>("OpenBot", { botIdKey }),
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
         mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
-        emojis: async () => ({ isOk: false, reason: unreachable }),
+        emojis: botIdKey => ask<PickerEmoji[]>("GetEmojis", { botIdKey }),
         postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
         editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),

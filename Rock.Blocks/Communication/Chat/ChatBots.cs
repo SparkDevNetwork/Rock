@@ -195,6 +195,17 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
+        /// The church's emoji for the box's picker, the list chat gives its people.
+        /// </summary>
+        /// <param name="botIdKey">The bot, whose posting right the picker is under.</param>
+        /// <returns>The emoji in the picker's order.</returns>
+        [BlockAction]
+        public BlockActionResult GetEmojis( string botIdKey )
+        {
+            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.GetBotEmojis( bot, person, context, RockContext ) );
+        }
+
+        /// <summary>
         /// Posts as the bot now, in a channel the person could post in themselves.
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
