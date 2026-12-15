@@ -23,6 +23,7 @@
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import { BotDetail, BotPost, ChatBot } from "../../../src/Communication/Chat/ChatBots/types.partial";
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
+import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
 import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { pageRow } from "./ChatShell/messageShapes";
 
@@ -337,6 +338,54 @@ describe("the Chat Bots page", () => {
 
         expect(mockInvoke).toHaveBeenCalledWith("GetMentionable", { botIdKey: "b1", channelId: "ch-prayer", query: "an" });
         expect(wrapper.findComponent(Composer).props("mentionSource")).toEqual({ canMention: true, people: [anna], isAllOffered: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false });
+    });
+
+    // The box's emoji button opens chat's own picker on the church's catalog, the list chat
+    // gives the church's people, which the page reads through its block once and keeps.
+    test("opens chat's emoji picker on the church's catalog, read once through the block", async () => {
+        const chip = bot("b1", "Chip");
+        const heart = { code: "heart", emoji: "\u2764\ufe0f", image_url: null, label: "Heart", category: "people", keywords: ["love"] };
+        const rock = { code: "rock", emoji: null, image_url: "/rock.png", label: "Rock", category: "custom", keywords: [] };
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), GetEmojis: () => ok([heart, rock]) });
+        const wrapper = await draw({ bots: [chip] });
+        const composer = wrapper.findComponent(Composer);
+        expect(composer.props("emojiSource")).toEqual({ favorites: [], catalog: null, recents: [], churchName: "" });
+        expect(actions()).not.toContain("GetEmojis");
+
+        await wrapper.get("[data-testid='composer-emoji']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("GetEmojis", { botIdKey: "b1" });
+        expect(composer.props("emojiSource")).toEqual({ favorites: [], catalog: [heart, rock], recents: [], churchName: "" });
+        expect(wrapper.findComponent(EmojiPicker).exists()).toBe(true);
+
+        composer.vm.$emit("emojiPickerOpen");
+        await flushPromises();
+        expect(actions().filter(action => action === "GetEmojis")).toHaveLength(1);
+    });
+
+    // As chat forgets a failed catalog fetch, the next open asks again rather than keeping nothing.
+    test("asks for the catalog again at the next open after a refusal, drawing none meanwhile", async () => {
+        const chip = bot("b1", "Chip");
+        const heart = { code: "heart", emoji: "\u2764\ufe0f", image_url: null, label: "Heart", category: "people", keywords: [] };
+        let isRefused = true;
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            GetEmojis: () => isRefused ? { isSuccess: false, data: null, errorMessage: "No." } : ok([heart])
+        });
+        const wrapper = await draw({ bots: [chip] });
+        const composer = wrapper.findComponent(Composer);
+
+        composer.vm.$emit("emojiPickerOpen");
+        await flushPromises();
+        expect(composer.props("emojiSource")).toMatchObject({ catalog: null });
+
+        isRefused = false;
+        composer.vm.$emit("emojiPickerOpen");
+        await flushPromises();
+        expect(actions().filter(action => action === "GetEmojis")).toHaveLength(2);
+        expect(composer.props("emojiSource")).toMatchObject({ catalog: [heart] });
     });
 
     test("with no channel picked, offers no picker and asks for nobody", async () => {

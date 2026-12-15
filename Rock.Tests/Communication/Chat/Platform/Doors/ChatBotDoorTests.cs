@@ -370,6 +370,35 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( null ) );
         }
 
+        [TestMethod]
+        public void TheEmojiCatalogIsReadInThePickersOrder()
+        {
+            var catalog = ChatPlatformSyncHelper.ReadEmojiCatalog( JObject.Parse( "{\"emojis\":[{\"code\":\"heart\",\"emoji\":\"\\u2764\",\"image_url\":null,\"label\":\"Heart\",\"category\":\"people\",\"keywords\":[\"love\"]},{\"code\":\"rock\",\"emoji\":null,\"image_url\":\"/rock.png\",\"label\":\"Rock\",\"category\":\"custom\",\"keywords\":[]}]}" ) );
+
+            // The picker draws them in the order the platform gives, the church's own as their image.
+            Assert.IsNotNull( catalog );
+            CollectionAssert.AreEqual( new[] { "heart", "rock" }, catalog.Select( emoji => ( string ) emoji["code"] ).ToArray() );
+            Assert.AreEqual( "/rock.png", ( string ) catalog[1]["image_url"] );
+            Assert.AreEqual( "love", ( string ) catalog[0]["keywords"][0] );
+        }
+
+        [TestMethod]
+        public void AnAnswerWithoutAListIsNoCatalog()
+        {
+            Assert.IsNull( ChatPlatformSyncHelper.ReadEmojiCatalog( JObject.Parse( "{\"emojis\":{}}" ) ) );
+            Assert.IsNull( ChatPlatformSyncHelper.ReadEmojiCatalog( JObject.Parse( "{}" ) ) );
+            Assert.IsNull( ChatPlatformSyncHelper.ReadEmojiCatalog( null ) );
+        }
+
+        [TestMethod]
+        public void ACatalogKeepsOnlyWholeEmoji()
+        {
+            var catalog = ChatPlatformSyncHelper.ReadEmojiCatalog( JObject.Parse( "{\"emojis\":[{\"code\":\"heart\"},\"heart\",null]}" ) );
+
+            Assert.IsNotNull( catalog );
+            Assert.AreEqual( 1, catalog.Count );
+        }
+
         #endregion The platform's answers
 
         #region Support

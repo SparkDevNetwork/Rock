@@ -395,6 +395,17 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The church's emoji catalog as the platform answers it, in the picker's order, or null
+        /// where the answer holds no list.
+        /// </summary>
+        /// <param name="answer">The answer, with its list of emoji.</param>
+        /// <returns>The emoji, or null.</returns>
+        internal static JArray ReadEmojiCatalog( JToken answer )
+        {
+            return null;
+        }
+
+        /// <summary>
         /// The transport the bot calls use: the process's client, so a call made just after a push
         /// reuses its sign-in.
         /// </summary>

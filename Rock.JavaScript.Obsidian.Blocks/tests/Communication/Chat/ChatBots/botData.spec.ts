@@ -34,6 +34,7 @@ describe("the bots page's requests", () => {
     test.each([
         ["openBot", (d: ReturnType<typeof createBotData>) => d.openBot("b1"), "OpenBot", { botIdKey: "b1" }],
         ["channels", (d: ReturnType<typeof createBotData>) => d.channels("b1"), "GetChannels", { botIdKey: "b1" }],
+        ["emojis", (d: ReturnType<typeof createBotData>) => d.emojis("b1"), "GetEmojis", { botIdKey: "b1" }],
         ["postNow", (d: ReturnType<typeof createBotData>) => d.postNow("b1", "ch1", "Hello"), "PostNow", { botIdKey: "b1", channelId: "ch1", body: "Hello" }],
         ["editPost", (d: ReturnType<typeof createBotData>) => d.editPost("b1", 42, "Hi"), "EditPost", { botIdKey: "b1", messageId: 42, body: "Hi" }],
         ["removePost", (d: ReturnType<typeof createBotData>) => d.removePost("b1", 42), "RemovePost", { botIdKey: "b1", messageId: 42 }],

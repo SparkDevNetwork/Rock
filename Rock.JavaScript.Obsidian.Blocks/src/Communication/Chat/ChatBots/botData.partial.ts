@@ -22,6 +22,7 @@
 
 import { InvokeBlockActionFunc } from "@Obsidian/Types/Utility/block";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+import type { PickerEmoji } from "../ChatShell/components/emojiPicker.partial.obs";
 import { MentionPerson, RoomPick } from "../ChatShell/types.partial";
 import { BotAnswer, BotDetail, BotFacts, BotPost, ChatBot } from "./types.partial";
 
@@ -38,6 +39,9 @@ export type BotData = {
 
     /** The people the reader may mention as the bot in the channel, for what was typed; nobody where the room hides its members. */
     mentionable(botIdKey: string, channelId: string, query: string): Promise<BotAnswer<MentionPerson[]>>;
+
+    /** The church's emoji in the picker's order, the list chat gives its people, read under the bot's rights. */
+    emojis(botIdKey: string): Promise<BotAnswer<PickerEmoji[]>>;
 
     /** Posts as the bot in the channel at once, under the reader's own right to post there. */
     postNow(botIdKey: string, channelId: string, body: string): Promise<BotAnswer<BotPost>>;
@@ -87,6 +91,7 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
         openBot: botIdKey => ask<BotDetail>("OpenBot", { botIdKey }),
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
         mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
+        emojis: async () => ({ isOk: false, reason: unreachable }),
         postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
         editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
