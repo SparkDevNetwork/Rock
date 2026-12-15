@@ -172,6 +172,29 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void APageOfManyBotsAsksTheViewersChatGatesOnce()
+        {
+            // The list asks every bot's rights; the gates depend on the viewer alone and read the
+            // database four times, so a page of many bots asks them once.
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            foreach ( var id in new[] { 1, 2, 3 } )
+            {
+                var bot = AuthorizedBot( true );
+                bot.Id = id;
+                bot.IsActive = true;
+                bot.Person = new Person { Id = 100 + id, LastName = "Bot " + id };
+                rockContext.Set<ChatBot>().Add( bot );
+            }
+
+            var asked = 0;
+            var bots = ChatDoorHelper.ListBots( new Person { Id = 5 }, ChatSessionFixture.ValidConfig(), rockContext, () => { asked++; return ChatMintGate.Ok; } );
+
+            Assert.AreEqual( 3, bots.Count );
+            Assert.IsTrue( bots.All( b => b.CanPost ) );
+            Assert.AreEqual( 1, asked );
+        }
+
+        [TestMethod]
         public void AViewerWithoutPostIsNeverAskedTheGates()
         {
             var asked = 0;
@@ -181,6 +204,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
             Assert.IsFalse( rights.CanPost );
             Assert.AreEqual( 0, asked, "the gates read the database, so only someone who would post asks them" );
+        }
+
+        [TestMethod]
+        public void APosterIsPushedOnlyWhenTheirPostEnrolsThem()
+        {
+            // Someone enrolled just now has no row on the platform until they are pushed; someone
+            // already enrolled does, so a later post never waits for a push.
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            var person = ChatSessionFixture.Adult();
+            var pushes = 0;
+
+            Assert.IsTrue( ChatDoorHelper.EnsureEnrolledToPost( person, ChatSessionFixture.ValidConfig(), rockContext, () => pushes++ ), "the first post" );
+            Assert.AreEqual( 1, pushes, "the first post enrols them" );
+            Assert.IsTrue( ChatDoorHelper.EnsureEnrolledToPost( person, ChatSessionFixture.ValidConfig(), rockContext, () => pushes++ ), "a later post" );
+            Assert.AreEqual( 1, pushes, "a later post" );
         }
 
         [TestMethod]
@@ -359,6 +397,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void AnAnswerWithoutThePlatformsCodeIsNoRefusal()
+        {
+            // The data API's own errors carry a developer's hint, such as which function it guessed
+            // was meant; only a code in the platform's own shape is a refusal with a sentence.
+            var dataApiError = JObject.Parse( "{\"code\":\"PGRST202\",\"details\":\"Searched for the function public.chat_bot_post with parameter p_body\",\"hint\":\"Perhaps you meant to call the function public.chat_bot_post(p_actor_alias, p_body)\",\"message\":\"Could not find the function public.chat_bot_post(p_body) in the schema cache\"}" );
+
+            Assert.IsNull( ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( dataApiError ) );
+            Assert.IsNull( ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( JObject.Parse( "{\"message\":\"rpc.Rate limited\",\"hint\":\"Some words\"}" ) ) );
+            Assert.IsNull( ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( JObject.Parse( "{\"message\":\"pgrst.rate_limited\",\"hint\":\"Some words\"}" ) ) );
+            Assert.AreEqual( "door.bot_off", ChatPlatformSyncHelper.PlatformClient.ReadBotRefusal( JObject.Parse( "{\"message\":\"door.bot_off\"}" ) ).Code );
+        }
+
+        [TestMethod]
         public void EveryRefusalTheBotDoorsMeetReadsAsASentence()
         {
             var sentences = new Dictionary<string, string>
@@ -428,6 +479,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
         private static readonly Guid CindyAlias = new Guid( "33333333-3333-4333-8333-333333333333" );
 
+        private static readonly Guid AlishaAlias = new Guid( "55555555-5555-4555-8555-555555555555" );
+
+        // The alias Ted had before a merge, which Rock still finds him by.
+        private static readonly Guid TedOldAlias = new Guid( "66666666-6666-4666-8666-666666666666" );
+
         [TestMethod]
         public void ACaseOnABotPostIsAboutEveryoneWhoWroteIt()
         {
@@ -458,25 +514,32 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void ACaseOnAnEditedBotPostNamesItsPosterAndItsEditor()
+        public void ACaseOnABotPostNamesEveryoneWhoseWordsItHolds()
         {
-            var edited = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + CindyAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}" ) ) );
-            var names = new Dictionary<Guid, string> { [TedAlias] = "Ted Decker", [CindyAlias] = "Cindy Decker" };
+            // Ted posts as Chip, Alisha edits it into abuse, Bob reports it, Ted edits it back. The
+            // record's last editor is Ted again, but the words the moderator reads are Alisha's.
+            var botPost = "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + TedAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}";
+            var editedBack = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( botPost, ChipAlias, TedAlias, AlishaAlias ) ) );
+            var editedByTwo = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( botPost, ChipAlias, TedAlias, AlishaAlias, CindyAlias ) ) );
 
-            // Ted posted it as Chip and Cindy changed its words: the moderator must not blame Ted
-            // for words that are Cindy's.
-            Assert.AreEqual( "Posted by Ted Decker as Chip, last edited by Cindy Decker", edited.BotPost.PostedBy( "Chip", alias => names[alias], id => null ) );
+            Assert.AreEqual( "Posted by Ted Decker as Chip; also written by Alisha Marble", editedBack.BotPostedBy( PersonOf, id => null ) );
+            Assert.AreEqual( "Posted by Ted Decker as Chip; also written by Alisha Marble and Cindy Decker", editedByTwo.BotPostedBy( PersonOf, id => null ) );
         }
 
         [TestMethod]
-        public void ACaseOnABotPostItsPosterEditedNamesThemOnce()
+        public void ACaseOnABotPostNamesEachWriterOnce()
         {
-            var byTed = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + TedAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}" ) ) );
-            var byWorkflow = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":null,\"editor_alias\":\"" + CindyAlias + "\",\"source\":\"workflow\",\"workflow_type_id\":41,\"workflow_id\":4100}" ) ) );
-            var names = new Dictionary<Guid, string> { [TedAlias] = "Ted Decker", [CindyAlias] = "Cindy Decker" };
+            // Ted posted and edited it himself; then Ted posted it under the alias he had before a
+            // merge and edited it under the one he has now: one person, named once.
+            var byTed = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedAlias + "\",\"editor_alias\":\"" + TedAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}", ChipAlias, TedAlias ) ) );
+            var acrossAMerge = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":\"" + TedOldAlias + "\",\"editor_alias\":\"" + TedAlias + "\",\"source\":\"person\",\"workflow_type_id\":null,\"workflow_id\":null}", ChipAlias, TedAlias ) ) );
+            var byWorkflow = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "{\"actor_alias\":null,\"editor_alias\":\"" + CindyAlias + "\",\"source\":\"workflow\",\"workflow_type_id\":41,\"workflow_id\":4100}", ChipAlias, CindyAlias ) ) );
+            var byPerson = ChatPlatformSyncHelper.PlatformClient.ReadCase( JObject.Parse( CaseRow( "null", TedAlias ) ) );
 
-            Assert.AreEqual( "Posted by Ted Decker as Chip", byTed.BotPost.PostedBy( "Chip", alias => names[alias], id => null ) );
-            Assert.AreEqual( "Posted by the Welcome workflow as Chip, last edited by Cindy Decker", byWorkflow.BotPost.PostedBy( "Chip", alias => names[alias], id => "Welcome" ) );
+            Assert.AreEqual( "Posted by Ted Decker as Chip", byTed.BotPostedBy( PersonOf, id => null ) );
+            Assert.AreEqual( "Posted by Ted Decker as Chip", acrossAMerge.BotPostedBy( PersonOf, id => null ) );
+            Assert.AreEqual( "Posted by the Welcome workflow as Chip; also written by Cindy Decker", byWorkflow.BotPostedBy( PersonOf, id => "Welcome" ) );
+            Assert.IsNull( byPerson.BotPostedBy( PersonOf, id => null ), "a person's own message is no bot post" );
         }
 
         [TestMethod]
@@ -509,6 +572,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( JObject.Parse( "{\"message\":{\"id\":12}}" ) ) );
             Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( JObject.Parse( "{\"channel\":{}}" ) ) );
             Assert.IsNull( ChatPlatformSyncHelper.ReadBotPost( null ) );
+        }
+
+        [TestMethod]
+        public void APostMadeButNotReadBackIsMadeWithNoPost()
+        {
+            // The post went out and only the read of it back failed: a refusal would keep its words
+            // in the box with Send live, and a second Enter would post them again.
+            var viewer = new Person { Id = 5, NickName = "Ted", LastName = "Decker", PrimaryAliasGuid = TedAlias };
+            var unreached = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Failed( "the chat platform could not be reached" ), viewer );
+            var refused = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Refused( "rpc.rate_limited", null ), viewer );
+            var notInThePage = ChatDoorHelper.ReadBack( 9, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Ok( new ChatPlatformSyncHelper.BotTimeline() ), viewer );
+
+            foreach ( var answer in new[] { unreached, refused, notInThePage } )
+            {
+                Assert.IsTrue( answer.IsOk, "a post that was made is no refusal" );
+                Assert.IsNull( answer.Value, "there is no post to draw" );
+            }
+        }
+
+        [TestMethod]
+        public void APostReadBackIsDrawnWithItsPoster()
+        {
+            var viewer = new Person { Id = 5, NickName = "Ted", LastName = "Decker", PrimaryAliasGuid = TedAlias };
+            var read = ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline>.Ok( new ChatPlatformSyncHelper.BotTimeline { Posts = new List<ChatPlatformSyncHelper.BotPost> { PersonPost( 9 ) } } );
+
+            var answer = ChatDoorHelper.ReadBack( 9, read, viewer );
+
+            Assert.IsTrue( answer.IsOk );
+            Assert.AreEqual( 9, ( long ) ( ( JObject ) answer.Value.Message )["id"] );
+            Assert.AreEqual( "Ted Decker", answer.Value.Poster.Name );
         }
 
         [TestMethod]
@@ -568,9 +661,29 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             return bot.Object;
         }
 
-        private static string CaseRow( string botPost )
+        private static string CaseRow( string botPost, params Guid[] writers )
         {
-            return "{\"id\":4,\"subject_kind\":\"message\",\"message_id\":90,\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"subject_alias\":\"" + ChipAlias + "\",\"opened_at\":\"2026-12-14T09:00:00Z\",\"status\":\"open\",\"bot_post\":" + botPost + "}";
+            var writerList = string.Join( ",", writers.Select( w => "\"" + w + "\"" ) );
+
+            return "{\"id\":4,\"subject_kind\":\"message\",\"message_id\":90,\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"subject_alias\":\"" + ChipAlias + "\",\"opened_at\":\"2026-12-14T09:00:00Z\",\"status\":\"open\",\"bot_post\":" + botPost + ",\"writers\":[" + writerList + "]}";
+        }
+
+        /// <summary>
+        /// Each alias's person as the case page finds them: Ted's alias from before a merge finds
+        /// Ted, as Rock's alias table does.
+        /// </summary>
+        private static (string Key, string Name) PersonOf( Guid alias )
+        {
+            var people = new Dictionary<Guid, (string Key, string Name)>
+            {
+                [TedAlias] = ("ted", "Ted Decker"),
+                [TedOldAlias] = ("ted", "Ted Decker"),
+                [ChipAlias] = ("chip", "Chip"),
+                [CindyAlias] = ("cindy", "Cindy Decker"),
+                [AlishaAlias] = ("alisha", "Alisha Marble")
+            };
+
+            return people[alias];
         }
 
         private static ChatBot OnBot()

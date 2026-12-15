@@ -214,8 +214,22 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The bots, on first, then by name.</returns>
         internal static List<ChatBotBag> ListBots( Person viewer, ChatSessionContext context, RockContext rockContext )
         {
+            return ListBots( viewer, context, rockContext, () => ChatSessionHelper.Evaluate( viewer, context, rockContext ).Gate );
+        }
+
+        /// <summary>
+        /// Every bot the person may view, with chat's gates for the person asked through the one
+        /// question given.
+        /// </summary>
+        /// <param name="viewer">The signed-in person.</param>
+        /// <param name="context">The church's chat settings.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="askPosterGate">Asks chat's session gate for the person, which reads the database.</param>
+        /// <returns>The bots, on first, then by name.</returns>
+        internal static List<ChatBotBag> ListBots( Person viewer, ChatSessionContext context, RockContext rockContext, Func<ChatMintGate> askPosterGate )
+        {
             // One gate for the viewer, asked at most once however many bots the church has.
-            var posterGate = PosterGateOf( viewer, context, rockContext );
+            var posterGate = new Lazy<ChatMintGate>( askPosterGate );
             var bots = new ChatBotService( rockContext ).Queryable().Include( b => b.Person ).ToList()
                 .Select( b => new { Bot = b, Rights = BotRightsOf( b, viewer, posterGate ) } )
                 .Where( b => b.Rights.CanView )
@@ -572,7 +586,7 @@ WHERE av.[AttributeId] = @AttributeId
 
             rockContext.SaveChanges();
 
-            PushBotPerson( bot, rockContext );
+            PushPerson( bot.PersonId, rockContext );
 
             return BotAnswer<ChatBotBag>.Ok( ToBotBag( bot, BotRightsOf( bot, viewer, context, rockContext ) ) );
         }
@@ -593,7 +607,7 @@ WHERE av.[AttributeId] = @AttributeId
             bot.IsActive = isActive;
             rockContext.SaveChanges();
 
-            PushBotPerson( bot, rockContext );
+            PushPerson( bot.PersonId, rockContext );
 
             return BotAnswer<ChatBotBag>.Ok( ToBotBag( bot, rights ) );
         }
@@ -701,6 +715,20 @@ WHERE av.[AttributeId] = @AttributeId
         /// </summary>
         private static bool EnsureEnrolledToPost( Person viewer, ChatSessionContext context, RockContext rockContext )
         {
+            return EnsureEnrolledToPost( viewer, context, rockContext, () => PushPerson( viewer.Id, rockContext ) );
+        }
+
+        /// <summary>
+        /// Enrols the person in chat at their first post as a bot, after its gates pass, and pushes
+        /// them then through the push given.
+        /// </summary>
+        /// <param name="viewer">The person posting.</param>
+        /// <param name="context">The church's chat settings.</param>
+        /// <param name="rockContext">The context the enrolment is saved in.</param>
+        /// <param name="pushPoster">Pushes the person to chat and waits for it.</param>
+        /// <returns>Whether they may post now.</returns>
+        internal static bool EnsureEnrolledToPost( Person viewer, ChatSessionContext context, RockContext rockContext, Action pushPoster )
+        {
             if ( !viewer.PrimaryAliasGuid.HasValue )
             {
                 return false;
@@ -716,20 +744,19 @@ WHERE av.[AttributeId] = @AttributeId
             // pushed, so only their first post waits for the push; a later post goes straight on.
             if ( enrolment.IsNewlyEnrolled )
             {
-                ChatPlatformSyncHelper.RecordPersonChange( rockContext, viewer.Id );
-                rockContext.SaveChanges();
-                ChatPlatformSyncHelper.FlushAsync( rockContext, BotCallWait ).ConfigureAwait( false ).GetAwaiter().GetResult();
+                pushPoster();
             }
 
             return true;
         }
 
         /// <summary>
-        /// Pushes the bot's person, and waits for it, so chat has its name, face and on or off.
+        /// Pushes one person, and waits for it: a bot's person so chat has its name, face and on
+        /// or off, and a poster so the platform has the row it checks their right to post against.
         /// </summary>
-        private static void PushBotPerson( ChatBot bot, RockContext rockContext )
+        private static void PushPerson( int personId, RockContext rockContext )
         {
-            ChatPlatformSyncHelper.RecordPersonChange( rockContext, bot.PersonId );
+            ChatPlatformSyncHelper.RecordPersonChange( rockContext, personId );
             rockContext.SaveChanges();
             ChatPlatformSyncHelper.FlushAsync( rockContext, BotCallWait ).ConfigureAwait( false ).GetAwaiter().GetResult();
         }
@@ -754,15 +781,27 @@ WHERE av.[AttributeId] = @AttributeId
             }
 
             var read = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).ReadBotTimelineAsync( bot.Person.PrimaryAliasGuid.Value, viewer.PrimaryAliasGuid.Value, answer.Value + 1, token ) );
-            var post = read.IsOk ? read.Value.Posts.FirstOrDefault( p => p.MessageId == answer.Value ) : null;
+            if ( !read.IsOk )
+            {
+                ExceptionLogService.LogException( new InvalidOperationException( "A bot's post was made but could not be read back: " + ( read.Failure ?? read.Code ) ) );
+            }
+
+            return ReadBack( answer.Value, read, viewer );
+        }
+
+        /// <summary>
+        /// The answer to a post or an edit that was made, from the read of it back.
+        /// </summary>
+        /// <param name="messageId">The message the post or edit made.</param>
+        /// <param name="read">The read of the feed from just above it.</param>
+        /// <param name="viewer">The person who posted or edited.</param>
+        /// <returns>The post as the page draws it.</returns>
+        internal static BotAnswer<ChatBotPostBag> ReadBack( long messageId, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline> read, Person viewer )
+        {
+            var post = read.IsOk ? read.Value.Posts.FirstOrDefault( p => p.MessageId == messageId ) : null;
 
             if ( post == null )
             {
-                if ( !read.IsOk )
-                {
-                    ExceptionLogService.LogException( new InvalidOperationException( "A bot's post was made but could not be read back: " + ( read.Failure ?? read.Code ) ) );
-                }
-
                 return BotAnswer<ChatBotPostBag>.Refused( BotPostUnreadMessage );
             }
 

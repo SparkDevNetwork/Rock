@@ -563,6 +563,17 @@ namespace Rock.Communication.Chat.Platform.Sync
                     .Select( row => Guid.TryParse( ( string ) row["person_alias_guid"], out var author ) ? author : Guid.Empty )
                     .Any( aliases.Contains );
             }
+
+            /// <summary>
+            /// For a message posted as a chat bot, who wrote it, as the case page tells a moderator.
+            /// </summary>
+            /// <param name="person">Each alias's person: a key the same for every alias of one person, and their name.</param>
+            /// <param name="workflowTypeName">A workflow type's name, or null for one Rock no longer has.</param>
+            /// <returns>The sentence, or null for anything but a bot's post.</returns>
+            public string BotPostedBy( Func<Guid, (string Key, string Name)> person, Func<int, string> workflowTypeName )
+            {
+                return BotPost?.PostedBy( person( SubjectAlias ).Name, alias => person( alias ).Name, workflowTypeName );
+            }
         }
 
         /// <summary>

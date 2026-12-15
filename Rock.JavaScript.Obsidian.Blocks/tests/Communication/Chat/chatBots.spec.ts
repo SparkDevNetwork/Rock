@@ -21,6 +21,7 @@
 // that would make the reader a chat person, so the first request is the bot itself.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
+import BotBox from "../../../src/Communication/Chat/ChatBots/botBox.partial.obs";
 import { BotDetail, BotPost, ChatBot } from "../../../src/Communication/Chat/ChatBots/types.partial";
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
@@ -718,6 +719,143 @@ describe("the Chat Bots page", () => {
         await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
         await flushPromises();
         expect(wrapper.findComponent(Composer).props("text")).toBe("");
+    });
+
+    // Rock made the post but could not read it back: it is posted, so its words are never offered
+    // again, and the newest page is read again to show it.
+    test("takes a post Rock made but could not read back as made: the box empties and the newest page is read again", async () => {
+        const chip = bot("b1", "Chip");
+        let opens = 0;
+        answer({
+            OpenBot: () => ++opens === 1 ? ok(detail(chip)) : ok(detail({ ...chip, lastPostPreview: "Hello" }, [post(9, "Hello")])),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => ok(null)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Hello");
+        wrapper.findComponent(Composer).vm.$emit("send", "Hello");
+        await flushPromises();
+
+        expect(wrapper.findComponent(Composer).props("text")).toBe("");
+        expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
+        expect(actions().filter(action => action === "OpenBot")).toHaveLength(2);
+        expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Hello");
+        expect(wrapper.get("[data-testid='row-preview']").text()).toBe("Hello");
+        expect(wrapper.findComponent(BotBox).props("channel")).toEqual(prayer);
+    });
+
+    test("takes an edit Rock made but could not read back as made: the editor closes and the newest page is read again", async () => {
+        const chip = bot("b1", "Chip");
+        let opens = 0;
+        answer({
+            OpenBot: () => ok(detail(chip, [post(1, ++opens === 1 ? "Serve Day is Saturday" : "Serve Day is next Saturday!")])),
+            GetChannels: () => ok([prayer]),
+            EditPost: () => ok(null)
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[aria-label='Edit post']").trigger("click");
+        await flushPromises();
+        await typeEdit(wrapper, "Serve Day is next Saturday!");
+        await wrapper.get("[data-testid='edit-save']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find("[data-testid='edit-input']").exists()).toBe(false);
+        expect(actions().filter(action => action === "OpenBot")).toHaveLength(2);
+        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Serve Day is next Saturday!");
+    });
+
+    test("never shows the last bot's load error under the next bot's header while it opens", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        const missions = bot("b3", "Missions");
+        answer({
+            OpenBot: payload => payload.botIdKey === "b1" ? ok(detail(chip))
+                : payload.botIdKey === "b2" ? { isSuccess: false, data: null, errorMessage: "Chat could not be reached. Try again in a few minutes." }
+                    : new Promise(() => undefined),
+            GetChannels: () => ok([prayer])
+        });
+        const wrapper = await draw({ bots: [chip, github, missions] });
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='bots-load-error']").text()).toContain("Chat could not be reached");
+
+        await wrapper.findAll("[data-testid='bot-row']")[2].trigger("click");
+        await flushPromises();
+        expect(wrapper.find("[data-testid='bots-load-error']").exists()).toBe(false);
+    });
+
+    // A post out is its own bot's: another bot's Send, words and sidebar line are not held by it.
+    test("holds Send only for the bot whose post is out", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => new Promise(() => undefined)
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("update:text", "Hello");
+        wrapper.findComponent(Composer).vm.$emit("send", "Hello");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(true);
+
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("update:text", "GitHub's words");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(false);
+
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(true);
+    });
+
+    test("gives the sidebar the post of a bot no longer open when it lands", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        let release: (value: unknown) => void = () => undefined;
+        answer({
+            OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)),
+            GetChannels: () => ok([prayer]),
+            PostNow: () => new Promise(resolve => release = resolve)
+        });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await pickPrayer(wrapper);
+        wrapper.findComponent(Composer).vm.$emit("send", "Prayer meeting tonight");
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        release(ok(post(9, "Prayer meeting tonight")));
+        await flushPromises();
+
+        const chipRow = wrapper.findAll("[data-testid='bot-row']").find(row => row.text().includes("Chip"));
+        expect(chipRow?.get("[data-testid='row-preview']").text()).toBe("Prayer meeting tonight");
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
+    });
+
+    // To is part of what was typed for a bot: words typed for Chip to Prayer Requests never go
+    // out to a channel picked later for another bot.
+    test("keeps the channel picked in To with each bot's words", async () => {
+        const chip = bot("b1", "Chip");
+        const github = bot("b2", "GitHub");
+        answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip, github] });
+
+        await pickPrayer(wrapper);
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(BotBox).props("channel")).toBeNull();
+
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+        expect(wrapper.findComponent(BotBox).props("channel")).toEqual(prayer);
     });
 });
 
