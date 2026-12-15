@@ -327,9 +327,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Posts one bot call under the platform token, signing in first where it is needed.
-            /// Unlike the other calls, a refusal keeps the platform's sentence beside its code: a
-            /// person posting as a bot reads why a post was refused (a listed word, the send limit,
-            /// a channel they can no longer post in) as chat says it to anyone posting.
+            /// Unlike the other calls, a refusal keeps the platform's sentence beside its code, so a
+            /// refusal Rock has no words of its own for still reads as a sentence.
             /// </summary>
             private async Task<BotCall<JToken>> CallBotAsync( string path, JObject request, CancellationToken cancellationToken )
             {
@@ -363,8 +362,10 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// A refused call's code and sentence, as the data API reports a raise, or null where
-            /// the answer names no code.
+            /// A refused call's code and sentence, as the data API reports a raise: the code in its
+            /// message, the person's sentence in its hint. Its details are the log's text, such as
+            /// the seconds a send limit waits, and never reach a person. Null where the answer names
+            /// no code.
             /// </summary>
             /// <param name="body">The refusal's body.</param>
             /// <returns>The refusal, or null.</returns>
@@ -373,7 +374,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var refusal = body as JObject;
                 var code = ( string ) refusal?["message"];
 
-                return code == null ? null : BotCall<JToken>.Refused( code, ( string ) refusal["details"] );
+                return code == null ? null : BotCall<JToken>.Refused( code, ( string ) refusal["hint"] );
             }
 
             /// <summary>

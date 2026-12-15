@@ -73,6 +73,27 @@ namespace Rock.Communication.Chat.Platform.Doors
         // The post was made, so the words are not offered again; only the page is behind.
         internal const string BotPostUnreadMessage = "Your post was made. Reload the page to see it.";
 
+        // The words for each refusal a bot call can meet, said the same on the page and in the
+        // workflow action. The platform's own sentences are written for someone posting as
+        // themselves in chat, so a bot's are kept here, once; never the platform's log text.
+        private static readonly Dictionary<string, string> BotRefusalSentences = new Dictionary<string, string>
+        {
+            ["authz.not_member"] = "You can't post in that channel.",
+            ["authz.sender_not_allowed"] = "The bot can't post in that channel.",
+            ["authz.no_mention_all_right"] = "A bot can't mention everyone.",
+            ["rpc.channel_not_found"] = "That channel no longer exists.",
+            ["rpc.rate_limited"] = "Too many posts too quickly. Wait a moment and try again.",
+            ["rpc.word_not_allowed"] = "This post has a word that isn't allowed in chat. Change it and try again.",
+            ["rpc.bad_body"] = "A post needs some words, up to 5,000 characters.",
+            ["rpc.bad_request"] = "That could not be done as asked.",
+            ["rpc.message_not_found"] = "That post no longer exists.",
+            ["rpc.message_deleted"] = "That post was deleted.",
+            ["rpc.message_hidden"] = "That post was hidden by a moderator, so it can't be changed.",
+            ["rpc.not_editable"] = "This post can't be edited.",
+            ["rpc.read_only"] = "Chat is read only right now. You can read posts but not post.",
+            ["rpc.maintenance"] = "Chat is down for maintenance. Try again soon."
+        };
+
         // Every page call's wait, the platform's own reads well under it.
         private static readonly TimeSpan BotCallWait = TimeSpan.FromSeconds( 10 );
 
@@ -591,7 +612,11 @@ WHERE av.[AttributeId] = @AttributeId
 
                         if ( !answer.IsOk )
                         {
-                            return new ChatDoorOutcome { Code = answer.Code ?? "rpc.unavailable", Message = answer.Sentence ?? answer.Failure, ChannelGuid = groupGuid };
+                            // A refusal in the page's words; a call that found no answer keeps its
+                            // failure, which is for whoever reads the workflow's log.
+                            var message = answer.Code != null ? BotRefusalSentence( answer.Code, answer.Sentence ) ?? "The post could not be made." : answer.Failure;
+
+                            return new ChatDoorOutcome { Code = answer.Code ?? "rpc.unavailable", Message = message, ChannelGuid = groupGuid };
                         }
 
                         return new ChatDoorOutcome { Code = OkCode, ChannelGuid = groupGuid, MessageId = answer.Value };
@@ -737,6 +762,18 @@ WHERE av.[AttributeId] = @AttributeId
         /// <returns>The sentence, or null where there is none.</returns>
         internal static string BotRefusalSentence( string code, string platformSentence )
         {
+            // A closed chat says what the church said in its banner, which chat itself shows.
+            if ( ( code == "rpc.read_only" || code == "rpc.maintenance" ) && platformSentence.IsNotNullOrWhiteSpace() )
+            {
+                return platformSentence;
+            }
+
+            if ( code != null && BotRefusalSentences.TryGetValue( code, out var sentence ) )
+            {
+                return sentence;
+            }
+
+            // A refusal the platform added after this release, in the words it gives a person.
             return platformSentence.IsNotNullOrWhiteSpace() ? platformSentence : null;
         }
 
