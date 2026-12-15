@@ -219,7 +219,7 @@
             return;
         }
 
-        emit("save", { name: name.value.trim(), description: description.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value });
+        emit("save", { description: description.value.trim(), name: name.value.trim(), isPhotoChanged: isPhotoChanged.value, photoFileGuid: photoFileGuid.value });
     }
 
     // Each opening starts from the bot as it is, or empty for New bot.
