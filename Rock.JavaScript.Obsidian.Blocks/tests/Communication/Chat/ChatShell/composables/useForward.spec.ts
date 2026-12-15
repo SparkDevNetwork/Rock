@@ -46,25 +46,40 @@ function person(nick: string, last: string, n: number): PersonRow {
 
 const peggy = person("Peggy", "Carter", 1);
 const ted = person("Ted", "Decker", 2);
+const pete = person("Pete", "Foster", 4);
+const petesGroup = "c0000007-0000-4000-8000-000000000000";
 
 function row(channelId: string, name: string, extra: Partial<SidebarRow> = {}): SidebarRow {
-    return { channel_id: channelId, name, title: name, icon_url: null, is_public: true, is_member: true, room_kind: "channel", ...extra } as SidebarRow;
+    return { channel_id: channelId, name, title: name, icon_url: null, is_public: true, is_member: true, room_kind: "channel", dm_other_count: null, ...extra } as SidebarRow;
 }
 
+// The sidebar's rows: three channels the reader is in and one they are not, then a direct message
+// with Ted and a group with Pete and Ted, each titled by its people as the sidebar titles it.
 const rows: SidebarRow[] = [
     row(prayer, "Prayer Requests"),
     row(elders, "Elders", { is_public: false }),
     row(facilities, "Facilities"),
     row("c0000006-0000-4000-8000-000000000000", "Youth", { is_member: false }),
-    row(deckerDm, "Ted Decker", { room_kind: "person", is_public: false })
+    row(deckerDm, "Ted Decker", { name: null, room_kind: "person", is_public: false, dm_people: [ted], dm_other_count: 1 }),
+    row(petesGroup, "Pete Foster and Ted Decker", { name: null, room_kind: "group", is_public: false, dm_people: [pete, ted], dm_other_count: 2 })
 ];
 
+/** A sidebar row as the dialog offers and chooses it: named and drawn as the row is. */
 const pick = (channelId: string): RoomPick => {
     const found = rows.find(r => r.channel_id === channelId) as SidebarRow;
-    return { channel_id: found.channel_id, name: found.name as string, is_public: found.is_public, icon_url: null };
+    return {
+        channel_id: found.channel_id,
+        name: found.title,
+        room_kind: found.room_kind,
+        is_public: found.is_public,
+        icon_url: null,
+        dm_people: found.dm_people ?? null,
+        dm_names: found.dm_names ?? null,
+        dm_other_count: found.dm_other_count
+    };
 };
 
-type Sent = { channelId: string, note: string, sourceId: number, crossing: QuoteCrossing };
+type Sent = { channelId: string, note: string, sourceId: number, crossing: QuoteCrossing, key?: string };
 
 function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: ReturnType<typeof createForwards>, sent: Sent[], notices: ActionNotice[], calls: string[] } {
     const sent: Sent[] = [];
@@ -80,8 +95,8 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
             calls.push(`reach ${target.nick_name}`);
             return { ok: true, channelId: target.person_alias_guid === ted.person_alias_guid ? deckerDm : peggyDm };
         },
-        send: async (channelId, note, message, crossing) => {
-            sent.push({ channelId, note, sourceId: message.id, crossing });
+        send: async (channelId, note, message, crossing, key?: string) => {
+            sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
             return { ok: true };
         },
         notify: notice => notices.push(notice),
@@ -114,7 +129,10 @@ describe("the forward dialog's state", () => {
         expect(forwards.state).toEqual(expect.objectContaining({ message: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false }));
     });
 
-    test("offers the channels the reader is in whose names match what is typed, and the people the search finds", async () => {
+    // Every conversation the reader is in, found by the sidebar's own search over the names its rows
+    // are drawn under, channels first as the sidebar lists them; then the people the search found
+    // with no direct message yet, since Ted's is offered as his conversation.
+    test("offers every conversation the reader is in whose name matches what is typed, and the people found with none yet", async () => {
         const { forwards, calls } = setup();
         forwards.ask(prayer, source);
 
@@ -122,14 +140,46 @@ describe("the forward dialog's state", () => {
         forwards.setQuery("e");
         await settle();
 
-        expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Elders", "Facilities"]);
-        expect(forwards.results()).toEqual([peggy, ted]);
+        expect(forwards.roomResults()).toEqual([pick(prayer), pick(elders), pick(facilities), pick(deckerDm), pick(petesGroup)]);
+        expect(forwards.results()).toEqual([peggy]);
         expect(calls).toEqual(["search e"]);
 
         forwards.chooseRoom(pick(elders));
+        forwards.chooseRoom(pick(petesGroup));
         forwards.setQuery("e");
         await settle();
-        expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Facilities"]);
+        expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Facilities", "Ted Decker"]);
+    });
+
+    // The search finds people by more than the words a row is titled with, so someone it found whose
+    // direct message the reader has is offered as that conversation, never as a second way to it.
+    test("a person the search finds whose direct message the reader has is offered as that conversation", async () => {
+        const { forwards } = setup({ searchPeople: async () => ({ ok: true, people: [ted, peggy] }) });
+        forwards.ask(prayer, source);
+
+        forwards.setQuery("Theo");
+        await settle();
+
+        expect(forwards.roomResults()).toEqual([pick(deckerDm)]);
+        expect(forwards.results()).toEqual([peggy]);
+
+        forwards.chooseRoom(pick(deckerDm));
+        forwards.setQuery("Theo");
+        await settle();
+        expect(forwards.roomResults()).toEqual([]);
+        expect(forwards.results()).toEqual([peggy]);
+    });
+
+    test("a direct message and a group chosen are each sent to once, in their own room", async () => {
+        const { forwards, sent, calls } = setup();
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(deckerDm));
+        forwards.chooseRoom(pick(petesGroup));
+
+        await forwards.confirm();
+
+        expect(calls).toEqual([]);
+        expect(sent.map(s => s.channelId)).toEqual([deckerDm, petesGroup]);
     });
 
     // As New message's To does: what was typed found the one chosen, so the next name starts fresh,
@@ -142,7 +192,7 @@ describe("the forward dialog's state", () => {
         forwards.ask(prayer, source);
         forwards.setQuery("e");
         await settle();
-        expect(forwards.results()).toEqual([peggy, ted]);
+        expect(forwards.results()).toEqual([peggy]);
 
         choose(forwards);
 
@@ -406,6 +456,176 @@ describe("sending a forward", () => {
         await forwards.confirm();
 
         expect(sent).toEqual([]);
+    });
+
+    // A refusal is the room's own answer, never the connection's, so its notice stays; it carries the
+    // failure, as every failure notice does, for the one connection hold to decide on.
+    test("a refusal's notice carries its failure", async () => {
+        const blocked = { code: "authz.dm_unavailable", severity: "permission", text: "This person isn't available in chat." } as const;
+        const { forwards, notices } = setup({
+            send: async channelId => channelId === deckerDm ? { ok: false, text: blocked.text, error: blocked } : { ok: true }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(deckerDm));
+
+        await forwards.confirm();
+
+        expect(notices).toEqual([
+            expect.objectContaining({ code: "forwarded", text: "Forwarded to 1 conversation" }),
+            expect.objectContaining({ code: "forward-refused", text: "Couldn't forward to Ted Decker: This person isn't available in chat.", tone: "failure", error: blocked })
+        ]);
+        expect(forwards.state.message).toBeNull();
+    });
+});
+
+// Chat can stop reaching its server partway through a forward to several conversations. Sending stops
+// at the drop: what went stays sent, and the dialog stays open holding only the conversations that
+// did not get it, with the note, so Forward, which waits while the connection state shows, sends the
+// rest once chat is back. The open dialog is the record of who did not get it, so no failure notice
+// says it again beside the connection's own state.
+describe("a connection drop partway through a forward", () => {
+    const offline = { code: "rpc.transport", severity: "failed" } as const;
+
+    test("stops at the drop, keeping the dialog open with only the conversations not yet sent and the note", async () => {
+        let isDown = false;
+        const { forwards, sent, notices } = setup({
+            isConnectionDown: () => isDown,
+            send: async (channelId, note, message, crossing) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing });
+                isDown = true;
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(petesGroup));
+        forwards.choose(peggy);
+        forwards.state.note = "For your list";
+
+        await forwards.confirm();
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities]);
+        expect(forwards.state).toEqual(expect.objectContaining({ message: source, note: "For your list", isSending: false, refusal: null }));
+        expect(forwards.state.chosenRooms).toEqual([pick(petesGroup)]);
+        expect(forwards.state.chosen).toEqual([peggy]);
+        expect(notices.map(notice => notice.code)).toEqual(["forwarded"]);
+
+        isDown = false;
+        await forwards.confirm();
+        expect(sent.map(s => s.channelId)).toEqual([facilities, petesGroup]);
+    });
+
+    // The send that met the drop failed in its room, its row there waiting with Try again under its
+    // key: it stays chosen, and Forward sends that same row again, so a send stored with its answer
+    // lost is answered as the first rather than posted twice.
+    test("a send the connection failed stops the forward there, keeps its conversation, and sends it again under the same key", async () => {
+        const failing = new Set([elders]);
+        const { forwards, sent, notices } = setup({
+            send: async (channelId, note, message, crossing, key?: string) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
+                if (failing.delete(channelId)) {
+                    return { ok: false, text: null, error: offline, key: "try-elders" };
+                }
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.chooseRoom(pick(deckerDm));
+
+        await forwards.confirm();
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities, elders]);
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Elders", "Ted Decker"]);
+        expect(forwards.state.message).toEqual(source);
+        expect(notices.map(notice => notice.code)).toEqual(["forwarded"]);
+
+        await forwards.confirm();
+
+        expect(sent.slice(2).map(s => [s.channelId, s.key])).toEqual([[elders, "try-elders"], [deckerDm, undefined]]);
+        expect(forwards.state.message).toBeNull();
+        expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 2 conversations"]);
+    });
+
+    test("a direct message the connection kept from starting stops the forward there and keeps its person", async () => {
+        const { forwards, sent, notices } = setup({
+            reach: async target => target.person_alias_guid === peggy.person_alias_guid
+                ? { ok: false, text: "You're offline.", error: { code: "door.unreachable", severity: "failed" } }
+                : { ok: true, channelId: deckerDm }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(peggy);
+        forwards.choose(ted);
+
+        await forwards.confirm();
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities]);
+        expect(forwards.state.chosenRooms).toEqual([]);
+        expect(forwards.state.chosen).toEqual([peggy, ted]);
+        expect(notices.map(notice => notice.code)).toEqual(["forwarded"]);
+    });
+
+    // A conversation refused before the drop did not get it either: it stays with the rest, and its
+    // reason is said in the dialog's line, where a notice under the dialog's scrim would not be seen.
+    test("a refusal before the drop is said in the dialog's line, its conversation kept with the rest", async () => {
+        let isDown = false;
+        const { forwards, notices } = setup({
+            isConnectionDown: () => isDown,
+            send: async channelId => {
+                if (channelId === facilities) {
+                    return { ok: false, text: "Only leaders post here.", error: { code: "authz.no_post_right", severity: "permission" } };
+                }
+                isDown = true;
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.choose(ted);
+
+        await forwards.confirm();
+
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Facilities"]);
+        expect(forwards.state.chosen).toEqual([ted]);
+        expect(forwards.state.refusal).toBe("Couldn't forward to Facilities: Only leaders post here.");
+        expect(notices.map(notice => notice.code)).toEqual(["forwarded"]);
+    });
+
+    // The dialog Cancel closed holds no one, so the send already out that the connection failed is
+    // told in a notice carrying its failure: the one connection hold lets it go while the state shows,
+    // and its row waits in its room with Try again. A refusal stays a notice of its own.
+    test("after Cancel, a send already out that the connection failed is told carrying its failure, apart from a refusal", async () => {
+        const queue: (() => void)[] = [];
+        const { forwards, notices } = setup({
+            send: async channelId => {
+                if (channelId === facilities) {
+                    return { ok: false, text: "Only leaders post here.", error: { code: "authz.no_post_right", severity: "permission" } };
+                }
+                await new Promise<void>(resolve => queue.push(resolve));
+                return { ok: false, text: null, error: offline, key: "try-elders" };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.choose(ted);
+        const forwarding = forwards.confirm();
+        await settle();
+        forwards.close();
+
+        queue.shift()?.();
+        await forwarding;
+        await settle();
+
+        expect(notices).toEqual([
+            expect.objectContaining({ code: "forward-refused", text: "Couldn't forward to Facilities: Only leaders post here.", tone: "failure" }),
+            expect.objectContaining({ code: "forward-unsent", tone: "failure", error: offline })
+        ]);
+        expect(notices[1].text).toMatch(/^Couldn't forward to Elders: /);
     });
 });
 

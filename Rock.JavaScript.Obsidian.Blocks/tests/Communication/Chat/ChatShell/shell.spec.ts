@@ -3588,6 +3588,37 @@ describe("a send that carries a message across rooms", () => {
         await h.shell.stop();
     });
 
+    // The send that met a drop waits in its room as any failed send does, under its key, and stays
+    // chosen in the dialog with the rest, which the drop stopped, with no failure notice beside the
+    // connection's state. Forward sends that same row again, so a send stored with its answer lost
+    // is answered as the first rather than posted twice.
+    test("a forward's send the connection failed stays chosen with no notice, and Forward sends that row again under its key", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell & { forwards: { state: { chosenRooms: Array<{ channel_id: string }>, message: TimelineMessage | null } } };
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        shell.forwards.ask(channelA, page(10).messages[0]);
+        shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        shell.forwards.chooseRoom({ channel_id: channelA, name: "Prayer Requests", is_public: true, icon_url: null });
+
+        await shell.forwards.confirm();
+        await settle();
+
+        expect(h.sent.map(sent => sent.channelId)).toEqual([channelB]);
+        expect(h.shell.sender.pending(channelB).map(row => row.status)).toEqual(["failed"]);
+        expect(shell.forwards.state.chosenRooms.map(room => room.channel_id)).toEqual([channelB, channelA]);
+        expect(shell.forwards.state.message).not.toBeNull();
+        expect(h.toasts).toEqual([]);
+
+        await shell.forwards.confirm();
+        await settle();
+
+        expect(h.sent.map(sent => sent.channelId)).toEqual([channelB, channelB, channelA]);
+        expect(h.sent[1].args.p_client_key).toBe(h.sent[0].args.p_client_key);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(h.toasts).toEqual([{ code: "forwarded", text: "Forwarded to 2 conversations" }]);
+        await h.shell.stop();
+    });
+
     // Nothing is queued or sent again while chat cannot reach its server, as Send sends nothing.
     test("a forward sends nothing while the connection owner's state shows", async () => {
         const h = await started();

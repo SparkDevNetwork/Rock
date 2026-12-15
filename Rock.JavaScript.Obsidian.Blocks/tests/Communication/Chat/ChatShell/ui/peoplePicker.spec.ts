@@ -513,9 +513,70 @@ describe("suggestions for an empty field", () => {
 // finds by name itself and hands down beside the people the search found. A channel is listed
 // before the people, marked "Channel" under its name with its mark for a face; chosen, its chip
 // carries its mark where a person's carries their face. The cap counts both.
+/** A sidebar row as an owner offers it: a channel unless said, with no people. */
+function room(channelId: string, name: string, extra: Partial<RoomPick> = {}): RoomPick {
+    return { channel_id: channelId, name, room_kind: "channel", is_public: false, icon_url: null, dm_people: null, dm_names: null, dm_other_count: null, ...extra };
+}
+
+// Forward offers every conversation the reader is in, each drawn as the sidebar's row draws its
+// kind: a channel's mark, a direct message's face of its person with their status, and a group's
+// paired faces, under the row's own title; under the name, what kind it is, in the words the
+// conversation's details use.
+describe("conversations beside people", () => {
+    let status: StatusStore;
+    let unprovide: () => void;
+
+    beforeEach(() => {
+        status = createStatusStore();
+        unprovide = provideStatus(status);
+    });
+
+    afterEach(() => {
+        unprovide();
+    });
+
+    const anna = { person_alias_guid: statusAnna, nick_name: "Anna", last_name: "Reyes", avatar_url: null };
+    const ben = { person_alias_guid: statusBen, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const prayerTeam = room("c0000001-0000-4000-8000-000000000000", "Prayer Team");
+    const annaDm = room("c0000002-0000-4000-8000-000000000000", "Anna Reyes", { room_kind: "person", dm_people: [anna], dm_other_count: 1 });
+    const group = room("c0000003-0000-4000-8000-000000000000", "Anna Reyes and Ben Okafor", { room_kind: "group", dm_people: [anna, ben], dm_other_count: 2 });
+
+    test("each is drawn with the sidebar's face for its kind, its title and what kind it is", async () => {
+        const w = draw({ roomResults: [prayerTeam, annaDm, group] });
+        input(w).focus();
+        await answer(w, "a", [aaron]);
+
+        expect(optionNames(w)).toEqual(["Prayer Team", "Anna Reyes", "Anna Reyes and Ben Okafor", "Aaron Park"]);
+        const [channel, dm, pair] = w.findAll("[data-testid='pp-option']");
+        expect(channel.find(".chat-channel-mark").exists()).toBe(true);
+        expect(channel.get("[data-testid='pp-option-kind']").text()).toBe("Channel");
+
+        expect(dm.find(".chat-channel-mark").exists()).toBe(false);
+        expect(dm.find("[data-testid='group-face']").exists()).toBe(false);
+        expect(dm.find(".chat-av").exists()).toBe(true);
+        expect(badgesIn(dm.element).map(badge => badge.state)).toEqual(["online"]);
+        expect(dm.get("[data-testid='pp-option-kind']").text()).toBe("Direct message");
+
+        expect(pair.find("[data-testid='group-face']").exists()).toBe(true);
+        expect(pair.findAll("[data-testid='group-face'] .chat-av")).toHaveLength(2);
+        expect(pair.get("[data-testid='pp-option-kind']").text()).toBe("Group message");
+    });
+
+    test("a chosen direct message's chip carries its person's face, and a group's its paired faces", () => {
+        const w = draw({ chosenRooms: [annaDm, group] });
+
+        const chips = w.findAll("[data-testid='pp-chip']");
+        expect(chips.map(chip => chip.get(".chat-pk-chip-n").text())).toEqual(["Anna Reyes", "Anna Reyes and Ben Okafor"]);
+        expect(chips[0].find(".chat-channel-mark").exists()).toBe(false);
+        expect(chips[0].find(".chat-av").exists()).toBe(true);
+        expect(badgesIn(chips[0].element)).toEqual([]);
+        expect(chips[1].find("[data-testid='group-face']").exists()).toBe(true);
+    });
+});
+
 describe("channels beside people", () => {
-    const prayerTeam: RoomPick = { channel_id: "c0000001-0000-4000-8000-000000000000", name: "Prayer Team", is_public: false, icon_url: null };
-    const deckers: RoomPick = { channel_id: "c0000002-0000-4000-8000-000000000000", name: "Decker Group", is_public: true, icon_url: null };
+    const prayerTeam = room("c0000001-0000-4000-8000-000000000000", "Prayer Team");
+    const deckers = room("c0000002-0000-4000-8000-000000000000", "Decker Group", { is_public: true });
 
     test("lists the channels found before the people, each marked Channel with its mark", async () => {
         const w = draw({ roomResults: [prayerTeam] });

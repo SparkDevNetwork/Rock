@@ -45,8 +45,17 @@ const linda = "a0000002-0000-4000-8000-000000000000";
 
 const peggy: PersonRow = { person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Peggy", last_name: "Carter", avatar_url: null };
 const ted: PersonRow = { person_alias_guid: "a0000004-0000-4000-8000-000000000000", nick_name: "Ted", last_name: "Decker", avatar_url: null };
-const deckers: RoomPick = { channel_id: "c0000002-0000-4000-8000-000000000000", name: "Decker Group", is_public: false, icon_url: null };
-const prayerTeam: RoomPick = { channel_id: "c0000003-0000-4000-8000-000000000000", name: "Prayer Team", is_public: false, icon_url: null };
+const pete: PersonRow = { person_alias_guid: "a0000005-0000-4000-8000-000000000000", nick_name: "Pete", last_name: "Foster", avatar_url: null };
+
+/** A sidebar row as the dialog offers and chooses it: a channel unless said, with no people. */
+function room(channelId: string, name: string, extra: Partial<RoomPick> = {}): RoomPick {
+    return { channel_id: channelId, name, room_kind: "channel", is_public: false, icon_url: null, dm_people: null, dm_names: null, dm_other_count: null, ...extra };
+}
+
+const deckers = room("c0000002-0000-4000-8000-000000000000", "Decker Group");
+const prayerTeam = room("c0000003-0000-4000-8000-000000000000", "Prayer Team");
+const tedDm = room("c0000004-0000-4000-8000-000000000000", "Ted Decker", { room_kind: "person", dm_people: [ted], dm_other_count: 1 });
+const petesGroup = room("c0000005-0000-4000-8000-000000000000", "Pete Foster and Ted Decker", { room_kind: "group", dm_people: [pete, ted], dm_other_count: 2 });
 
 function original(extra: Partial<TimelineMessage> = {}): TimelineMessage {
     return {
@@ -130,6 +139,13 @@ describe("the line, following the choices", () => {
 
     test("names people alone, capitalised to lead the sentence", () => {
         expect(line(draw({ chosen: [peggy] }))).toBe("Your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
+    });
+
+    // A direct message the reader has is named as one with a person chosen is, and a group, like a
+    // channel, by everyone in it.
+    test("names a direct message chosen as a conversation with the people chosen, and a group by everyone in it", () => {
+        expect(line(draw({ chosenRooms: [petesGroup, tedDm], chosen: [peggy] }))).toBe("Everyone in Pete Foster and Ted Decker and your direct messages with Ted Decker and Peggy Carter will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [tedDm] }))).toBe("Your direct message with Ted Decker will see this message and that Linda Hayes wrote it.");
     });
 
     test("names the reader as you when the original is theirs", () => {
@@ -229,6 +245,19 @@ describe("the choices and the note, the owner's", () => {
         await w.get("[data-testid='fw-option']").trigger("mousedown");
 
         expect(w.emitted("chooseRoom")).toEqual([[prayerTeam]]);
+    });
+
+    test("hands the picker a group found, drawn with its paired faces, and asks for it chosen", async () => {
+        const w = draw({ query: "pete", roomResults: [petesGroup], results: [] });
+        (w.get("[data-testid='fw-input']").element as HTMLInputElement).focus();
+        await w.get("[data-testid='fw-input']").trigger("focus");
+
+        const option = w.get("[data-testid='fw-option']");
+        expect(option.find("[data-testid='group-face']").exists()).toBe(true);
+        expect(plain(option.text())).toBe("Pete Foster and Ted Decker Group message");
+        await option.trigger("mousedown");
+
+        expect(w.emitted("chooseRoom")).toEqual([[petesGroup]]);
     });
 
     test("asks for the typed name and the note as they change", async () => {

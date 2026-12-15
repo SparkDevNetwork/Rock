@@ -64,6 +64,12 @@ export type ForwardState = {
     refusal: string | null;
 };
 
+/**
+ * A send of a forward that did not go: the platform's words where it had any, the failure, which
+ * tells the connection from a refusal, and the key of the failed row the send left in its room.
+ */
+export type ForwardSendFailure = { ok: false, text: string | null, error?: ChatError, key?: string };
+
 /** What the forward reaches outside itself. */
 export type ForwardDependencies = {
     /** The same people search New message uses. */
@@ -75,8 +81,12 @@ export type ForwardDependencies = {
     /** The reader's one direct message with a person, found or started. */
     reach: (person: PersonRow) => Promise<Reached>;
 
-    /** One ordinary send of the note into a conversation, carrying the original; a refusal answers its words where it has any. */
-    send: (channelId: string, note: string, message: TimelineMessage, crossing: QuoteCrossing) => Promise<{ ok: true } | { ok: false, text: string | null }>;
+    /**
+     * One ordinary send of the note into a conversation, carrying the original, or with a key a
+     * later try of the send under it. A failure answers its words where it has any, the failure,
+     * and the key of the row it left in its room, where it left one.
+     */
+    send: (channelId: string, note: string, message: TimelineMessage, crossing: QuoteCrossing, key?: string) => Promise<{ ok: true } | ForwardSendFailure>;
 
     notify: (notice: ActionNotice) => void;
 
@@ -333,7 +343,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             const chosen = new Set(state.chosenRooms.map(room => room.channel_id));
             return dependencies.rooms()
                 .filter(row => row.is_member && row.room_kind === "channel" && !chosen.has(row.channel_id) && (row.name ?? "").toLowerCase().includes(typed))
-                .map(row => ({ channel_id: row.channel_id, name: row.name ?? row.title, is_public: row.is_public, icon_url: row.icon_url }));
+                .map(row => ({ channel_id: row.channel_id, name: row.name ?? row.title, room_kind: row.room_kind, is_public: row.is_public, icon_url: row.icon_url, dm_people: row.dm_people ?? null, dm_names: row.dm_names ?? null, dm_other_count: row.dm_other_count ?? null }));
         },
 
         isSearching: () => search.busy,
