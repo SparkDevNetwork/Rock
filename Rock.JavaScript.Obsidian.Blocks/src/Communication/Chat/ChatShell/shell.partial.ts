@@ -1490,6 +1490,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
             return { ok: false, text: failure.reason, error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" }, key: row.localId };
         },
+        discard: key => sender.discard(key),
         notify: notice => options.notify?.(notice),
         noteLimit: () => session.settings().limits.body_max_length,
         isConnectionDown: () => state.connection.cause !== "ok"

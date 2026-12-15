@@ -92,6 +92,9 @@ export type ForwardDependencies = {
      */
     send: (channelId: string, note: string, message: TimelineMessage, crossing: QuoteCrossing, key?: string) => Promise<{ ok: true } | ForwardSendFailure>;
 
+    /** Takes the failed row a send left under a key out of its room, so its words are never sent. */
+    discard: (key: string) => void;
+
     notify: (notice: ActionNotice) => void;
 
     /** The longest note, the platform's limit on a message. */

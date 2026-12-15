@@ -370,6 +370,7 @@ describe("messages landing while a name is typed", () => {
             rooms: () => rows.value,
             reach: async () => ({ ok: true, channelId: staff.channel_id }),
             send: async () => ({ ok: true }),
+            discard: () => undefined,
             notify: () => undefined,
             noteLimit: () => 2000,
             isConnectionDown: () => false,

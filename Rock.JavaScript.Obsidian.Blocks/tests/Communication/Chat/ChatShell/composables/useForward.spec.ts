@@ -81,8 +81,9 @@ const pick = (channelId: string): RoomPick => {
 
 type Sent = { channelId: string, note: string, sourceId: number, crossing: QuoteCrossing, key?: string };
 
-function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: ReturnType<typeof createForwards>, sent: Sent[], notices: ActionNotice[], calls: string[] } {
+function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: ReturnType<typeof createForwards>, sent: Sent[], notices: ActionNotice[], calls: string[], discarded: string[] } {
     const sent: Sent[] = [];
+    const discarded: string[] = [];
     const notices: ActionNotice[] = [];
     const calls: string[] = [];
     const forwards = createForwards({
@@ -99,13 +100,14 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
             sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
             return { ok: true };
         },
+        discard: key => discarded.push(key),
         notify: notice => notices.push(notice),
         noteLimit: () => 2000,
         isConnectionDown: () => false,
         searchPause: 0,
         ...overrides
     });
-    return { forwards, sent, notices, calls };
+    return { forwards, sent, notices, calls, discarded };
 }
 
 async function settle(): Promise<void> {
@@ -593,6 +595,71 @@ describe("a connection drop partway through a forward", () => {
         expect(sent.slice(2).map(s => [s.channelId, s.key])).toEqual([[elders, "try-elders"], [deckerDm, undefined]]);
         expect(forwards.state.message).toBeNull();
         expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 2 conversations"]);
+    });
+
+    // A key stands for one text, since its first try may have been stored with its answer lost. So
+    // changed words are a new message, and the row holding the old ones goes, or its room could
+    // still be sent words the person took back.
+    test.each([
+        ["rewritten", "Please pray"],
+        ["cleared", ""]
+    ])("a note %s after the connection stopped a forward is what every conversation not sent gets, as a new message", async (_how, changed) => {
+        const failing = new Set([elders]);
+        const { forwards, sent, discarded } = setup({
+            send: async (channelId, note, message, crossing, key?: string) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
+                return failing.delete(channelId) ? { ok: false, text: null, error: offline, key: "try-elders" } : { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        forwards.chooseRoom(pick(petesGroup));
+        forwards.choose(peggy);
+        forwards.state.note = "Don't tell Ben";
+        await forwards.confirm();
+        expect(discarded).toEqual([]);
+
+        forwards.state.note = changed;
+        await forwards.confirm();
+
+        expect(discarded).toEqual(["try-elders"]);
+        expect(sent.slice(1).map(s => [s.channelId, s.note, s.key])).toEqual([[elders, changed, undefined], [petesGroup, changed, undefined], [peggyDm, changed, undefined]]);
+    });
+
+    // Each stop can leave a row in another room, so every one with the old words goes as Forward is
+    // pressed, though this forward stops again before it reaches them.
+    test("a changed note lets go of every row the connection failed, and the new one's own row is sent again under its key", async () => {
+        const failing = [elders, facilities, facilities];
+        const { forwards, sent, discarded } = setup({
+            send: async (channelId, note, message, crossing, key?: string) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
+                if (failing[0] === channelId) {
+                    failing.shift();
+                    return { ok: false, text: null, error: offline, key: `try-${sent.length}` };
+                }
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        forwards.state.note = "First words";
+        await forwards.confirm();
+        forwards.unchooseRoom(pick(elders));
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        await forwards.confirm();
+
+        forwards.state.note = "Second words";
+        await forwards.confirm();
+        expect(discarded).toEqual(["try-1", "try-2"]);
+
+        await forwards.confirm();
+        expect(discarded).toEqual(["try-1", "try-2"]);
+        expect(sent.slice(2).map(s => [s.channelId, s.note, s.key])).toEqual([
+            [facilities, "Second words", undefined],
+            [facilities, "Second words", "try-3"],
+            [elders, "Second words", undefined]
+        ]);
     });
 
     test("a direct message the connection kept from starting stops the forward there and keeps its person", async () => {

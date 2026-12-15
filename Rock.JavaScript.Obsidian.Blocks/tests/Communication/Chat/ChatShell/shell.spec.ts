@@ -3619,6 +3619,28 @@ describe("a send that carries a message across rooms", () => {
         await h.shell.stop();
     });
 
+    // The row left in the room holds the words first sent, so a changed note never goes out as that
+    // row, nor leaves it there for the room's own Try again.
+    test.each([["rewritten", "Please pray"], ["cleared", ""]])("a forward's note %s after the connection failed its send goes as a new message, and the row with the old words is gone", async (_how, changed) => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell;
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        shell.forwards.ask(channelA, page(10).messages[0]);
+        shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        shell.forwards.state.note = "Don't tell Ben";
+        await shell.forwards.confirm();
+        await settle();
+
+        shell.forwards.state.note = changed;
+        await shell.forwards.confirm();
+        await settle();
+
+        expect(h.sent.map(sent => [sent.channelId, sent.args.p_body ?? ""])).toEqual([[channelB, "Don't tell Ben"], [channelB, changed]]);
+        expect(h.sent[1].args.p_client_key).not.toBe(h.sent[0].args.p_client_key);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        await h.shell.stop();
+    });
+
     // Nothing is queued or sent again while chat cannot reach its server, as Send sends nothing.
     test("a forward sends nothing while the connection owner's state shows", async () => {
         const h = await started();
