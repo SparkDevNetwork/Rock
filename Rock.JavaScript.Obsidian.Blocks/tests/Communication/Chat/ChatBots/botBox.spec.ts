@@ -55,6 +55,17 @@ describe("the bot's message box", () => {
         expect(wrapper.findComponent(Composer).exists()).toBe(true);
     });
 
+    // The To field sits on the page's foot over a box of the middle height, so it is that height,
+    // its list opens upward, and the channel picked is the same pill the feed names channels with.
+    test("picks channels as the feed names them: the middle-height field, its list opening upward, the chosen channel's pill", async () => {
+        const wrapper = draw({ channel: prayer });
+
+        expect(wrapper.get("[data-testid='bot-to-chip'] .chat-channel-pill-name").text()).toBe("Prayer Requests");
+        expect(wrapper.get(".chat-pk-chips").attributes("aria-label")).toBe("Chosen channel");
+        expect(wrapper.get(".chat-bots-box-to .chat-fld").classes()).toContain("is-md");
+        expect(wrapper.get(".chat-bots-box-to .chat-pk").classes()).toContain("is-list-above");
+    });
+
     test("offers only the channels it was given, those matching what is typed", async () => {
         const wrapper = draw();
 

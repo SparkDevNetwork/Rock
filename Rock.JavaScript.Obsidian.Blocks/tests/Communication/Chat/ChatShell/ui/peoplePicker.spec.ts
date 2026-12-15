@@ -575,6 +575,42 @@ describe("channels beside people", () => {
         expect(w.find("[data-testid='pp-cap']").exists()).toBe(true);
     });
 
+    // Picking where a bot posts, the rooms are channels alone: a chosen one is drawn as the feed
+    // names it, the channel's pill, and the lists are named for channels.
+    test("rooms that are channels draw a chosen one as the channel's pill, and name the lists for channels", async () => {
+        const w = draw({ roomKind: "channel", max: 1, chosenRooms: [deckers] });
+
+        const chip = w.get("[data-testid='pp-chip']");
+        expect(chip.get(".chat-channel-pill-name").text()).toBe("Decker Group");
+        expect(chip.find(".chat-pk-chip-room").exists()).toBe(false);
+        expect(w.get(".chat-pk-chips").attributes("aria-label")).toBe("Chosen channel");
+        await chip.get("[data-testid='pp-chip-remove']").trigger("click");
+        expect(w.emitted("unchooseRoom")).toEqual([[deckers]]);
+
+        const open = draw({ roomKind: "channel", roomResults: [prayerTeam] });
+        input(open).focus();
+        await answer(open, "pr", []);
+        expect(open.get("[role='listbox']").attributes("aria-label")).toBe("Channels");
+    });
+
+    test("conversations keep their round chip with the mark, under their own names", async () => {
+        const w = draw({ chosenRooms: [deckers] });
+
+        expect(w.get("[data-testid='pp-chip'] .chat-pk-chip-room").exists()).toBe(true);
+        expect(w.find("[data-testid='pp-chip'] .chat-channel-pill").exists()).toBe(false);
+        expect(w.get(".chat-pk-chips").attributes("aria-label")).toBe("Chosen conversations");
+    });
+
+    test("is the field's large size unless asked for the middle one, and opens its list above the field when asked", async () => {
+        expect(draw().get(".chat-fld").classes()).toContain("is-lg");
+
+        const w = draw({ size: "md", isListAbove: true, roomResults: [prayerTeam] });
+        expect(w.get(".chat-fld").classes()).toContain("is-md");
+        input(w).focus();
+        await answer(w, "pr", []);
+        expect(w.get(".chat-pk").classes()).toContain("is-list-above");
+    });
+
     test("Backspace on an empty field takes out the last chip, a channel once no person is left", async () => {
         const w = draw({ chosenRooms: [deckers] });
         input(w).focus();
