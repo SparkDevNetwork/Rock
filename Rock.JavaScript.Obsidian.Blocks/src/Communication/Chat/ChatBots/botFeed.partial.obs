@@ -32,6 +32,7 @@
                     </div>
                     <!-- Chat's own actions (reply, quote, react, report) do not apply on this page: no bar, no phone sheet. -->
                     <MessageRow :message="post.message"
+                                :rowKey="String(post.message.id)"
                                 isChannel
                                 isPreviewing
                                 :isEditing="post.message.id === editingId"
@@ -49,7 +50,7 @@
             </section>
         </div>
 
-        <!-- A phone has no hover, so a long press on a post opens its two tools as a sheet, as a message's actions open in chat. -->
+        <!-- A phone has no hover, so a long press on a post, or Enter on it, opens its two tools as a sheet, as a message's actions open in chat. -->
         <Sheet v-if="isTouchLayout" :isOpen="!!sheetPost" :label="`${botName}'s post`" @dismiss="sheetPost = null">
             <button type="button" class="chat-sheet-item" @click="chooseFromSheet('edit')">
                 <Icon name="pencil" />
@@ -153,6 +154,7 @@
     import { useChatSession } from "../ChatShell/chatSession.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
     import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
+    import { provideRowKeys, useListKeys } from "../ChatShell/composables/useListKeys.partial";
     import { useLongPress } from "../ChatShell/composables/useLongPress.partial";
     import { useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
@@ -239,19 +241,43 @@
     /** A phone's width or a screen with no hover, where chat's rows offer their actions by a long press, as a post does here. */
     const isTouchLayout = computed((): boolean => session.isPhone.value || isHoverless());
 
-    /** The post a long press opened the sheet on; null while it is closed. */
+    /** The post a long press or Enter opened the sheet on; null while it is closed. */
     const sheetPost = ref<BotPost | null>(null);
+
+    /** The posts' keys in the column's list, oldest first: each post's message id. */
+    const postKeys = computed((): string[] => props.posts.map(post => String(post.message.id)));
+
+    /**
+     * The post a press or a key is on, while it offers its tools; null for one that offers none,
+     * as one open in the editor. The one rule the hold and the keyboard follow, as chat's row
+     * follows whether it offers its sheet.
+     */
+    function offeringPostOf(id: string | undefined): BotPost | null {
+        const post = props.posts.find(one => String(one.message.id) === id);
+        return post && isToolOffered(post) ? post : null;
+    }
 
     // One long press for the whole feed, on the post under the finger.
     useLongPress(scrollElement, {
         isOn: () => isTouchLayout.value && props.canPost,
         heldOf: target => target.closest("[data-bot-post-id]"),
         onPress: target => {
-            const id = Number(target.closest<HTMLElement>("[data-bot-post-id]")?.dataset.botPostId);
-            const post = props.posts.find(one => one.message.id === id);
-            sheetPost.value = post && isToolOffered(post) ? post : null;
+            sheetPost.value = offeringPostOf(target.closest<HTMLElement>("[data-bot-post-id]")?.dataset.botPostId);
         }
     });
+
+    // The posts are chat's rows in one list, as a conversation's are: one tab stop, held by the
+    // newest at first, and the arrows between them. On a touch layout Enter on a post opens the
+    // sheet a long press opens, so a keyboard reaches Edit and Delete there too.
+    provideRowKeys(useListKeys(() => postKeys.value, {
+        defaultKey: () => postKeys.value[postKeys.value.length - 1] ?? null,
+        isRowOnly: true,
+        onPick: key => {
+            if (isTouchLayout.value) {
+                sheetPost.value = offeringPostOf(key);
+            }
+        }
+    }));
 
     /** The posts by the reader's calendar day, each day named as the chat names a conversation's. */
     const days = computed(() => {
