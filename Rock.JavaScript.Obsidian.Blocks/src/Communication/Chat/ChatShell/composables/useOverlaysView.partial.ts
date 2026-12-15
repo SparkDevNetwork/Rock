@@ -109,6 +109,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** What the report's question open now was asked from, as for the block confirmation. */
     let reportReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
+    let forwardReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
 
     /** The wait for a just-blocked message to be drawn again, by Block or by a report with Also block, which finds focus again there. */
     let stopBlockRefocus: WatchStopHandle | null = null;
@@ -461,6 +462,17 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 actions.askRemove(channelId, request.message);
                 break;
 
+            // the dialog gives focus back to the message it was asked on as it closes
+            case "forward":
+                forwardReturn = { anchor: null, messageId: request.message.id, isInThread: rootId !== null };
+                shell.value.forwards.ask(channelId, request.message);
+                break;
+
+            // the author's direct message opens with the message quoted, and its box takes focus
+            case "replyInDm":
+                void shell.value.replyInDm(channelId, request.message).then(() => focusComposerIn(null));
+                break;
+
             case "server":
                 void actions.runAction(channelId, request.message.id, request.action).finally(() => request.onSettled?.());
                 break;
@@ -703,6 +715,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         return returnTarget(reportReturn);
     }
 
+    /** What the forward dialog gives focus back to as it closes: the message it was asked on. */
+    function forwardReturnTarget(): HTMLElement | null {
+        return returnTarget(forwardReturn);
+    }
+
     // #endregion Functions
 
     // #region Watchers
@@ -758,6 +775,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
         askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
-        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport
+        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
+        forwardReturnTarget
     };
 }

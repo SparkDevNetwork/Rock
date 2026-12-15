@@ -228,6 +228,7 @@
                               :mentions="conversationDraft?.mentions ?? []"
                               :quote="conversationQuote"
                               :isQuoteOwn="isOwnQuote(conversationQuote)"
+                              :quoteRoom="shell.messageActions.state.crossings[conversationQuoteKey ?? '']?.quoted.room_name ?? null"
                               :emojiSource="emojiSource"
                               :mentionSource="mentionSourceFor(activeRow)"
                               :conversationKey="activeChannelId"
@@ -628,6 +629,31 @@
                           @update:isAlsoBlocking="shell.reports.state.isAlsoBlocking = $event"
                           @close="onCancelReport"
                           @confirm="onConfirmReport" />
+
+            <!-- Forwarding a message to up to five conversations, asked from a message's menu. -->
+            <ForwardDialog :message="shell.forwards.state.message"
+                           :chosen="shell.forwards.state.chosen"
+                           :chosenRooms="shell.forwards.state.chosenRooms"
+                           :query="shell.forwards.state.query"
+                           :results="shell.forwards.results()"
+                           :roomResults="shell.forwards.roomResults()"
+                           :isSearching="shell.forwards.isSearching()"
+                           :searchError="shell.forwards.searchError()"
+                           :retry="shell.forwards.retry"
+                           :note="shell.forwards.state.note"
+                           :noteLimit="shell.forwards.noteLimit()"
+                           :isSending="shell.forwards.state.isSending"
+                           :max="forwardMax"
+                           :campusNames="campusNames"
+                           :returnFocus="forwardReturnTarget"
+                           @close="shell.forwards.close"
+                           @confirm="shell.forwards.confirm"
+                           @query="shell.forwards.setQuery"
+                           @choose="shell.forwards.choose"
+                           @unchoose="shell.forwards.unchoose"
+                           @chooseRoom="shell.forwards.chooseRoom"
+                           @unchooseRoom="shell.forwards.unchooseRoom"
+                           @update:note="shell.forwards.state.note = $event" />
 
             <!-- Changing who is in the room, asked from the members panel and drawn over the frame. -->
             <RemoveMember v-bind="removeView" @close="shell.members.cancelRemove" @confirm="shell.members.remove" @query="shell.members.setSuccessorQuery" />
@@ -1108,6 +1134,8 @@
     import AddPeople from "./ChatShell/components/addPeople.partial.obs";
     import RemoveMember from "./ChatShell/components/removeMember.partial.obs";
     import ReportDialog from "./ChatShell/components/reportDialog.partial.obs";
+    import ForwardDialog from "./ChatShell/components/forwardDialog.partial.obs";
+    import { forwardMax } from "./ChatShell/composables/useForward.partial";
     import ErrorToast, { ToastNotice } from "./ChatShell/components/errorToast.partial.obs";
     import JoinBar from "./ChatShell/components/joinBar.partial.obs";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
@@ -1393,7 +1421,8 @@
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
-        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport
+        canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
+        forwardReturnTarget
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker });
 
     const {
@@ -1414,6 +1443,9 @@
         guid => shell.value.blocks.isBlocked(guid),
         shell.value.directMessages.chosen.map(person => person.person_alias_guid)));
 
+    /** The church's campuses by name, in lower case, which name a person's campus wherever people are listed. */
+    const campusNames = computed((): Record<string, string> => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])));
+
     provideChatSession({
         isPhone,
         // the header's fold into More, a tablet's width or narrower
@@ -1428,7 +1460,7 @@
         // who may pin in any channel they have joined, which a message's menu offers
         isChatAdministrator: computed(() => shell.value.members.state.isChatAdministrator),
         // the church's campuses by name, which name a person's campus wherever people are listed
-        campusNames: computed(() => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""]))),
+        campusNames,
         // whether chat reaches its server, which pauses sending and keeps each place quiet while it shows
         connection: computed(() => shell.value.state.connection),
         // DM Access, which a message's Forward and Reply in direct message reach as New message does

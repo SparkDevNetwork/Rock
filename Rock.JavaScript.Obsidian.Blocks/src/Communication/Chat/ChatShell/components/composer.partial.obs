@@ -618,7 +618,7 @@
     import GifPicker from "./gifPicker.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { attachmentsPreview, AttachmentTray, isTrayReady } from "../composables/useAttachments.partial";
-    import { quoteWords } from "../heldMessage.partial";
+    import { quoteWords, quotingTitle } from "../heldMessage.partial";
     import { gifsKey } from "../composables/useGifs.partial";
     import { useChatSession } from "../chatSession.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
@@ -724,6 +724,12 @@
         isQuoteOwn: {
             type: Boolean,
             default: false
+        },
+
+        /** The room a quote crosses from, named only while it is a public channel; null for a quote in this room. */
+        quoteRoom: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** What the emoji picker draws: the favorites, the catalog once fetched, the recents and the church's name. */
@@ -926,14 +932,11 @@
     /** A channel is named, plain, as everywhere else; a direct message's people are "the conversation", so null. */
     const alsoName = computed((): string | null => props.isChannel && props.title ? props.title : null);
 
-    const quoteTitle = computed((): string => {
-        if (props.isQuoteOwn) {
-            return "Quoting yourself";
-        }
-
-        const name = [props.quote?.sender_nick_name, props.quote?.sender_last_name].filter(part => !!part).join(" ");
-        return name ? `Quoting ${name}` : "Quoting a message";
-    });
+    const quoteTitle = computed((): string => quotingTitle({
+        sender_nick_name: props.quote?.sender_nick_name ?? null,
+        sender_last_name: props.quote?.sender_last_name ?? null,
+        room_name: props.quoteRoom
+    }, props.isQuoteOwn));
 
     /** The quoted text on one line, a mention as the person's name as the body draws it, never its token. */
     const quotePreview = computed((): string => {
