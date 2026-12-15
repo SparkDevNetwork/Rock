@@ -18,8 +18,9 @@
 // chips and the typing share one line: "Forward message", a muted line saying who will see it and
 // that its author wrote it, following the choices; the original in the delete confirm's preview
 // box; "To:" in the shared people picker, channels beside people; "Add a message (optional)" in
-// the shared text box; Cancel and Forward. Forward waits for one choice and stays busy while the
-// forwards are out. What it holds is its owner's, which the dialog only draws and asks to change.
+// the shared text box; Cancel and Forward. Forward waits for one choice, and while chat cannot reach
+// its server, and stays busy while the forwards are out. What it holds is its owner's, which the
+// dialog only draws and asks to change.
 //
 // The component these tests are written to, components/forwardDialog.partial.obs:
 //
@@ -153,6 +154,22 @@ describe("Forward", () => {
         expect(plain(w.get("[data-testid='fw-confirm']").text())).toBe("Forwarding");
         await w.get("[data-testid='fw-confirm']").trigger("click");
         expect(w.emitted("confirm")).toBeUndefined();
+    });
+
+    // Nothing is queued or sent again while chat cannot reach its server, so Forward waits, as Send
+    // does, on the one connection owner's state; the state's own strip says why.
+    test.each(["offline", "ourSide"] as const)("waits while chat cannot reach its server (%s), and asks nothing", async cause => {
+        wrapper = mount(ForwardDialog, {
+            props: { message: original(), chosen: [peggy], chosenRooms: [], query: "", results: null, roomResults: [], noteLimit: 2000 },
+            attachTo: document.body,
+            global: { provide: providedSession({ me: { personAliasGuid: me }, connection: cause }) }
+        });
+        const forward = wrapper.get("[data-testid='fw-confirm']");
+
+        expect(forward.attributes("disabled")).toBeDefined();
+        expect(plain(forward.text())).toBe("Forward");
+        await forward.trigger("click");
+        expect(wrapper.emitted("confirm")).toBeUndefined();
     });
 
     test("Cancel asks to close", async () => {

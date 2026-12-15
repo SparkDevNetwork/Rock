@@ -86,6 +86,7 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
         },
         notify: notice => notices.push(notice),
         noteLimit: () => 2000,
+        isConnectionDown: () => false,
         searchPause: 0,
         ...overrides
     });
@@ -229,6 +230,27 @@ describe("sending a forward", () => {
         expect(forwards.state.isSending).toBe(false);
     });
 
+    // Nothing is queued or sent again while chat cannot reach its server: Forward waits as Send does,
+    // on the one connection owner's state, and the dialog stays as it was.
+    test("sends nothing while chat cannot reach its server, and keeps the dialog as it is", async () => {
+        let isDown = true;
+        const { forwards, sent, notices } = setup({ isConnectionDown: () => isDown });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.state.note = "For your list";
+
+        await forwards.confirm();
+
+        expect(sent).toEqual([]);
+        expect(notices).toEqual([]);
+        expect(forwards.state).toEqual(expect.objectContaining({ message: source, note: "For your list", isSending: false }));
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Facilities"]);
+
+        isDown = false;
+        await forwards.confirm();
+        expect(sent.map(s => s.channelId)).toEqual([facilities]);
+    });
+
     test("sends nothing with no conversation chosen, and nothing once stopped", async () => {
         const { forwards, sent } = setup();
         forwards.ask(prayer, source);
@@ -239,5 +261,105 @@ describe("sending a forward", () => {
         await forwards.confirm();
 
         expect(sent).toEqual([]);
+    });
+});
+
+// Cancel while Forwarding stops the forward: no conversation not yet begun is sent to. The one send
+// already out cannot be called back, so it finishes and is told, and a dialog opened since is never
+// touched by it. One forward goes at a time: a second waits for the first's last send.
+describe("Cancel while Forwarding", () => {
+    /** A send held until the test lets it go, one per call, in order. */
+    function heldSends(sent: Sent[]): { send: ForwardDependencies["send"], release: () => void, waiting: () => number } {
+        const queue: (() => void)[] = [];
+        return {
+            send: async (channelId, note, message, crossing) => {
+                await new Promise<void>(resolve => queue.push(resolve));
+                sent.push({ channelId, note, sourceId: message.id, crossing });
+                return { ok: true };
+            },
+            release: () => queue.shift()?.(),
+            waiting: () => queue.length
+        };
+    }
+
+    const later: TimelineMessage = { ...source, id: 41, body: "And for the Garcias" } as TimelineMessage;
+
+    test("sends to no conversation not yet begun, and tells the one already out", async () => {
+        const sent: Sent[] = [];
+        const held = heldSends(sent);
+        const { forwards, notices } = setup({ send: held.send });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.choose(ted);
+
+        const forwarding = forwards.confirm();
+        await settle();
+        expect(held.waiting()).toBe(1);
+        forwards.close();
+        expect(forwards.state).toEqual(expect.objectContaining({ message: null, isSending: false }));
+
+        held.release();
+        await settle();
+        expect(held.waiting()).toBe(0);
+        // lets go of any send begun after Cancel, so the forward ends and what went is counted
+        while (held.waiting() > 0) {
+            held.release();
+            await settle();
+        }
+        await forwarding;
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities]);
+        expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation"]);
+    });
+
+    test("never clears a dialog opened after it", async () => {
+        const sent: Sent[] = [];
+        const held = heldSends(sent);
+        const { forwards } = setup({ send: held.send });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        const forwarding = forwards.confirm();
+        await settle();
+        forwards.close();
+
+        forwards.ask(prayer, later);
+        forwards.chooseRoom(pick(elders));
+        forwards.state.note = "Another";
+        held.release();
+        await forwarding;
+        await settle();
+
+        expect(forwards.state).toEqual(expect.objectContaining({ message: later, note: "Another", isSending: false }));
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Elders"]);
+    });
+
+    test("a second forward waits for the first's send, then goes", async () => {
+        const sent: Sent[] = [];
+        const held = heldSends(sent);
+        const { forwards, notices } = setup({ send: held.send });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        const first = forwards.confirm();
+        await settle();
+        forwards.close();
+
+        forwards.ask(prayer, later);
+        forwards.chooseRoom(pick(elders));
+        const second = forwards.confirm();
+        await settle();
+        expect(forwards.state.isSending).toBe(true);
+        expect(held.waiting()).toBe(1);
+
+        held.release();
+        await first;
+        await settle();
+        expect(held.waiting()).toBe(1);
+        held.release();
+        await second;
+
+        expect(sent.map(s => [s.channelId, s.sourceId])).toEqual([[facilities, 40], [elders, 41]]);
+        expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 1 conversation"]);
+        expect(forwards.state.message).toBeNull();
     });
 });
