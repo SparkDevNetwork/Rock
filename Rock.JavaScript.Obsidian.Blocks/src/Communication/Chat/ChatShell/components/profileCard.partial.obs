@@ -18,8 +18,17 @@
                 <!-- Its badge holds no tip: the line beside it says the words. -->
                 <Avatar :key="alias" :people="[{ name: fullName, photoUrl: person.avatar_url }]" :size="56" :status="cardStatus" :own="person.is_self" :hasStatusTip="false" />
                 <div class="chat-pc-who">
-                    <!-- No pill: a leader shows under the Members panel's Leaders heading, and a card that is the reader's own says so by its Chat settings. -->
-                    <b class="chat-pc-name" data-testid="profile-name">{{ fullName }}</b>
+                    <!--
+                        No Leader pill: a leader shows under the Members panel's Leaders heading, and a card
+                        that is the reader's own says so by its Chat settings. A bot's card says what it is,
+                        with its description under, as Rock gives it in plain text.
+                    -->
+                    <div v-if="isBot" class="chat-pc-title">
+                        <b class="chat-pc-name" data-testid="profile-name">{{ fullName }}</b>
+                        <Badge tone="tag" label="Bot" isSpoken data-testid="profile-bot-tag" />
+                    </div>
+                    <b v-else class="chat-pc-name" data-testid="profile-name">{{ fullName }}</b>
+                    <p v-if="isBot && botDescription" class="chat-pc-about" data-testid="profile-about">{{ botDescription }}</p>
                     <!-- Their status first, in words, since a phone has no tooltip; the dot between is drawn for the eye and a screen reader hears a comma. -->
                     <div v-if="campusName || cardWords" class="chat-pc-line" data-testid="profile-line">
                         <span v-if="cardWords" class="chat-pc-status" data-testid="profile-status">{{ cardWords }}</span>
@@ -39,7 +48,7 @@
                     <Icon class="chat-pc-ic" name="ban" size="xs" />
                     <span><b>You blocked {{ person.nick_name }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
-                <div v-else-if="!person.is_self && !person.can_message" class="chat-pc-muted" data-testid="profile-cannot-message">
+                <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pc-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pc-ic" name="mail" size="xs" />
                     <span><b>Direct messages aren't available with {{ person.nick_name }}.</b> You can still mention them in a channel you share.</span>
                 </div>
@@ -58,7 +67,7 @@
                                 data-testid="profile-message"
                                 @click="emit('message', person)">Message</Button>
                     </span>
-                    <span v-if="!person.is_blocked" class="chat-pc-wide">
+                    <span v-if="!person.is_blocked && !isBot" class="chat-pc-wide">
                         <Button block
                                 data-testid="profile-details-open"
                                 @click="emit('details', person)">Details</Button>
@@ -121,6 +130,22 @@
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -.01em;
+}
+
+/* A bot's name and its tag on one line, the tag centred on the name as Leader is on a message's head. */
+.chat-pc-title {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+}
+
+.chat-pc-about {
+    margin: 4px 0 0;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.45;
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
 }
 
 /*
@@ -222,6 +247,7 @@
     import { computed, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import Avatar from "../ui/avatar.partial.obs";
+    import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
@@ -267,6 +293,12 @@
         face: {
             type: Object as PropType<HTMLElement | null>,
             default: null
+        },
+
+        /** A bot's description, as Rock answers it in plain text; null until it answers, and for a person. */
+        botDescription: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -294,8 +326,11 @@
 
     const statusOf = useFaceStatus(() => [alias.value], 1);
 
-    /** What the card draws of the person's status: her own face on her own card, her Appear offline included. */
-    const cardStatus = computed(() => shownStatus(statusOf(alias.value), props.person.is_self));
+    /** A bot's card says what it is and is no way to reach it: no status, campus, Message or Details. */
+    const isBot = computed((): boolean => props.person.is_bot === true);
+
+    /** What the card draws of the person's status: her own face on her own card, her Appear offline included; none for a bot. */
+    const cardStatus = computed(() => isBot.value ? null : shownStatus(statusOf(alias.value), props.person.is_self));
 
     /** The campus line's words, the same on her own card as on everyone else's but for Appear offline. */
     const cardWords = computed((): string | null => cardStatus.value ? cardStatusWords(cardStatus.value, new Date()) : null);
@@ -351,19 +386,20 @@
 
     /** The campus by its name, whatever the person's setting, while the church still lists it. */
     const campusName = computed((): string => {
-        const id = props.person.campus_id?.toLowerCase();
+        const id = isBot.value ? null : props.person.campus_id?.toLowerCase();
         return id ? props.campuses.find(campus => campus.guid?.toLowerCase() === id)?.name ?? "" : "";
     });
 
     /**
      * Block for anyone else, Unblock for someone blocked, held while either is out; then Report
-     * either way, since blocking first and reporting later is the common order.
+     * either way, since blocking first and reporting later is the common order. A bot is never
+     * reported as a person, which the platform refuses too; its posts are reported as messages.
      */
     const moreItems = computed((): MenuItem[] => [
         props.person.is_blocked
             ? { key: "unblock", label: "Unblock", isDisabled: props.isBlockBusy }
             : { key: "block", label: "Block", icon: "ban", isDanger: true, isDisabled: props.isBlockBusy },
-        { key: "report", label: "Report", icon: "flag" }
+        ...(isBot.value ? [] : [{ key: "report", label: "Report", icon: "flag" }])
     ]);
 
     /** Where the popover places the card and grows it from, toward what opened it; in place where nothing did. */
