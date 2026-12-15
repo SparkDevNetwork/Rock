@@ -153,6 +153,19 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The rights.</returns>
         internal static BotRights BotRightsOf( ChatBot bot, Person person, ChatSessionContext context, RockContext rockContext )
         {
+            return BotRightsOf( bot, person, PosterGateOf( person, context, rockContext ) );
+        }
+
+        /// <summary>
+        /// One person's rights on one bot, with chat's gates for the person asked through the one
+        /// answer given, so a page of many bots asks them once.
+        /// </summary>
+        /// <param name="bot">The bot.</param>
+        /// <param name="person">The person, or null for nobody signed in.</param>
+        /// <param name="posterGate">Chat's session gate for the person, asked only when first needed.</param>
+        /// <returns>The rights.</returns>
+        internal static BotRights BotRightsOf( ChatBot bot, Person person, Lazy<ChatMintGate> posterGate )
+        {
             if ( person == null )
             {
                 return new BotRights();
@@ -161,9 +174,18 @@ namespace Rock.Communication.Chat.Platform.Doors
             var mayPost = bot.IsAuthorized( ChatBot.PostAction, person );
 
             // The gates read the database, so they run only for someone who would post.
-            var gate = mayPost ? ChatSessionHelper.Evaluate( person, context, rockContext ).Gate : ChatMintGate.SignInRequired;
+            var gate = mayPost ? posterGate.Value : ChatMintGate.SignInRequired;
 
             return RightsFrom( bot.IsAuthorized( Authorization.VIEW, person ), mayPost, bot.IsAuthorized( Authorization.EDIT, person ), gate );
+        }
+
+        /// <summary>
+        /// Chat's session gate for the person, asked once when first read: it depends on the person
+        /// alone, whatever bot asks.
+        /// </summary>
+        private static Lazy<ChatMintGate> PosterGateOf( Person person, ChatSessionContext context, RockContext rockContext )
+        {
+            return new Lazy<ChatMintGate>( () => ChatSessionHelper.Evaluate( person, context, rockContext ).Gate );
         }
 
         /// <summary>
@@ -192,8 +214,10 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The bots, on first, then by name.</returns>
         internal static List<ChatBotBag> ListBots( Person viewer, ChatSessionContext context, RockContext rockContext )
         {
+            // One gate for the viewer, asked at most once however many bots the church has.
+            var posterGate = PosterGateOf( viewer, context, rockContext );
             var bots = new ChatBotService( rockContext ).Queryable().Include( b => b.Person ).ToList()
-                .Select( b => new { Bot = b, Rights = BotRightsOf( b, viewer, context, rockContext ) } )
+                .Select( b => new { Bot = b, Rights = BotRightsOf( b, viewer, posterGate ) } )
                 .Where( b => b.Rights.CanView )
                 .OrderByDescending( b => b.Bot.IsActive )
                 .ThenBy( b => b.Bot.Person.LastName )
