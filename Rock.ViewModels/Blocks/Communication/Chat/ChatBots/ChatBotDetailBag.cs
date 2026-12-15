@@ -36,6 +36,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public List<ChatBotPostBag> Posts { get; set; }
 
         /// <summary>
+        /// Gets or sets the cursor the next older page of posts is read from; null where these are the oldest.
+        /// </summary>
+        public long? NextCursor { get; set; }
+
+        /// <summary>
         /// Gets or sets who may post as it, by the names Rock security gives them.
         /// </summary>
         public List<string> PosterNames { get; set; }

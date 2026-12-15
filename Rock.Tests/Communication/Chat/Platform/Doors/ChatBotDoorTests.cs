@@ -212,6 +212,20 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void AFeedPageCarriesTheCursorItsNextOlderPageIsReadFrom()
+        {
+            var page = ChatPlatformSyncHelper.PlatformClient.ReadBotTimeline( JObject.Parse( "{\"posts\":[],\"next_cursor\":41,\"workflows\":[]}" ) );
+            var last = ChatPlatformSyncHelper.PlatformClient.ReadBotTimeline( JObject.Parse( "{\"posts\":[],\"next_cursor\":null,\"workflows\":[]}" ) );
+
+            // Only the newest 50 would be reachable otherwise, and a feed posts thousands a year.
+            Assert.AreEqual( 41L, page.NextCursor );
+            Assert.IsNull( last.NextCursor );
+
+            var rights = ChatDoorHelper.RightsFrom( mayView: true, mayPost: false, mayEdit: false, ChatMintGate.Ok );
+            Assert.AreEqual( 41L, ChatDoorHelper.ShapeDetail( rights, new ChatBotBag(), page, new List<string>(), new int[0], null ).NextCursor );
+        }
+
+        [TestMethod]
         public void PostsAreShownOldestFirst()
         {
             var timeline = new ChatPlatformSyncHelper.BotTimeline { Posts = new List<ChatPlatformSyncHelper.BotPost> { PersonPost( 9 ), PersonPost( 4 ) } };

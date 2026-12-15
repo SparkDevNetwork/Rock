@@ -94,7 +94,17 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return BotCall<BotTimeline>.Failed( "the chat platform answered a bot's posts with something that is not a page of them" );
                 }
 
-                return BotCall<BotTimeline>.Ok( new BotTimeline
+                return BotCall<BotTimeline>.Ok( ReadBotTimeline( body ) );
+            }
+
+            /// <summary>
+            /// A page of a bot's posts as the platform answers it.
+            /// </summary>
+            /// <param name="body">The answer: its posts, its workflows and the next older page's cursor.</param>
+            /// <returns>The page.</returns>
+            internal static BotTimeline ReadBotTimeline( JObject body )
+            {
+                return new BotTimeline
                 {
                     Posts = ( body["posts"] as JArray ?? new JArray() ).OfType<JObject>().Select( ReadBotPost ).Where( p => p != null ).ToList(),
                     Workflows = ( body["workflows"] as JArray ?? new JArray() )
@@ -106,7 +116,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             LastPostedAt = ReadTime( row["last_posted_at"] )
                         } )
                         .ToList()
-                } );
+                };
             }
 
             /// <summary>
@@ -553,6 +563,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// One row per workflow type the record shows posting as the bot in a readable channel.
             /// </summary>
             public List<BotWorkflowPost> Workflows { get; set; } = new List<BotWorkflowPost>();
+
+            /// <summary>
+            /// The oldest post on this page, which the next older page is read from; null where
+            /// this page is the last.
+            /// </summary>
+            public long? NextCursor { get; set; }
         }
 
         /// <summary>
