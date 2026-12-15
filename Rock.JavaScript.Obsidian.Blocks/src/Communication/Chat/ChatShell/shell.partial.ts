@@ -1143,7 +1143,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const takenQuotes = new Map<string, TimelineMessage>();
 
     const sender = createSender({
-        send: async (channelId, body, key, reply, quotedMessageId, files) => {
+        send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind) => {
             // the page whose row her message marks active, as her typing names it; none once stopped
             const client = presence.status.clientId();
             const result = await call("chat_send_message", {
@@ -1153,6 +1153,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 p_client_key: key ?? null,
                 ...(reply ? { p_parent_id: reply.parentId, p_shown_in_channel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { p_quoted_message_id: quotedMessageId } : {}),
+                // only a quote that crosses rooms names its kind, so every other send is as before
+                ...(quoteKind ? { p_quote_kind: quoteKind } : {}),
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
             });

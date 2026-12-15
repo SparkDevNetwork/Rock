@@ -32,7 +32,7 @@
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
 import { onBeforeUnmount, reactive, Ref, watch } from "vue";
-import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
@@ -374,13 +374,24 @@ export type ReplyTarget = {
     isShownInChannel: boolean;
 };
 
+/**
+ * How a send's quote crosses from another room, a forward or a reply in a direct message, with the
+ * original as its card draws it: the platform lets a quote with a kind name a message outside the
+ * room, and the row draws the original at once from what the person saw.
+ */
+export type QuoteCrossing = {
+    kind: QuoteKind;
+    quoted: QuotedMessage;
+};
+
 /** What the sender reaches outside itself. */
 export type SenderDependencies = {
     /**
      * Sends a text message to a channel, with the key that makes a retry safe, as a reply when one
-     * is named, quoting a message when one is named, carrying the files uploaded for it.
+     * is named, quoting a message when one is named, carrying the files uploaded for it, and
+     * naming how the quote crossed from another room when it did.
      */
-    send: (channelId: string, body: string, key?: string, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[]) => Promise<SendResult>;
+    send: (channelId: string, body: string, key?: string, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], quoteKind?: QuoteKind) => Promise<SendResult>;
 
     /**
      * Uploads a send's files again when the platform no longer holds an upload, answering the
@@ -484,9 +495,10 @@ export type Sender = {
      * Sends a message. Resolves true as soon as any copy of it reaches the page, or the platform
      * answers it. Blank text sends nothing. A try names the row it shares with the message's other
      * tries, and sends that row's own text whatever text it is given; a reply names its root, and
-     * a quote the message it quotes.
+     * a quote the message it quotes. A quote that crosses from another room names how, and is a
+     * message with no text of its own: a forward's note is optional.
      */
-    send: (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[]) => Promise<boolean>;
+    send: (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing) => Promise<boolean>;
 
     /**
      * Sends failed rows again, one at a time and oldest first, each once the one before it is
@@ -565,6 +577,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
         try {
             // read off the row, so a retry sends the same reply the first try did
             const reply = typeof row.parentId === "number" ? { parentId: row.parentId, isShownInChannel: row.isShownInChannel === true } : undefined;
+            if (row.quoteKind) {
+                return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments, row.quoteKind);
+            }
             if (row.attachments?.length) {
                 return await dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId, row.attachments);
             }
@@ -787,9 +802,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
     return {
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 
-        send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[]): Promise<boolean> => {
-            // files alone are a message; blank text alone is nothing
-            if (isStopped || (body.trim() === "" && !attachments?.length)) {
+        send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing): Promise<boolean> => {
+            // files alone are a message, and so is a message carried from another room; blank text alone is nothing
+            if (isStopped || (body.trim() === "" && !attachments?.length && !crossing)) {
                 return false;
             }
 
@@ -818,9 +833,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
             sentKeys.add(localId);
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
-            // Read now, while the place's box and the quote it gave up still hold this send's.
-            const taken = typeof quotedMessageId === "number" ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
-            const quoted = taken && taken.id === quotedMessageId ? quotePreview(taken) : undefined;
+            // Read now, while the place's box and the quote it gave up still hold this send's. A
+            // crossing brings its original as the person saw it, from wherever it was chosen.
+            const taken = typeof quotedMessageId === "number" && !crossing ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
+            const quoted = crossing?.quoted ?? (taken && taken.id === quotedMessageId ? quotePreview(taken) : undefined);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
             rows.push({
@@ -835,6 +851,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
                 ...(quoted ? { quoted } : {}),
+                ...(crossing ? { quoteKind: crossing.kind } : {}),
                 ...(mentions.length ? { mentions: [...mentions] } : {}),
                 ...(attachments?.length ? { attachments } : {})
             });
@@ -919,7 +936,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
  *
  * @returns Its preview.
  */
-function quotePreview(message: TimelineMessage): QuotedMessage {
+export function quotePreview(message: TimelineMessage): QuotedMessage {
     return {
         id: message.id,
         person_alias_guid: message.person_alias_guid,
