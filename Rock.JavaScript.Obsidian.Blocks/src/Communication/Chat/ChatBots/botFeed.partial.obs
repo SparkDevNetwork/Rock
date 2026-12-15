@@ -10,7 +10,16 @@
         <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
             <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
             <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
-                <MessageRow :message="post.message" isChannel>
+                <div v-if="isToolOffered(post)" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
+                    <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
+                    <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
+                </div>
+                <MessageRow :message="post.message"
+                            isChannel
+                            :isEditing="post.message.id === editingId"
+                            :editError="post.message.id === editingId ? editError : null"
+                            :isEditSaving="post.message.id === editingId && isEditSaving"
+                            @messageAction="onMessageAction(post, $event)">
                     <template #foot>
                         <div class="chat-bots-post-line" data-testid="bot-post-line">
                             <ChannelPill :room="post.channel" />
@@ -60,8 +69,47 @@
 }
 
 /* Each post stands apart, since its quiet line ends it: the space a new person's turn gets, and more. */
+.chat-bots-post {
+    position: relative;
+}
+
 .chat-bots-post + .chat-bots-post {
     margin-top: 12px;
+}
+
+/*
+    A post's two tools, in the look of chat's message bar (one hairline, a soft shadow, the shared
+    icon buttons) on the post's top corner, where chat's bar sits on a channel's row. They show
+    while the pointer is on the post or focus is in it; a screen with no hover shows them always,
+    as it has no other way to them.
+*/
+.chat-bots-tools {
+    position: absolute;
+    top: -14px;
+    right: 20px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    background: var(--chat-raised);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-surface);
+    box-shadow: var(--chat-shadow-float);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.chat-bots-post:hover > .chat-bots-tools,
+.chat-bots-post:focus-within > .chat-bots-tools {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@media (hover: none) {
+    .chat-bots-tools {
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 
 /* The quiet line under a post's words, in the row's own text column. */
@@ -79,9 +127,13 @@
     import { computed, nextTick, PropType, ref, watch } from "vue";
     import { BotPost, BotPoster } from "./types.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
+    import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
+    import { messageDisplay } from "../ChatShell/heldMessage.partial";
+    import { ChatError } from "../ChatShell/types.partial";
     import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
     import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
+    import IconButton from "../ChatShell/ui/iconButton.partial.obs";
 
     const props = defineProps({
         /** The bot's posts, oldest first. */
@@ -99,8 +151,33 @@
         canPost: {
             type: Boolean,
             default: false
+        },
+
+        /** The post open in chat's editor, by its message id; the page owns the edit. */
+        editingId: {
+            type: Number as PropType<number | null>,
+            default: null
+        },
+
+        /** The refusal the editor's last save met, shown under the words. */
+        editError: {
+            type: Object as PropType<ChatError | null>,
+            default: null
+        },
+
+        /** The editor's save is out, so Save is held. */
+        isEditSaving: {
+            type: Boolean,
+            default: false
         }
     });
+
+    const emit = defineEmits<{
+        (e: "edit", post: BotPost): void,
+        (e: "delete", post: BotPost): void,
+        (e: "saveEdit", post: BotPost, body: string): void,
+        (e: "cancelEdit"): void
+    }>();
 
     const scrollElement = ref<HTMLElement>();
 
@@ -122,6 +199,25 @@
 
         return out;
     });
+
+    /**
+     * Whether a post offers Edit and Delete: to someone who may post as the bot, on a post that
+     * is still itself (not deleted, nor hidden or removed by a moderator), and not while it is
+     * open in the editor. The server asks every right again; this only keeps dead ends off screen.
+     */
+    function isToolOffered(post: BotPost): boolean {
+        return props.canPost && post.message.id !== props.editingId && messageDisplay(post.message).kind === "message";
+    }
+
+    /** The editor's Save and Cancel, which chat's row hands up as requests about its message. */
+    function onMessageAction(post: BotPost, request: MessageActionRequest): void {
+        if (request.kind === "saveEdit") {
+            emit("saveEdit", post, request.body);
+        }
+        else if (request.kind === "cancelEdit") {
+            emit("cancelEdit");
+        }
+    }
 
     function posterWords(poster: BotPoster): string {
         return poster.kind === "workflow" ? `Posted by the ${poster.name} workflow` : `Posted by ${poster.name}`;
