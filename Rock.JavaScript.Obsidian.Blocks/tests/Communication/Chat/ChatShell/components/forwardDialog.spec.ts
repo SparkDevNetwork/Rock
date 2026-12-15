@@ -26,10 +26,10 @@
 //
 //   props: message: TimelineMessage | null (null draws nothing), chosen: PersonRow[],
 //          chosenRooms: RoomPick[], query, results: PersonRow[] | null, roomResults: RoomPick[],
-//          isSearching, searchError, note, noteLimit, isSending, refusal: string | null, max (5), returnFocus
+//          isSearching, searchFailure: ChatError | null, retry, note, noteLimit, isSending, refusal: string | null, max (5), returnFocus
 //   emits: close, confirm, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
 //   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
-//          fw-option, fw-message, fw-refused, fw-confirm
+//          fw-option, fw-none, fw-search-error, fw-message, fw-refused, fw-confirm
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
@@ -221,6 +221,46 @@ describe("the choices and the note, the owner's", () => {
 
         expect(w.emitted("query")).toEqual([["pe"]]);
         expect(w.emitted("update:note")).toEqual([["Can we help?"]]);
+    });
+
+    // As New message's To does: while the whole chat's state shows, it speaks for a search the
+    // connection failed, so the list waits in one short line with no Try again, and the name is
+    // searched again once chat is back, never left saying the search failed.
+    test("a search the connection failed waits quietly under the state, and is searched again once chat is back", async () => {
+        const provide = providedSession({ me: { personAliasGuid: me }, connection: "offline" });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const retry = jest.fn();
+        wrapper = mount(ForwardDialog, {
+            props: { message: original(), chosen: [], chosenRooms: [], query: "pe", results: null, roomResults: [], noteLimit: 2000, searchFailure: { code: "rpc.transport", severity: "failed" }, retry },
+            attachTo: document.body,
+            global: { provide }
+        });
+        (wrapper.get("[data-testid='fw-input']").element as HTMLInputElement).focus();
+        await wrapper.get("[data-testid='fw-input']").trigger("focus");
+
+        expect(wrapper.find("[data-testid='fw-search-error']").exists()).toBe(false);
+        expect(plain(wrapper.get("[data-testid='fw-none']").text())).toBe("This will load when chat is back online.");
+        expect(wrapper.findAll("button").some(b => plain(b.text()) === "Try again")).toBe(false);
+
+        (session.connection as unknown as { value: unknown }).value = { cause: "ok", isFirstLoad: false, isTrying: false };
+        await nextTick();
+
+        expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    test("a search that failed for its own reason says so beside Try again, and is not searched again on its own", async () => {
+        const provide = providedSession({ me: { personAliasGuid: me } });
+        const retry = jest.fn();
+        wrapper = mount(ForwardDialog, {
+            props: { message: original(), chosen: [], chosenRooms: [], query: "pe", results: null, roomResults: [], noteLimit: 2000, searchFailure: { code: "rpc.internal", severity: "failed" }, retry },
+            attachTo: document.body,
+            global: { provide }
+        });
+        (wrapper.get("[data-testid='fw-input']").element as HTMLInputElement).focus();
+        await wrapper.get("[data-testid='fw-input']").trigger("focus");
+
+        expect(plain(wrapper.get("[data-testid='fw-search-error']").text())).toContain("Couldn't search people.");
+        expect(retry).not.toHaveBeenCalled();
     });
 
     test("at five choices the typing goes", () => {

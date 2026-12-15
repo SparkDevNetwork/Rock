@@ -166,6 +166,32 @@ describe("the forward dialog's state", () => {
         expect(forwards.state.query).toBe("Lee");
     });
 
+    // The dialog decides whether the whole chat's state speaks for a failed search, so it is handed
+    // the failure itself, not words; Try again, or the dialog on chat's return, asks again.
+    test("hands over a failed people search as its failure, and asks again on retry", async () => {
+        const failure = { code: "rpc.transport", severity: "failed" } as const;
+        let isFailing = true;
+        const { forwards, calls } = setup({
+            searchPeople: async query => {
+                calls.push(`search ${query}`);
+                return isFailing ? { ok: false, error: failure } : { ok: true, people: [ted] };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.setQuery("te");
+        await settle();
+
+        expect(forwards.searchFailure()).toEqual(failure);
+
+        isFailing = false;
+        forwards.retry();
+        await settle();
+
+        expect(calls).toEqual(["search te", "search te"]);
+        expect(forwards.searchFailure()).toBeNull();
+        expect(forwards.results()).toEqual([ted]);
+    });
+
     test("holds five conversations at most, people and channels together", () => {
         const { forwards } = setup();
         forwards.ask(prayer, source);
