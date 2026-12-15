@@ -467,3 +467,77 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='bot-dialog-error']").text()).toContain("A bot named Chip already exists.");
     });
 });
+
+// A phone is chat's one-column frame: one pane at a time, the list of bots first, then the bot's
+// feed with To and the box, then the side panel as its own pane over the feed. The block's width
+// decides it, as chat's own does, at the sidebar's and the conversation's least widths.
+describe("the Chat Bots page on a phone", () => {
+    let widths: Array<(entries: Array<{ contentRect: { width: number } }>) => void> = [];
+
+    beforeEach(() => {
+        mockInvoke.mockReset();
+        widths = [];
+        window.ResizeObserver = class {
+            constructor(callback: (entries: Array<{ contentRect: { width: number } }>) => void) {
+                widths.push(callback);
+            }
+
+            observe(): void { /* The width is told by the spec. */ }
+            unobserve(): void { /* As above. */ }
+            disconnect(): void { /* As above. */ }
+        } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    async function drawAt(width: number): Promise<VueWrapper> {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip, bot("b2", "GitHub")] });
+        widths.forEach(told => told([{ contentRect: { width } }]));
+        await flushPromises();
+        return wrapper;
+    }
+
+    const page = (wrapper: VueWrapper): ReturnType<VueWrapper["get"]> => wrapper.get("[data-testid='chat-bots']");
+
+    test("shows the list first, a bot's feed and box once one is picked, and the header's Back returns to the list", async () => {
+        const wrapper = await drawAt(375);
+
+        expect(page(wrapper).attributes("data-phone")).toBe("true");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
+
+        await wrapper.findAll("[data-testid='bot-row']")[0].get("button").trigger("click");
+        await flushPromises();
+        expect(page(wrapper).attributes("data-pane")).toBe("bot");
+        expect(wrapper.find("[data-testid='bot-box']").exists()).toBe(true);
+
+        await wrapper.get("[data-testid='header-back']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
+    });
+
+    test("opens the side panel as its own pane over the feed, its close returning to the feed", async () => {
+        const wrapper = await drawAt(375);
+        await wrapper.findAll("[data-testid='bot-row']")[0].get("button").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
+        await wrapper.get("[data-testid='header-about']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("panel");
+        expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(true);
+
+        await wrapper.get("[data-testid='panel-close']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("bot");
+        expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
+    });
+
+    test("wider than a phone, keeps the columns side by side with the first bot and its panel open", async () => {
+        const wrapper = await drawAt(1200);
+
+        expect(page(wrapper).attributes("data-phone")).toBe("false");
+        expect(wrapper.find("[data-testid='header-back']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(true);
+    });
+});
