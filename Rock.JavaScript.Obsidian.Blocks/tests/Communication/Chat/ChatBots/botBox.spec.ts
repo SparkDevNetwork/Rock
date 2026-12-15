@@ -140,4 +140,22 @@ describe("the bot's message box", () => {
     test("says Enter posts now", () => {
         expect(draw().get("[data-testid='composer-hint']").text()).toBe("Enter to post now, Shift + Enter for a new line");
     });
+
+    // The box says whose words they will be: the bot's 24px face at its start and "Posting as Chip".
+    test("leads with the bot's face and says it is posting as the bot", () => {
+        const wrapper = draw();
+        const face = wrapper.get("form [data-testid='bot-box-face']");
+
+        expect(face.find("img").attributes("src")).toBe("/chip.png");
+        expect(face.find(".chat-av").attributes("style")).toContain("24px");
+        expect(wrapper.get("[data-testid='composer-input']").attributes("data-placeholder")).toBe("Posting as Chip");
+    });
+
+    test("holds Send until a channel is picked", async () => {
+        const wrapper = draw({ text: "Hello" });
+        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(true);
+
+        await wrapper.setProps({ channel: prayer });
+        expect(wrapper.findComponent(Composer).props("isSendHeld")).toBe(false);
+    });
 });

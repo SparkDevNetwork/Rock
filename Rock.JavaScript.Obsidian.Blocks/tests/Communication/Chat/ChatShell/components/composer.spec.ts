@@ -245,6 +245,29 @@ describe("the composer's placeholder", () => {
         expect(wrapper.get("[data-testid='composer-input']").attributes("data-placeholder")).toBe("Message Anna Reyes");
         expect(wrapper.get("[data-testid='composer-input']").attributes("aria-label")).toBe("Message Anna Reyes");
     });
+
+    // A box that posts as someone else, as the Chat Bots page's does, says whose words they will be.
+    test("says the words its owner gives in place of the conversation's name", () => {
+        const wrapper = mountComposer({ props: { title: "Prayer Requests", isChannel: true, placeholder: "Posting as Chip" } });
+
+        expect(wrapper.get("[data-testid='composer-input']").attributes("data-placeholder")).toBe("Posting as Chip");
+        expect(wrapper.get("[data-testid='composer-input']").attributes("aria-label")).toBe("Posting as Chip");
+    });
+});
+
+// A box its owner leads with a face of its own, such as the bot a post will go as.
+describe("the composer's lead", () => {
+    test("draws what its owner gives at the box's start, before the emoji button", () => {
+        const wrapper = mountComposer({ slots: { lead: "<span data-testid='lead-face'>Chip</span>" } });
+
+        const box = wrapper.get("form").element;
+        expect(box.firstElementChild?.getAttribute("data-testid")).toBe("lead-face");
+        expect(box.firstElementChild?.nextElementSibling?.getAttribute("data-testid")).toBe("composer-emoji");
+    });
+
+    test("draws nothing there when given nothing", () => {
+        expect(mountComposer().get("form").element.firstElementChild?.getAttribute("data-testid")).toBe("composer-emoji");
+    });
 });
 
 describe("the composer's key hint", () => {
@@ -368,6 +391,25 @@ describe("the composer's send button", () => {
         await type(wrapper, "hello");
 
         expect(send.classes()).toContain("is-ready");
+    });
+
+    // A box whose owner still needs something before a send can go, as a bot's post needs its
+    // channel picked, holds Send: never ready, and Enter sends nothing while the text stays.
+    test("held by its owner, is never ready, and Enter sends nothing until it is let go", async () => {
+        const wrapper = mountComposer({ props: { isSendHeld: true } });
+        await type(wrapper, "hello");
+
+        const send = wrapper.get("[data-testid='composer-send']");
+        expect(send.classes()).not.toContain("is-ready");
+        expect(send.attributes("disabled")).toBeDefined();
+        await wrapper.get("form").trigger("submit");
+        expect(wrapper.emitted("send")).toBeUndefined();
+        expect(boxText(wrapper)).toBe("hello");
+
+        await wrapper.setProps({ isSendHeld: false });
+        expect(wrapper.get("[data-testid='composer-send']").classes()).toContain("is-ready");
+        await wrapper.get("form").trigger("submit");
+        expect(wrapper.emitted("send")?.[0]?.[0]).toBe("hello");
     });
 
     // Send is the one control in the row with no word beside it, so it says what it does on a
