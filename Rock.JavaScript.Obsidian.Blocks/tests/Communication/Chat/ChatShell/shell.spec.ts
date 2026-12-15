@@ -7621,6 +7621,63 @@ describe("the connection owner's check", () => {
         await h.shell.stop();
     });
 
+    // The first load ends once the first sidebar has answered, with rows or our code, and stays
+    // ended: the list's Try again reads it once more, but an outage that read meets is the strip's
+    // over the room on screen, never the centred state in the chat's place.
+    test("a list Try again that meets a dropped network after the first sidebar answered with our code keeps the room, the outage no first load", async () => {
+        const h = build();
+        h.bootstrapRefusal.value = sidebarRefused;
+
+        void h.shell.start();
+        await advance(0);
+        answerHistory(h, channelA, 10);
+        await advance(0);
+
+        expect(h.shell.channels.loadState).toBe("failed");
+        expect(h.shell.state.connection.cause).toBe("ok");
+
+        h.bootstrapRefusal.value = null;
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.shell.channels.retryLoad();
+        await advance(0);
+
+        expect(h.shell.state.connection.cause).not.toBe("ok");
+        expect(h.shell.state.connection.isFirstLoad).toBe(false);
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).messages.map(m => m.id)).toEqual([10]);
+        await h.shell.stop();
+    });
+
+    // A first visit waits for the list's rows through the outage, and the person may choose a room
+    // meanwhile, a push's tap or a tap of their own: once the rows land, the load opens nothing over
+    // the room they chose.
+    test("a first visit waiting through an outage opens no first row over a room the person chose meanwhile", async () => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrap.value = new TypeError("Failed to fetch");
+
+        void h.shell.start();
+        await advance(0);
+        expect(h.shell.state.connection).toEqual(expect.objectContaining({ isFirstLoad: true }));
+
+        void h.shell.selectChannel(channelC);
+        await advance(0);
+
+        h.bootstrap.value = { channels: [{ channel_id: channelB } as SidebarRow, { channel_id: channelC } as SidebarRow] };
+        h.shell.connection.retry();
+        await advance(0);
+        for (let reads = 0; reads < 3 && h.history[channelC]?.length; reads++) {
+            answerHistory(h, channelC, 30);
+            await advance(0);
+        }
+
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.shell.state.activeChannelId).toBe(channelC);
+        expect(h.shell.timelines.state(channelC).messages.map(m => m.id)).toEqual([30]);
+        expect(h.historyCalls.map(call => call.p_channel_id)).not.toContain(channelB);
+        expect(h.shell.state.isOpening).toBe(false);
+        await h.shell.stop();
+    });
+
     // Ten seconds with the list unanswered shows the centred state though the room has opened: a
     // room's answer is its own, never the first load's.
     test("ten seconds with the room open and the first sidebar unanswered shows the centred state", async () => {
