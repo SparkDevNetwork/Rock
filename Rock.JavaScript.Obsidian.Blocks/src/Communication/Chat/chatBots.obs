@@ -28,7 +28,16 @@
                             :isAboutOpen="isPanelShown"
                             @about="isPanelClosed = !isPanelClosed" />
                 <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
-                <BotFeed :posts="detail.posts" :botName="detail.bot.name" :canPost="detail.bot.canPost" />
+                <BotFeed :posts="detail.posts"
+                         :botName="detail.bot.name"
+                         :canPost="detail.bot.canPost"
+                         :editingId="editing?.id ?? null"
+                         :editError="editing?.error ?? null"
+                         :isEditSaving="!!editing?.isSaving"
+                         @edit="onEdit"
+                         @saveEdit="onSaveEdit"
+                         @cancelEdit="editing = null"
+                         @delete="deleting = $event" />
                 <BotBox v-model:channel="channel"
                         v-model:text="text"
                         :bot="detail.bot"
@@ -62,6 +71,19 @@
                    @close="closeDialog"
                    @save="onSave"
                    @security="onSecurity" />
+
+        <!-- Deleting a post, asked first in chat's own words for a message, with the post's words. -->
+        <Dialog :isOpen="!!deleting"
+                title="Delete this message?"
+                :body="`It will be removed for everyone in ${deleting?.channel.name ?? ''}. You can't undo this.`"
+                confirmLabel="Delete"
+                isDestructive
+                @close="deleting = null"
+                @confirm="onConfirmDelete">
+            <template v-if="deleting" #preview>
+                <MessageBody :text="deleting.message.body ?? ''" :pieces="deleting.message.pieces ?? null" />
+            </template>
+        </Dialog>
     </div>
 </template>
 
@@ -123,13 +145,16 @@
     import BotFeed from "./ChatBots/botFeed.partial.obs";
     import BotList from "./ChatBots/botList.partial.obs";
     import BotPanel from "./ChatBots/botPanel.partial.obs";
-    import { BotDetail, BotFacts, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
+    import { BotDetail, BotFacts, BotPost, BotsPageConfig, ChatBot } from "./ChatBots/types.partial";
     import { ChatMe, provideChatSession } from "./ChatShell/chatSession.partial";
     import ChatHeader from "./ChatShell/components/chatHeader.partial.obs";
     import type { MentionPickerSource } from "./ChatShell/components/mentionPicker.partial.obs";
+    import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
-    import { MentionPerson, RoomPick } from "./ChatShell/types.partial";
+    import { messageDisplay } from "./ChatShell/heldMessage.partial";
+    import { ChatError, MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
 
@@ -137,6 +162,9 @@
     type DialogKind = "create" | "edit";
 
     type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
+
+    /** The post open in chat's editor: its message, whether its save is out, and the refusal the last save met. */
+    type EditState = { id: number, isSaving: boolean, error: ChatError | null };
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
@@ -175,6 +203,12 @@
 
     /** A change the server refused that has no place of its own, such as turning a bot off. */
     const pageError = ref("");
+
+    /** The one post open in the editor, if any. */
+    const editing = ref<EditState | null>(null);
+
+    /** The post whose delete is being asked about. */
+    const deleting = ref<BotPost | null>(null);
 
     const isPanelClosed = ref(false);
     const dialog = ref<DialogKind | null>(null);
@@ -230,6 +264,8 @@
     async function openBot(idKey: string): Promise<void> {
         selectedIdKey.value = idKey;
         refusal.value = null;
+        editing.value = null;
+        deleting.value = null;
         pageError.value = "";
         isPanelClosed.value = false;
 
@@ -255,6 +291,24 @@
                 channels.value = offered.value;
             }
         }
+    }
+
+    /**
+     * Puts the server's newer copy of a post in its place in the open bot's feed, and gives the
+     * sidebar the bot's newest post still live, as the server picks it on load: an edit's new
+     * words, or after a delete the post before it, or no line.
+     */
+    function keepPost(changed: BotPost): void {
+        const opened = detail.value;
+        if (!opened) {
+            return;
+        }
+
+        const posts = opened.posts.map(one => one.message.id === changed.message.id ? changed : one);
+        detail.value = { ...opened, posts };
+
+        const newest = [...posts].reverse().find(one => messageDisplay(one.message).kind === "message");
+        keepBot({ ...opened.bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest?.message.body ?? null });
     }
 
     function closeDialog(): void {
@@ -286,6 +340,59 @@
         text.value = "";
         detail.value = { ...detail.value, posts: [...detail.value.posts, answer.value] };
         keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: body });
+    }
+
+    function onEdit(post: BotPost): void {
+        editing.value = { id: post.message.id, isSaving: false, error: null };
+    }
+
+    /** Saves an edit; a refusal stays in the editor with the server's reason, the words kept. */
+    async function onSaveEdit(post: BotPost, body: string): Promise<void> {
+        const opened = detail.value;
+        if (!opened || editing.value?.id !== post.message.id) {
+            return;
+        }
+
+        editing.value = { ...editing.value, isSaving: true, error: null };
+        const answer = await data.editPost(opened.bot.idKey, post.message.id, body);
+        if (detail.value?.bot.idKey !== opened.bot.idKey || editing.value?.id !== post.message.id) {
+            return;
+        }
+
+        if (!answer.isOk) {
+            editing.value = { ...editing.value, isSaving: false, error: { code: "bot.refused", severity: "permission", text: answer.reason } };
+            return;
+        }
+
+        editing.value = null;
+        keepPost(answer.value);
+    }
+
+    /** Deletes the post asked about; the feed then shows chat's deleted mask in its place, a refusal the red notice. */
+    async function onConfirmDelete(): Promise<void> {
+        const opened = detail.value;
+        const post = deleting.value;
+        deleting.value = null;
+        if (!opened || !post) {
+            return;
+        }
+
+        pageError.value = "";
+        const answer = await data.removePost(opened.bot.idKey, post.message.id);
+        if (detail.value?.bot.idKey !== opened.bot.idKey) {
+            return;
+        }
+
+        if (!answer.isOk) {
+            pageError.value = answer.reason;
+            return;
+        }
+
+        if (editing.value?.id === post.message.id) {
+            editing.value = null;
+        }
+
+        keepPost({ ...post, message: { ...post.message, deleted_at: new Date().toISOString() } });
     }
 
     /** Asks who the bot may mention in the picked channel for what follows the @; a closed picker drops any answer still out. */
