@@ -329,6 +329,42 @@ describe("the Chat Bots page", () => {
         expect(wrapper.find("[data-testid='bot-refusal']").exists()).toBe(false);
     });
 
+    test("pages older posts from the cursor the last page gave, above the ones shown, until none are left", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: payload => payload.cursor === 41
+                ? ok({ ...detail(chip, [post(12, "Older news")]), nextCursor: null })
+                : ok({ ...detail(chip, [post(41, "Newer news")]), nextCursor: 41 }),
+            GetChannels: () => ok([prayer])
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-feed-older-more']").trigger("click");
+        await flushPromises();
+
+        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { botIdKey: "b1", cursor: 41 });
+        expect(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-body']").map(body => body.text())).toEqual(["Older news", "Newer news"]);
+        expect(wrapper.find("[data-testid='bot-feed-older-more']").exists()).toBe(false);
+    });
+
+    test("says a refused older page beside Try again, the posts shown kept", async () => {
+        const chip = bot("b1", "Chip");
+        answer({
+            OpenBot: payload => payload.cursor === 41
+                ? { isSuccess: false, data: null, errorMessage: "Chat could not be reached. Try again in a few minutes." }
+                : ok({ ...detail(chip, [post(41, "Newer news")]), nextCursor: 41 }),
+            GetChannels: () => ok([prayer])
+        });
+        const wrapper = await draw({ bots: [chip] });
+
+        await wrapper.get("[data-testid='bot-feed-older-more']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.get("[data-testid='bot-feed-older-more-error']").text()).toBe("Chat could not be reached. Try again in a few minutes.");
+        expect(wrapper.get("[data-testid='bot-feed-older-more']").text()).toBe("Try again");
+        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-body']").text()).toBe("Newer news");
+    });
+
     test("holds Send while a post is out, so a second Enter never posts it twice", async () => {
         const chip = bot("b1", "Chip");
         let release: () => void = () => undefined;

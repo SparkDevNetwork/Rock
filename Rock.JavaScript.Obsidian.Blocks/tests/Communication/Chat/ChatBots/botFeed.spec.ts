@@ -18,7 +18,7 @@
 // message row, under chat's day pills, oldest first. Each post carries one quiet line: the channel
 // it went to as a pill, and who posted it, a person or a workflow, for someone who may post as the
 // bot; someone who may only view it is never told who posted. A bot with no posts says so.
-import { mount, VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import BotFeed from "../../../../src/Communication/Chat/ChatBots/botFeed.partial.obs";
 import { BotPost } from "../../../../src/Communication/Chat/ChatBots/types.partial";
 import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
@@ -177,5 +177,77 @@ describe("a post's Edit and Delete", () => {
 
         const saving = draw({ editingId: 3, isEditSaving: true });
         expect(saving.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
+    });
+});
+
+// Where the reader stands in the feed, as chat's own conversation keeps its reader: it opens at
+// the newest post, an older page going in above leaves the post on screen where it stood, and a
+// newest post that changes (another bot's feed, or a post just made) is shown.
+describe("the bot's feed, scrolled", () => {
+    const rowPx = 300;
+    const clientPx = 400;
+    const tops = new WeakMap<Element, number>();
+    const spies: jest.SpyInstance[] = [];
+
+    /** The rows the feed draws, in order, by their message: each one row tall, laid one under another. */
+    const rowsIn = (element: HTMLElement): HTMLElement[] => Array.from(element.closest("[data-testid='bot-feed']")?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []);
+
+    beforeEach(() => {
+        spies.push(jest.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+            return this.hasAttribute("data-message-id") ? rowsIn(this).indexOf(this) * rowPx : 0;
+        }));
+        spies.push(jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.hasAttribute("data-message-id") ? rowPx : this.querySelectorAll("[data-message-id]").length * rowPx;
+        }));
+        spies.push(jest.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => clientPx));
+        spies.push(jest.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+            return this.querySelectorAll("[data-message-id]").length * rowPx;
+        }));
+        spies.push(jest.spyOn(HTMLElement.prototype, "scrollTop", "get").mockImplementation(function (this: HTMLElement) {
+            return tops.get(this) ?? 0;
+        }));
+        spies.push(jest.spyOn(HTMLElement.prototype, "scrollTop", "set").mockImplementation(function (this: HTMLElement, value: number) {
+            tops.set(this, Math.max(0, Math.min(value, this.scrollHeight - clientPx)));
+        }));
+    });
+
+    afterEach(() => {
+        spies.splice(0).forEach(spy => spy.mockRestore());
+    });
+
+    const feedOf = (wrapper: VueWrapper): HTMLElement => wrapper.get("[data-testid='bot-feed']").element as HTMLElement;
+
+    /** The reader scrolling to the top given, the browser telling the feed. */
+    function scrollTo(wrapper: VueWrapper, top: number): void {
+        feedOf(wrapper).scrollTop = top;
+        feedOf(wrapper).dispatchEvent(new Event("scroll"));
+    }
+
+    const page = (from: number, to: number): BotPost[] => Array.from({ length: to - from + 1 }, (_, i) => post(from + i, `Post ${from + i}`, todayAt(9), church, null));
+
+    test("keeps the post on screen where it stands as an older page goes in above it", async () => {
+        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip" }, attachTo: document.body });
+        await flushPromises();
+        expect(feedOf(wrapper).scrollTop).toBe(4 * rowPx - clientPx);
+
+        scrollTo(wrapper, 100);
+        await wrapper.setProps({ posts: page(1, 6) });
+        await flushPromises();
+
+        // Post 3 stood 100 px above the top; it now stands two rows down, and still 100 px above.
+        expect(feedOf(wrapper).scrollTop).toBe(2 * rowPx + 100);
+        wrapper.unmount();
+    });
+
+    test("shows the newest post of another bot's feed, though it holds as many posts", async () => {
+        const wrapper = mount(BotFeed, { props: { posts: page(3, 6), botName: "Chip" }, attachTo: document.body });
+        await flushPromises();
+
+        scrollTo(wrapper, 0);
+        await wrapper.setProps({ posts: page(13, 16), botName: "GitHub" });
+        await flushPromises();
+
+        expect(feedOf(wrapper).scrollTop).toBe(4 * rowPx - clientPx);
+        wrapper.unmount();
     });
 });
