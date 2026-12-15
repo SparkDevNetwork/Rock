@@ -140,6 +140,7 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import Icon from "./icon.partial.obs";
     import IconButton from "./iconButton.partial.obs";
+    import { FieldSize } from "../types.partial";
 
     // Every search box and name field. What a screen hands the field (its name for a screen
     // reader, a test id, key handlers, autocomplete) lands on the input, where it means something;
@@ -194,7 +195,7 @@
 
         /** The middle size, or the large one for a field that is a dialog's main control. */
         size: {
-            type: String as PropType<"md" | "lg">,
+            type: String as PropType<FieldSize>,
             default: "md"
         }
     });

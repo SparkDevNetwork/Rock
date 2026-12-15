@@ -1447,6 +1447,9 @@ export type FailureWords = {
 /** A control's two heights: small in a list row or a strip, the middle size everywhere else. */
 export type ControlSize = "sm" | "md";
 
+/** A text field's two heights: the middle size, or the large one for a dialog's main control. */
+export type FieldSize = "md" | "lg";
+
 /** The sizes an icon is drawn at. */
 export type IconSize = "md" | "sm" | "xs";
 

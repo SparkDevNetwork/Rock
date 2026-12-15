@@ -443,7 +443,7 @@
     import Field from "./field.partial.obs";
     import Icon from "./icon.partial.obs";
     import MatchText from "./matchText.partial.obs";
-    import { PersonRow, RoomPick } from "../types.partial";
+    import { FieldSize, PersonRow, RoomPick } from "../types.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { useChatSession } from "../chatSession.partial";
 
@@ -528,7 +528,7 @@
 
         /** The field's size: large as a dialog's main control, or the middle one beside a box of that height. */
         size: {
-            type: String as PropType<"md" | "lg">,
+            type: String as PropType<FieldSize>,
             default: "lg"
         },
 
