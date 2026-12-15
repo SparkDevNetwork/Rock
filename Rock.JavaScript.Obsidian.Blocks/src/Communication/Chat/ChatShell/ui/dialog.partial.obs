@@ -264,8 +264,9 @@
     justify-content: flex-end;
 }
 
+/* Margins that meet are not added, the larger one is the gap, so this is the whole 16px. */
 .chat-dialog-preview + .chat-dialog-actions {
-    margin-top: 4px;
+    margin-top: 16px;
 }
 </style>
 
