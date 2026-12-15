@@ -143,6 +143,14 @@ namespace RockWeb.Blocks.Streaks
         protected void btnRebuild_Click( object sender, EventArgs e )
         {
             var achievementTypeCache = GetAchievementTypeCache();
+            var canRebuild = achievementTypeCache?.IsAuthorized( Authorization.ADMINISTRATE, CurrentPerson ) == true;
+
+            if ( !canRebuild )
+            {
+                mdDeleteWarning.Show( "You are not authorized to rebuild this item.", ModalAlertType.Information );
+                return;
+            }
+
             AchievementTypeService.Process( achievementTypeCache.Id );
             NavigateToCurrentPage( new Dictionary<string, string> {
                 { PageParameterKey.AchievementTypeId, achievementTypeCache.Id.ToString() }
@@ -366,6 +374,11 @@ namespace RockWeb.Blocks.Streaks
         /// </summary>
         private void RefreshChart()
         {
+            if ( !CanView() )
+            {
+                return;
+            }
+
             var query = GetChartQuery();
             var hasData = query != null && query.Any();
             pnlActivitySummary.Visible = hasData;
@@ -533,6 +546,14 @@ namespace RockWeb.Blocks.Streaks
         /// <returns></returns>
         private void SaveRecord()
         {
+            var canSave = CanAdd() || CanEdit();
+
+            if ( !canSave )
+            {
+                nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToEdit( AchievementType.FriendlyTypeName );
+                return;
+            }
+
             var rockContext = GetRockContext();
             var achievementType = GetAchievementType();
             var achievementTypeService = GetAchievementTypeService();
@@ -784,6 +805,19 @@ namespace RockWeb.Blocks.Streaks
         public void RenderState()
         {
             nbEditModeMessage.Text = string.Empty;
+
+            var isViewDenied = GetAchievementType() != null && !CanView();
+
+            if ( isViewDenied )
+            {
+                nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToView( AchievementType.FriendlyTypeName );
+                pnlEditDetails.Visible = false;
+                pnlViewDetails.Visible = false;
+                hlInactive.Visible = false;
+                HideSecondaryBlocks( true );
+                return;
+            }
+
             SetIcon();
             SetLabels();
 
@@ -983,6 +1017,16 @@ namespace RockWeb.Blocks.Streaks
         #endregion Internal Methods
 
         #region State Determining Methods
+
+        /// <summary>
+        /// Determines whether the current person may view the achievement type.
+        /// </summary>
+        /// <returns><c>true</c> if the achievement type exists and the current person has View on it.</returns>
+        private bool CanView()
+        {
+            var achievementTypeCache = GetAchievementTypeCache();
+            return achievementTypeCache != null && achievementTypeCache.IsAuthorized( Authorization.VIEW, CurrentPerson );
+        }
 
         /// <summary>
         /// Can the user edit the achievement type
