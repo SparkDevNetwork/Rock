@@ -23,6 +23,7 @@
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import { BotDetail, BotPost, ChatBot } from "../../../src/Communication/Chat/ChatBots/types.partial";
 import Composer from "../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
+import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { pageRow } from "./ChatShell/messageShapes";
 
 const mockConfig: Record<string, unknown> = {};
@@ -112,6 +113,24 @@ describe("the Chat Bots page", () => {
 
         await empty.get("button").trigger("click");
         expect(wrapper.get(".chat-dialog-title").text()).toBe("New bot");
+    });
+
+    test("wears the robot wherever a bot has no face of its own: the no-bots tile, the On row and the dialog's empty photo", async () => {
+        const iconsIn = (wrapper: VueWrapper, selector: string): string[] =>
+            wrapper.findAllComponents(Icon).filter(icon => !!icon.element.closest(selector)).map(icon => icon.props("name") as string);
+
+        const empty = await draw({ bots: [] });
+        expect(iconsIn(empty, "[data-testid='bots-empty']")).toContain("robot");
+        await empty.get("[data-testid='bots-empty'] button").trigger("click");
+        expect(iconsIn(empty, ".chat-bots-dialog-photo-empty")).toEqual(["robot"]);
+        empty.unmount();
+        document.body.innerHTML = "";
+
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]) });
+        const opened = await draw({ bots: [chip] });
+        expect(opened.findAllComponents(Icon).some(icon => icon.props("name") === "id-card")).toBe(false);
+        expect(opened.findAllComponents(Icon).some(icon => icon.props("name") === "robot")).toBe(true);
     });
 
     test("opens the first bot: its feed, its header and its side panel, its first request the bot itself", async () => {

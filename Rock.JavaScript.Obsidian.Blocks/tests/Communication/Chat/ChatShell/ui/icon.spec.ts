@@ -137,3 +137,13 @@ describe("the icon's size", () => {
         expect(rule(sheet, ".chat-all-mark")).toMatchObject({ "--chat-ic-size": "calc(var(--chat-all-mark-s, 18px) * 11 / 18)", "--chat-ic-stroke": "2.3" });
     });
 });
+
+// A bot's mark: a robot's head, drawn apart from the person card a profile's details switch wears.
+describe("the robot icon", () => {
+    test("is a head with two eyes and an antenna, drawn apart from the id card", () => {
+        const robot = drawn("robot");
+
+        expect(robot.filter(shape => shape.startsWith("circle "))).toHaveLength(3);
+        expect(robot.some(shape => drawn("id-card").includes(shape))).toBe(false);
+    });
+});
