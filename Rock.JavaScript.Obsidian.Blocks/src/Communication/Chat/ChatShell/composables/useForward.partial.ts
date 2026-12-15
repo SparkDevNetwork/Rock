@@ -217,7 +217,13 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 break;
             }
             const reached = await target.channelId();
-            const sent = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing) : reached;
+            // Starting a person's direct message can take many seconds, so a Cancel often lands
+            // during it: the send there has not begun, so it never goes. The direct message started
+            // stays, as any other would.
+            if (!isStillAsked()) {
+                break;
+            }
+            const sent =reached.ok ? await dependencies.send(reached.channelId, note, message, crossing) : reached;
             if (isStopped) {
                 return;
             }
