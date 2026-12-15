@@ -116,3 +116,66 @@ describe("the bot's feed", () => {
         expect(draw().get("[data-testid='bot-feed']").attributes("aria-label")).toBe("What Chip has posted");
     });
 });
+
+// Someone who may post as the bot edits or deletes its posts from the post itself: two tools that
+// show on hover or focus, on a post that is still live. A post a moderator removed, or one already
+// deleted, shows chat's mask and offers neither; someone who may only view the bot gets no tools.
+describe("a post's Edit and Delete", () => {
+    const toolsOf = (wrapper: VueWrapper): string[][] => wrapper.findAll("[data-testid='bot-post']").map(one =>
+        one.findAll("[data-testid='bot-post-tools'] button").map(button => button.attributes("aria-label") ?? ""));
+
+    test("offers Edit and Delete on each live post to someone who may post as the bot, and nothing to a viewer", () => {
+        expect(toolsOf(draw())).toEqual([["Edit post", "Delete post"], ["Edit post", "Delete post"], ["Edit post", "Delete post"]]);
+        expect(draw().get("[data-testid='bot-post-tools']").attributes("role")).toBe("toolbar");
+        expect(toolsOf(draw({ canPost: false }))).toEqual([[], [], []]);
+    });
+
+    test("offers neither on a post a moderator removed or one that was deleted, which shows chat's mask", () => {
+        const masked = [
+            { ...posts[0], message: { ...posts[0].message, visibility: "removed" as const, visibility_notice: "This message was removed by a moderator." } },
+            { ...posts[1], message: { ...posts[1].message, deleted_at: todayAt(9) } },
+            posts[2]
+        ];
+        const wrapper = draw({ posts: masked });
+
+        expect(toolsOf(wrapper)).toEqual([[], [], ["Edit post", "Delete post"]]);
+        expect(wrapper.findAll("[data-testid='message-row']").map(row => row.attributes("data-state"))).toEqual(["removed", "deleted", "message"]);
+    });
+
+    test("asks to edit or to delete the post pressed", async () => {
+        const wrapper = draw();
+        const third = wrapper.findAll("[data-testid='bot-post']")[2];
+
+        await third.get("[aria-label='Edit post']").trigger("click");
+        await third.get("[aria-label='Delete post']").trigger("click");
+
+        expect(wrapper.emitted("edit")).toEqual([[posts[2]]]);
+        expect(wrapper.emitted("delete")).toEqual([[posts[2]]]);
+    });
+
+    test("opens chat's editor in place of the post being edited, with no tools on it, and hands back the words saved or the cancel", async () => {
+        const wrapper = draw({ editingId: 3 });
+        const third = wrapper.findAll("[data-testid='bot-post']")[2];
+
+        expect(wrapper.findAll("[data-testid='message-editor']")).toHaveLength(1);
+        expect(third.find("[data-testid='message-editor']").exists()).toBe(true);
+        expect(third.find("[data-testid='bot-post-tools']").exists()).toBe(false);
+
+        const input = third.get("[data-testid='edit-input']").element as HTMLElement;
+        input.replaceChildren(document.createTextNode("Serve Day is next Saturday!"));
+        input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        await third.get("[data-testid='edit-save']").trigger("click");
+        await third.get("[data-testid='edit-cancel']").trigger("click");
+
+        expect(wrapper.emitted("saveEdit")).toEqual([[posts[2], "Serve Day is next Saturday!"]]);
+        expect(wrapper.emitted("cancelEdit")).toHaveLength(1);
+    });
+
+    test("shows the refusal the last save met under the words, and holds Save while a save is out", () => {
+        const refused = draw({ editingId: 3, editError: { code: "bot.refused", severity: "permission", text: "You can no longer post in Rock Solid Church, so you can't edit this post." } });
+        expect(refused.get("[data-testid='edit-error']").text()).toBe("You can no longer post in Rock Solid Church, so you can't edit this post.");
+
+        const saving = draw({ editingId: 3, isEditSaving: true });
+        expect(saving.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
+    });
+});
