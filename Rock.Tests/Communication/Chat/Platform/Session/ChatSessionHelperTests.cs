@@ -682,6 +682,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void EnsureEnrollment_SaysOnlyTheFirstOpenEnrolled()
+        {
+            var person = Adult();
+
+            // A first post as a bot pushes the poster only when it enrolled them, never on every post.
+            Assert.IsTrue( ChatSessionHelper.EnsureEnrollment( person, ValidConfig(), _rockContext ).IsNewlyEnrolled, "the first open" );
+            Assert.IsFalse( ChatSessionHelper.EnsureEnrollment( person, ValidConfig(), _rockContext ).IsNewlyEnrolled, "a later open" );
+        }
+
+        [TestMethod]
         public void TryMintChurchToken_CalledTwice_WritesNoMarkerRow()
         {
             var person = Adult();

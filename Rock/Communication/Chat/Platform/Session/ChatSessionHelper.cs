@@ -1290,6 +1290,12 @@ namespace Rock.Communication.Chat.Platform.Session
         public bool CanStartDm { get; set; }
 
         /// <summary>
+        /// Whether the enrolment this outcome came from added the person to chat just now, so
+        /// the platform has no row for them until they are pushed.
+        /// </summary>
+        public bool IsNewlyEnrolled { get; set; }
+
+        /// <summary>
         /// Always left null. Failures are the <see cref="Gate"/> value, never
         /// an exception message that could leak key material.
         /// </summary>
