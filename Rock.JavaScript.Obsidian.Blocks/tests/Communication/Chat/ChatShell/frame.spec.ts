@@ -361,11 +361,13 @@ function fakeShell(): Record<string, unknown> {
         prefs: fakePrefs(),
         blocks: fakeBlocks(),
         reports: fakeReports(),
+        forwards: fakeForwards(),
+        replyInDm: jest.fn(async () => undefined),
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
         // the quotes the composers draw and the Up key's edit, as useMessageActions holds them
         messageActions: {
-            state: reactive({ editing: null, confirmingDelete: null, quotes: {} }),
+            state: reactive({ editing: null, confirmingDelete: null, quotes: {}, crossings: {} }),
             startEditNewest: jest.fn(() => false),
             cancelQuote: jest.fn(),
             saveEdit: jest.fn(async () => true),
@@ -416,6 +418,33 @@ function fakeBlocks(): Record<string, unknown> {
 }
 
 /** The report's question as useReports holds it: asking opens it, cancelling closes it. */
+/** The forward dialog's owner as the shell holds it: asking opens the dialog on the message. */
+function fakeForwards(): Record<string, unknown> {
+    const state = reactive({ message: null as unknown, sourceChannelId: null as string | null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+    return {
+        state,
+        results: () => null,
+        roomResults: () => [],
+        isSearching: () => false,
+        searchError: () => null,
+        retry: jest.fn(),
+        noteLimit: () => 2000,
+        ask: jest.fn((channelId: string, message: unknown) => {
+            Object.assign(state, { message, sourceChannelId: channelId });
+        }),
+        setQuery: jest.fn(),
+        choose: jest.fn(),
+        unchoose: jest.fn(),
+        chooseRoom: jest.fn(),
+        unchooseRoom: jest.fn(),
+        confirm: jest.fn(async () => undefined),
+        close: jest.fn(() => {
+            state.message = null;
+        }),
+        stop: jest.fn()
+    };
+}
+
 function fakeReports(): Record<string, unknown> {
     const state = reactive({ subject: null as unknown, reason: null as string | null, note: "", isAlsoBlocking: false, isSending: false, error: null as string | null });
     return {
@@ -5043,6 +5072,33 @@ describe("the toasts", () => {
         await scrollTo(1500);
         expect(lift()).toBe("0px");
         expect(feed.props("pending")).toBe(pendingBefore);
+    });
+});
+
+// Forward asks the forward dialog about the message, drawn over the frame; Reply in direct message
+// asks the shell to open the author's direct message with it quoted, and the box takes focus.
+describe("forwarding and replying in a direct message", () => {
+    test("Forward chosen on a message opens the forward dialog on it, from its room", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const target = storedMessage(7);
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "forward", message: target });
+        await settle();
+
+        expect((mockShell!.forwards as Record<string, jest.Mock>).ask).toHaveBeenCalledWith(team.channel_id, target);
+        expect(document.querySelector("[data-testid='forward-dialog'] [role='dialog']")).not.toBeNull();
+    });
+
+    test("Reply in direct message chosen on a message asks the shell to open its author's direct message with it quoted", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const target = storedMessage(7);
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "replyInDm", message: target });
+        await settle();
+
+        expect(mockShell!.replyInDm).toHaveBeenCalledWith(team.channel_id, target);
     });
 });
 
