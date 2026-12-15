@@ -295,8 +295,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     // A send the connection failed may have been stored with its answer lost, so its row waits in
     // its room under its key, and Forward again sends that row under the same key, never a second.
-    // Held by room while the dialog stays open.
-    const retryKeys = new Map<string, string>();
+    // The key stands for the note it first went with, held beside it. By room, while the dialog
+    // stays open.
+    const waiting = new Map<string, { key: string, note: string }>();
 
     // What To offers, worked out as the name typed changes and as its search answers, and held
     // between. The sidebar's rows change with every message anywhere, and a list that followed them
@@ -360,7 +361,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     function clear(): void {
         opening++;
-        retryKeys.clear();
+        waiting.clear();
         clearQuery();
         Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
     }
@@ -379,6 +380,15 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     async function forwardTo(asked: number, message: TimelineMessage, note: string, crossing: QuoteCrossing, targets: Target[]): Promise<void> {
         const isStillAsked = (): boolean => !isStopped && asked === opening;
 
+        // Changed words are a new message under a new key, as everywhere a person sends. The rows
+        // holding the old ones go now, in every room, so none can still send what was taken back.
+        for (const [channelId, row] of [...waiting]) {
+            if (row.note !== note) {
+                dependencies.discard(row.key);
+                waiting.delete(channelId);
+            }
+        }
+
         const sent = new Set<Target>();
         const refused: Refused[] = [];
         const unsent: Refused[] = [];
@@ -396,7 +406,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             if (!isStillAsked()) {
                 break;
             }
-            const key = reached.ok ? retryKeys.get(reached.channelId) : undefined;
+            const key = reached.ok ? waiting.get(reached.channelId)?.key : undefined;
             const answer = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing, key) : reached;
             if (isStopped) {
                 return;
@@ -404,7 +414,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             if (answer.ok) {
                 // sent, so a later choice of the same room is a new forward under a new key
                 if (reached.ok) {
-                    retryKeys.delete(reached.channelId);
+                    waiting.delete(reached.channelId);
                 }
                 sent.add(target);
                 continue;
@@ -416,7 +426,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             }
             // The connection failed it, so the forward stops here, as at a drop met between sends.
             if (reached.ok && "key" in answer && answer.key && isStillAsked()) {
-                retryKeys.set(reached.channelId, answer.key);
+                waiting.set(reached.channelId, { key: answer.key, note });
             }
             unsent.push(failure);
             isDropped = isStillAsked();
