@@ -6939,6 +6939,20 @@ describe("the profile card", () => {
         expect(document.querySelector("[data-testid='profile-card']")).toBeNull();
     });
 
+    test("a bot's card draws the description Rock answered for it", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await cardFor(w, annaProfile({ nick_name: "Chip", last_name: "", can_message: false, is_bot: true }));
+
+        profileOf().state.card = {
+            ...profileOf().state.card,
+            rock: { kind: "answered", details: { isShown: false, isBot: true, botDescription: "Rock Solid Church's helper." } }
+        } as never;
+        await settle();
+
+        expect(document.querySelector("[data-testid='profile-about']")?.textContent).toBe("Rock Solid Church's helper.");
+    });
+
     test("Message opens the conversation the two already have, closing the card", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
