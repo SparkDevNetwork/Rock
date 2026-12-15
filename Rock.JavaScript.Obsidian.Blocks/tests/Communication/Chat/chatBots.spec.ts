@@ -518,7 +518,7 @@ describe("the Chat Bots page on a phone", () => {
         expect(page(wrapper).attributes("data-pane")).toBe("list");
     });
 
-    test("opens the side panel as its own pane over the feed, its close returning to the feed", async () => {
+    test("opens the side panel as its own pane over the feed, the panel's Back returning to the feed", async () => {
         const wrapper = await drawAt(375);
         await wrapper.findAll("[data-testid='bot-row']")[0].get("button").trigger("click");
         await flushPromises();
@@ -528,7 +528,7 @@ describe("the Chat Bots page on a phone", () => {
         expect(page(wrapper).attributes("data-pane")).toBe("panel");
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(true);
 
-        await wrapper.get("[data-testid='panel-close']").trigger("click");
+        await wrapper.get("[data-testid='panel-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("bot");
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
     });

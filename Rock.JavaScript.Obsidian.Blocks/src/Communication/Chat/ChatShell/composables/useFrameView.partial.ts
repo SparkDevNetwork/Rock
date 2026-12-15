@@ -360,6 +360,21 @@ const fallbackMainMinPx = 480;
 const fallbackConversationMinPx = 364;
 
 /**
+ * The width under which a chat page shows one pane at a time: the sidebar's and the
+ * conversation's least widths, as the sheet names them. The chat and the Chat Bots page share it,
+ * so both turn into a phone's panes at the same width.
+ *
+ * @param root The page's root, where the sheet's widths are read; none before it is drawn.
+ *
+ * @returns The width in pixels.
+ */
+export function phoneWidthOf(root: Element | null | undefined): number {
+    return root
+        ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-conversation-min", fallbackConversationMinPx)
+        : fallbackSidePx + fallbackConversationMinPx;
+}
+
+/**
  * Creates the block's frame. Its watches of the open conversation are made here in the order they
  * must run, so a thread a link opens is not closed by the same switch that brought its conversation.
  *
@@ -1139,10 +1154,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
     function phoneWidth(): number {
-        const root = rootElement.value;
-        return root
-            ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-conversation-min", fallbackConversationMinPx)
-            : fallbackSidePx + fallbackConversationMinPx;
+        return phoneWidthOf(rootElement.value);
     }
 
     /** The width under which a panel folds the sidebar: the sidebar, the panel and the conversation's least width, as the sheet names them. */

@@ -4,12 +4,18 @@
         {{ config.errorMessage }}
     </NotificationBox>
 
-    <div v-else :ref="onRoot" class="chat-shell chat-bots" :data-panel-open="isPanelShown ? 'true' : 'false'" data-testid="chat-bots">
+    <div v-else
+         :ref="onRoot"
+         class="chat-shell chat-bots"
+         :data-panel-open="isPanelShown ? 'true' : 'false'"
+         :data-phone="isPhone ? 'true' : 'false'"
+         :data-pane="isPhone ? pane : undefined"
+         data-testid="chat-bots">
         <div class="chat-bots-side-col">
-            <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="dialog === 'create'" @select="openBot" @create="dialog = 'create'" />
+            <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="dialog === 'create'" @select="onSelect" @create="dialog = 'create'" />
         </div>
 
-        <div class="chat-bots-main">
+        <div class="chat-bots-main" :inert="(isPhone && pane === 'panel') || undefined">
             <EmptyState v-if="bots.length === 0"
                         class="chat-bots-empty"
                         icon="robot"
@@ -26,7 +32,8 @@
                             :subtitle="`What ${detail.bot.name} has posted, in every channel you can read`"
                             isAboutOffered
                             :isAboutOpen="isPanelShown"
-                            @about="isPanelClosed = !isPanelClosed" />
+                            @about="onAbout"
+                            @back="pane = 'list'" />
                 <InlineNotice v-if="pageError" class="chat-bots-error" :note="{ kind: 'error', text: pageError }" data-testid="bots-error" />
                 <BotFeed :posts="detail.posts"
                          :botName="detail.bot.name"
@@ -56,7 +63,7 @@
         <div v-if="isPanelShown && detail" class="chat-bots-panel-col">
             <BotPanel :detail="detail"
                       :workflowHelpUrl="config.workflowHelpUrl ?? null"
-                      @close="isPanelClosed = true"
+                      @close="onPanelClose"
                       @edit="dialog = 'edit'"
                       @setActive="onSetActive"
                       @openWorkflow="onOpenWorkflow" />
@@ -131,10 +138,36 @@
     overflow: hidden;
     border-left: 1px solid var(--chat-line);
 }
+
+/*
+    A phone: chat's one-column frame, one pane at a time. The bots, or the open bot's feed with To
+    and the box, or the panel laid over the feed as its own pane.
+*/
+.chat-bots[data-phone="true"],
+.chat-bots[data-phone="true"][data-panel-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-bots[data-phone="true"] > .chat-bots-side-col,
+.chat-bots[data-phone="true"] > .chat-bots-main,
+.chat-bots[data-phone="true"] > .chat-bots-panel-col {
+    grid-area: 1 / 1;
+}
+
+.chat-bots[data-phone="true"]:not([data-pane="list"]) > .chat-bots-side-col,
+.chat-bots[data-phone="true"][data-pane="list"] > .chat-bots-main {
+    display: none;
+}
+
+.chat-bots[data-phone="true"] > .chat-bots-panel-col {
+    z-index: var(--chat-z-panel);
+    background: var(--chat-surface);
+    border-left: 0;
+}
 </style>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, ref, watch } from "vue";
+    import { computed, ComponentPublicInstance, onBeforeUnmount, ref, watch } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { showSecurity } from "@Obsidian/Utility/dialogs";
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
@@ -151,12 +184,16 @@
     import type { MentionPickerSource } from "./ChatShell/components/mentionPicker.partial.obs";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
+    import { phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
     import { ChatError, MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
+
+    /** A phone's panes, as the chat's own: the list, the open bot, and its panel over it. */
+    type PhonePane = "list" | "bot" | "panel";
 
     /** Which dialog is open: New bot, Edit for the open bot, or none. */
     type DialogKind = "create" | "edit";
@@ -175,9 +212,15 @@
         The chat's own parts read the signed-in person and the layout from the session the chat
         shell provides; this page provides the same, with no shell running behind it.
     */
+    /** A phone's one pane at a time, decided by the page's own width as the chat decides its own. */
+    const isPhone = ref(false);
+
+    /** The pane a phone shows: the bots, the open bot, or its panel over it. */
+    const pane = ref<PhonePane>("list");
+
     provideChatSession({
-        isPhone: ref(false),
-        isCompact: ref(false),
+        isPhone,
+        isCompact: isPhone,
         me: computed((): ChatMe => ({ personAliasGuid: config.personAliasGuid ?? "", name: config.personName ?? "", photoUrl: config.personPhotoUrl ?? null })),
         church: { name: "" },
         emojiSource: null,
@@ -220,9 +263,13 @@
     // Each query asked, or picker closed, moves this on, so only the newest query's answer is drawn.
     let mentionAsk = 0;
 
+    let rootElement: HTMLElement | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
     // #endregion Values
 
-    const isPanelShown = computed((): boolean => !!detail.value && !isPanelClosed.value);
+    /** The panel beside the feed until closed; on a phone, only while it is the pane shown. */
+    const isPanelShown = computed((): boolean => !!detail.value && (isPhone.value ? pane.value === "panel" : !isPanelClosed.value));
 
     /**
      * What the box's @ picker lists: the people the platform says the bot may mention in the
@@ -241,10 +288,26 @@
 
     // #region Functions
 
-    /** Gives the page the church's colour and the page's theme, as the chat gives its own root. */
+    /**
+     * Gives the page the church's colour and the page's theme, as the chat gives its own root, and
+     * watches its width, which alone decides whether it shows a phone's panes.
+     */
     function onRoot(element: Element | ComponentPublicInstance | null): void {
-        if (element instanceof HTMLElement) {
-            applyChatTheme(element);
+        if (!(element instanceof HTMLElement) || element === rootElement) {
+            return;
+        }
+
+        rootElement = element;
+        applyChatTheme(element);
+        resizeObserver?.disconnect();
+        if (typeof ResizeObserver !== "undefined") {
+            resizeObserver = new ResizeObserver(entries => {
+                const width = entries[entries.length - 1]?.contentRect.width;
+                if (width !== undefined) {
+                    isPhone.value = width < phoneWidthOf(element);
+                }
+            });
+            resizeObserver.observe(element);
         }
     }
 
@@ -319,6 +382,31 @@
     // #endregion Functions
 
     // #region Event Handlers
+
+    /** A bot picked from the list, which a phone then shows in the list's place. */
+    function onSelect(idKey: string): void {
+        pane.value = "bot";
+        openBot(idKey);
+    }
+
+    /** About opens and closes the panel; on a phone it is a pane over the feed. */
+    function onAbout(): void {
+        if (isPhone.value) {
+            pane.value = pane.value === "panel" ? "bot" : "panel";
+        }
+        else {
+            isPanelClosed.value = !isPanelClosed.value;
+        }
+    }
+
+    function onPanelClose(): void {
+        if (isPhone.value) {
+            pane.value = "bot";
+        }
+        else {
+            isPanelClosed.value = true;
+        }
+    }
 
     async function onPost(channelId: string, body: string): Promise<void> {
         const opened = detail.value;
@@ -447,6 +535,7 @@
         keepBot(answer.value);
         closeDialog();
         if (!editing) {
+            pane.value = "bot";
             await openBot(answer.value.idKey);
         }
     }
@@ -470,6 +559,8 @@
         mentionAsk++;
         mention.value = noMention;
     });
+
+    onBeforeUnmount(() => resizeObserver?.disconnect());
 
     if (!config.errorMessage && bots.value.length > 0) {
         openBot(bots.value[0].idKey);
