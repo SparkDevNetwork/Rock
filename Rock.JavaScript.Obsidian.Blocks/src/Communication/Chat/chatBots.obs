@@ -12,7 +12,7 @@
         <div class="chat-bots-main">
             <EmptyState v-if="bots.length === 0"
                         class="chat-bots-empty"
-                        icon="id-card"
+                        icon="robot"
                         title="No bots yet"
                         text="A bot posts in chat under its own name and face, from this page or from a workflow."
                         :actionLabel="config.canCreate ? 'New bot' : undefined"

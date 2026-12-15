@@ -8,7 +8,7 @@
         <div class="chat-bots-dialog">
             <div class="chat-bots-dialog-photo" data-testid="bot-photo">
                 <Avatar v-if="photoUrl" :people="[{ name: name || 'Bot', photoUrl }]" :size="64" />
-                <span v-else class="chat-bots-dialog-photo-empty"><Icon name="id-card" /></span>
+                <span v-else class="chat-bots-dialog-photo-empty"><Icon name="robot" /></span>
                 <Button kind="line" size="sm" :busy="isUploading" data-testid="bot-photo-pick" @click="fileInput?.click()">{{ photoUrl ? "Change photo" : "Add photo" }}</Button>
                 <Button v-if="photoUrl" kind="ghost" size="sm" data-testid="bot-photo-remove" @click="onRemovePhoto">Remove</Button>
                 <input ref="fileInput"
