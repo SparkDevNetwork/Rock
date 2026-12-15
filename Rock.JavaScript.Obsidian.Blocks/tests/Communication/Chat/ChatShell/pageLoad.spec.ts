@@ -423,6 +423,35 @@ describe("the page reveal", () => {
         expect(reveal.state.isSkeletonShown).toBe(true);
     });
 
+    // The connection state a start shows before sign-in stands over the veil, as the ceiling
+    // does nothing before sign-in: the start closes that state as it signs in, and the page load
+    // after it is the reveal's to show whole, every face and badge in its one frame.
+    test("a connection state before sign-in reveals nothing; once signed in the first screen reveals whole, and one after sign-in still reveals at once", async () => {
+        const reveal = createPageReveal({ kind: "channel" });
+
+        reveal.gaveWay();
+        jest.advanceTimersByTime(revealCeilingMs * 4);
+
+        expect(reveal.state.isReleased).toBe(false);
+        expect(reveal.state.isSidebarRevealed).toBe(false);
+        expect(reveal.state.isMainRevealed).toBe(false);
+        expect(reveal.state.isSkeletonShown).toBe(true);
+
+        reveal.signedIn();
+        answerAll(reveal);
+        await rendered();
+
+        expect(reveal.state.isSidebarRevealed).toBe(true);
+        expect(reveal.state.isMainRevealed).toBe(true);
+
+        const later = createPageReveal({ kind: "channel" });
+        later.signedIn();
+        later.gaveWay();
+
+        expect(later.state.isSidebarRevealed).toBe(true);
+        expect(later.state.isMainRevealed).toBe(true);
+    });
+
     test("the ceiling counts from sign-in, not from mount", () => {
         const reveal = createPageReveal({ kind: "channel" });
         jest.advanceTimersByTime(60000);

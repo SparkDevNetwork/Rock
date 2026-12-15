@@ -7842,6 +7842,33 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.startWait).toBe("connecting");
     });
 
+    // The state the start's second failed try shows stands over the first load's veil, which
+    // nothing lifts before sign-in: once the start signs in the state closes and the first screen
+    // reveals whole, as for a start that never failed, never an empty column filling in.
+    test("a start refused twice shows the centred state over the veil, which lifts only with the first screen once signed in", async () => {
+        const h = build();
+        h.isRockReached.value = true;
+        h.exchangeAnswers.value = [busy(2), busy(2)];
+
+        const starting = h.shell.start();
+        await advance(2000);
+
+        expect(h.shell.state.connection).toEqual({ cause: "ourSide", isFirstLoad: true, isTrying: false });
+        expect(h.shell.reveal.state).toEqual(expect.objectContaining({ isReleased: false, isSidebarRevealed: false, isMainRevealed: false, isSkeletonShown: true }));
+
+        // the third try, at 4 s, signs in; the room's first page is still out
+        await advance(2000);
+        expect(h.shell.state.phase).toBe("ready");
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.shell.reveal.state.isMainRevealed).toBe(false);
+
+        answerHistory(h, channelA, 10);
+        await starting;
+        await advance(0);
+
+        expect(h.shell.reveal.state).toEqual(expect.objectContaining({ isSidebarRevealed: true, isMainRevealed: true, isSkeletonShown: false }));
+    });
+
     test("a first try that fails after the first second says it is connecting then, not before", async () => {
         const h = build();
         h.heldExchange.value = deferred<void>();
