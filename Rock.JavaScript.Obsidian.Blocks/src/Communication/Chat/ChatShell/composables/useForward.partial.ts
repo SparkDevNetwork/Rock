@@ -1,0 +1,278 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Forwarding a message: the one dialog's state, from the message asked about to its sends. A
+// forward is no new kind of message: it is one ordinary send per conversation chosen, at that
+// room's own rate, carrying the person's optional note as its words and the original as its card,
+// so a refusal in one room leaves the others standing and a failed one waits in its room with a
+// Retry like any other. A person chosen is reached in the one direct message the reader has with
+// them, started if there is none, before the send goes there.
+//
+// The dialog owns its own state, apart from the message's other actions, because it lives across
+// a search, up to five sends and a direct message being started, none of which an action holds.
+// The original's room is named on the card only while it is a public channel, so a private group
+// is never named to someone outside it; the platform draws the same from its own copy.
+/* eslint-disable @typescript-eslint/naming-convention */
+import { reactive } from "vue";
+import { messageForError, peopleSearchFailed } from "../errors.partial";
+import { ChatError, PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
+import { Reached } from "./useDirectMessage.partial";
+import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
+import { ActionNotice } from "./useMessageActions.partial";
+import { QuoteCrossing, quotePreview } from "./useSend.partial";
+
+/** The most conversations one forward reaches, people and channels together. */
+export const forwardMax = 5;
+
+/** What the dialog holds while it is open. */
+export type ForwardState = {
+    /** The message being forwarded, as the reader holds it; null while the dialog is closed. */
+    message: TimelineMessage | null;
+
+    /** The room it was forwarded from. */
+    sourceChannelId: string | null;
+
+    chosen: PersonRow[];
+
+    chosenRooms: RoomPick[];
+
+    query: string;
+
+    /** The person's optional note, sent as the words of each forward. */
+    note: string;
+
+    isSending: boolean;
+};
+
+/** What the forward reaches outside itself. */
+export type ForwardDependencies = {
+    /** The same people search New message uses. */
+    searchPeople: (query: string) => Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }>;
+
+    /** The sidebar's rows: the channels the reader is in are offered, and the original's room is named from them. */
+    rooms: () => readonly SidebarRow[];
+
+    /** The reader's one direct message with a person, found or started. */
+    reach: (person: PersonRow) => Promise<Reached>;
+
+    /** One ordinary send of the note into a conversation, carrying the original; a refusal answers its words where it has any. */
+    send: (channelId: string, note: string, message: TimelineMessage, crossing: QuoteCrossing) => Promise<{ ok: true } | { ok: false, text: string | null }>;
+
+    notify: (notice: ActionNotice) => void;
+
+    /** The longest note, the platform's limit on a message. */
+    noteLimit: () => number;
+
+    /** The wait after the last keystroke before people are searched; the shared pause by default. */
+    searchPause?: number;
+};
+
+/** The forward a shell holds. */
+export type Forwards = {
+    state: ForwardState;
+
+    /** The people the search found for what is typed, or null before an answer. */
+    results: () => PersonRow[] | null;
+
+    /** The channels the reader is in whose names match what is typed, not chosen yet. */
+    roomResults: () => RoomPick[];
+
+    isSearching: () => boolean;
+
+    /** Why the people search failed, or null. */
+    searchError: () => string | null;
+
+    /** Searches again for what is typed, after a failure. */
+    retry: () => void;
+
+    noteLimit: () => number;
+
+    /** Opens the dialog on a message, from the room it was asked about in. */
+    ask: (channelId: string, message: TimelineMessage) => void;
+
+    setQuery: (query: string) => void;
+
+    choose: (person: PersonRow) => void;
+
+    unchoose: (person: PersonRow) => void;
+
+    chooseRoom: (room: RoomPick) => void;
+
+    unchooseRoom: (room: RoomPick) => void;
+
+    /** Sends to every conversation chosen, then closes and says how it went. */
+    confirm: () => Promise<void>;
+
+    close: () => void;
+
+    stop: () => void;
+};
+
+/** One conversation a forward goes to, with the name a refusal calls it. */
+type Target = { name: string, channelId: () => Promise<Reached> };
+
+/**
+ * A person's name as the dialog's chips write it.
+ *
+ * @param person The person.
+ *
+ * @returns Their nick name and last name.
+ */
+function nameOf(person: PersonRow): string {
+    return [person.nick_name, person.last_name].filter(part => !!part).join(" ");
+}
+
+/**
+ * Creates the forward.
+ *
+ * @param dependencies What the forward reaches outside itself.
+ *
+ * @returns The forward.
+ */
+export function createForwards(dependencies: ForwardDependencies): Forwards {
+    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+
+    let isStopped = false;
+
+    const search = useLatestSearch<PersonRow[]>(async query => {
+        const answer = await dependencies.searchPeople(query);
+        if (!answer.ok) {
+            throw answer.error;
+        }
+        return answer.people;
+    }, { pause: dependencies.searchPause ?? defaultSearchPause, isSearchable: query => query.trim() !== "" });
+
+    const count = (): number => state.chosen.length + state.chosenRooms.length;
+
+    /** The original as its card draws it, its room named only while that room is a public channel. */
+    function crossingOf(channelId: string, message: TimelineMessage): QuoteCrossing {
+        const room = dependencies.rooms().find(row => row.channel_id === channelId);
+        const isNamed = room?.room_kind === "channel" && room.is_public;
+        return { kind: "forward", quoted: { ...quotePreview(message), kind: "forward", room_name: isNamed ? room.name ?? room.title : null } };
+    }
+
+    function clear(): void {
+        search.set("");
+        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+    }
+
+    return {
+        state,
+
+        results: () => search.results,
+
+        roomResults: (): RoomPick[] => {
+            const typed = state.query.trim().toLowerCase();
+            if (!typed) {
+                return [];
+            }
+            const chosen = new Set(state.chosenRooms.map(room => room.channel_id));
+            return dependencies.rooms()
+                .filter(row => row.is_member && row.room_kind === "channel" && !chosen.has(row.channel_id) && (row.name ?? "").toLowerCase().includes(typed))
+                .map(row => ({ channel_id: row.channel_id, name: row.name ?? row.title, is_public: row.is_public, icon_url: row.icon_url }));
+        },
+
+        isSearching: () => search.busy,
+
+        searchError: () => search.error ? peopleSearchFailed.besideRetry : null,
+
+        retry: () => search.set(state.query, { isAtOnce: true }),
+
+        noteLimit: () => dependencies.noteLimit(),
+
+        ask: (channelId: string, message: TimelineMessage): void => {
+            if (isStopped) {
+                return;
+            }
+            clear();
+            state.message = message;
+            state.sourceChannelId = channelId;
+        },
+
+        setQuery: (query: string): void => {
+            state.query = query;
+            search.set(query);
+        },
+
+        choose: (person: PersonRow): void => {
+            if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {
+                state.chosen.push(person);
+            }
+        },
+
+        unchoose: (person: PersonRow): void => {
+            state.chosen = state.chosen.filter(p => p.person_alias_guid !== person.person_alias_guid);
+        },
+
+        chooseRoom: (room: RoomPick): void => {
+            if (count() < forwardMax && !state.chosenRooms.some(r => r.channel_id === room.channel_id)) {
+                state.chosenRooms.push(room);
+            }
+        },
+
+        unchooseRoom: (room: RoomPick): void => {
+            state.chosenRooms = state.chosenRooms.filter(r => r.channel_id !== room.channel_id);
+        },
+
+        confirm: async (): Promise<void> => {
+            const message = state.message;
+            const sourceChannelId = state.sourceChannelId;
+            if (isStopped || state.isSending || !message || !sourceChannelId || count() === 0) {
+                return;
+            }
+
+            state.isSending = true;
+            const note = state.note;
+            const crossing = crossingOf(sourceChannelId, message);
+            const targets: Target[] = [
+                ...state.chosenRooms.map(room => ({ name: room.name, channelId: async (): Promise<Reached> => ({ ok: true, channelId: room.channel_id }) })),
+                ...state.chosen.map(person => ({ name: nameOf(person), channelId: () => dependencies.reach(person) }))
+            ];
+
+            // One at a time, so each refusal is told by its own words and the sends keep their order.
+            let forwarded = 0;
+            for (const target of targets) {
+                if (isStopped) {
+                    return;
+                }
+                const reached = await target.channelId();
+                const sent = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing) : reached;
+                if (sent.ok) {
+                    forwarded++;
+                }
+                else {
+                    const reason = sent.text ?? messageForError({ code: "rpc.transport", severity: "failed" });
+                    dependencies.notify({ code: "forward-refused", text: `Couldn't forward to ${target.name}: ${reason}`, icon: "alert" });
+                }
+            }
+
+            if (isStopped) {
+                return;
+            }
+            if (forwarded > 0) {
+                dependencies.notify({ code: "forwarded", text: `Forwarded to ${forwarded} ${forwarded === 1 ? "conversation" : "conversations"}`, icon: "forward" });
+            }
+            clear();
+        },
+
+        close: clear,
+
+        stop: (): void => {
+            isStopped = true;
+            search.stop();
+        }
+    };
+}

@@ -78,7 +78,7 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
         rooms: () => rows,
         reach: async target => {
             calls.push(`reach ${target.nick_name}`);
-            return { ok: true, channelId: target === ted ? deckerDm : peggyDm };
+            return { ok: true, channelId: target.person_alias_guid === ted.person_alias_guid ? deckerDm : peggyDm };
         },
         send: async (channelId, note, message, crossing) => {
             sent.push({ channelId, note, sourceId: message.id, crossing });
