@@ -1895,3 +1895,60 @@ describe("Recent, the people New message suggests before a name is typed", () =>
         expect(recentPeople(rows, none, []).map(p => p.person_alias_guid)).toEqual([alias(1)]);
     });
 });
+
+// A forward to a person, and a reply in a direct message to a channel message's author, reach the
+// one conversation the reader has with that person: the one they share, or one Rock starts. A
+// conversation Rock answers as still being made is looked for again, a few times, until the
+// platform holds it; nothing is opened and nothing is sent here, which is the caller's to do.
+describe("reaching a person's direct message", () => {
+    const instant = { sleep: async () => undefined, retryDelay: () => ({ baseMs: 1, capMs: 1 }), random: () => 0 };
+
+    test("finds the conversation already shared, starting none", async () => {
+        const { calls, dependencies } = setup({ findConversation: async people => {
+            calls.push(`find ${people.join(" ")}`);
+            return { ok: true, channelId: existing.toUpperCase() };
+        } });
+
+        const reached = await createDirectMessages(dependencies).reach(person(2));
+
+        expect(reached).toEqual({ ok: true, channelId: existing });
+        expect(calls).toEqual([`find ${person(2).person_alias_guid}`]);
+    });
+
+    test("asks Rock to start one when none is shared, and answers the conversation Rock made", async () => {
+        const { calls, dependencies } = setup();
+
+        expect(await createDirectMessages(dependencies).reach(person(2))).toEqual({ ok: true, channelId: created });
+        expect(calls).toEqual(["find 1", "start 1"]);
+    });
+
+    test("waits for a conversation Rock is still making until the platform holds it", async () => {
+        let finds = 0;
+        const { calls, dependencies } = setup({
+            ...instant,
+            findConversation: async () => {
+                calls.push("find");
+                finds++;
+                return { ok: true, channelId: finds >= 3 ? created : null };
+            },
+            startConversation: async () => {
+                calls.push("start");
+                return { code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null };
+            }
+        });
+
+        expect(await createDirectMessages(dependencies).reach(person(2))).toEqual({ ok: true, channelId: created });
+        expect(calls).toEqual(["find", "start", "find", "find"]);
+    });
+
+    test("says why when Rock refuses, when the platform never holds it, and when the look fails", async () => {
+        const refusing = setup({ startConversation: async () => ({ code: "door.refused", channelGuid: null, isPending: false, message: "Lee isn't taking messages.", personAliasGuid: null }) });
+        expect(await createDirectMessages(refusing.dependencies).reach(person(2))).toEqual({ ok: false, text: "Lee isn't taking messages." });
+
+        const never = setup({ ...instant, startConversation: async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null }) });
+        expect(await createDirectMessages(never.dependencies).reach(person(2))).toEqual({ ok: false, text: expect.stringContaining("Couldn't start the conversation.") });
+
+        const failing = setup({ findConversation: async () => ({ ok: false, error: { code: "rpc.transport", severity: "failed" } }) });
+        expect(await createDirectMessages(failing.dependencies).reach(person(2))).toEqual({ ok: false, text: expect.any(String) });
+    });
+});
