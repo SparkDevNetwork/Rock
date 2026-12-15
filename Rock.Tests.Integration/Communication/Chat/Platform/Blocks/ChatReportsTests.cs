@@ -519,6 +519,69 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// A case on a bot's post draws the bot as chat does: its face carries the first letters of
+        /// its name's first and last words, as chat's face does, not Rock's one letter for a person
+        /// with no first name; its messages are tagged a bot's; it has no connection status, which
+        /// is a person's; and nothing offers to ban it, since a bot is never a member of chat.
+        /// </summary>
+        [TestMethod]
+        public void ACaseOnABotsPostDrawsTheBotAsChatDoesAndOffersNoBan()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                int botPersonId;
+                int botId;
+                using ( var rockContext = new RockContext() )
+                {
+                    var created = new ChatBotService( rockContext ).Create( "Deploy Check Bot", "Checks deploys.", null );
+                    rockContext.SaveChanges();
+                    botPersonId = created.PersonId;
+                    botId = created.Id;
+                }
+
+                try
+                {
+                    var botAlias = scene.Fixture.PrimaryAliasGuid( botPersonId );
+                    var theCase = Case( 1, botAlias, scene.Channel );
+                    theCase["snapshot"] = new JArray
+                    {
+                        new JObject
+                        {
+                            ["id"] = 101,
+                            ["person_alias_guid"] = botAlias.ToString(),
+                            ["sender_last_name"] = "Deploy Check Bot",
+                            ["sender_is_bot"] = true,
+                            ["body"] = "Sandbox deploy check",
+                            ["visibility"] = "visible",
+                            ["created_at"] = "2026-12-04T14:59:00+00:00"
+                        }
+                    };
+                    scene.Platform.Cases = new[] { theCase };
+
+                    var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                    Assert.IsNull( bag.BanListUrl, "no ban for a bot" );
+                    StringAssert.Contains( bag.Subject.PhotoUrl, "Text=DB", "the face's initials as chat draws them" );
+                    Assert.IsNull( bag.Subject.ConnectionStatus, "no connection status" );
+                    Assert.IsTrue( bag.Snapshot.Single().IsBot, "the bot's message is tagged" );
+                }
+                finally
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var bots = new ChatBotService( rockContext );
+                        bots.Delete( bots.Get( botId ) );
+                        rockContext.SaveChanges();
+                        var people = new PersonService( rockContext );
+                        people.Delete( people.Get( botPersonId ) );
+                        rockContext.SaveChanges();
+                    }
+                }
+            }
+        }
+
         #endregion What the case page shows
 
         #region Support

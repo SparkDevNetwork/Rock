@@ -1026,6 +1026,15 @@ describe("the message menu", () => {
             expect(offers(message(43, { parent_id: 40 }), "replyInDm", { ...dm, isInThread: true })).toBe(true);
         });
 
+        // A bot takes no direct message, so its post offers no way to answer it in one; it may
+        // still be forwarded, as any person's channel message may.
+        test("Reply in direct message is never offered on a bot's post, which still offers Forward", () => {
+            const botPost = message(42, { sender_is_bot: true });
+
+            expect(offers(botPost, "replyInDm")).toBe(false);
+            expect(offers(botPost, "forward")).toBe(true);
+        });
+
         test("neither is offered without DM Access, nor on a system line, a block post, a deleted, hidden or removed message, or a blocked person's", () => {
             const never: TimelineMessage[] = [
                 message(42, { message_type: "system" }),

@@ -534,3 +534,81 @@ describe("badges", () => {
         expect(rule).toMatch(/border-radius:\s*var\(--chat-r-badge\)/);
     });
 });
+
+/*
+    A bot's profile in the panel, which a phone opens in the card's place: the card's bot identity
+    whole. Its face, its name with the Bot tag and the description Rock gives as plain text; no
+    status, campus, Message, View profile, details or shared conversations, nothing about direct
+    messages or mentions, since a bot takes neither, and a More holding only Block.
+*/
+describe("a bot's panel", () => {
+    const chip = (overrides: Partial<PersonProfile> = {}): PersonProfile => profile({
+        person_alias_guid: annaAlias,
+        nick_name: "",
+        last_name: "Chip",
+        campus_id: downtown.guid,
+        details: null,
+        can_message: false,
+        is_bot: true,
+        shared_conversations: [shared("Prayer Requests")],
+        ...overrides
+    });
+
+    const description = "Rock Solid Church's helper: reminders, news and the weekly leader questions.";
+
+    let unprovide: () => void;
+
+    beforeEach(() => {
+        unprovide = provideStatus(createStatusStore());
+    });
+
+    afterEach(() => {
+        unprovide();
+    });
+
+    test("names the bot with the Bot tag beside its name, as its card does", () => {
+        const w = mountPanel(chip());
+
+        expect(w.get("[data-testid='profile-name']").text()).toBe("Chip");
+        const tag = w.get("[data-testid='profile-bot-tag']");
+        expect(tag.text()).toBe("Bot");
+        expect(tag.classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
+    });
+
+    test("draws the description Rock gives as plain text, never as markup", () => {
+        const w = mountPanel(chip(), { botDescription: `${description} <b>not bold</b>` });
+
+        const about = w.get("[data-testid='profile-about']");
+        expect(about.text()).toBe(`${description} <b>not bold</b>`);
+        expect(about.find("b").exists()).toBe(false);
+    });
+
+    test("says nothing about direct messages or mentions, and offers no Message or View profile", () => {
+        const w = mountPanel(chip(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true });
+
+        expect(w.text()).not.toMatch(/Direct messages|mention/);
+        expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
+        expect(actionIds(w)).toEqual(["profile-more"]);
+    });
+
+    test("draws no status, campus, details, private note or shared conversations", () => {
+        const w = mountPanel(chip(), { rock: answered() });
+
+        expect(w.find("[data-testid='profile-line']").exists()).toBe(false);
+        expect(badgesIn(w.get("[data-testid='profile-identity']").element)).toEqual([]);
+        expect(w.find("[data-testid='profile-details']").exists()).toBe(false);
+        expect(w.find("[data-testid='profile-note']").exists()).toBe(false);
+        expect(w.find("[data-testid='profile-shared']").exists()).toBe(false);
+    });
+
+    test("its More holds Block alone, never Report", async () => {
+        expect(await openMore(mountPanel(chip()))).toEqual(["block"]);
+    });
+
+    test("a person's panel is drawn as before: no tag and no description, even with one given", () => {
+        const w = mountPanel(profile(), { botDescription: description });
+
+        expect(w.find("[data-testid='profile-bot-tag']").exists()).toBe(false);
+        expect(w.find("[data-testid='profile-about']").exists()).toBe(false);
+    });
+});

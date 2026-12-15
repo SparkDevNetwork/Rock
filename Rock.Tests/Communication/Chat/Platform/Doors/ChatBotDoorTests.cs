@@ -380,7 +380,59 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.IsNotInstanceOfType( bot, typeof( Rock.Attribute.WorkflowTextOrAttributeAttribute ) );
         }
 
+        [TestMethod]
+        public void TheActionsOverviewSaysItCanPostAsABot()
+        {
+            var overview = typeof( Rock.Workflow.Action.Communications.ChatPlatformChannelMessageSend )
+                .GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()
+                .Description;
+
+            // The Overview is what a workflow's author reads before the settings, so it says all
+            // three ways a post is signed.
+            StringAssert.Contains( overview, "as a bot" );
+        }
+
         #endregion The send action
+
+        #region Who can post
+
+        [TestMethod]
+        public void WhoCanPostIsNamedInPlainWordsNeverRocksMarkup()
+        {
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            rockContext.Set<Person>().Add( new Person { Id = 40, NickName = "Ted", LastName = "Decker" } );
+            rockContext.Set<Group>().Add( new Group { Id = 41, Name = "RSR - Rock Administration", GroupTypeId = 1 } );
+            var rules = new List<Rock.Security.AuthRule>
+            {
+                new Rock.Security.AuthRule( 1, 5, "A", SpecialRole.None, null, null, 41, 0 ),
+                new Rock.Security.AuthRule( 2, 5, "A", SpecialRole.None, 40, null, null, 1 ),
+                new Rock.Security.AuthRule( 3, 5, "A", SpecialRole.AllAuthenticatedUsers, null, null, null, 2 ),
+                new Rock.Security.AuthRule( 4, 5, "D", SpecialRole.None, null, null, ChatSessionFixture.ChatAdministratorsGroupId, 3 ),
+                new Rock.Security.AuthRule( 5, 5, "A", SpecialRole.None, null, null, 41, 4 )
+            };
+
+            var names = ChatDoorHelper.PosterNames( rules, rockContext );
+
+            // Rock's own display name for a rule is markup ("<small>(Role)</small>") the page would
+            // show as text; the role's or the person's own name is what a sentence reads.
+            CollectionAssert.AreEqual( new[] { "RSR - Rock Administration", "Ted Decker", "All Authenticated Users" }, names );
+            Assert.IsFalse( names.Any( name => name.Contains( "<" ) || name.Contains( ">" ) ) );
+        }
+
+        [TestMethod]
+        public void ARuleForSomeoneRockNoLongerHasNamesNobody()
+        {
+            var rockContext = ChatSessionFixture.CreateRockContextMock().Object;
+            var rules = new List<Rock.Security.AuthRule>
+            {
+                new Rock.Security.AuthRule( 1, 5, "A", SpecialRole.None, 404, null, null, 0 ),
+                new Rock.Security.AuthRule( 2, 5, "A", SpecialRole.None, null, null, 405, 1 )
+            };
+
+            Assert.AreEqual( 0, ChatDoorHelper.PosterNames( rules, rockContext ).Count );
+        }
+
+        #endregion Who can post
 
         #region Refusals in words
 

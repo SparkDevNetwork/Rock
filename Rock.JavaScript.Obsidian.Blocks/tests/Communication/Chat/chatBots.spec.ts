@@ -27,6 +27,9 @@ import Composer from "../../../src/Communication/Chat/ChatShell/components/compo
 import EmojiPicker from "../../../src/Communication/Chat/ChatShell/components/emojiPicker.partial.obs";
 import Icon from "../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
 import { pageRow } from "./ChatShell/messageShapes";
+import { chatSheet, styleRules } from "./ChatShell/statusStore";
+import { readFileSync } from "fs";
+import { join } from "path";
 
 const mockConfig: Record<string, unknown> = {};
 const mockInvoke = jest.fn();
@@ -178,6 +181,75 @@ describe("the Chat Bots page", () => {
 
         await about().trigger("click");
         expect(wrapper.get("[data-testid='bot-card-name']").text()).toBe("Chip");
+    });
+
+    // As chat's own panels give focus back to the header button that opened them, the panel's X
+    // gives it to About, never to the page.
+    test("gives focus back to About when its panel is closed by the panel's X", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip] });
+
+        (wrapper.get("[data-testid='panel-close']").element as HTMLElement).focus();
+        await wrapper.get("[data-testid='panel-close']").trigger("click");
+        await flushPromises();
+
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
+    });
+
+    /*
+        One frame for every chat page on a Full Worksurface: the window less Rock's header and the
+        context slicer, said once in the token sheet on the page's root, which both chat and this
+        page wear, so the page and a dialog's scrim reach the window's foot. Positioned, so the
+        scrim covers the page; each column pads its own foot above Rock's admin footer, as chat's do.
+    */
+    test("fills chat's one page frame, said once in the sheet, its columns padding the admin footer's room", () => {
+        const chatFolder = join(__dirname, "../../../src/Communication/Chat");
+        const frame = styleRules(chatSheet, /^\.chat-page$/).join(";");
+
+        expect(frame).toMatch(/height:\s*calc\(100vh - var\(--top-header-height, 80px\) - var\(--context-slicer-height, 0px\)\)/);
+        expect(frame).toMatch(/position:\s*relative/);
+        expect(readFileSync(join(chatFolder, "chatBots.obs"), "utf8")).toMatch(/class="chat-shell chat-page chat-bots"/);
+        expect(readFileSync(join(chatFolder, "chatShell.obs"), "utf8")).toMatch(/class="chat-shell chat-page"/);
+        ["chatShell.obs", "chatBots.obs"].forEach(page => expect(readFileSync(join(chatFolder, page), "utf8")).not.toMatch(/100vh/));
+        expect(styleRules(chatSheet, /^\.full-work-surface:has\(\.chat-page\)$/)).toHaveLength(1);
+
+        expect(styleRules(join(chatFolder, "chatBots.obs"), /^\.chat-bots-main$/).join(";")).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\)/);
+        expect(styleRules(join(chatFolder, "chatBots.obs"), /^\.chat-bots-panel-col$/).join(";")).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\)/);
+        expect(styleRules(join(chatFolder, "ChatBots/botList.partial.obs"), /^\.chat-bots-side$/).join(";")).toMatch(/padding-bottom:\s*var\(--chat-page-foot, 0px\)/);
+    });
+
+    // The page's one call to action, in the brand, as the plan's picture draws it.
+    test("draws the no-bots New bot in the brand", async () => {
+        const wrapper = await draw({ bots: [] });
+
+        expect(wrapper.get("[data-testid='bots-empty'] button").classes()).toContain("is-brand");
+    });
+
+    // Rock's answer to turning a bot on or off is the bot's facts, which carry no post; the line
+    // under its name is its last post's, so it stays as it was.
+    test("keeps a bot's sidebar time and last line when it is turned off and on again", async () => {
+        const chip = bot("b1", "Chip", { lastPostAt: new Date().toISOString(), lastPostPreview: "Serve Day is this Saturday!" });
+        let isActive = true;
+        answer({
+            OpenBot: () => ok(detail(chip)),
+            GetChannels: () => ok([prayer]),
+            SetActive: () => ok({ ...chip, isActive: isActive = !isActive, lastPostAt: null, lastPostPreview: null })
+        });
+        const wrapper = await draw({ bots: [chip] });
+        const time = wrapper.get("[data-testid='row-time']").text();
+        expect(time).not.toBe("");
+
+        // Off, the line says so, as the list draws any bot turned off, and the time stays.
+        await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='row-preview']").text()).toBe("Turned off");
+        expect(wrapper.get("[data-testid='row-time']").text()).toBe(time);
+
+        await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='row-preview']").text()).toBe("Serve Day is this Saturday!");
+        expect(wrapper.get("[data-testid='row-time']").text()).toBe(time);
     });
 
     test("opens another bot from the sidebar", async () => {
@@ -922,6 +994,21 @@ describe("the Chat Bots page on a phone", () => {
         await wrapper.get("[data-testid='panel-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("bot");
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
+    });
+
+    // A pane taking the whole frame takes focus to its start, as chat's panels do, never leaving it on the page.
+    test("puts focus on the panel's first control when About opens it, and back on About when it closes", async () => {
+        const wrapper = await drawAt(375);
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
+        await flushPromises();
+
+        await wrapper.get("[data-testid='header-about']").trigger("click");
+        await flushPromises();
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='panel-back']").element);
+
+        await wrapper.get("[data-testid='panel-back']").trigger("click");
+        await flushPromises();
+        expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
     });
 
     test("keeps Back when a bot fails to open, so the list is one press away", async () => {

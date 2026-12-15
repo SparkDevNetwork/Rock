@@ -78,6 +78,33 @@ describe("the bot's message box", () => {
         ]);
     });
 
+    // As New message opens on its Recent list, To opens on every channel the poster can post in
+    // before anything is typed, so the choice is seen rather than guessed at.
+    test("lists every channel it was given as soon as To takes focus, before anything is typed", async () => {
+        const wrapper = draw();
+
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+
+        expect(wrapper.findAll("[data-testid='bot-to-option']").map(option => option.text())).toEqual([
+            expect.stringContaining("Prayer Requests"),
+            expect.stringContaining("Prayer Team"),
+            expect.stringContaining("Staff")
+        ]);
+    });
+
+    // To holds one channel, so its field goes once one is picked; the words are what comes next,
+    // so focus goes to the box, never to the page.
+    test("puts focus in the box once a channel is picked", async () => {
+        const wrapper = draw();
+        await wrapper.get("[data-testid='bot-to-input']").setValue("staff");
+        await wrapper.get("[data-testid='bot-to-input']").trigger("focus");
+        await wrapper.get("[data-testid='bot-to-option']").trigger("mousedown");
+        await wrapper.setProps({ channel: staff });
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(document.activeElement).toBe(wrapper.get("[data-focus-stop='composer']").element);
+    });
+
     test("picks a channel, and takes it away again", async () => {
         const wrapper = draw();
         await wrapper.get("[data-testid='bot-to-input']").setValue("staff");

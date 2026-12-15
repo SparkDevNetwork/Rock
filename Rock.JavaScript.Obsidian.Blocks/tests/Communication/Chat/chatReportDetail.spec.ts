@@ -354,6 +354,34 @@ describe("a case about a bot's post", () => {
 
         expect(w.find("[data-testid='report-bot-posted-by']").exists()).toBe(false);
     });
+
+    // As chat draws a bot's post: its name with the Bot tag, in the one pill recipe, on each of
+    // the bot's messages the case kept, the reported one and those around it; a person's has none.
+    test("tags each of the bot's messages Bot beside its name, as chat does, and a person's not", async () => {
+        const w = await draw({
+            ...botCase(),
+            snapshot: [
+                { ...message(1, "Chip", "57", "Doors open at 6:30."), isBot: true },
+                message(2, "Cindy Decker", "58", "Thanks!"),
+                { ...message(3, "Chip", "59", "Prayer meeting tonight at 7:00.", true), isBot: true }
+            ]
+        });
+
+        const rows = w.findAll(".chat-report-message");
+        const tags = rows.map(row => row.find("[data-testid='report-bot-tag']"));
+        expect(tags.map(tag => tag.exists())).toEqual([true, false, true]);
+        expect(tags[0].text()).toBe("Bot");
+        expect(tags[0].classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
+        expect(tags[0].element.previousElementSibling?.classList.contains("chat-report-message-name")).toBe(true);
+    });
+
+    // A bot is never banned from chat: Rock sends no ban list for it, so nothing offers one.
+    test("offers no Ban from Chat for a bot", async () => {
+        const w = await draw({ ...botCase(), banListUrl: null });
+
+        expect(footer(w).some(action => action.startsWith("Ban from Chat"))).toBe(false);
+        expect(w.find(".footer-secondary-actions a").exists()).toBe(false);
+    });
 });
 
 describe("after Remove Message", () => {
