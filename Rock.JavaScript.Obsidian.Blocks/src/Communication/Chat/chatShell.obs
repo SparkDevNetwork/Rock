@@ -740,11 +740,15 @@
     height: calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px));
 }
 
-/* Over the whole frame, on its surface, in the place of a chat that never loaded. */
+/*
+    Over the whole frame, on its surface, in the place of a chat that never loaded: a full view of
+    the whole chat, so over the first load's veil, which stays under it until sign-in, and drawn
+    after the frame, so over any view of the frame's own.
+*/
 .chat-conn-over {
     position: absolute;
     inset: 0;
-    z-index: var(--chat-z-raised);
+    z-index: var(--chat-z-view);
     background: var(--chat-surface);
 }
 

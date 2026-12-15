@@ -437,9 +437,11 @@ export type PageReveal = {
     failed: () => void;
 
     /**
-     * The whole chat's connection state took the first screen's place, centred: nothing more is
-     * waited for, as at the ceiling, so no veil or skeleton is drawn over it; each region still
-     * waiting shows its own loading state once the state closes.
+     * The whole chat's connection state took the first screen's place, centred: once signed in,
+     * nothing more is waited for, as at the ceiling, and each region still waiting shows its own
+     * loading state once the state closes. Before sign-in it reveals nothing, as the ceiling does
+     * not: the state stands over the veil, the start closes it as it signs in, and the page load
+     * that follows is revealed whole, every face and badge in its one frame.
      */
     gaveWay: () => void;
 
@@ -485,6 +487,8 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
 
     const answered = { sidebar: false, history: false, facts: false };
     let isStopped = false;
+    // Nothing reveals before sign-in: no ceiling runs, and the connection state gives no way.
+    let isSignedIn = false;
     let isGraceStarted = false;
     let isGraceOn = false;
     let heldFaces = 0;
@@ -588,7 +592,11 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
             answer("facts");
         },
         signedIn: (): void => {
-            if (isStopped || state.isReleased || ceilingTimer !== null) {
+            if (isStopped) {
+                return;
+            }
+            isSignedIn = true;
+            if (state.isReleased || ceilingTimer !== null) {
                 return;
             }
             ceilingTimer = setTimeout(() => {
@@ -597,7 +605,7 @@ export function createPageReveal(options: { kind: RoomLook, room?: string | null
             }, revealCeilingMs);
         },
         gaveWay: (): void => {
-            if (!isStopped) {
+            if (!isStopped && isSignedIn) {
                 revealAll();
             }
         },
