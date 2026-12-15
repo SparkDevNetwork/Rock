@@ -458,6 +458,8 @@ describe("deleting the person's own message", () => {
 
         expect(held(timelines, 42).deleted_at).toBeNull();
         expect(noticeTexts(notices)).toEqual(["You can only delete your own messages."]);
+        // what the person asked did not happen, so the toast is a failure, which stays until let go
+        expect(notices.mock.calls).toEqual([[expect.objectContaining({ code: "authz.not_author", tone: "failure" })]]);
     });
 });
 
@@ -1323,6 +1325,7 @@ describe("marking a message unread", () => {
         expect(log).toEqual(["mark 42", "undo"]);
         expect(unread.answered).not.toHaveBeenCalled();
         expect(noticeTexts(notices)).toEqual([words]);
+        expect(notices.mock.calls).toEqual([[expect.objectContaining({ tone: "failure" })]]);
     });
 
     // Whether chat reaches its server is the connection owner's to say: Mark unread never says

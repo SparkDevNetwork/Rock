@@ -185,7 +185,7 @@ function build(options: {
     statusCalls: Array<{ body: Record<string, unknown>, keepalive: boolean }>,
     statusAnswer: { value: { status: number, body: unknown } },
     statusAnswers: { value: Array<{ status: number, body: unknown }> },
-    toasts: Array<{ code: string, text: string }>,
+    toasts: Array<{ code: string, text: string, tone?: string }>,
     bootstrapCalls: Array<Record<string, unknown>>,
     marks: string[],
     heldMint: { value: Deferred<void> | null },
@@ -293,7 +293,8 @@ function build(options: {
     // What the next status calls answer, in order, before the one fixed answer above.
     const statusAnswers: { value: Array<{ status: number, body: unknown }> } = { value: [] };
     // Every notice the page raised.
-    const toasts: Array<{ code: string, text: string }> = [];
+    // each toast's code and words, and its tone where it has one
+    const toasts: Array<{ code: string, text: string, tone?: string }> = [];
     const bootstrapCalls: Array<Record<string, unknown>> = [];
     const marks: string[] = [];
     // Set, the next mint waits for the test to let it answer.
@@ -573,7 +574,7 @@ function build(options: {
         locks: options.locks,
         channel: options.channel,
         announce: options.announce,
-        notify: notice => toasts.push({ code: notice.code, text: notice.text }),
+        notify: notice => toasts.push({ code: notice.code, text: notice.text, tone: (notice as { tone?: string }).tone }),
         reloadPage: () => {
             reloads.count++;
         },
@@ -3611,6 +3612,21 @@ describe("a send that carries a message across rooms", () => {
         await settle();
 
         expect(h.sent.map(sent => sent.args)).toEqual([expect.objectContaining({ p_channel_id: channelB, p_body: "Praying with you", p_quoted_message_id: 10, p_quote_kind: "reply" })]);
+        await h.shell.stop();
+    });
+
+    // Nothing opened, so the toast is the only word of it: a failure, which stays until let go.
+    test("Reply in direct message to an author whose conversation cannot start says why in a failure toast, and stays in the room", async () => {
+        const h = await started({
+            startDirectMessage: async () => ({ code: "door.refused", channelGuid: null, isPending: false, message: "Linda isn't taking messages.", personAliasGuid: null })
+        });
+        const shell = h.shell as unknown as CrossingShell;
+
+        await shell.replyInDm(channelA, page(10).messages[0]);
+        await settle();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.toasts).toEqual([{ code: "reply-in-dm-refused", text: "Linda isn't taking messages.", tone: "failure" }]);
         await h.shell.stop();
     });
 

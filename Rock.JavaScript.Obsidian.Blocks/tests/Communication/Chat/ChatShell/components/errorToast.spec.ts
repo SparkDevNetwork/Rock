@@ -125,6 +125,27 @@ describe("the toast's pill", () => {
         expect(wrapper.emitted("dismissNotice")).toEqual([[notice]]);
     });
 
+    // A notice that tells a failure, as a forward some conversations refused does, is drawn and said
+    // as the shell's own failures are: the failure mark, its own Dismiss, said at once, and it stays
+    // until the person lets it go, since it may be their only record of what did not happen.
+    test("draws a notice in the failure tone as a failure: the failure mark, said assertively, its own Dismiss, and it stays past 2.6 seconds", async () => {
+        jest.useFakeTimers();
+        const notice = { code: "forward-refused", text: "Couldn't forward to Staff and Ted Decker: This message has a word that isn't allowed in chat.", icon: "alert", tone: "failure" as const };
+        const wrapper = mount(ErrorToast, { props: { errors: [], notices: [] }, attachTo: document.body });
+
+        await wrapper.setProps({ notices: [notice] });
+        expect(document.querySelector("[aria-live='assertive']")?.textContent).toBe(notice.text);
+
+        jest.advanceTimersByTime(60_000);
+        expect(wrapper.emitted("dismissNotice")).toBeUndefined();
+
+        const pill = wrapper.get("[data-code='forward-refused']");
+        expect(pill.classes()).toContain("is-failure");
+        await pill.get("button[aria-label='Dismiss']").trigger("click");
+        expect(wrapper.emitted("dismissNotice")).toEqual([[notice]]);
+        wrapper.unmount();
+    });
+
     // A notice that offers another try, as a failed Mark all as read does, waits for the person:
     // its button runs the try and lets the notice go, and its own Dismiss lets it go untried.
     test("draws a notice's action as its button, which stays past 2.6 seconds, runs the action and lets the notice go, beside its own Dismiss", async () => {

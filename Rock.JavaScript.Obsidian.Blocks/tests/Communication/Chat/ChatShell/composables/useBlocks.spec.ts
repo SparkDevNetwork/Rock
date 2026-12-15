@@ -74,6 +74,7 @@ function build(answers: CallResult[] = []): {
     calls: Array<{ name: string, args: Record<string, unknown> }>,
     changes: { count: number },
     notices: string[],
+    raised: object[],
     order: string[],
     removed: string[][],
     remasks: Array<{ added: string[], asOf: number | null }>,
@@ -82,6 +83,8 @@ function build(answers: CallResult[] = []): {
     const calls: Array<{ name: string, args: Record<string, unknown> }> = [];
     const changes = { count: 0 };
     const notices: string[] = [];
+    // each toast whole, for what its words do not show
+    const raised: object[] = [];
     // what the blocks asked of the shell, in order: what is held masked again, or read again
     const order: string[] = [];
     const removed: string[][] = [];
@@ -103,9 +106,12 @@ function build(answers: CallResult[] = []): {
             order.push("remask");
             remasks.push({ added: [...added], asOf });
         },
-        notify: notice => notices.push(notice.text)
+        notify: notice => {
+            notices.push(notice.text);
+            raised.push(notice);
+        }
     });
-    return { blocks, calls, changes, notices, order, removed, remasks, changeArgs };
+    return { blocks, calls, changes, notices, raised, order, removed, remasks, changeArgs };
 }
 
 const refusal: CallResult = { ok: false, status: 400, error: { code: "rpc.block_limit", severity: "failed", text: "You've blocked as many people as chat allows. Unblock someone to block another." }, retryAfterSeconds: null };
@@ -540,13 +546,15 @@ describe("block and unblock", () => {
     });
 
     test("a refused block says the server's sentence and changes nothing", async () => {
-        const { blocks, changes, notices } = build([refusal]);
+        const { blocks, changes, notices, raised } = build([refusal]);
         blocks.setAliases([]);
         blocks.ask(samPerson);
 
         expect(await blocks.confirm()).toBe(false);
 
         expect(notices).toEqual(["You've blocked as many people as chat allows. Unblock someone to block another."]);
+        // what the person asked did not happen, so the toast is a failure, which stays until let go
+        expect(raised).toEqual([expect.objectContaining({ tone: "failure" })]);
         expect(changes.count).toBe(0);
         expect(blocks.isBlocked(sam)).toBe(false);
     });

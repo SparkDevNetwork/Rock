@@ -305,7 +305,7 @@ describe("a toggle", () => {
         answer.resolve({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null });
         await toggling;
 
-        expect(notices.mock.calls.map(([notice]) => notice)).toEqual([{ code: "rpc.transport", text: "Chat is having trouble right now. Try again in a moment.", icon: "alert", error: { code: "rpc.transport", severity: "failed" } }]);
+        expect(notices.mock.calls.map(([notice]) => notice)).toEqual([{ code: "rpc.transport", text: "Chat is having trouble right now. Try again in a moment.", icon: "alert", tone: "failure", error: { code: "rpc.transport", severity: "failed" } }]);
     });
 
     test("reaches the copy of the message the open thread holds as well", async () => {

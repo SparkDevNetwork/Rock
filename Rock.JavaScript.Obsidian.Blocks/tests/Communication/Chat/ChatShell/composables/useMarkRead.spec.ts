@@ -916,6 +916,7 @@ describe("mark all read", () => {
             code: "mark-all-failed",
             text: "Couldn't mark them as read.",
             icon: "alert",
+            tone: "failure",
             action: { label: "Try again", onPress: expect.any(Function) },
             error: expect.objectContaining({ code: "rpc.unavailable" })
         }]);

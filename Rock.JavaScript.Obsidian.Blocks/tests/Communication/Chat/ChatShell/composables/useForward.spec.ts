@@ -289,6 +289,25 @@ describe("sending a forward", () => {
         ]);
     });
 
+    // The refusal notice is the person's only record of who did not get it, so it is a failure, which
+    // stays until let go and is said at once; the notice of what went passes, as any done thing's.
+    test("the refusal notice is a failure, and the notice of what went is not", async () => {
+        const { forwards, notices } = setup({
+            send: async channelId => channelId === facilities ? { ok: false, text: "Only leaders post here." } : { ok: true }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+
+        await forwards.confirm();
+
+        expect(notices).toEqual([
+            expect.objectContaining({ code: "forwarded" }),
+            expect.objectContaining({ code: "forward-refused", tone: "failure" })
+        ]);
+        expect(notices[0]).not.toHaveProperty("tone");
+    });
+
     // Nothing went, so closing would throw the person's note and choices away: the dialog stays as it
     // was, Forward ready again, and says why inside it, where a notice under its scrim would not be seen.
     test("when every conversation refuses, the dialog stays open with its note and choices, and says why in it", async () => {

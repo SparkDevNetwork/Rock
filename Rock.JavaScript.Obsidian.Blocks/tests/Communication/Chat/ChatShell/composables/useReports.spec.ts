@@ -65,11 +65,14 @@ function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: 
     reports: ReturnType<typeof createReports>,
     calls: Array<{ name: string, args: Record<string, unknown> }>,
     notices: string[],
+    raised: object[],
     blocked: ChatPerson[],
     order: string[]
 } {
     const calls: Array<{ name: string, args: Record<string, unknown> }> = [];
     const notices: string[] = [];
+    // each toast whole, for what its words do not show
+    const raised: object[] = [];
     const blocked: ChatPerson[] = [];
     // what the reports asked of the shell, in order: the report, the block, the toast
     const order: string[] = [];
@@ -88,11 +91,12 @@ function build(answers: Array<CallResult | Deferred<CallResult>> = [], options: 
         },
         notify: notice => {
             notices.push(notice.text);
+            raised.push(notice);
             order.push("notify");
         },
         limits: () => options.limits ?? platformLimits
     });
-    return { reports, calls, notices, blocked, order };
+    return { reports, calls, notices, raised, blocked, order };
 }
 
 describe("the report dialog's choices", () => {
@@ -430,7 +434,7 @@ describe("an answer that outlived its dialog", () => {
 
     test("a refusal after the dialog was cancelled is said in a toast, since its line is gone", async () => {
         const answer = deferred<CallResult>();
-        const { reports, notices } = build([answer]);
+        const { reports, notices, raised } = build([answer]);
         reports.ask(aboutMessage);
         reports.state.reason = "spam";
 
@@ -440,6 +444,8 @@ describe("an answer that outlived its dialog", () => {
         await sending;
 
         expect(notices).toEqual(["You've sent a lot of reports. Try again later."]);
+        // the report did not go, so the toast is a failure, which stays until let go
+        expect(raised).toEqual([expect.objectContaining({ tone: "failure" })]);
         expect(reports.state.error).toBeNull();
     });
 
