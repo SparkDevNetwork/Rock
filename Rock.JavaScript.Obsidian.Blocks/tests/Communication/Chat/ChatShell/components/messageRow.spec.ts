@@ -2583,6 +2583,37 @@ describe("the Leader pill", () => {
     });
 });
 
+// A bot posts under its own name and face, so its rows say what it is where Leader sits, in the same pill.
+describe("the Bot tag", () => {
+    test("a bot's message in a channel says Bot beside the name, in the one pill recipe, and is read aloud", () => {
+        const w = draw({ message: message({ sender_is_bot: true }), isChannel: true, position: "first" });
+
+        const pill = w.get("[data-testid='message-head'] [data-testid='bot-pill']");
+        expect(pill.text()).toBe("Bot");
+        expect(pill.classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
+        expect(pill.element.previousElementSibling?.getAttribute("data-testid")).toBe("sender-name");
+        expect(pill.attributes("aria-hidden")).toBeUndefined();
+    });
+
+    test("a bot's block card carries it too", () => {
+        const blocks = [{ type: "text", text: "Sign up", fallback: { type: "text", text: "Sign up" } }] as unknown as TimelineMessage["blocks"];
+        const w = draw({ message: message({ sender_is_bot: true, blocks }), isChannel: true });
+
+        expect(w.get("[data-testid='message-head'] [data-testid='bot-pill']").text()).toBe("Bot");
+    });
+
+    test("a person's message, or one that does not say, draws none", () => {
+        expect(draw({ message: message({ sender_is_bot: false }), isChannel: true }).find("[data-testid='bot-pill']").exists()).toBe(false);
+        expect(draw({ message: message(), isChannel: true }).find("[data-testid='bot-pill']").exists()).toBe(false);
+    });
+
+    test("a continuation row has no head and so no tag", () => {
+        const w = draw({ message: message({ sender_is_bot: true }), isChannel: true, position: "middle" });
+
+        expect(w.find("[data-testid='bot-pill']").exists()).toBe(false);
+    });
+});
+
 describe("the author's face, with no quote connector to paint over", () => {
     test("the face takes no stacking position, since nothing is drawn under it any more", () => {
         const style = rowStyles();

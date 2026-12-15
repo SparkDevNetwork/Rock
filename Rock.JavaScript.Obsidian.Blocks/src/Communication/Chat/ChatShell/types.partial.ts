@@ -519,6 +519,9 @@ export type TimelineMessage = {
      * direct message and on a system line. Kept live, as a renamed sender's name is.
      */
     sender_is_leader?: boolean;
+
+    /** Whether the sender is a church's bot; sent only when it is, and withheld with the name from a reader who blocked it. */
+    sender_is_bot?: boolean;
     message_type: string;
 
     /** What a system line says happened, as Rock gave it; null on any other message, and on a line Rock gave none. */
