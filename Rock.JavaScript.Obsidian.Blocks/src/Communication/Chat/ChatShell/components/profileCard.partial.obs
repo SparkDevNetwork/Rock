@@ -46,11 +46,11 @@
             <div class="chat-pc-acts" data-testid="profile-actions">
                 <div v-if="person.is_blocked" class="chat-pc-muted" data-testid="profile-blocked">
                     <Icon class="chat-pc-ic" name="ban" size="xs" />
-                    <span><b>You blocked {{ person.nick_name }}.</b> You won't see their messages, and they can't message you.</span>
+                    <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
                 <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pc-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pc-ic" name="mail" size="xs" />
-                    <span><b>Direct messages aren't available with {{ person.nick_name }}.</b> You can still mention them in a channel you share.</span>
+                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
                 </div>
 
                 <div class="chat-pc-row">
@@ -260,7 +260,7 @@
     import Icon from "../ui/icon.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import { tokenDuration } from "../ui/brand.partial";
-    import { cardStatusWords, shownStatus } from "../ui/face.partial";
+    import { calledName, cardStatusWords, personName, shownStatus } from "../ui/face.partial";
     import { usePopover } from "../ui/popover.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
     import { CardPlace, PersonProfile } from "../types.partial";
@@ -399,7 +399,10 @@
 
     // #region Computed Values
 
-    const fullName = computed((): string => [props.person.nick_name, props.person.last_name].filter(part => !!part).join(" "));
+    const fullName = computed((): string => personName(props.person));
+
+    /** What the card's sentences call the person: their first name, or a bot's one name. */
+    const sentenceName = computed((): string => calledName(props.person));
 
     /** The campus by its name, whatever the person's setting, while the church still lists it. */
     const campusName = computed((): string => {

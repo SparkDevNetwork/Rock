@@ -33,11 +33,11 @@
             <div class="chat-pp-acts" data-testid="profile-actions">
                 <div v-if="person.is_blocked" class="chat-pp-muted" data-testid="profile-blocked">
                     <Icon class="chat-pp-ic" name="ban" size="xs" />
-                    <span><b>You blocked {{ person.nick_name }}.</b> You won't see their messages, and they can't message you.</span>
+                    <span><b>You blocked {{ sentenceName }}.</b> You won't see their messages, and they can't message you.</span>
                 </div>
                 <div v-else-if="!person.is_self && !person.can_message && !isBot" class="chat-pp-muted" data-testid="profile-cannot-message">
                     <Icon class="chat-pp-ic" name="mail" size="xs" />
-                    <span><b>Direct messages aren't available with {{ person.nick_name }}.</b> You can still mention them in a channel you share.</span>
+                    <span><b>Direct messages aren't available with {{ sentenceName }}.</b> You can still mention them in a channel you share.</span>
                 </div>
 
                 <div class="chat-pp-row">
@@ -126,11 +126,11 @@
                      class="chat-pp-sec chat-pp-lava"
                      :class="{ 'is-arriving': wasRockLoading }"
                      role="region"
-                     :aria-label="`More about ${person.nick_name}`"
+                     :aria-label="`More about ${sentenceName}`"
                      data-testid="profile-lava"
                      v-html="rockDetails.lavaHtml"></div>
             </div>
-            <p v-else-if="!person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ person.nick_name }} keeps profile details private.</p>
+            <p v-else-if="!person.is_self && !isBot" class="chat-pp-note" data-testid="profile-note"><Icon class="chat-pp-ic" name="eye-off" size="xs" />{{ sentenceName }} keeps profile details private.</p>
 
             <!-- The rooms the two are both in, newest activity first as the platform sends them, each opening its room. -->
             <section v-if="sharedRooms.length > 0" class="chat-pp-sec" data-testid="profile-shared">
@@ -501,7 +501,7 @@
     import ListRow from "../ui/listRow.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
     import PanelHost from "../ui/panelHost.partial.obs";
-    import { cardStatusWords, shownStatus } from "../ui/face.partial";
+    import { calledName, cardStatusWords, personName, shownStatus } from "../ui/face.partial";
     import { ProfileRockState } from "../composables/useProfile.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { ChatBadge, PersonProfile, SharedConversation } from "../types.partial";
@@ -618,7 +618,10 @@
 
     const statusWords = computed((): string | null => faceStatus.value ? cardStatusWords(faceStatus.value, new Date()) : null);
 
-    const fullName = computed((): string => [props.person.nick_name, props.person.last_name].filter(part => !!part).join(" "));
+    const fullName = computed((): string => personName(props.person));
+
+    /** What the panel's sentences call the person: their first name, or a bot's one name. */
+    const sentenceName = computed((): string => calledName(props.person));
 
     /** The campus by its name, whatever the person's setting, while the church still lists it. */
     const campusName = computed((): string => {

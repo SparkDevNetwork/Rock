@@ -34,6 +34,18 @@ export function personName(person: Pick<ChatPerson, "nick_name" | "last_name">):
 }
 
 /**
+ * What a sentence calls a person: their first name, or their whole name for someone with none, as
+ * a bot, whose one name Rock keeps as its last.
+ *
+ * @param person The person as the platform sent them.
+ *
+ * @returns The name, or an empty string for someone with none.
+ */
+export function calledName(person: Pick<ChatPerson, "nick_name" | "last_name">): string {
+    return person.nick_name || personName(person);
+}
+
+/**
  * A person's face: their photo, and their name for the initials drawn when they have none.
  *
  * @param person The person as the platform sent them.
