@@ -671,6 +671,7 @@
                          :anchor="cardAnchor"
                          :place="cardPlace"
                          :face="cardFace"
+                         :botDescription="cardBotDescription"
                          :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
                          @close="shell.profile.closeCard"
                          @message="onCardMessage"
@@ -1414,6 +1415,12 @@
     const personCampusName = computed((): string | null => {
         const id = personCampusGuid.value?.toLowerCase();
         return id ? campuses.find(campus => campus.guid.toLowerCase() === id)?.name ?? null : null;
+    });
+
+    /** The open card's bot description, from Rock's half of the card once it answers; null for a person. */
+    const cardBotDescription = computed((): string | null => {
+        const rock = shell.value.profile.state.card?.rock;
+        return rock?.kind === "answered" ? rock.details.botDescription ?? null : null;
     });
 
     /**
