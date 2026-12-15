@@ -313,7 +313,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         }
         // Notices keep one per code, so the refusals go in one, naming every conversation refused.
         if (refused.length > 0) {
-            dependencies.notify({ code: "forward-refused", text: refusalOf(refused), icon: "alert" });
+            dependencies.notify({ code: "forward-refused", text: refusalOf(refused), icon: "alert", tone: "failure" });
         }
         if (isStillAsked()) {
             clear();

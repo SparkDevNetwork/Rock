@@ -43,7 +43,7 @@ import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
-import type { NoticeAction } from "../ui/notices.partial";
+import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
 import type { QuoteCrossing } from "./useSend.partial";
 
 export type { MessageAction } from "../types.partial";
@@ -60,12 +60,16 @@ const copyUnavailableNotice: ActionNotice = { code: "copy-unavailable", text: "C
 /** What a removed message says in its place, for everyone in the room, as the platform writes it. */
 export const removedNotice = "Removed by a moderator.";
 
-/** A toast the actions ask the shell to show; a failure another try can pass offers it as its button. */
+/**
+ * A toast the actions ask the shell to show; a failure another try can pass offers it as its button.
+ * One telling that what was asked did not happen is in the failure tone, so it stays until let go.
+ */
 export type ActionNotice = {
     code: string;
     text: string;
     icon: string;
     action?: NoticeAction;
+    tone?: NoticeTone;
 
     /** The failure a toast tells, where it tells one, so the toast is let go while the whole chat's connection state explains it. */
     error?: ChatError;
@@ -689,7 +693,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
     /** Toasts a refusal: the server's sentence, or the client's own for its severity. */
     function notifyRefusal(channelId: string, error: ChatError): void {
-        dependencies.notify({ code: error.code, text: messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))), icon: "alert", error });
+        dependencies.notify({ code: error.code, text: messageForError(inRoomKind(error, dependencies.roomKind?.(channelId))), icon: "alert", tone: "failure", error });
     }
 
     /**
@@ -1005,7 +1009,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
             if (!result.ok) {
                 undo();
-                dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert", error: result.error });
+                dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert", tone: "failure", error: result.error });
                 return false;
             }
 

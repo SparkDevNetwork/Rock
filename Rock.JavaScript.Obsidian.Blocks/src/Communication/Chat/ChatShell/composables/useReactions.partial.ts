@@ -34,6 +34,7 @@ import { CallResult } from "../platformCall.partial";
 import { CatalogEmoji, ChatError, EmojiGlyph, Reaction, ReactionAnswer, ReactionEvent, ReactionFavorite, Reactor, ReactorsAnswer, ReactorsCursor, ReactorsPage, RoomKind, TimelineMessage } from "../types.partial";
 import type { AvatarPerson } from "../ui/avatar.partial.obs";
 import { personFace, personName } from "../ui/face.partial";
+import type { NoticeTone } from "../ui/notices.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { Threads } from "./useThreads.partial";
@@ -41,11 +42,12 @@ import type { MessageMotion } from "../messageMotion.partial";
 
 export type { CatalogEmoji, EmojiGlyph, Reaction, ReactionFavorite, Reactor, ReactorsCursor, ReactorsPage } from "../types.partial";
 
-/** A toast the reactions ask the shell to show. */
+/** A toast the reactions ask the shell to show; one telling a reaction that did not land is a failure. */
 export type ReactionNotice = {
     code: string;
     text: string;
     icon: string;
+    tone?: NoticeTone;
 
     /** The failure, when it may be the connection, so the toast is held while the connection state explains it. */
     error?: ChatError;
@@ -718,7 +720,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
         }
 
         if (!result.ok) {
-            dependencies.notify({ code: result.error.code, text: messageForError(inRoomKind(result.error, dependencies.roomKind?.(channelId))), icon: "alert", error: result.error });
+            dependencies.notify({ code: result.error.code, text: messageForError(inRoomKind(result.error, dependencies.roomKind?.(channelId))), icon: "alert", tone: "failure", error: result.error });
 
             // Only the press is taken back, to where the server last left the reader's reaction,
             // so a reaction someone else made meanwhile stays; a press noted meanwhile was never

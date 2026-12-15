@@ -10,19 +10,21 @@
     import { errorKey, messageForError } from "../errors.partial";
     import { ChatError } from "../types.partial";
     import Notice from "../ui/notice.partial.obs";
-    import { NoticeAction, NoticeItem, useNotices } from "../ui/notices.partial";
+    import { NoticeAction, NoticeItem, NoticeTone, useNotices } from "../ui/notices.partial";
 
     // #region Types
 
     /**
-     * A notice that is not one of the shell's failures, such as being back online, with the icon it
-     * is drawn with, and the button of one that offers another try.
+     * A notice a part raises, not one of the shell's own failures: being back online, or something
+     * asked that did not happen. Its icon, the button of one that offers another try, and its tone:
+     * one telling a failure is drawn and said as the shell's failures are, and stays until let go.
      */
     export type ToastNotice = {
         code: string;
         text: string;
         icon: string;
         action?: NoticeAction;
+        tone?: NoticeTone;
 
         /** The failure a notice tells, where it tells one, which the whole chat's connection state may explain instead. */
         error?: ChatError;
@@ -30,7 +32,7 @@
 
     // #endregion Types
 
-    // The shell's failures and its passing notices, said as the session's floating notices. Whether
+    // The shell's failures and the notices its parts raise, said as the session's floating notices. Whether
     // chat reaches its server is the whole chat's strip's to say, not here. Two failures under one
     // code with different sentences are two notices, since each says something the other does not.
     const props = defineProps({
@@ -79,7 +81,8 @@
         };
     }
 
-    // Failures first. A failure stays until it is let go; a notice passes after the toast life.
+    // Failures first. A failure, the shell's or a notice in the failure tone, stays until it is let
+    // go; any other notice passes after the toast life.
     // Each mirrors the shell's own list, so it goes when the shell drops it, never before. The
     // shell grows and shrinks its lists in place, so the watch reads into them.
     //
@@ -95,7 +98,7 @@
                 .map((e): NoticeItem => ({ key: `error ${errorKey(e)}`, code: e.code, text: messageForError(e), tone: "failure", isOwned: true, onDismiss: () => emit("dismiss", e) })),
             ...notices
                 .filter(n => !isHeldByConnection(n.error, state))
-                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
+                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, tone: n.tone, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
         ];
         const keys = items.map(item => item.key);
 

@@ -1682,7 +1682,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return;
             }
             if (!reached.ok) {
-                options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert" });
+                options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure" });
                 return;
             }
 
