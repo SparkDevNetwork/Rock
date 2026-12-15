@@ -51,7 +51,10 @@ export const attachmentPreviewWords = {
     photos: "{count} photos",
     file: "File: {name}",
     files: "{count} files",
-    gif: "GIF"
+    gif: "GIF",
+
+    // a forward with no note of its own, which the platform's previews and push say the same way
+    forward: "Forwarded a message"
 };
 
 /** Why a GIF and files cannot wait together: a message carries one or the other. */
