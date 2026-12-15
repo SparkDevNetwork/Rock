@@ -1001,6 +1001,82 @@ describe("the message menu", () => {
         expect(canRemoveIn(null, true)).toBe(false);
     });
 
+    // Forward carries a message to up to five conversations, and Reply in direct message answers a
+    // channel message's author alone; both reach a direct message, so both need DM Access.
+    describe("Forward and Reply in direct message", () => {
+        const dm = { ...member, canDirectMessage: true, isChannel: true };
+        const offers = (target: TimelineMessage, key: string, context: Record<string, unknown> = dm): boolean =>
+            messageMenu(target, { ...member, ...context }).some(entry => entry.key === key);
+
+        test("follow Copy link to message in the message group, with their glyphs, on another person's channel message", () => {
+            const entries = messageMenu(message(42), dm);
+
+            expect(keys(entries)).toEqual(["message:copy", "message:link", "message:forward", "message:replyInDm", "place:markUnread", "end:block", "end:report"]);
+            expect(entries[2]).toEqual({ key: "forward", label: "Forward", icon: "forward", group: "message" });
+            expect(entries[3]).toEqual({ key: "replyInDm", label: "Reply in direct message", icon: "message", group: "message" });
+        });
+
+        test("Reply in direct message is for someone else's channel message alone; Forward is for the reader's own too, and in a group", () => {
+            expect(keys(messageMenu(own(42), { ...dm, isOwn: true }))).toEqual(["message:edit", "message:copy", "message:link", "message:forward", "end:delete"]);
+            expect(offers(message(42), "forward", { ...dm, isChannel: false })).toBe(true);
+            expect(offers(message(42), "replyInDm", { ...dm, isChannel: false })).toBe(false);
+            expect(offers(message(42, { person_alias_guid: null }), "replyInDm")).toBe(false);
+            expect(offers(message(43, { parent_id: 40 }), "replyInDm", { ...dm, isInThread: true })).toBe(true);
+        });
+
+        test("neither is offered without DM Access, nor on a system line, a block post, a deleted, hidden or removed message, or a blocked person's", () => {
+            const never: TimelineMessage[] = [
+                message(42, { message_type: "system" }),
+                message(42, { blocks: [{ type: "section", text: "Hi" }] }),
+                message(42, { deleted_at: "2026-11-28T10:00:00Z" }),
+                message(42, { visibility: "hidden" }),
+                message(42, { visibility: "removed" }),
+                message(42, { blocked: true })
+            ];
+
+            expect(offers(message(42), "forward", { ...dm, canDirectMessage: false })).toBe(false);
+            expect(offers(message(42), "replyInDm", { ...dm, canDirectMessage: false })).toBe(false);
+            expect(offers(message(42), "forward", member)).toBe(false);
+            never.forEach(target => {
+                expect(offers(target, "forward")).toBe(false);
+                expect(offers(target, "replyInDm")).toBe(false);
+            });
+        });
+
+        // A forward that carried no note has nothing of its own to carry on; its card is someone
+        // else's words, which a forward of the forward would pass on without the original's state.
+        test("a forward with no note of its own offers neither, a forward with a note or files offers both", () => {
+            const carried = { id: 7, person_alias_guid: "a0000009-0000-4000-8000-000000000000", body: "Original words", created_at: "2026-12-07T09:00:00Z", kind: "forward" };
+
+            expect(offers(message(42, { body: null, quoted_message_id: 7, quoted: carried }), "forward")).toBe(false);
+            expect(offers(message(42, { body: null, quoted_message_id: 7, quoted: carried }), "replyInDm")).toBe(false);
+            expect(offers(message(42, { body: "For your list", quoted_message_id: 7, quoted: carried }), "forward")).toBe(true);
+            expect(offers(message(42, { body: null, quoted_message_id: 7, quoted: carried, attachments: [{ kind: "file", key: "k", name: "a.pdf", mime_type: "application/pdf", byte_size: 10 }] }), "forward")).toBe(true);
+        });
+
+        test("while chat cannot reach its server both are drawn but disabled", () => {
+            const entries = messageMenu(message(42), { ...dm, isOffline: true });
+
+            expect(entries.find(entry => entry.key === "forward")?.isDisabled).toBe(true);
+            expect(entries.find(entry => entry.key === "replyInDm")?.isDisabled).toBe(true);
+            expect(messageMenu(message(42), dm).find(entry => entry.key === "forward")?.isDisabled).toBeUndefined();
+        });
+
+        test("chosen, each becomes its request about the message", () => {
+            const requests: unknown[] = [];
+            const target = message(42);
+            const { actions } = messageRowRequests({ message: () => target, request: request => requests.push(request), openThread: () => undefined, pickerAnchor: anchor => anchor });
+
+            actions.choose("forward", target);
+            actions.choose("replyInDm", target);
+
+            expect(requests).toEqual([
+                { kind: "forward", message: target },
+                { kind: "replyInDm", message: target }
+            ]);
+        });
+    });
+
     test("Report and Remove message chosen become their requests about the message", () => {
         const requests: unknown[] = [];
         const target = message(42);
