@@ -233,6 +233,28 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Gets the identifier of the anonymous visitor alias that the visitor key refers to. A key for an alias that
+        /// belongs to any other person is not a visitor key, because the visitor key cookie is sent by the browser.
+        /// </summary>
+        /// <param name="visitorKey">The hashed identifier from the visitor key cookie.</param>
+        /// <returns>The person alias identifier, or <c>null</c> if the key is not for an anonymous visitor alias.</returns>
+        internal int? GetAnonymousVisitorAliasId( string visitorKey )
+        {
+            var personAliasId = visitorKey.IsNotNullOrWhiteSpace() ? Rock.Utility.IdHasher.Instance.GetId( visitorKey ) : null;
+
+            if ( !personAliasId.HasValue )
+            {
+                return null;
+            }
+
+            var anonymousVisitorGuid = Rock.SystemGuid.Person.ANONYMOUS_VISITOR.AsGuid();
+            var isAnonymousVisitorAlias = Queryable()
+                .Any( a => a.Id == personAliasId.Value && a.Person.Guid == anonymousVisitorGuid );
+
+            return isAnonymousVisitorAlias ? personAliasId : null;
+        }
+
+        /// <summary>
         /// Migrates the anonymous visitor alias to real person. Make sure to call RockContext.SaveChanges
         /// to save the updates to the database.
         /// Returns false if the specified anonymousPersonAlias is not a anonymous person alias.
