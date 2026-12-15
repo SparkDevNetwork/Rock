@@ -669,7 +669,8 @@ WHERE av.[AttributeId] = @AttributeId
         }
 
         /// <summary>
-        /// Enrols the person in chat at their first post as a bot, after its gates pass.
+        /// Enrols the person in chat at their first post as a bot, after its gates pass, and pushes
+        /// them then, so the platform has the poster it checks the right to post against.
         /// </summary>
         private static bool EnsureEnrolledToPost( Person viewer, ChatSessionContext context, RockContext rockContext )
         {
@@ -678,15 +679,20 @@ WHERE av.[AttributeId] = @AttributeId
                 return false;
             }
 
-            if ( ChatSessionHelper.EnsureEnrollment( viewer, context, rockContext ).Gate != ChatMintGate.Ok )
+            var enrolment = ChatSessionHelper.EnsureEnrollment( viewer, context, rockContext );
+            if ( enrolment.Gate != ChatMintGate.Ok )
             {
                 return false;
             }
 
-            // Someone enrolled just now has no row on the platform to post under until it is pushed.
-            ChatPlatformSyncHelper.RecordPersonChange( rockContext, viewer.Id );
-            rockContext.SaveChanges();
-            ChatPlatformSyncHelper.FlushAsync( rockContext, BotCallWait ).ConfigureAwait( false ).GetAwaiter().GetResult();
+            // Someone enrolled just now has no row on the platform to post under until it is
+            // pushed, so only their first post waits for the push; a later post goes straight on.
+            if ( enrolment.IsNewlyEnrolled )
+            {
+                ChatPlatformSyncHelper.RecordPersonChange( rockContext, viewer.Id );
+                rockContext.SaveChanges();
+                ChatPlatformSyncHelper.FlushAsync( rockContext, BotCallWait ).ConfigureAwait( false ).GetAwaiter().GetResult();
+            }
 
             return true;
         }

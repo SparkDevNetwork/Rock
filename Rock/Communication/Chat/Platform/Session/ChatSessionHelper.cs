@@ -268,6 +268,7 @@ namespace Rock.Communication.Chat.Platform.Session
             } );
 
             rockContext.SaveChanges();
+            result.IsNewlyEnrolled = true;
             return result;
         }
 
