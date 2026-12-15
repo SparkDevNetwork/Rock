@@ -2584,6 +2584,24 @@ describe("the Leader pill", () => {
 });
 
 // A bot posts under its own name and face, so its rows say what it is where Leader sits, in the same pill.
+// A page that draws chat's rows with a line of its own under each, as the Chat Bots page's quiet line.
+describe("the row's foot", () => {
+    test("draws its owner's foot in a channel row's text column, under the words", () => {
+        const w = mount(MessageRow, inSession({
+            props: { personAliasGuid: me, message: message(), isChannel: true, position: "first" },
+            slots: { foot: "<div data-testid='row-foot'>Posted by Ted Decker</div>" }
+        }));
+
+        const foot = w.get(".chat-cm-main [data-testid='row-foot']");
+        expect(foot.text()).toBe("Posted by Ted Decker");
+        expect(foot.element.compareDocumentPosition(w.get(".chat-cm-text").element) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    });
+
+    test("draws nothing there when given nothing", () => {
+        expect(draw({ message: message(), isChannel: true }).find("[data-testid='row-foot']").exists()).toBe(false);
+    });
+});
+
 describe("the Bot tag", () => {
     test("a bot's message in a channel says Bot beside the name, in the one pill recipe, and is read aloud", () => {
         const w = draw({ message: message({ sender_is_bot: true }), isChannel: true, position: "first" });

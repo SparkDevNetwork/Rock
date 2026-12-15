@@ -86,6 +86,14 @@ describe("the bot's feed", () => {
         ]);
     });
 
+    // The quiet line belongs to its post: in the row's own text column under the words, so it lines
+    // up with them by the row's layout rather than by a copy of its measurements.
+    test("draws each post's quiet line inside its row, in the text column under the words", () => {
+        const rows = draw().findAll("[data-testid='message-row']");
+
+        expect(rows.map(row => row.find(".chat-cm-main [data-testid='bot-post-line']").exists())).toEqual([true, true, true]);
+    });
+
     test("never names who posted to someone who may only view the bot", () => {
         const viewOnly = posts.map(one => ({ ...one, poster: null }));
         const wrapper = draw({ posts: viewOnly, canPost: false });
