@@ -92,12 +92,12 @@ describe("formatPieces is the builder's answer", () => {
         ["a label naming another host is kept", "[https://a.org](https://b.org)", [link("https://a.org", "https://b.org")]],
         ["only http and https make a labelled link", "[a](javascript:alert(1))", null],
         ["an address with a user part is a bare link", "[a](https://x.org@evil.com)", [t("[a]("), link("https://x.org@evil.com", "https://x.org@evil.com"), t(")")]],
-        ["a label holding a control that reorders text is text", "[‮gro.x](https://x.org)", [t("[‮gro.x]("), link("https://x.org", "https://x.org"), t(")")]],
+        ["a label holding a control that reorders text is text", "[\u{202e}gro.x](https://x.org)", [t("[\u{202e}gro.x]("), link("https://x.org", "https://x.org"), t(")")]],
         ["a label with nothing visible is text", "[ ](https://x.org)", [t("[ ]("), link("https://x.org", "https://x.org"), t(")")]],
-        ["a label of 200 characters counts them as typed", `[${"ﷺ".repeat(200)}](https://x.org)`, [link("ﷺ".repeat(200), "https://x.org")]],
-        ["and one of 201 is text", `[${"ﷺ".repeat(201)}](https://x.org)`, [t(`[${"ﷺ".repeat(201)}](`), link("https://x.org", "https://x.org"), t(")")]],
+        ["a label of 200 characters counts them as typed", `[${"\u{fdfa}".repeat(200)}](https://x.org)`, [link("\u{fdfa}".repeat(200), "https://x.org")]],
+        ["and one of 201 is text", `[${"\u{fdfa}".repeat(201)}](https://x.org)`, [t(`[${"\u{fdfa}".repeat(201)}](`), link("https://x.org", "https://x.org"), t(")")]],
         ["a label of 200 characters of four bytes", `[${"\u{1D11E}".repeat(200)}](https://x.org)`, [link("\u{1D11E}".repeat(200), "https://x.org")]],
-        ["an address holding a control makes no link", "[Giving](https://evil.org/?‮moc)", null],
+        ["an address holding a control makes no link", "[Giving](https://evil.org/?\u{202e}moc)", null],
         ["an admitted mention inside code splits it", `\`a <@${lee}> b\``, [m("a ", "code"), leePiece, m(" b", "code")]],
         ["and a block, which resumes in its language", `\`\`\`sql\na <@${lee}> b\n\`\`\``, [code("a ", "sql"), leePiece, code(" b", "sql")]],
         ["a token for someone not admitted stays text in code", `\`<@${nan}>\``, [m(`<@${nan}>`, "code")]],
@@ -280,7 +280,10 @@ describe("parseFormat is what the box draws", () => {
 });
 
 // The builder's own guard bodies: each shaped to make the most candidates, so a copy that rescans
-// the rest of the body per unit shows it as about four times the time for twice the body.
+// the rest of the body per unit shows it as about four times the time for twice the body. As the
+// builder's guard does, a comparison is taken up to three times and one clean reading passes: a
+// busy machine put one reading in about a hundred at 2.51 for a linear copy (2026-12-15), and a
+// rescanning copy is over the line every time.
 describe("cost grows with the body", () => {
     const fastest = (body: string): number => {
         let best = Infinity;
@@ -306,8 +309,12 @@ describe("cost grows with the body", () => {
         ["`a` ", 625],
         ["*a* ", 625]
     ])("%j repeated", (unit, n) => {
-        const half = fastest(`${unit.repeat(n)} *x*`);
-        const full = fastest(`${unit.repeat(2 * n)} *x*`);
+        let half = 0;
+        let full = Infinity;
+        for (let attempt = 0; attempt < 3 && !(full < 50 && Math.max(full, 1) / Math.max(half, 1) < 2.5); attempt++) {
+            half = fastest(`${unit.repeat(n)} *x*`);
+            full = fastest(`${unit.repeat(2 * n)} *x*`);
+        }
 
         expect(full).toBeLessThan(50);
         expect(Math.max(full, 1) / Math.max(half, 1)).toBeLessThan(2.5);
