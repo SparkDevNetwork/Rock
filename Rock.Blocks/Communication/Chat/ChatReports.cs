@@ -260,11 +260,13 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// The people behind these aliases as the person column shows them, by alias.
+        /// The people behind these aliases as the person column shows them, by alias; a bot's own
+        /// person as chat draws the bot, in the same read.
         /// </summary>
         internal static Dictionary<Guid, PersonFieldBag> PeopleByAlias( IEnumerable<Guid> aliasGuids, RockContext rockContext )
         {
             var guids = aliasGuids.Distinct().ToList();
+            var bots = new ChatBotService( rockContext ).Queryable();
 
             return new PersonAliasService( rockContext ).Queryable().AsNoTracking()
                 .Where( a => guids.Contains( a.Guid ) )
@@ -279,10 +281,11 @@ namespace Rock.Blocks.Communication.Chat
                     a.Person.Gender,
                     a.Person.RecordTypeValueId,
                     a.Person.AgeClassification,
-                    a.Person.ConnectionStatusValueId
+                    a.Person.ConnectionStatusValueId,
+                    IsBot = bots.Any( b => b.PersonId == a.PersonId )
                 } )
                 .ToList()
-                .ToDictionary( p => p.Guid, p => ToPersonField( p.Id, p.NickName, p.LastName, p.PhotoId, p.Age, p.Gender, p.RecordTypeValueId, p.AgeClassification, p.ConnectionStatusValueId ) );
+                .ToDictionary( p => p.Guid, p => ToPersonField( p.Id, p.NickName, p.LastName, p.PhotoId, p.Age, p.Gender, p.RecordTypeValueId, p.AgeClassification, p.ConnectionStatusValueId, p.IsBot ) );
         }
 
         /// <summary>
@@ -324,9 +327,15 @@ namespace Rock.Blocks.Communication.Chat
         /// <summary>
         /// A person as the grid's person column shows them, as Audit List builds it.
         /// </summary>
-        private static PersonFieldBag ToPersonField( int id, string nickName, string lastName, int? photoId, int? age, Gender gender, int? recordTypeValueId, AgeClassification ageClassification, int? connectionStatusValueId )
+        private static PersonFieldBag ToPersonField( int id, string nickName, string lastName, int? photoId, int? age, Gender gender, int? recordTypeValueId, AgeClassification ageClassification, int? connectionStatusValueId, bool isBot )
         {
-            var initials = $"{nickName.Truncate( 1, false )}{lastName.Truncate( 1, false )}";
+            // A bot's whole name is its last name, so a person's two initials would be one letter;
+            // its face takes the first letters of its name's first and last words, as chat draws it.
+            // A connection status is a person's, never a bot's.
+            var words = isBot ? ( lastName ?? string.Empty ).Split( new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries ) : new string[0];
+            var initials = isBot
+                ? words.Length == 0 ? string.Empty : $"{words[0].Truncate( 1, false )}{( words.Length > 1 ? words[words.Length - 1].Truncate( 1, false ) : string.Empty )}".ToUpperInvariant()
+                : $"{nickName.Truncate( 1, false )}{lastName.Truncate( 1, false )}";
 
             return new PersonFieldBag
             {
@@ -334,7 +343,7 @@ namespace Rock.Blocks.Communication.Chat
                 NickName = nickName,
                 LastName = lastName,
                 PhotoUrl = Person.GetPersonPhotoUrl( initials, photoId, age, gender, recordTypeValueId, ageClassification ),
-                ConnectionStatus = connectionStatusValueId.HasValue ? DefinedValueCache.Get( connectionStatusValueId.Value )?.Value : null
+                ConnectionStatus = !isBot && connectionStatusValueId.HasValue ? DefinedValueCache.Get( connectionStatusValueId.Value )?.Value : null
             };
         }
 

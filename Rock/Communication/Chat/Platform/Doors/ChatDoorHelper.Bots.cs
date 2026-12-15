@@ -297,7 +297,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             var configured = rights.CanEdit ? ConfiguredWorkflowTypeIds( bot.Guid, rockContext ) : new List<int>();
 
-            return BotAnswer<ChatBotDetailBag>.Ok( ShapeDetail( rights, ToBotBag( bot, rights ), timeline, PosterNames( bot.Id ), configured, rockContext ) );
+            return BotAnswer<ChatBotDetailBag>.Ok( ShapeDetail( rights, ToBotBag( bot, rights ), timeline, PosterNames( bot.Id, rockContext ), configured, rockContext ) );
         }
 
         /// <summary>
@@ -877,12 +877,13 @@ WHERE av.[AttributeId] = @AttributeId
         }
 
         /// <summary>
-        /// Who may post as the bot, by the names Rock security gives the rules that allow Post: the
-        /// bot's own rules, else the defaults every bot takes from its entity type.
+        /// Who may post as the bot, named by the rules that allow Post: the bot's own rules, else
+        /// the defaults every bot takes from its entity type.
         /// </summary>
         /// <param name="botId">The bot, or null for a new bot.</param>
+        /// <param name="rockContext">The context the names are read in.</param>
         /// <returns>The names.</returns>
-        internal static List<string> PosterNames( int? botId )
+        internal static List<string> PosterNames( int? botId, RockContext rockContext )
         {
             var entityTypeId = EntityTypeCache.GetId<ChatBot>() ?? 0;
             var rules = botId.HasValue ? Authorization.AuthRules( entityTypeId, botId.Value, ChatBot.PostAction ) : new List<AuthRule>();
@@ -891,7 +892,62 @@ WHERE av.[AttributeId] = @AttributeId
                 rules = Authorization.AuthRules( entityTypeId, 0, ChatBot.PostAction );
             }
 
-            return rules.Where( r => r.AllowOrDeny == 'A' ).Select( r => r.DisplayName ).Where( n => n.IsNotNullOrWhiteSpace() ).Distinct().ToList();
+            return PosterNames( rules, rockContext );
+        }
+
+        /// <summary>
+        /// The plain names of the rules that allow, in their order, each once: a role's or group's
+        /// name, a person's full name, or a special role's words. Never Rock's own display name for
+        /// a rule, which is markup ("&lt;small&gt;(Role)&lt;/small&gt;") a page would show as text; a
+        /// sentence reads the name alone. A rule for someone Rock no longer has names nobody.
+        /// </summary>
+        /// <param name="rules">The rules, in Rock security's order.</param>
+        /// <param name="rockContext">The context the names are read in.</param>
+        /// <returns>The names.</returns>
+        internal static List<string> PosterNames( IEnumerable<AuthRule> rules, RockContext rockContext )
+        {
+            var allowing = rules.Where( r => r.AllowOrDeny == 'A' ).ToList();
+            var personIds = allowing.Where( r => r.SpecialRole == SpecialRole.None && r.PersonId.HasValue ).Select( r => r.PersonId.Value ).Distinct().ToList();
+            var groupIds = allowing.Where( r => r.SpecialRole == SpecialRole.None && !r.PersonId.HasValue && r.GroupId.HasValue ).Select( r => r.GroupId.Value ).Distinct().ToList();
+
+            // One read for the people and one for the roles, however many rules name them; the people
+            // unfiltered, so a rule still names whoever Rock security holds it for, as its own list does.
+            var people = personIds.Any()
+                ? new PersonService( rockContext ).AsNoFilter().AsNoTracking()
+                    .Where( p => personIds.Contains( p.Id ) )
+                    .Select( p => new { p.Id, p.NickName, p.LastName } )
+                    .ToList()
+                    .ToDictionary( p => p.Id, p => $"{p.NickName} {p.LastName}".Trim() )
+                : new Dictionary<int, string>();
+            var groups = groupIds.Any()
+                ? new GroupService( rockContext ).Queryable().AsNoTracking()
+                    .Where( g => groupIds.Contains( g.Id ) )
+                    .Select( g => new { g.Id, g.Name } )
+                    .ToList()
+                    .ToDictionary( g => g.Id, g => g.Name )
+                : new Dictionary<int, string>();
+
+            string NameOf( AuthRule rule )
+            {
+                switch ( rule.SpecialRole )
+                {
+                    case SpecialRole.AllUsers:
+                        return "All Users";
+                    case SpecialRole.AllAuthenticatedUsers:
+                        return "All Authenticated Users";
+                    case SpecialRole.AllUnAuthenticatedUsers:
+                        return "All Un-Authenticated Users";
+                }
+
+                if ( rule.PersonId.HasValue )
+                {
+                    return people.TryGetValue( rule.PersonId.Value, out var person ) ? person : null;
+                }
+
+                return rule.GroupId.HasValue && groups.TryGetValue( rule.GroupId.Value, out var group ) ? group : null;
+            }
+
+            return allowing.Select( NameOf ).Where( n => n.IsNotNullOrWhiteSpace() ).Distinct().ToList();
         }
 
         /// <summary>

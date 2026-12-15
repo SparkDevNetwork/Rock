@@ -84,7 +84,7 @@ namespace Rock.Blocks.Communication.Chat
             box.Bots = ChatDoorHelper.ListBots( person, context, RockContext );
             box.CanCreate = ChatDoorHelper.MayCreateBot( person );
             box.PhotoFileTypeGuid = Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE.AsGuid();
-            box.DefaultPosterNames = ChatDoorHelper.PosterNames( null );
+            box.DefaultPosterNames = ChatDoorHelper.PosterNames( ( int? ) null, RockContext );
             box.PersonAliasGuid = person.PrimaryAliasGuid;
             box.PersonName = person.FullName;
             box.PersonPhotoUrl = person.PhotoUrl;

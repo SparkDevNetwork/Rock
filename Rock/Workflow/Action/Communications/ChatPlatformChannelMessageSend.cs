@@ -38,7 +38,7 @@ namespace Rock.Workflow.Action.Communications
     /// a group chat has not seen yet.
     /// </remarks>
     [ActionCategory( "Communications" )]
-    [Description( "Posts a message into a chat channel, under a person's name or as a system line." )]
+    [Description( "Posts a message into a chat channel, under a person's name, as a bot, or as a system line." )]
     [Export( typeof( ActionComponent ) )]
     [ExportMetadata( "ComponentName", "Chat Platform Channel Message Send" )]
 

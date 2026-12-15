@@ -55,6 +55,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public bool IsSubject { get; set; }
 
         /// <summary>
+        /// Gets or sets whether it was sent as a chat bot, as members saw it, so the page tags it as chat does.
+        /// </summary>
+        public bool IsBot { get; set; }
+
+        /// <summary>
         /// Gets or sets the body's pieces as the chat builds them, as JSON, or null for a plain body.
         /// </summary>
         public string PiecesJson { get; set; }

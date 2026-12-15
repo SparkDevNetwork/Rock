@@ -427,6 +427,7 @@ namespace Rock.Blocks.Communication.Chat
                         CreatedAt = ReadTime( row["created_at"] )?.ToOrganizationDateTime(),
                         Text = isShown ? ( string ) row["body"] : ( ( string ) row["visibility_notice"] ?? "This message was deleted." ),
                         IsSubject = subjectMessageId.HasValue && id == subjectMessageId.Value,
+                        IsBot = row["sender_is_bot"]?.Type == JTokenType.Boolean && ( bool ) row["sender_is_bot"],
                         PiecesJson = isShown ? JsonOf( row["pieces"] ) : null,
                         BlocksJson = isShown ? JsonOf( row["blocks"] ) : null,
                         AttachmentsJson = isShown ? JsonOf( row["attachments"] ) : null,
@@ -474,7 +475,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="subjectAlias">The alias the case is about.</param>
         /// <param name="caseId">The case, to come back to.</param>
-        /// <returns>The address, or null where Rock has no such list.</returns>
+        /// <returns>The address, or null where Rock has no such list, or for a bot, which is never a member of chat to ban.</returns>
         private string BanListUrl( Guid subjectAlias, long caseId )
         {
             var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
@@ -499,6 +500,11 @@ namespace Rock.Blocks.Communication.Chat
                 .Where( a => a.Guid == subjectAlias )
                 .Select( a => ( int? ) a.PersonId )
                 .FirstOrDefault();
+            if ( personId.HasValue && new ChatBotService( RockContext ).IsBotPerson( personId.Value ) )
+            {
+                return null;
+            }
+
             if ( personId.HasValue )
             {
                 parameters["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( personId.Value );
