@@ -126,7 +126,18 @@ namespace RockWeb.Blocks.Streaks
             var breadCrumbs = new List<BreadCrumb>();
 
             var enrollment = GetStreak();
-            breadCrumbs.Add( new BreadCrumb( IsAddMode() ? "New Enrollment" : enrollment.PersonAlias.Person.FullName.EncodeHtml(), pageReference ) );
+            var breadCrumbName = "Streak";
+
+            if ( IsAddMode() )
+            {
+                breadCrumbName = "New Enrollment";
+            }
+            else if ( CanView() )
+            {
+                breadCrumbName = enrollment.PersonAlias.Person.FullName.EncodeHtml();
+            }
+
+            breadCrumbs.Add( new BreadCrumb( breadCrumbName, pageReference ) );
 
             return breadCrumbs;
         }
@@ -372,6 +383,14 @@ namespace RockWeb.Blocks.Streaks
         /// <returns></returns>
         private void SaveRecord()
         {
+            var canSave = CanAdd() || CanEdit();
+
+            if ( !canSave )
+            {
+                nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToEdit( Streak.FriendlyTypeName );
+                return;
+            }
+
             // Validate the streak type            
             var streakType = GetStreakType();
 
@@ -479,6 +498,18 @@ namespace RockWeb.Blocks.Streaks
         public void RenderState()
         {
             nbEditModeMessage.Text = string.Empty;
+
+            var isViewDenied = GetStreak() != null && !CanView();
+
+            if ( isViewDenied )
+            {
+                nbEditModeMessage.Text = EditModeMessage.NotAuthorizedToView( Streak.FriendlyTypeName );
+                pnlEditDetails.Visible = false;
+                pnlViewDetails.Visible = false;
+                pdAuditDetails.Visible = false;
+                HideSecondaryBlocks( true );
+                return;
+            }
 
             if ( IsAddMode() )
             {
@@ -750,6 +781,16 @@ namespace RockWeb.Blocks.Streaks
         #endregion Internal Methods
 
         #region State Determining Methods
+
+        /// <summary>
+        /// Determines whether the current person may view the enrollment.
+        /// </summary>
+        /// <returns><c>true</c> if the enrollment exists and the current person has View on it.</returns>
+        private bool CanView()
+        {
+            var streak = GetStreak();
+            return streak != null && streak.IsAuthorized( Authorization.VIEW, CurrentPerson );
+        }
 
         /// <summary>
         /// Can the user edit the enrollment
