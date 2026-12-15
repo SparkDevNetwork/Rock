@@ -511,7 +511,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         [TestMethod]
         public void ABotsCardIsItsDescriptionAsPlainText()
         {
-            var card = ChatDoorHelper.BotCard( new ChatBot { Description = "  {{ Person.Email }} <b>news</b>  " } );
+            var card = ChatDoorHelper.BotCard( new ChatBot { Description = "  {{ Person.Email }} <b>news</b>  " }, null );
 
             Assert.IsTrue( card.IsBot );
             Assert.AreEqual( "{{ Person.Email }} <b>news</b>", card.BotDescription, "never run as a template" );
@@ -519,6 +519,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.IsNull( card.PersonProfileUrl );
             Assert.IsNull( card.Email );
             Assert.IsFalse( card.IsShown );
+            Assert.IsNull( card.BotPageUrl, "no way in for nobody signed in" );
         }
 
         /// <summary>

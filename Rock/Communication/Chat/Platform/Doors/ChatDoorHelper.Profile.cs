@@ -45,16 +45,19 @@ namespace Rock.Communication.Chat.Platform.Doors
     internal static partial class ChatDoorHelper
     {
         /// <summary>
-        /// A bot's card: its description as plain text, and nothing else.
+        /// A bot's card: its description as plain text and, for someone Rock lets edit the bot,
+        /// the address that opens it on the Chat Bots page; nothing else.
         /// </summary>
         /// <param name="bot">The bot.</param>
+        /// <param name="viewer">The person looking, or null for nobody signed in.</param>
         /// <returns>The card's details.</returns>
-        internal static ChatProfileDetailsBag BotCard( ChatBot bot )
+        internal static ChatProfileDetailsBag BotCard( ChatBot bot, Person viewer )
         {
             return new ChatProfileDetailsBag
             {
                 IsBot = true,
-                BotDescription = bot.Description.IsNullOrWhiteSpace() ? null : bot.Description.Trim()
+                BotDescription = bot.Description.IsNullOrWhiteSpace() ? null : bot.Description.Trim(),
+                BotPageUrl = BotPageUrlOf( bot, viewer )
             };
         }
 
@@ -116,15 +119,16 @@ namespace Rock.Communication.Chat.Platform.Doors
                 .Select( a => a.Person )
                 .FirstOrDefault();
 
-            // A bot's card is its description alone, as plain text: no template runs for it, no
-            // profile page is offered, and nothing of its person record is shown. Asked after the
-            // viewer gate and the count, so a bot's card is read under the same limits.
+            // A bot's card is its description, as plain text, and for its editor the way to its
+            // page: no template runs for it, no profile page is offered, and nothing of its person
+            // record is shown. Asked after the viewer gate and the count, so a bot's card is read
+            // under the same limits.
             if ( target != null )
             {
                 var bot = new ChatBotService( rockContext ).Queryable().AsNoTracking().FirstOrDefault( b => b.PersonId == target.Id );
                 if ( bot != null )
                 {
-                    return BotCard( bot );
+                    return BotCard( bot, viewer );
                 }
             }
 

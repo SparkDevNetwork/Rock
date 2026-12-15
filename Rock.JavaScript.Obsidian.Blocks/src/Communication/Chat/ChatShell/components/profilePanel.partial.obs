@@ -62,6 +62,14 @@
                                     rel="noopener noreferrer"
                                     data-testid="profile-view">View profile</Button>
                         </span>
+                        <!-- A bot's Details in View profile's place, as on its card: the Chat Bots page, for someone Rock lets edit it. -->
+                        <span v-else-if="isBot && botPageUrl" class="chat-pp-wide">
+                            <Button block
+                                    :href="botPageUrl"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-testid="profile-bot-details">Details</Button>
+                        </span>
                         <Menu icon="dots"
                               label="More"
                               :items="moreItems"
@@ -553,6 +561,15 @@
         botDescription: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /**
+         * The address that opens a bot on the Chat Bots page, which Rock answers with the profile
+         * only for someone it lets edit the bot; null until it answers, for anyone else, and for a person.
+         */
+        botPageUrl: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -591,7 +608,8 @@
     /**
      * A bot's profile is its card's, drawn in the panel a phone opens in the card's place: what it
      * is, not a way to reach it. No status, campus, Message, View profile, details, shared
-     * conversations, nor any word about direct messages or mentions, which a bot takes neither of.
+     * conversations, nor any word about direct messages or mentions, which a bot takes neither of;
+     * Details to the Chat Bots page only for its editor.
      */
     const isBot = computed((): boolean => props.person.is_bot === true);
 

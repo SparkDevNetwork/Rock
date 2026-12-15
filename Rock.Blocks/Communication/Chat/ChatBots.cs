@@ -88,6 +88,8 @@ namespace Rock.Blocks.Communication.Chat
             box.PersonAliasGuid = person.PrimaryAliasGuid;
             box.PersonName = person.FullName;
             box.PersonPhotoUrl = person.PhotoUrl;
+            box.WorkflowHelpUrl = ChatDoorHelper.WorkflowHelpUrlOf( person );
+            box.SelectedBotIdKey = ChatDoorHelper.BotToOpen( box.Bots, PageParameter( ChatDoorHelper.BotPageParameter ) );
 
             return box;
         }

@@ -72,6 +72,14 @@
                                 data-testid="profile-details-open"
                                 @click="emit('details', person)">Details</Button>
                     </span>
+                    <!-- A bot's Details opens it on the Chat Bots page, for someone Rock lets edit it; blocking it in chat takes nothing from its editor. -->
+                    <span v-else-if="isBot && botPageUrl" class="chat-pc-wide">
+                        <Button block
+                                :href="botPageUrl"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid="profile-bot-details">Details</Button>
+                    </span>
                     <Menu v-if="!person.is_self"
                           icon="dots"
                           label="More"
@@ -299,6 +307,15 @@
         botDescription: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /**
+         * The address that opens a bot on the Chat Bots page, which Rock answers with the card only
+         * for someone it lets edit the bot; null until it answers, for anyone else, and for a person.
+         */
+        botPageUrl: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -326,7 +343,7 @@
 
     const statusOf = useFaceStatus(() => [alias.value], 1);
 
-    /** A bot's card says what it is and is no way to reach it: no status, campus, Message or Details. */
+    /** A bot's card says what it is and is no way to reach it: no status, campus or Message, and Details only for its editor. */
     const isBot = computed((): boolean => props.person.is_bot === true);
 
     /** What the card draws of the person's status: her own face on her own card, her Appear offline included; none for a bot. */

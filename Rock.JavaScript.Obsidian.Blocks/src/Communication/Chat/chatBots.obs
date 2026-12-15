@@ -820,7 +820,12 @@
 
     onBeforeUnmount(() => resizeObserver?.disconnect());
 
-    if (!config.errorMessage && bots.value.length > 0) {
+    // The page opens on the bot its address names, as a bot's card in chat links here for its
+    // editor, a phone showing that bot's feed; else on the first bot, a phone on the list.
+    if (config.selectedBotIdKey && !config.errorMessage) {
+        onSelect(config.selectedBotIdKey);
+    }
+    else if (!config.errorMessage && bots.value.length > 0) {
         openBot(bots.value[0].idKey);
     }
 </script>

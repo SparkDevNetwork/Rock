@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Data.Entity;
 using System.Data.SqlClient;
 using System.Diagnostics;
@@ -33,6 +34,7 @@ using Rock.Model;
 using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
+using Rock.Web;
 using Rock.Web.Cache;
 
 using BotPost = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.BotPost;
@@ -206,6 +208,30 @@ namespace Rock.Communication.Chat.Platform.Doors
         internal const string BotPageParameter = "ChatBotId";
 
         /// <summary>
+        /// The address that opens a bot on the Chat Bots page, which a bot's card in chat links to
+        /// as its Details, or null when the person may not edit the bot or the page keeps them out.
+        /// </summary>
+        /// <remarks>
+        /// Answered with the card, as it opens, rather than with chat's first load: Rock security is
+        /// asked for the one bot whose card is open, on the bot row the card already reads, so a
+        /// chat that never opens a bot's card asks nothing, and a right given or taken away shows
+        /// at the next card rather than the next reload. The link is only a way in: the page asks
+        /// Edit again for itself before it shows or changes anything.
+        /// </remarks>
+        /// <param name="bot">The bot.</param>
+        /// <param name="viewer">The person looking, or null for nobody signed in.</param>
+        /// <returns>The address on this site, or null.</returns>
+        internal static string BotPageUrlOf( ChatBot bot, Person viewer )
+        {
+            if ( viewer == null || !bot.IsAuthorized( Authorization.EDIT, viewer ) )
+            {
+                return null;
+            }
+
+            return PageUrlFor( Rock.SystemGuid.Page.CHAT_BOTS, viewer, new NameValueCollection { [BotPageParameter] = bot.IdKey } );
+        }
+
+        /// <summary>
         /// The address of Rock's Workflow Configuration page, where a workflow is set to post as a
         /// bot, for the Chat Bots page's How it works; null for someone that page keeps out.
         /// </summary>
@@ -213,7 +239,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The address on this site, or null.</returns>
         internal static string WorkflowHelpUrlOf( Person viewer )
         {
-            return null;
+            return PageUrlFor( Rock.SystemGuid.Page.WORKFLOW_CONFIGURATION, viewer, null );
         }
 
         /// <summary>
@@ -226,7 +252,22 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The key of the bot to open, or null.</returns>
         internal static string BotToOpen( IEnumerable<ChatBotBag> listed, string named )
         {
-            return null;
+            return named.IsNullOrWhiteSpace() ? null : listed.FirstOrDefault( bot => bot.IdKey == named )?.IdKey;
+        }
+
+        /// <summary>
+        /// A page's address at its route, as Rock links to it, for someone the page lets view it;
+        /// null for a page since deleted, nobody signed in, or someone the page keeps out.
+        /// </summary>
+        private static string PageUrlFor( string pageGuid, Person viewer, NameValueCollection query )
+        {
+            var page = PageCache.Get( pageGuid.AsGuid() );
+            if ( page == null || viewer == null || !page.IsAuthorized( Authorization.VIEW, viewer ) )
+            {
+                return null;
+            }
+
+            return new PageReference( page.Id, 0, null, query ).BuildUrl();
         }
 
         #endregion Ways in
