@@ -323,6 +323,39 @@ describe("an open message case", () => {
     });
 });
 
+// A bot's post names the bot as its author, so the case says who really posted it, under the post.
+describe("a case about a bot's post", () => {
+    function botCase(): Record<string, unknown> {
+        return {
+            ...openCase(),
+            subject: { idKey: "b1", nickName: "Chip", lastName: "", photoUrl: "/b.png" },
+            snapshot: [message(3, "Chip", "59", "Prayer meeting tonight at 7:00.", true)],
+            botPostedBy: "Posted by Ted Decker as Chip"
+        };
+    }
+
+    test("says who really posted it under the reported message", async () => {
+        const w = await draw(botCase());
+
+        const subject = w.get(".chat-report-message.is-subject");
+        expect(subject.get("[data-testid='report-bot-posted-by']").text()).toBe("Posted by Ted Decker as Chip");
+    });
+
+    test("draws the server's words exactly as written", async () => {
+        const w = await draw({ ...botCase(), botPostedBy: `Posted by ${untrusted} as Chip` });
+
+        const line = w.get("[data-testid='report-bot-posted-by']");
+        expect(line.text()).toBe(`Posted by ${untrusted} as Chip`);
+        expect(line.find("img, b").exists()).toBe(false);
+    });
+
+    test("a person's message says nothing more", async () => {
+        const w = await draw(openCase());
+
+        expect(w.find("[data-testid='report-bot-posted-by']").exists()).toBe(false);
+    });
+});
+
 describe("after Remove Message", () => {
     test("Restore Message replaces Remove and Dismiss, and the case reads Removed", async () => {
         const w = await draw(openCase());
