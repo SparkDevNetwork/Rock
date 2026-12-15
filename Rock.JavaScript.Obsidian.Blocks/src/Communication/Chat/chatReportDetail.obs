@@ -58,6 +58,7 @@
                                                  :blocks="message.blocks"
                                                  :isConversation="!theCase.isChannel" />
                                     <Attachments v-if="message.attachments.length > 0" :items="message.attachments" />
+                                    <ForwardCard v-if="message.forwarded" :quoted="message.forwarded" />
                                     <div v-if="message.isSubject && theCase.isRemoved" class="chat-report-message-gone">
                                         Members see "Removed by a moderator." in its place.
                                     </div>
@@ -129,8 +130,9 @@
     import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import Attachments from "./ChatShell/components/attachments.partial.obs";
+    import ForwardCard from "./ChatShell/components/forwardCard.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
-    import { AttachmentItem } from "./ChatShell/types.partial";
+    import { AttachmentItem, QuotedMessage } from "./ChatShell/types.partial";
 
     /** A conversation's message with its structured parts read back from the wire. */
     type DrawnMessage = {
@@ -143,6 +145,9 @@
         pieces: unknown[] | null;
         blocks: unknown[] | null;
         attachments: AttachmentItem[];
+
+        /** What a forward carries, drawn in the chat's own card, since its words are not its own. */
+        forwarded: QuotedMessage | null;
     };
 
     type ModeratorAction = "remove" | "restore" | "dismiss";
@@ -231,7 +236,8 @@
         isSubject: message.isSubject,
         pieces: parseList<unknown>(message.piecesJson),
         blocks: parseList<unknown>(message.blocksJson),
-        attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? []
+        attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? [],
+        forwarded: parseObject<QuotedMessage>(message.quotedJson)
     })));
 
     /** Says whose eyes the conversation is kept through: the first reporter's, or a removal's. */
@@ -340,6 +346,24 @@
         try {
             const value = JSON.parse(json) as unknown;
             return Array.isArray(value) ? value as T[] : null;
+        }
+        catch {
+            return null;
+        }
+    }
+
+    /**
+     * Reads a structured part the server passed on as the chat wrote it, or nothing where it is
+     * missing or not an object.
+     */
+    function parseObject<T>(json: string | null | undefined): T | null {
+        if (!json) {
+            return null;
+        }
+
+        try {
+            const value = JSON.parse(json) as unknown;
+            return value !== null && typeof value === "object" && !Array.isArray(value) ? value as T : null;
         }
         catch {
             return null;

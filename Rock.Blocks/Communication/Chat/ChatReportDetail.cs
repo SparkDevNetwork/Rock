@@ -379,7 +379,8 @@ namespace Rock.Blocks.Communication.Chat
         /// A snapshot as the page draws it, oldest first as a conversation reads. The platform
         /// keeps it newest first. The name is the one members saw; the photo is Rock's. The
         /// structured parts go on as the chat wrote them, since the chat's own parts read them; a
-        /// file is its summary only, never a link.
+        /// file is its summary only, never a link. A forward's card goes too, since its words are
+        /// not the forward's own and the moderator must see what was forwarded.
         /// </summary>
         private static List<ChatReportMessageBag> ToMessages( JArray snapshot, long? subjectMessageId, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )
         {
@@ -407,10 +408,30 @@ namespace Rock.Blocks.Communication.Chat
                         IsSubject = subjectMessageId.HasValue && id == subjectMessageId.Value,
                         PiecesJson = isShown ? JsonOf( row["pieces"] ) : null,
                         BlocksJson = isShown ? JsonOf( row["blocks"] ) : null,
-                        AttachmentsJson = isShown ? JsonOf( row["attachments"] ) : null
+                        AttachmentsJson = isShown ? JsonOf( row["attachments"] ) : null,
+                        QuotedJson = isShown ? ForwardCardJson( row["quoted"] ) : null
                     };
                 } )
                 .ToList();
+        }
+
+        /// <summary>
+        /// The message a forward carries, as the chat's forward card draws it, without where the
+        /// original opens: the case page is no room it could open in. Null for any other message,
+        /// a quote of the same room included, as the page draws no quote.
+        /// </summary>
+        private static string ForwardCardJson( JToken quoted )
+        {
+            if ( !( quoted is JObject card ) || ( string ) card["kind"] != "forward" )
+            {
+                return null;
+            }
+
+            var drawn = ( JObject ) card.DeepClone();
+            drawn.Remove( "channel_id" );
+            drawn.Remove( "parent_id" );
+
+            return drawn.ToString( Formatting.None );
         }
 
         private static string JsonOf( JToken token )
