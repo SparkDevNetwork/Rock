@@ -270,6 +270,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         ? new ModerationBotPost
                         {
                             ActorAlias = ReadGuid( botPost["actor_alias"] ),
+                            EditorAlias = ReadGuid( botPost["editor_alias"] ),
                             WorkflowTypeId = botPost["workflow_type_id"]?.Type == JTokenType.Integer ? ( int? ) botPost["workflow_type_id"] : null
                         }
                         : null
@@ -416,7 +417,9 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Who really wrote the post, as the case page tells a moderator: the case page is opened
-            /// only by those who moderate chat, the one place the hidden poster is told.
+            /// only by those who moderate chat, the one place the hidden poster is told. Whoever last
+            /// changed the words is named too, unless it was the poster, so a moderator never blames
+            /// the poster for words another holder of Post put there.
             /// </summary>
             /// <param name="botName">The bot's name.</param>
             /// <param name="personName">A person's name by their alias.</param>
@@ -440,7 +443,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return null;
                 }
 
-                return $"Posted by {poster} as {botName}";
+                var postedBy = $"Posted by {poster} as {botName}";
+
+                return EditorAlias.HasValue && EditorAlias != ActorAlias ? $"{postedBy}, last edited by {personName( EditorAlias.Value )}" : postedBy;
             }
         }
 

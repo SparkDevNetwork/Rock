@@ -209,7 +209,7 @@ namespace Rock.Blocks.Communication.Chat
                 .Concat( moderationCase.Events.Where( e => e.ByAlias.HasValue ).Select( e => e.ByAlias.Value ) )
                 .Concat( bans.Where( b => b.ByAlias.HasValue ).Select( b => b.ByAlias.Value ) )
                 .Concat( SenderAliases( conversation ) )
-                .Concat( moderationCase.BotPost?.ActorAlias.HasValue == true ? new[] { moderationCase.BotPost.ActorAlias.Value } : new Guid[0] );
+                .Concat( new[] { moderationCase.BotPost?.ActorAlias, moderationCase.BotPost?.EditorAlias }.Where( a => a.HasValue ).Select( a => a.Value ) );
             var people = ChatReports.PeopleByAlias( aliases, RockContext );
             var rooms = ChatReports.RoomsByChannel( new[] { moderationCase.ChannelId }, RockContext );
             var hasRoom = rooms.TryGetValue( moderationCase.ChannelId, out var room );
