@@ -250,7 +250,7 @@ describe("sending a forward", () => {
     // names every conversation refused and why, after what went.
     test("refusals are told in one notice naming each conversation and why, and the others stand", async () => {
         const { forwards, sent, notices } = setup({
-            reach: async () => ({ ok: false, text: "Peggy isn't taking messages." }),
+            reach: async () => ({ ok: false, text: "Peggy isn't taking messages.", error: { code: "door.target_not_eligible", severity: "permission", text: "Peggy isn't taking messages." } }),
             send: async (channelId, note, message, crossing) => {
                 sent.push({ channelId, note, sourceId: message.id, crossing });
                 return channelId === facilities ? { ok: false, text: "Only leaders post here." } : { ok: true };

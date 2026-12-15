@@ -1682,7 +1682,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return;
             }
             if (!reached.ok) {
-                options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure" });
+                // its failure goes with it, so one the whole chat's connection state explains is left to the state
+                options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure", error: reached.error });
                 return;
             }
 

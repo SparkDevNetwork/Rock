@@ -1236,7 +1236,11 @@
     /** Focus that went with a room closing under it, owed to the next conversation that opens. */
     let isFocusOwed = false;
 
-    /** Toasts that are not failures, such as being back online after an outage. */
+    /**
+     * The notices the shell's parts raise, one per code, beside the shell's own failures: being back
+     * online after an outage, something done, or something asked that did not happen, which is told
+     * as a failure and stays until let go.
+     */
     const notices = ref<ToastNotice[]>([]);
 
     const rootElement = ref<HTMLElement>();
