@@ -27,7 +27,7 @@
 // is never named to someone outside it; the platform draws the same from its own copy.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
-import { messageForError, peopleSearchFailed } from "../errors.partial";
+import { messageForError } from "../errors.partial";
 import { ChatError, PersonRow, QuoteKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { Reached } from "./useDirectMessage.partial";
 import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
@@ -102,8 +102,11 @@ export type Forwards = {
 
     isSearching: () => boolean;
 
-    /** Why the people search failed, or null. */
-    searchError: () => string | null;
+    /**
+     * The newest people search's failure, or null: the dialog decides whether the whole chat's
+     * connection state speaks for it, as New message's To does.
+     */
+    searchFailure: () => ChatError | null;
 
     /** Searches again for what is typed, after a failure. */
     retry: () => void;
@@ -335,7 +338,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
         isSearching: () => search.busy,
 
-        searchError: () => search.error ? peopleSearchFailed.besideRetry : null,
+        searchFailure: () => (search.error as ChatError | null) ?? null,
 
         retry: () => search.set(state.query, { isAtOnce: true }),
 

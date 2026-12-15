@@ -18,7 +18,7 @@
                           :chosen="chosen"
                           :chosenRooms="chosenRooms"
                           :query="query"
-                          :results="results"
+                          :results="isSearchHeld ? [] : results"
                           :roomResults="roomResults"
                           :isSearching="isSearching"
                           :searchError="searchError"
@@ -28,7 +28,7 @@
                           label="To:"
                           placeholder="Add a channel or a person"
                           isAutofocus
-                          :noneText="query.trim() ? `No conversation matches “${query.trim()}”.` : ''"
+                          :noneText="noneText"
                           :campusNames="campusNames"
                           prefix="fw"
                           inputTestId="fw-input"
@@ -121,7 +121,9 @@
     import { useChatSession } from "../chatSession.partial";
     import { quoteLine } from "../composables/useAttachments.partial";
     import { joinedNames } from "../composables/useForward.partial";
-    import { PersonRow, RoomPick, TimelineMessage } from "../types.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
+    import { ChatError, PersonRow, RoomPick, TimelineMessage } from "../types.partial";
 
     // Forward's question: where to, and an optional note. What it holds is its owner's, which runs
     // the search and the sends; the dialog only draws it and asks to change it.
@@ -166,9 +168,9 @@
             default: false
         },
 
-        /** Why the last people search failed, or null. */
-        searchError: {
-            type: String as PropType<string | null>,
+        /** The newest people search's failure, or null. */
+        searchFailure: {
+            type: Object as PropType<ChatError | null>,
             default: null
         },
 
@@ -290,6 +292,24 @@
 
     const capText = computed((): string => `You can forward to ${props.max} conversations at most.`);
 
+    /**
+     * Whether the newest search failed for a cause the whole chat's connection state explains while
+     * it shows: the list then waits in one short line with no Try again, and the name is searched
+     * again once chat is back, as New message's To does.
+     */
+    const isSearchHeld = computed((): boolean => isHeldByConnection(props.searchFailure, connection?.value));
+
+    /** Why the newest search failed, said beside the list's Try again, or null. */
+    const searchError = computed((): string | null => props.searchFailure && !isSearchHeld.value ? peopleSearchFailed.besideRetry : null);
+
+    /** The list's one line when nothing is offered: the wait while the state holds the search, else no match. */
+    const noneText = computed((): string => {
+        if (isSearchHeld.value) {
+            return waitingSentence;
+        }
+        return props.query.trim() ? `No conversation matches “${props.query.trim()}”.` : "";
+    });
+
     // #endregion Computed Values
 
     // #region Event Handlers
@@ -304,6 +324,13 @@
     // #endregion Event Handlers
 
     // #region Watchers
+
+    // A search the state held is searched again once chat is back, as its waiting line promised.
+    watch(() => connection?.value.cause, (cause, was) => {
+        if (cause === "ok" && was !== "ok" && props.searchFailure && isConnectionCause(props.searchFailure)) {
+            props.retry?.();
+        }
+    });
 
     // A refusal is said at once and assertively as its line is drawn; the line is no live region.
     watch(() => props.refusal, text => {

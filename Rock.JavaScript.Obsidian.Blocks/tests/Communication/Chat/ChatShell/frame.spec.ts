@@ -426,7 +426,7 @@ function fakeForwards(): Record<string, unknown> {
         results: () => null,
         roomResults: () => [],
         isSearching: () => false,
-        searchError: () => null,
+        searchFailure: () => null,
         retry: jest.fn(),
         noteLimit: () => 2000,
         ask: jest.fn((channelId: string, message: unknown) => {

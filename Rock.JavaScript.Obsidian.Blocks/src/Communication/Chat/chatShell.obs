@@ -638,7 +638,7 @@
                            :results="shell.forwards.results()"
                            :roomResults="shell.forwards.roomResults()"
                            :isSearching="shell.forwards.isSearching()"
-                           :searchError="shell.forwards.searchError()"
+                           :searchFailure="shell.forwards.searchFailure()"
                            :retry="shell.forwards.retry"
                            :note="shell.forwards.state.note"
                            :noteLimit="shell.forwards.noteLimit()"
