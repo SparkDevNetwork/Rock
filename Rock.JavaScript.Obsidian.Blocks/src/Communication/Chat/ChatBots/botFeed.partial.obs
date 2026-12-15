@@ -1,34 +1,51 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="scrollElement" class="chat-bots-feed" role="feed" :aria-label="`What ${botName} has posted`" data-testid="bot-feed">
-        <EmptyState v-if="posts.length === 0"
-                    class="chat-bots-feed-empty"
-                    icon="message"
-                    title="Nothing posted yet"
-                    :text="canPost ? 'Pick a channel and say hello.' : ''"
-                    data-testid="bot-feed-empty" />
-        <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
-            <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
-            <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
-                <div v-if="isToolOffered(post)" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
-                    <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
-                    <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
+    <div ref="scrollElement"
+         class="chat-bots-feed"
+         role="feed"
+         :aria-label="`What ${botName} has posted`"
+         data-testid="bot-feed"
+         data-chat-scroller
+         @scroll="reader.read">
+        <!-- Everything the feed draws, in one box the reader's place is kept against as it grows. -->
+        <div ref="contentElement" data-testid="bot-feed-content">
+            <EmptyState v-if="posts.length === 0"
+                        class="chat-bots-feed-empty"
+                        icon="message"
+                        title="Nothing posted yet"
+                        :text="canPost ? 'Pick a channel and say hello.' : ''"
+                        data-testid="bot-feed-empty" />
+            <!-- Older posts are asked for as this comes into view at the top, as a conversation's are; pressed, it asks too, and after a failure only a press asks again. -->
+            <LoadMoreRow v-if="hasOlder && loadOlder"
+                         edge="start"
+                         name="bot-feed-older"
+                         label="Load older posts"
+                         :load="loadOlder"
+                         :isFailed="!!olderError"
+                         :failure="olderError ?? ''" />
+            <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
+                <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
+                <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" data-testid="bot-post">
+                    <div v-if="isToolOffered(post)" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
+                        <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
+                        <IconButton icon="trash" label="Delete post" tooltip="Delete" @click="emit('delete', post)" />
+                    </div>
+                    <MessageRow :message="post.message"
+                                isChannel
+                                :isEditing="post.message.id === editingId"
+                                :editError="post.message.id === editingId ? editError : null"
+                                :isEditSaving="post.message.id === editingId && isEditSaving"
+                                @messageAction="onMessageAction(post, $event)">
+                        <template #foot>
+                            <div class="chat-bots-post-line" data-testid="bot-post-line">
+                                <ChannelPill :room="post.channel" />
+                                <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
+                            </div>
+                        </template>
+                    </MessageRow>
                 </div>
-                <MessageRow :message="post.message"
-                            isChannel
-                            :isEditing="post.message.id === editingId"
-                            :editError="post.message.id === editingId ? editError : null"
-                            :isEditSaving="post.message.id === editingId && isEditSaving"
-                            @messageAction="onMessageAction(post, $event)">
-                    <template #foot>
-                        <div class="chat-bots-post-line" data-testid="bot-post-line">
-                            <ChannelPill :room="post.channel" />
-                            <span v-if="post.poster" data-testid="bot-post-poster">{{ posterWords(post.poster) }}</span>
-                        </div>
-                    </template>
-                </MessageRow>
-            </div>
-        </section>
+            </section>
+        </div>
     </div>
 </template>
 
@@ -124,16 +141,18 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
     import { BotPost, BotPoster } from "./types.partial";
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
     import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
+    import { useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
     import { messageDisplay } from "../ChatShell/heldMessage.partial";
     import { ChatError } from "../ChatShell/types.partial";
     import ChannelPill from "../ChatShell/ui/channelPill.partial.obs";
     import EmptyState from "../ChatShell/ui/emptyState.partial.obs";
     import IconButton from "../ChatShell/ui/iconButton.partial.obs";
+    import LoadMoreRow from "../ChatShell/ui/loadMoreRow.partial.obs";
 
     const props = defineProps({
         /** The bot's posts, oldest first. */
@@ -169,6 +188,24 @@
         isEditSaving: {
             type: Boolean,
             default: false
+        },
+
+        /** Whether older posts are left to read, which draws the load-more row at the top. */
+        hasOlder: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Reads the next older page into the posts; settles once it is in or its failure is the page's. */
+        loadOlder: {
+            type: Function as PropType<(() => Promise<void>) | null>,
+            default: null
+        },
+
+        /** Why the last older page was refused, beside the row's Try again; null when it was not. */
+        olderError: {
+            type: String as PropType<string | null>,
+            default: null
         }
     });
 
@@ -179,7 +216,11 @@
         (e: "cancelEdit"): void
     }>();
 
-    const scrollElement = ref<HTMLElement>();
+    const scrollElement = ref<HTMLElement | null>(null);
+    const contentElement = ref<HTMLElement | null>(null);
+
+    /** Where the reader is in the feed, and every scroll the feed makes, as chat's conversation keeps its reader. */
+    const reader = useNewestEnd(() => scrollElement.value, contentElement);
 
     /** The posts by the reader's calendar day, each day named as the chat names a conversation's. */
     const days = computed(() => {
@@ -223,14 +264,23 @@
         return poster.kind === "workflow" ? `Posted by the ${poster.name} workflow` : `Posted by ${poster.name}`;
     }
 
-    /** Opens at the newest post, and keeps a new one in sight as it lands at the foot. */
-    async function toNewest(): Promise<void> {
-        await nextTick();
-        const element = scrollElement.value;
-        if (element) {
-            element.scrollTop = element.scrollHeight;
-        }
-    }
+    // Where the newest and oldest posts are: an older page changes only the oldest, while another
+    // bot's feed, or a post just made, changes the newest.
+    watch([() => props.posts[0]?.message.id, () => props.posts[props.posts.length - 1]?.message.id], async ([firstId, newestId], [oldFirstId, oldNewestId]) => {
+        // An older page going in above leaves the post the reader is on where it stands, and
+        // through what settles above it after, until they scroll, as chat's conversation keeps it.
+        const isOlderAbove = oldFirstId !== undefined && firstId !== oldFirstId && newestId === oldNewestId;
+        const keepTop = isOlderAbove ? reader.keepTop("data-message-id") : null;
 
-    watch(() => props.posts.length, toNewest, { immediate: true });
+        await nextTick();
+        if (isOlderAbove) {
+            keepTop?.();
+        }
+        else if (newestId !== oldNewestId) {
+            reader.toNewest();
+        }
+    });
+
+    // The feed opens at its newest post.
+    onMounted(() => reader.toNewest());
 </script>

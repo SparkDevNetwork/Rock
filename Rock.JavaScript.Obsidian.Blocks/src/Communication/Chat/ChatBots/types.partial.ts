@@ -85,6 +85,9 @@ export type BotDetail = {
     /** Its posts, oldest first. */
     posts: BotPost[];
 
+    /** Where the next older page of its posts is read from; none once no older posts are left. */
+    nextCursor?: number | null;
+
     /** Who may post as it, by the names Rock security gives them. */
     posterNames: string[];
 

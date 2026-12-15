@@ -31,8 +31,11 @@ export type PhotoUpload = (file: File, binaryFileTypeGuid: string) => Promise<Li
 
 /** What the page asks of the server. */
 export type BotData = {
-    /** The bot, its posts, who may post as it and the workflows posting as it, in one answer. */
-    openBot(botIdKey: string): Promise<BotAnswer<BotDetail>>;
+    /**
+     * The bot, its newest posts, who may post as it and the workflows posting as it, in one
+     * answer; given the cursor a page carried, the same answer with the page of posts before it.
+     */
+    openBot(botIdKey: string, cursor?: number): Promise<BotAnswer<BotDetail>>;
 
     /** The channels the reader could post in themselves, which are the only ones they may post in as the bot. */
     channels(botIdKey: string): Promise<BotAnswer<RoomPick[]>>;
@@ -88,7 +91,7 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
     }
 
     return {
-        openBot: botIdKey => ask<BotDetail>("OpenBot", { botIdKey }),
+        openBot: (botIdKey, cursor) => ask<BotDetail>("OpenBot", cursor === undefined ? { botIdKey } : { botIdKey, cursor }),
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
         mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
         emojis: botIdKey => ask<PickerEmoji[]>("GetEmojis", { botIdKey }),

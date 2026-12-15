@@ -41,6 +41,9 @@
                          :editingId="editing?.id ?? null"
                          :editError="editing?.error ?? null"
                          :isEditSaving="!!editing?.isSaving"
+                         :hasOlder="typeof detail.nextCursor === 'number'"
+                         :loadOlder="onLoadOlder"
+                         :olderError="olderError"
                          @edit="onEdit"
                          @saveEdit="onSaveEdit"
                          @cancelEdit="editing = null"
@@ -270,6 +273,9 @@
     /** A change the server refused that has no place of its own, such as turning a bot off. */
     const pageError = ref("");
 
+    /** Why the last older page of the open bot's posts was refused, beside the feed's Try again. */
+    const olderError = ref<string | null>(null);
+
     /** The one post open in the editor, if any. */
     const editing = ref<EditState | null>(null);
 
@@ -353,6 +359,7 @@
         editing.value = null;
         deleting.value = null;
         pageError.value = "";
+        olderError.value = null;
         isPanelClosed.value = false;
 
         const answer = await data.openBot(idKey);
@@ -453,6 +460,33 @@
         text.value = "";
         detail.value = { ...detail.value, posts: [...detail.value.posts, answer.value] };
         keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: body });
+    }
+
+    /**
+     * Reads the open bot's next older page from the cursor its last page gave and puts its posts
+     * above the ones shown; a refusal is said beside the row's Try again, the posts shown kept.
+     * An answer for a bot no longer open, or a page already read, is dropped.
+     */
+    async function onLoadOlder(): Promise<void> {
+        const opened = detail.value;
+        const cursor = opened?.nextCursor;
+        if (!opened || typeof cursor !== "number") {
+            return;
+        }
+
+        olderError.value = null;
+        const answer = await data.openBot(opened.bot.idKey, cursor);
+        const now = detail.value;
+        if (!now || now.bot.idKey !== opened.bot.idKey || now.nextCursor !== cursor) {
+            return;
+        }
+
+        if (!answer.isOk) {
+            olderError.value = answer.reason;
+            return;
+        }
+
+        detail.value = { ...now, posts: [...answer.value.posts, ...now.posts], nextCursor: answer.value.nextCursor };
     }
 
     function onEdit(post: BotPost): void {
