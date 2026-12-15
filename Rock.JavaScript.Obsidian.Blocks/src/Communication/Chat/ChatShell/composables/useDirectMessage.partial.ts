@@ -42,7 +42,7 @@
 // are read to show in place, so the person sees what they would be continuing; new people get a
 // draft.
 import { reactive, toRaw } from "vue";
-import { failedWords, peopleSearchFailed } from "../errors.partial";
+import { failedWords, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
@@ -230,9 +230,22 @@ export type DirectMessages = {
     /** Closes the draft and forgets the picked people. A first message Rock has a conversation for is still sent. */
     close: () => void;
 
+    /**
+     * The one conversation the reader has with a person, for a forward or a reply in a direct
+     * message: the one they share, or one Rock starts, once the platform holds it. Nothing is
+     * opened or sent; a refusal answers its words.
+     */
+    reach: (person: PersonRow) => Promise<Reached>;
+
     /** Stops everything a first message would still do, because the shell is going away. */
     stop: () => void;
 };
+
+/** A person's direct message reached, or why it could not be. */
+export type Reached = { ok: true, channelId: string } | { ok: false, text: string };
+
+/** How many times a conversation Rock is still making is looked for before it is given up on. An estimate. */
+export const reachLooks = 6;
 
 /**
  * Where a first message is. Asking: Rock has not answered. Waiting: Rock made the conversation
@@ -1088,6 +1101,47 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         close: (): void => {
             isBegun = false;
             reset();
+        },
+
+        reach: async (person: PersonRow): Promise<Reached> => {
+            const people = [person.person_alias_guid];
+            const found = await dependencies.findConversation(people);
+            if (!found.ok) {
+                return { ok: false, text: messageForError(found.error) };
+            }
+            if (found.channelId) {
+                return { ok: true, channelId: found.channelId.toLowerCase() };
+            }
+
+            let answer: DoorResult;
+            try {
+                answer = await dependencies.startConversation(people);
+            }
+            catch {
+                answer = { code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null };
+            }
+
+            const channelId = answer.code === "ok" && answer.channelGuid ? answer.channelGuid.toLowerCase() : null;
+            const notStarted = failedWords("Couldn't start the conversation.").alone;
+            if (!channelId) {
+                return { ok: false, text: answer.message ?? notStarted };
+            }
+            if (!answer.isPending) {
+                return { ok: true, channelId };
+            }
+
+            // Rock made it and the platform has not taken it yet: a send now would be refused, so
+            // it is looked for after each wait until the platform answers it as theirs.
+            for (let attempt = 0; attempt < reachLooks - 1 && !isStopped; attempt++) {
+                const delay = dependencies.retryDelay?.() ?? defaultRetryDelay;
+                await sleep(computeBackoff(attempt, delay.baseMs, delay.capMs, random));
+                const held = await dependencies.findConversation(people);
+                if (held.ok && held.channelId?.toLowerCase() === channelId) {
+                    return { ok: true, channelId };
+                }
+            }
+
+            return { ok: false, text: notStarted };
         },
 
         stop: (): void => {
