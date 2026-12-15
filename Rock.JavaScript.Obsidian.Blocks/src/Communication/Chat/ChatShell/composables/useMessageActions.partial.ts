@@ -79,7 +79,7 @@ export type ActionNotice = {
  * card stands: under the row for the author, at the chip for a chip.
  */
 export type MessageActionRequest =
-    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link", message: TimelineMessage }
+    | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link" | "forward" | "replyInDm", message: TimelineMessage }
     | { kind: "copy", message: TimelineMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
@@ -406,7 +406,7 @@ export function canRemoveIn(kind: RoomKind | null | undefined, isChatAdministrat
  * The menu's keys, one per action: a server action by its place in the message's list, since its
  * id is the server's and may be anything.
  */
-export type MessageMenuKey = "edit" | "copy" | "link" | "markUnread" | "pin" | "unpin" | "delete" | "block" | "report" | "remove" | `action ${number}`;
+export type MessageMenuKey = "edit" | "copy" | "link" | "forward" | "replyInDm" | "markUnread" | "pin" | "unpin" | "delete" | "block" | "report" | "remove" | `action ${number}`;
 
 /**
  * The menu's groups, in order, split by a separator: the message itself, its place in the room,
@@ -442,11 +442,37 @@ export type MessageMenuContext = {
 
     /** The reader moderates the room, by canRemoveIn. */
     isModerator: boolean;
+
+    /** The reader has DM Access, which Forward and Reply in direct message both reach; absent, as for a part drawn alone, they do not. */
+    canDirectMessage?: boolean;
+
+    /** The room is a channel, the one kind whose messages Reply in direct message answers. */
+    isChannel?: boolean;
+
+    /** Chat cannot reach its server, so what would send is drawn but disabled until it can. */
+    isOffline?: boolean;
 };
 
 /**
+ * Whether a message may be carried to another room, by a forward or a reply in a direct message,
+ * as the platform allows it: a person's live, shown words, not a system line or a block post, not
+ * by someone blocked, with words or files of its own. A forward that carried no note has none: its
+ * card is the original's, which travels from the original alone.
+ *
+ * @param message The message.
+ *
+ * @returns True when Forward may be offered on it.
+ */
+export function isCarriable(message: TimelineMessage): boolean {
+    const hasOwn = !!message.body?.trim() || (message.attachments?.length ?? 0) > 0 || !message.quoted?.kind;
+    return isEditableMessage(message) && !message.blocked && hasOwn;
+}
+
+/**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
- * the reader's own, Copy text and Copy link to message; Mark unread on another's message in the feed, and Pin or Unpin for
+ * the reader's own, Copy text and Copy link to message; for a reader with DM Access, Forward, and
+ * Reply in direct message on another person's channel message, both disabled while chat cannot
+ * reach its server; Mark unread on another's message in the feed, and Pin or Unpin for
  * one who may pin there; the server's actions,
  * one with a call outside the chat's prefix drawn but disabled; then Delete for the reader's own,
  * and for another person's Block, Report, and Remove message for one who moderates the room. Each
@@ -469,6 +495,15 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
 
     entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
     entries.push({ key: "link", label: "Copy link to message", icon: "link", group: "message" });
+
+    // Both reach a direct message, so both need DM Access, and both send, so both wait for the connection.
+    if (context.canDirectMessage && isCarriable(message)) {
+        const offline = context.isOffline ? { isDisabled: true } : {};
+        entries.push({ key: "forward", label: "Forward", icon: "forward", group: "message", ...offline });
+        if (!context.isOwn && context.isChannel && !!message.person_alias_guid) {
+            entries.push({ key: "replyInDm", label: "Reply in direct message", icon: "message", group: "message", ...offline });
+        }
+    }
 
     // The reader's own messages are read already, and a thread keeps a place of its own; the
     // messages that may be marked are those that may be pinned, a person's live words in the feed.
@@ -581,7 +616,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
             replyInThread: (message: TimelineMessage): void => place.openThread(threadPlaceOf(message)),
             quote: (message: TimelineMessage): void => place.request({ kind: "quote", message }),
             choose: (key: MessageMenuKey, message: TimelineMessage): void => {
-                if (key === "edit" || key === "copy" || key === "link" || key === "delete" || key === "block" || key === "report" || key === "remove" || key === "pin" || key === "unpin" || key === "markUnread") {
+                if (key === "edit" || key === "copy" || key === "link" || key === "forward" || key === "replyInDm" || key === "delete" || key === "block" || key === "report" || key === "remove" || key === "pin" || key === "unpin" || key === "markUnread") {
                     place.request({ kind: key, message });
                     return;
                 }
