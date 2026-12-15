@@ -456,6 +456,7 @@ namespace Rock.Web.UI.Controls
             if ( tempAttributeMatrixItem != null )
             {
                 Rock.Attribute.Helper.AddEditControls( tempAttributeMatrixItem, _phMatrixItemAttributes, false, validationGroup );
+                SetAttributeContainerIds();
             }
 
             _pnlActions = new Panel { ID = "_pnlActions", CssClass = "actions" };
@@ -597,12 +598,47 @@ namespace Rock.Web.UI.Controls
             // set the validation group on the controls and save button
             string validationGroup = GetValidationGroupForAttributeControls();
             Rock.Attribute.Helper.AddEditControls( attributeMatrixItem, _phMatrixItemAttributes, setValue, validationGroup );
+            SetAttributeContainerIds();
 
             // Make sure to set the validategroup on the save button to match, just in case it changed since CreateChildControls
             _btnSaveMatrixItem.ValidationGroup = validationGroup;
 
             _gMatrixItems.Visible = false;
             _pnlEditMatrixItem.Visible = true;
+        }
+
+        /// <summary>
+        /// Gives each control that AddEditControls added directly to the
+        /// attribute placeholder a fixed ID, so its view state is found again
+        /// on the next postback.
+        /// </summary>
+        private void SetAttributeContainerIds()
+        {
+            /*
+                12/15/2026 - ZK
+
+                The placeholder loads its children's view state by ID, but the
+                fieldset that AddEditControls wraps the attribute controls in has
+                no ID. ASP.NET then gives it an automatic ID based on creation
+                order. The fieldset made when a row is edited and the one made in
+                CreateChildControls on the next postback got different automatic
+                IDs, so the state saved for the row's controls was never loaded.
+                Controls that fill their lists in code, such as the Media Element
+                picker's folder and media lists, came back empty and the selected
+                value was saved as blank. Helper does the same for its column divs
+                (see the 6/8/2022 note in Helper.AddEditControls).
+
+                Reason: Keep attribute values that rely on view state when saving a matrix row.
+            */
+            for ( var i = 0; i < _phMatrixItemAttributes.Controls.Count; i++ )
+            {
+                var control = _phMatrixItemAttributes.Controls[i];
+
+                if ( control.ID.IsNullOrWhiteSpace() )
+                {
+                    control.ID = $"_matrixItemAttributes_{i}";
+                }
+            }
         }
 
         /// <summary>
