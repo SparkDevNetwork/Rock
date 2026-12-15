@@ -932,6 +932,87 @@ describe("a quoted send", () => {
     });
 });
 
+describe("a send that carries a message across rooms", () => {
+    // A forward, or a reply in a direct message to a channel message, names how its quote crossed
+    // as the sender's seventh argument, with the original as the card draws it:
+    // sender.send(channelId, body, attempt?, reply?, quotedMessageId?, attachments?, crossing?).
+    // The sender passes the kind to the platform on every try, as its send's seventh argument,
+    // which the shell turns into chat_send_message's p_quote_kind.
+    type Sent = { body: string, key: string | undefined, quotedMessageId: number | undefined, quoteKind: unknown };
+    const key = "6c2f3d4e-5a61-4b7c-9d8e-0f1a2b3c4d5e";
+    const original = {
+        id: 40,
+        person_alias_guid: "a0000002-0000-4000-8000-000000000000",
+        sender_nick_name: "Linda",
+        sender_last_name: "Hayes",
+        body: "Pray for the Hendersons",
+        created_at: "2026-12-07T09:00:00Z",
+        kind: "forward" as const,
+        room_name: "Prayer Requests"
+    };
+
+    async function crossingSetup(answers: SendResult[]): Promise<{
+        sender: ReturnType<typeof createSender>,
+        timelines: ReturnType<typeof createTimelines>,
+        sent: Sent[]
+    }> {
+        const sent: Sent[] = [];
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage: async () => ({ messages: [], read_cursor: null, unread_count: 0, has_more: false }) });
+        await timelines.loadNewest(channel);
+        const sender = createSender({
+            motion: createMessageMotion(),
+            send: ((_c: string, body: string, sentKey?: string, _reply?: unknown, quotedMessageId?: number, _files?: unknown, quoteKind?: unknown) => {
+                sent.push({ body, key: sentKey, quotedMessageId, quoteKind });
+                return Promise.resolve(answers.shift() as SendResult);
+            }) as Parameters<typeof createSender>[0]["send"],
+            timelines,
+            personAliasGuid: me,
+            newLocalId: () => key
+        });
+        return { sender, timelines, sent };
+    }
+
+    test("names its kind to the platform, and a retry names it again under the same key", async () => {
+        const { sender, sent } = await crossingSetup([
+            { ok: false, error: { code: "rpc.transport", severity: "failed" } },
+            { ok: true, id: 71, createdAt: "2026-12-08T10:01:00Z" }
+        ]);
+        await sender.send(channel, "For your list", undefined, undefined, 40, undefined, { kind: "forward", quoted: original });
+
+        expect(await sender.retryAll([key])).toBe(true);
+
+        expect(sent).toEqual([
+            { body: "For your list", key, quotedMessageId: 40, quoteKind: "forward" },
+            { body: "For your list", key, quotedMessageId: 40, quoteKind: "forward" }
+        ]);
+    });
+
+    test("a forward with no note of its own is still a message, where blank text alone is nothing", async () => {
+        const { sender, sent } = await crossingSetup([{ ok: true, id: 72, createdAt: "2026-12-08T10:02:00Z" }]);
+
+        expect(await sender.send(channel, "  ", undefined, undefined, 40)).toBe(false);
+        expect(await sender.send(channel, "", undefined, undefined, 40, undefined, { kind: "forward", quoted: original })).toBe(true);
+
+        expect(sent).toEqual([{ body: "", key, quotedMessageId: 40, quoteKind: "forward" }]);
+    });
+
+    test("its row and its confirmed message draw the original as carried, before the live copy arrives", async () => {
+        const answer = deferred<SendResult>();
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage: async () => ({ messages: [], read_cursor: null, unread_count: 0, has_more: false }) });
+        await timelines.loadNewest(channel);
+        const sender = createSender({ motion: createMessageMotion(), send: () => answer.promise, timelines, personAliasGuid: me, newLocalId: () => key });
+
+        const sending = sender.send(channel, "", undefined, undefined, 40, undefined, { kind: "forward", quoted: original });
+
+        expect(sender.pending(channel)[0]).toEqual(expect.objectContaining({ quotedMessageId: 40, quoteKind: "forward", quoted: original }));
+
+        answer.resolve({ ok: true, id: 73, createdAt: "2026-12-08T10:03:00Z" });
+        await sending;
+
+        expect(timelines.state(channel).messages[0]).toEqual(expect.objectContaining({ quoted_message_id: 40, quoted: original, body: null }));
+    });
+});
+
 
 // Three copies of a person's message reach the page in any order: the send's answer, the live copy
 // and any page that holds it (history, catch-up, a resync). Whichever comes first settles the send:
