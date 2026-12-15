@@ -387,4 +387,30 @@ describe("a post's Edit and Delete on a phone", () => {
         await nextTick();
         expect(sheetItems()).toEqual([]);
     });
+
+    // Chat's row turns its hold off while its editor is open, so a finger there selects and
+    // pastes as it would in any box; the post open in the editor offers no tools, so neither.
+    test("leaves a press in the post's open editor to the editor: its phone's menu and its next tap", async () => {
+        const wrapper = drawOnPhone({ editingId: 3 });
+        const input = wrapper.findAll("[data-testid='bot-post']")[2].get("[data-testid='edit-input']").element;
+        await nextTick();
+
+        const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        jest.useFakeTimers();
+        try {
+            input.dispatchEvent(touch("pointerdown"));
+            input.dispatchEvent(menu);
+            jest.advanceTimersByTime(450);
+        }
+        finally {
+            jest.useRealTimers();
+        }
+        window.dispatchEvent(touch("pointerup"));
+        const tap = new MouseEvent("click", { bubbles: true, cancelable: true });
+        input.dispatchEvent(tap);
+
+        expect(menu.defaultPrevented).toBe(false);
+        expect(tap.defaultPrevented).toBe(false);
+        expect(sheetItems()).toEqual([]);
+    });
 });
