@@ -270,7 +270,6 @@ namespace Rock.Communication.Chat.Platform.Sync
                         ? new ModerationBotPost
                         {
                             ActorAlias = ReadGuid( botPost["actor_alias"] ),
-                            EditorAlias = ReadGuid( botPost["editor_alias"] ),
                             WorkflowTypeId = botPost["workflow_type_id"]?.Type == JTokenType.Integer ? ( int? ) botPost["workflow_type_id"] : null
                         }
                         : null
@@ -409,44 +408,6 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// The type of the workflow that posted it, or null.
             /// </summary>
             public int? WorkflowTypeId { get; set; }
-
-            /// <summary>
-            /// The person who last changed its words, or null where nobody has since it was posted.
-            /// </summary>
-            public Guid? EditorAlias { get; set; }
-
-            /// <summary>
-            /// Who really wrote the post, as the case page tells a moderator: the case page is opened
-            /// only by those who moderate chat, the one place the hidden poster is told. Whoever last
-            /// changed the words is named too, unless it was the poster, so a moderator never blames
-            /// the poster for words another holder of Post put there.
-            /// </summary>
-            /// <param name="botName">The bot's name.</param>
-            /// <param name="personName">A person's name by their alias.</param>
-            /// <param name="workflowTypeName">A workflow type's name, or null for one Rock no longer has.</param>
-            /// <returns>The sentence, or null where the record names nobody.</returns>
-            public string PostedBy( string botName, Func<Guid, string> personName, Func<int, string> workflowTypeName )
-            {
-                string poster;
-
-                if ( WorkflowTypeId.HasValue )
-                {
-                    var workflowType = workflowTypeName( WorkflowTypeId.Value );
-                    poster = workflowType != null ? $"the {workflowType} workflow" : "a workflow";
-                }
-                else if ( ActorAlias.HasValue )
-                {
-                    poster = personName( ActorAlias.Value );
-                }
-                else
-                {
-                    return null;
-                }
-
-                var postedBy = $"Posted by {poster} as {botName}";
-
-                return EditorAlias.HasValue && EditorAlias != ActorAlias ? $"{postedBy}, last edited by {personName( EditorAlias.Value )}" : postedBy;
-            }
         }
 
         /// <summary>
@@ -565,14 +526,56 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// For a message posted as a chat bot, who wrote it, as the case page tells a moderator.
+            /// For a message posted as a chat bot, who wrote it, as the case page tells a moderator:
+            /// the case page is opened only by those who moderate chat, the one place the hidden
+            /// poster is told. It names the poster, then everyone else whose words the message holds,
+            /// from the case's writers, so a moderator never blames the poster for words another
+            /// holder of Post put there, whatever was edited after the report.
             /// </summary>
             /// <param name="person">Each alias's person: a key the same for every alias of one person, and their name.</param>
             /// <param name="workflowTypeName">A workflow type's name, or null for one Rock no longer has.</param>
-            /// <returns>The sentence, or null for anything but a bot's post.</returns>
+            /// <returns>The sentence, or null for anything but a bot's post, or where the record names nobody.</returns>
             public string BotPostedBy( Func<Guid, (string Key, string Name)> person, Func<int, string> workflowTypeName )
             {
-                return BotPost?.PostedBy( person( SubjectAlias ).Name, alias => person( alias ).Name, workflowTypeName );
+                if ( BotPost == null )
+                {
+                    return null;
+                }
+
+                var bot = person( SubjectAlias );
+                string poster;
+                string posterKey = null;
+
+                if ( BotPost.WorkflowTypeId.HasValue )
+                {
+                    var workflowType = workflowTypeName( BotPost.WorkflowTypeId.Value );
+                    poster = workflowType != null ? $"the {workflowType} workflow" : "a workflow";
+                }
+                else if ( BotPost.ActorAlias.HasValue )
+                {
+                    var actor = person( BotPost.ActorAlias.Value );
+                    poster = actor.Name;
+                    posterKey = actor.Key;
+                }
+                else
+                {
+                    return null;
+                }
+
+                // The writers hold the bot itself, as the message's author, and the poster under
+                // their alias now; a merge can leave the record naming them by an older one, so each
+                // person is told apart by who they are, not by the alias they wrote under.
+                var others = Writers
+                    .Select( person )
+                    .Where( p => p.Key != bot.Key && p.Key != posterKey )
+                    .GroupBy( p => p.Key )
+                    .Select( g => g.First().Name )
+                    .OrderBy( name => name )
+                    .ToList();
+
+                var postedBy = $"Posted by {poster} as {bot.Name}";
+
+                return others.Any() ? $"{postedBy}; also written by {others.AsDelimited( ", ", " and " )}" : postedBy;
             }
         }
 

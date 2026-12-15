@@ -70,9 +70,6 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         internal const string SenderAndBotMessage = "Choose a sender or a bot, not both.";
 
-        // The post was made, so the words are not offered again; only the page is behind.
-        internal const string BotPostUnreadMessage = "Your post was made. Reload the page to see it.";
-
         // The words for each refusal a bot call can meet, said the same on the page and in the
         // workflow action. The platform's own sentences are written for someone posting as
         // themselves in chat, so a bot's are kept here, once; never the platform's log text.
@@ -790,19 +787,21 @@ WHERE av.[AttributeId] = @AttributeId
         }
 
         /// <summary>
-        /// The answer to a post or an edit that was made, from the read of it back.
+        /// The answer to a post or an edit that was made, from the read of it back. A read that
+        /// failed or missed it still answers as made, with no post: the words went out, so the page
+        /// must never offer them again, and reads its newest page to show them.
         /// </summary>
         /// <param name="messageId">The message the post or edit made.</param>
         /// <param name="read">The read of the feed from just above it.</param>
         /// <param name="viewer">The person who posted or edited.</param>
-        /// <returns>The post as the page draws it.</returns>
+        /// <returns>The post as the page draws it, or null where it could not be read back.</returns>
         internal static BotAnswer<ChatBotPostBag> ReadBack( long messageId, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline> read, Person viewer )
         {
             var post = read.IsOk ? read.Value.Posts.FirstOrDefault( p => p.MessageId == messageId ) : null;
 
             if ( post == null )
             {
-                return BotAnswer<ChatBotPostBag>.Refused( BotPostUnreadMessage );
+                return BotAnswer<ChatBotPostBag>.Ok( null );
             }
 
             var names = new Dictionary<Guid, string> { [viewer.PrimaryAliasGuid.Value] = viewer.FullName };

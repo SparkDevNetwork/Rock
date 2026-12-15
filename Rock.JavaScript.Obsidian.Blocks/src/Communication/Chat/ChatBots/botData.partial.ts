@@ -46,10 +46,14 @@ export type BotData = {
     /** The church's emoji in the picker's order, the list chat gives its people, read under the bot's rights. */
     emojis(botIdKey: string): Promise<BotAnswer<PickerEmoji[]>>;
 
-    /** Posts as the bot in the channel at once, under the reader's own right to post there. */
-    postNow(botIdKey: string, channelId: string, body: string): Promise<BotAnswer<BotPost>>;
+    /**
+     * Posts as the bot in the channel at once, under the reader's own right to post there. The
+     * post as members see it, or null where Rock made it but could not read it back.
+     */
+    postNow(botIdKey: string, channelId: string, body: string): Promise<BotAnswer<BotPost | null>>;
 
-    editPost(botIdKey: string, messageId: number, body: string): Promise<BotAnswer<BotPost>>;
+    /** Changes a post's words: the post as edited, or null where Rock made the edit but could not read it back. */
+    editPost(botIdKey: string, messageId: number, body: string): Promise<BotAnswer<BotPost | null>>;
 
     removePost(botIdKey: string, messageId: number): Promise<BotAnswer<null>>;
 
@@ -95,8 +99,8 @@ export function createBotData(invoke: InvokeBlockActionFunc, upload: PhotoUpload
         channels: botIdKey => ask<RoomPick[]>("GetChannels", { botIdKey }),
         mentionable: (botIdKey, channelId, query) => ask<MentionPerson[]>("GetMentionable", { botIdKey, channelId, query }),
         emojis: botIdKey => ask<PickerEmoji[]>("GetEmojis", { botIdKey }),
-        postNow: (botIdKey, channelId, body) => ask<BotPost>("PostNow", { botIdKey, channelId, body }),
-        editPost: (botIdKey, messageId, body) => ask<BotPost>("EditPost", { botIdKey, messageId, body }),
+        postNow: (botIdKey, channelId, body) => ask<BotPost | null>("PostNow", { botIdKey, channelId, body }),
+        editPost: (botIdKey, messageId, body) => ask<BotPost | null>("EditPost", { botIdKey, messageId, body }),
         removePost: (botIdKey, messageId) => ask<null>("RemovePost", { botIdKey, messageId }),
         saveBot: (botIdKey, facts) => ask<ChatBot>("SaveBot", { botIdKey, name: facts.name, description: facts.description, isPhotoChanged: facts.isPhotoChanged, photoFileGuid: facts.photoFileGuid }),
         setActive: (botIdKey, isActive) => ask<ChatBot>("SetActive", { botIdKey, isActive }),

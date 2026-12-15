@@ -213,15 +213,21 @@
 
     type MentionState = { people: MentionPerson[], isAwaiting: boolean, hasAnswered: boolean };
 
-    /** What the box holds for one bot: its words, and a mention piece for each chip drawn in them. */
-    type BotDraft = { text: string, mentions: DisplayPiece[] };
+    /**
+     * What the box holds for one bot: its words, a mention piece for each chip drawn in them, and
+     * the channel picked in To, which the words were written for.
+     */
+    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null };
 
     /** The post open in chat's editor: its message, whether its save is out, and the refusal the last save met. */
     type EditState = { id: number, isSaving: boolean, error: ChatError | null };
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
-    const noDraft: BotDraft = { text: "", mentions: [] };
+    const noDraft: BotDraft = { text: "", mentions: [], channel: null };
+
+    /** Said where Rock made a post or an edit but neither it nor a second read could show it. */
+    const madeUnreadMessage = "Your post was made. Reload the page to see it.";
 
     const config = useConfigurationValues<BotsPageConfig>();
     const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
@@ -272,19 +278,17 @@
     /** The channels the reader could post in themselves, which To offers. */
     const channels = ref<RoomPick[]>([]);
 
-    /** The channel picked in To, kept as the reader moves between bots; never a default. */
-    const channel = ref<RoomPick | null>(null);
-
     /**
      * What the box holds for each bot, kept for the page's life as chat keeps a draft for each
-     * conversation: words typed for one bot never post as another, and are there on coming back.
+     * conversation: words typed for one bot never post as another, nor to the channel picked for
+     * another, and are there on coming back.
      */
     const drafts = ref<Record<string, BotDraft>>({});
 
     const refusal = ref<string | null>(null);
 
-    /** Whether a post is out, which holds the box's Send until it is answered. */
-    const isPosting = ref(false);
+    /** The bots with a post out, each holding its own box's Send until its post is answered. */
+    const postingIdKeys = ref<string[]>([]);
 
     /** A change the server refused that has no place of its own, such as turning a bot off. */
     const pageError = ref("");
@@ -334,6 +338,19 @@
             }
         }
     });
+
+    /** The channel picked in To for the open bot; never a default. */
+    const channel = computed({
+        get: (): RoomPick | null => draft.value.channel,
+        set: (value: RoomPick | null) => {
+            if (detail.value) {
+                writeDraft(detail.value.bot.idKey, { channel: value });
+            }
+        }
+    });
+
+    /** Whether the open bot's post is out, which holds its Send. */
+    const isPosting = computed((): boolean => !!detail.value && postingIdKeys.value.includes(detail.value.bot.idKey));
 
     /** The panel beside the feed until closed; on a phone, only while it is the pane shown. */
     const isPanelShown = computed((): boolean => !!detail.value && (isPhone.value ? pane.value === "panel" : !isPanelClosed.value));
@@ -402,6 +419,8 @@
         deleting.value = null;
         pageError.value = "";
         olderError.value = null;
+        // The last bot's failure is its own, so it never shows under this bot's header.
+        loadError.value = "";
         isPanelClosed.value = false;
 
         const answer = await data.openBot(idKey);
@@ -441,9 +460,37 @@
 
         const posts = opened.posts.map(one => one.message.id === changed.message.id ? changed : one);
         detail.value = { ...opened, posts };
+        keepBot(withNewestLine(opened.bot, posts));
+    }
 
+    /** The bot with the sidebar's line from the newest of these posts still live, or no line. */
+    function withNewestLine(bot: ChatBot, posts: BotPost[]): ChatBot {
         const newest = [...posts].reverse().find(one => messageDisplay(one.message).kind === "message");
-        keepBot({ ...opened.bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest ? messageText(newest.message) : null });
+        return { ...bot, lastPostAt: newest?.message.created_at ?? null, lastPostPreview: newest ? messageText(newest.message) : null };
+    }
+
+    /**
+     * Reads a bot's newest page again, after Rock made a post or an edit but could not read it
+     * back: the feed then shows it as members do, and the sidebar its line. The bot's box and To
+     * stay as they are; a read that fails says the post was made.
+     */
+    async function readNewest(idKey: string): Promise<void> {
+        const answer = await data.openBot(idKey);
+        const isOpen = detail.value?.bot.idKey === idKey;
+        if (!answer.isOk) {
+            if (isOpen) {
+                pageError.value = madeUnreadMessage;
+            }
+
+            return;
+        }
+
+        if (isOpen) {
+            olderError.value = null;
+            detail.value = answer.value;
+        }
+
+        keepBot(withNewestLine(answer.value.bot, answer.value.posts));
     }
 
     function closeDialog(): void {
@@ -480,32 +527,51 @@
         }
     }
 
-    /** Posts once: Send is held while the post is out, and a send that reaches here anyway is dropped. */
+    /**
+     * Posts once: the bot's Send is held while its post is out, and a send that reaches here
+     * anyway is dropped. The answer is the bot's wherever the reader is now: its box empties and
+     * its sidebar line moves; the feed and a refusal only while it is open.
+     */
     async function onPost(channelId: string, body: string): Promise<void> {
         const opened = detail.value;
-        if (!opened || isPosting.value) {
+        const idKey = opened?.bot.idKey;
+        if (!idKey || postingIdKeys.value.includes(idKey)) {
             return;
         }
 
-        isPosting.value = true;
-        const answer = await data.postNow(opened.bot.idKey, channelId, body).finally(() => isPosting.value = false);
-        // The words went out as this bot, so its box empties wherever the reader is now.
-        if (answer.isOk) {
-            writeDraft(opened.bot.idKey, noDraft);
-        }
-
-        if (detail.value?.bot.idKey !== opened.bot.idKey) {
-            return;
-        }
+        postingIdKeys.value = [...postingIdKeys.value, idKey];
+        const answer = await data.postNow(idKey, channelId, body).finally(() => postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey));
+        const isOpen = detail.value?.bot.idKey === idKey;
 
         if (!answer.isOk) {
-            refusal.value = answer.reason;
+            if (isOpen) {
+                refusal.value = answer.reason;
+            }
+
             return;
         }
 
-        refusal.value = null;
-        detail.value = { ...detail.value, posts: [...detail.value.posts, answer.value] };
-        keepBot({ ...detail.value.bot, lastPostAt: answer.value.message.created_at ?? null, lastPostPreview: messageText(answer.value.message) });
+        // The words went out as this bot, so they are never offered again; To stays for the next.
+        writeDraft(idKey, { text: "", mentions: [] });
+        if (isOpen) {
+            refusal.value = null;
+        }
+
+        const made = answer.value;
+        if (!made) {
+            await readNewest(idKey);
+            return;
+        }
+
+        // The open bot's own copy is the server's newest; a bot no longer open has the list's.
+        const posted = isOpen && detail.value ? detail.value.bot : bots.value.find(one => one.idKey === idKey);
+        if (isOpen && detail.value) {
+            detail.value = { ...detail.value, posts: [...detail.value.posts, made] };
+        }
+
+        if (posted) {
+            keepBot({ ...posted, lastPostAt: made.message.created_at ?? null, lastPostPreview: messageText(made.message) });
+        }
     }
 
     /**
@@ -539,7 +605,10 @@
         editing.value = { id: post.message.id, isSaving: false, error: null };
     }
 
-    /** Saves an edit; a refusal stays in the editor with the server's reason, the words kept. */
+    /**
+     * Saves an edit; a refusal stays in the editor with the server's reason, the words kept. An
+     * edit Rock made but could not read back closes the editor and reads the newest page again.
+     */
     async function onSaveEdit(post: BotPost, body: string): Promise<void> {
         const opened = detail.value;
         if (!opened || editing.value?.id !== post.message.id) {
@@ -558,7 +627,12 @@
         }
 
         editing.value = null;
-        keepPost(answer.value);
+        if (answer.value) {
+            keepPost(answer.value);
+        }
+        else {
+            await readNewest(opened.bot.idKey);
+        }
     }
 
     /** Deletes the post asked about; the feed then shows chat's deleted mask in its place, a refusal the red notice. */

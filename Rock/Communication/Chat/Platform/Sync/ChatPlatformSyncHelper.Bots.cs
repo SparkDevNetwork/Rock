@@ -20,6 +20,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -63,6 +64,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             private const string BotMentionablePath = "/rest/v1/rpc/chat_bot_mentionable";
 
             private const string RockEmojisPath = "/rest/v1/rpc/chat_rock_emojis";
+
+            // Every code the platform raises has this shape, which its raise refuses to break.
+            private static readonly Regex PlatformCodeShape = new Regex( @"^(auth|authz|rpc|sync|rt|push|door)\.[a-z][a-z0-9_]*$", RegexOptions.Compiled );
 
             /// <summary>
             /// Reads a page of the bot's posts in the channels the viewer can read, newest first,
@@ -366,7 +370,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// A refused call's code and sentence, as the data API reports a raise: the code in its
             /// message, the person's sentence in its hint. Its details are the log's text, such as
             /// the seconds a send limit waits, and never reach a person. Null where the answer names
-            /// no code.
+            /// no code in the shape the platform raises them in: the data API's own errors carry a
+            /// hint for a developer, such as which function it guessed was meant, which is no
+            /// sentence for a person.
             /// </summary>
             /// <param name="body">The refusal's body.</param>
             /// <returns>The refusal, or null.</returns>
@@ -375,7 +381,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var refusal = body as JObject;
                 var code = ( string ) refusal?["message"];
 
-                return code == null ? null : BotCall<JToken>.Refused( code, ( string ) refusal["hint"] );
+                return code != null && PlatformCodeShape.IsMatch( code ) ? BotCall<JToken>.Refused( code, ( string ) refusal["hint"] ) : null;
             }
 
             /// <summary>

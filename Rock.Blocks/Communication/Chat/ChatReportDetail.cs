@@ -209,7 +209,8 @@ namespace Rock.Blocks.Communication.Chat
                 .Concat( moderationCase.Events.Where( e => e.ByAlias.HasValue ).Select( e => e.ByAlias.Value ) )
                 .Concat( bans.Where( b => b.ByAlias.HasValue ).Select( b => b.ByAlias.Value ) )
                 .Concat( SenderAliases( conversation ) )
-                .Concat( new[] { moderationCase.BotPost?.ActorAlias, moderationCase.BotPost?.EditorAlias }.Where( a => a.HasValue ).Select( a => a.Value ) );
+                .Concat( moderationCase.Writers )
+                .Concat( new[] { moderationCase.BotPost?.ActorAlias }.Where( a => a.HasValue ).Select( a => a.Value ) );
             var people = ChatReports.PeopleByAlias( aliases, RockContext );
             var rooms = ChatReports.RoomsByChannel( new[] { moderationCase.ChannelId }, RockContext );
             var hasRoom = rooms.TryGetValue( moderationCase.ChannelId, out var room );
@@ -272,24 +273,21 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// For a message posted as a bot, who really posted it, as the moderator reads it: the case
+        /// For a message posted as a bot, who really wrote it, as the moderator reads it: the case
         /// page is opened only by those who moderate chat, the one place the hidden poster is told.
         /// </summary>
         private static string BotPostedBy( ChatPlatformSyncHelper.ModerationCase moderationCase, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )
         {
-            var botPost = moderationCase.BotPost;
-            if ( botPost == null )
+            // Every alias of one person finds the same person, so a writer is named once whichever
+            // alias they wrote under; someone Rock no longer has is told apart by their alias.
+            (string Key, string Name) PersonNamed( Guid alias )
             {
-                return null;
+                return people.TryGetValue( alias, out var person )
+                    ? (person.IdKey, $"{person.NickName} {person.LastName}".Trim())
+                    : (alias.ToString(), ChatReports.UnknownPerson().NickName);
             }
 
-            string NameOf( Guid alias )
-            {
-                var person = PersonOf( alias, people );
-                return $"{person.NickName} {person.LastName}".Trim();
-            }
-
-            return botPost.PostedBy( NameOf( moderationCase.SubjectAlias ), NameOf, id => WorkflowTypeCache.Get( id )?.Name );
+            return moderationCase.BotPostedBy( PersonNamed, id => WorkflowTypeCache.Get( id )?.Name );
         }
 
         private static Rock.ViewModels.Core.Grid.PersonFieldBag PersonOf( Guid alias, Dictionary<Guid, Rock.ViewModels.Core.Grid.PersonFieldBag> people )
