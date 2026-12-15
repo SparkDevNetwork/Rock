@@ -1,0 +1,243 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+// Forwarding a message: the dialog's state, from the message asked about to the sends, one ordinary
+// send per conversation chosen, a person's direct message reached first, and one toast for the
+// whole forward with one more for each refusal.
+import { createForwards, ForwardDependencies, forwardMax } from "../../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
+import { ActionNotice } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
+import { QuoteCrossing } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
+import { PersonRow, RoomPick, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+
+const prayer = "c0000001-0000-4000-8000-000000000000";
+const elders = "c0000002-0000-4000-8000-000000000000";
+const facilities = "c0000003-0000-4000-8000-000000000000";
+const deckerDm = "c0000004-0000-4000-8000-000000000000";
+const peggyDm = "c0000005-0000-4000-8000-000000000000";
+const linda = "a0000002-0000-4000-8000-000000000000";
+
+const source: TimelineMessage = {
+    id: 40,
+    person_alias_guid: linda,
+    sender_nick_name: "Linda",
+    sender_last_name: "Hayes",
+    sender_avatar_url: null,
+    message_type: "text",
+    body: "Pray for the Hendersons",
+    created_at: "2026-12-07T09:00:00Z"
+} as TimelineMessage;
+
+function person(nick: string, last: string, n: number): PersonRow {
+    return { person_alias_guid: `a000001${n}-0000-4000-8000-000000000000`, nick_name: nick, last_name: last, avatar_url: null };
+}
+
+const peggy = person("Peggy", "Carter", 1);
+const ted = person("Ted", "Decker", 2);
+
+function row(channelId: string, name: string, extra: Partial<SidebarRow> = {}): SidebarRow {
+    return { channel_id: channelId, name, title: name, icon_url: null, is_public: true, is_member: true, room_kind: "channel", ...extra } as SidebarRow;
+}
+
+const rows: SidebarRow[] = [
+    row(prayer, "Prayer Requests"),
+    row(elders, "Elders", { is_public: false }),
+    row(facilities, "Facilities"),
+    row("c0000006-0000-4000-8000-000000000000", "Youth", { is_member: false }),
+    row(deckerDm, "Ted Decker", { room_kind: "person", is_public: false })
+];
+
+const pick = (channelId: string): RoomPick => {
+    const found = rows.find(r => r.channel_id === channelId) as SidebarRow;
+    return { channel_id: found.channel_id, name: found.name as string, is_public: found.is_public, icon_url: null };
+};
+
+type Sent = { channelId: string, note: string, sourceId: number, crossing: QuoteCrossing };
+
+function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: ReturnType<typeof createForwards>, sent: Sent[], notices: ActionNotice[], calls: string[] } {
+    const sent: Sent[] = [];
+    const notices: ActionNotice[] = [];
+    const calls: string[] = [];
+    const forwards = createForwards({
+        searchPeople: async query => {
+            calls.push(`search ${query}`);
+            return { ok: true, people: [peggy, ted] };
+        },
+        rooms: () => rows,
+        reach: async target => {
+            calls.push(`reach ${target.nick_name}`);
+            return { ok: true, channelId: target === ted ? deckerDm : peggyDm };
+        },
+        send: async (channelId, note, message, crossing) => {
+            sent.push({ channelId, note, sourceId: message.id, crossing });
+            return { ok: true };
+        },
+        notify: notice => notices.push(notice),
+        noteLimit: () => 2000,
+        searchPause: 0,
+        ...overrides
+    });
+    return { forwards, sent, notices, calls };
+}
+
+async function settle(): Promise<void> {
+    for (let i = 0; i < 10; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+}
+
+describe("the forward dialog's state", () => {
+    test("opens on the message asked about from its room, and closes empty", () => {
+        const { forwards } = setup();
+
+        forwards.ask(prayer, source);
+        expect(forwards.state.message).toEqual(source);
+        expect(forwards.noteLimit()).toBe(2000);
+
+        forwards.chooseRoom(pick(facilities));
+        forwards.state.note = "For your list";
+        forwards.close();
+
+        expect(forwards.state).toEqual(expect.objectContaining({ message: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false }));
+    });
+
+    test("offers the channels the reader is in whose names match what is typed, and the people the search finds", async () => {
+        const { forwards, calls } = setup();
+        forwards.ask(prayer, source);
+
+        expect(forwards.roomResults()).toEqual([]);
+        forwards.setQuery("e");
+        await settle();
+
+        expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Elders", "Facilities"]);
+        expect(forwards.results()).toEqual([peggy, ted]);
+        expect(calls).toEqual(["search e"]);
+
+        forwards.chooseRoom(pick(elders));
+        expect(forwards.roomResults().map(room => room.name)).toEqual(["Prayer Requests", "Facilities"]);
+    });
+
+    test("holds five conversations at most, people and channels together", () => {
+        const { forwards } = setup();
+        forwards.ask(prayer, source);
+
+        forwards.chooseRoom(pick(prayer));
+        forwards.chooseRoom(pick(elders));
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(peggy);
+        forwards.choose(ted);
+        forwards.choose(person("Lee", "Park", 3));
+
+        expect(forwardMax).toBe(5);
+        expect(forwards.state.chosenRooms.length + forwards.state.chosen.length).toBe(5);
+
+        forwards.unchoose(peggy);
+        forwards.unchooseRoom(pick(prayer));
+        expect(forwards.state.chosen).toEqual([ted]);
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Elders", "Facilities"]);
+    });
+});
+
+describe("sending a forward", () => {
+    test("sends once to each channel and to each person's direct message, the note and the original as its card, then says so once", async () => {
+        const { forwards, sent, notices, calls } = setup();
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(ted);
+        forwards.choose(peggy);
+        forwards.state.note = "For your list";
+
+        await forwards.confirm();
+
+        expect(calls).toEqual(["reach Ted", "reach Peggy"]);
+        expect(sent.map(s => [s.channelId, s.note, s.sourceId, s.crossing.kind])).toEqual([
+            [facilities, "For your list", 40, "forward"],
+            [deckerDm, "For your list", 40, "forward"],
+            [peggyDm, "For your list", 40, "forward"]
+        ]);
+        expect(sent[0].crossing.quoted).toEqual(expect.objectContaining({ id: 40, body: "Pray for the Hendersons", sender_nick_name: "Linda", kind: "forward", room_name: "Prayer Requests" }));
+        expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 3 conversations"]);
+        expect(forwards.state.message).toBeNull();
+    });
+
+    // Naming a private group would tell a reader outside it that it exists.
+    test("names the original's room only while it is a public channel", async () => {
+        const { forwards, sent } = setup();
+        forwards.ask(elders, source);
+        forwards.chooseRoom(pick(facilities));
+
+        await forwards.confirm();
+
+        expect(sent[0].crossing.quoted.room_name).toBeNull();
+    });
+
+    test("a refusal names its conversation and why, and the others stand", async () => {
+        const { forwards, sent, notices } = setup({
+            reach: async () => ({ ok: false, text: "Peggy isn't taking messages." }),
+            send: async (channelId, note, message, crossing) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing });
+                return channelId === facilities ? { ok: false, text: "Only leaders post here." } : { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.choose(peggy);
+
+        await forwards.confirm();
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities, elders]);
+        expect(notices.map(notice => notice.text)).toEqual([
+            "Couldn't forward to Facilities: Only leaders post here.",
+            "Couldn't forward to Peggy Carter: Peggy isn't taking messages.",
+            "Forwarded to 1 conversation"
+        ]);
+    });
+
+    test("is Forwarding while the sends are out, and asks nothing twice", async () => {
+        let release!: () => void;
+        const held = new Promise<void>(resolve => release = resolve);
+        const { forwards, sent } = setup({
+            send: async (channelId, note, message, crossing) => {
+                await held;
+                sent.push({ channelId, note, sourceId: message.id, crossing });
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+
+        const first = forwards.confirm();
+        const second = forwards.confirm();
+        expect(forwards.state.isSending).toBe(true);
+        release();
+        await Promise.all([first, second]);
+
+        expect(sent).toHaveLength(1);
+        expect(forwards.state.isSending).toBe(false);
+    });
+
+    test("sends nothing with no conversation chosen, and nothing once stopped", async () => {
+        const { forwards, sent } = setup();
+        forwards.ask(prayer, source);
+        await forwards.confirm();
+
+        forwards.chooseRoom(pick(facilities));
+        forwards.stop();
+        await forwards.confirm();
+
+        expect(sent).toEqual([]);
+    });
+});
