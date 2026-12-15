@@ -690,6 +690,9 @@ export type PageLoadDependencies = {
      */
     landed: () => Promise<SidebarRow[] | null>;
 
+    /** The room on screen, or null: one the person chose while the load waited for the rows. */
+    chosenChannelId: () => string | null;
+
     /** Opens a channel. */
     open: (channelId: string) => Promise<OpenOutcome>;
 };
@@ -700,7 +703,8 @@ export type PageLoadDependencies = {
  *
  * @param dependencies What the page load reaches.
  *
- * @returns The channel that opened, or null when none could.
+ * @returns The channel that opened, or the one the person chose while it waited; null when none
+ * could.
  */
 export async function startPageLoad(dependencies: PageLoadDependencies): Promise<string | null> {
     const known = dependencies.linkedChannelId ?? dependencies.rememberedChannelId;
@@ -737,6 +741,13 @@ export async function startPageLoad(dependencies: PageLoadDependencies): Promise
     const rows = await sidebar.catch(() => dependencies.landed());
     if (rows === null) {
         return null;
+    }
+
+    // The wait can be long, the whole of an outage, and a room the person chose meanwhile, by a
+    // tap or a push's, is theirs: the load opens nothing over it.
+    const chosen = dependencies.chosenChannelId();
+    if (chosen !== null) {
+        return chosen;
     }
 
     for (const row of rows) {
@@ -986,12 +997,14 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
                 rememberedChannelId: readRememberedChannel(storage, storageKey),
                 loadSidebar: dependencies.loadSidebar,
                 landed: () => channels.landed(),
+                chosenChannelId: () => state.activeChannelId,
                 // The load decides the opening room, so one it opens answers nothing to the reveal
                 // when refused: the next row may still open, and the column must not reveal empty.
                 open: async id => (last.outcome = await open(id, true))
             });
 
-            // The person opened a room themselves meanwhile, and that open answers the column.
+            // A room is on screen: the load's own, or one the person opened themselves meanwhile,
+            // whose open answers the column.
             if (opened !== null || last.outcome === "superseded") {
                 return;
             }

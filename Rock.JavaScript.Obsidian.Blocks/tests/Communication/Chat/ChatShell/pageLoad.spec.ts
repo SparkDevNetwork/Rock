@@ -172,6 +172,7 @@ describe("startPageLoad", () => {
                 return sidebar.promise;
             },
             landed: async () => null,
+            chosenChannelId: () => null,
             open: async id => {
                 log.push(`open ${id}`);
                 return options.outcomes?.[id] ?? "opened";

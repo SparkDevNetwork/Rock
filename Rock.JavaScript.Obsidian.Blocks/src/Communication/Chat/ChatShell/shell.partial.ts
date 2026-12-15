@@ -1412,8 +1412,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         check: () => live.loadSidebar().then(() => true, error => !isConnectionCause(classifyPlatformError(error))),
         probe: () => probeRock(options.fetch),
         isBrowserOffline: () => globalThis.navigator?.onLine === false,
-        // the first load is the sidebar's, answered once its rows or a refusal of ours have come
-        isAnswered: () => channels.loadState !== "loading",
+        // the first load is the sidebar's, answered once its rows or a refusal of ours have come,
+        // and a list Try again after that does not begin it again
+        isAnswered: () => channels.hasLanded,
         isShown: () => options.pageTargets.document.visibilityState === "visible",
         session,
         onOutage: () => {

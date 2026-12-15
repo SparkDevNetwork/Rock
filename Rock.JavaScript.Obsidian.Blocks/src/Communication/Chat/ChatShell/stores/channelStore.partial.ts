@@ -105,6 +105,13 @@ export type ChannelStore = {
      */
     loadState: SidebarLoadState;
 
+    /**
+     * Whether the first sidebar has answered, with its rows or one of our codes the list told.
+     * Once true it stays so, though the list's Try again sets it loading again: the first load
+     * has ended, so an outage that read meets is one over what is drawn, not the first load's.
+     */
+    hasLanded: boolean;
+
     /** The channel on screen, or null. */
     activeChannelId: string | null;
 
@@ -152,6 +159,8 @@ export type ChannelStore = {
      * The first sidebar's landing, by whichever read brings it: its rows once arrived, or null
      * once it failed with one of our codes, which the list's own line tells. Answers at once when
      * either has happened already; a failure the connection may have caused keeps it waiting.
+     * It follows the read loading now, not hasLanded: the page load the list's Try again starts
+     * waits for that read's rows, not the failure before it.
      */
     landed: () => Promise<SidebarRow[] | null>;
 
@@ -329,6 +338,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         rows: [] as SidebarRow[],
         listed: computed((): SidebarRow[] => store.rows.filter(row => row.channel_id !== store.previewChannelId || row.room_kind === "channel")),
         loadState: "loading" as SidebarLoadState,
+        hasLanded: false,
         activeChannelId: null as string | null,
         previewChannelId: null as string | null,
         badges: [] as ChatBadge[],
@@ -767,6 +777,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             store.rows = [...rows, ...kept];
             sortUnreadFirst();
             store.loadState = "loaded";
+            store.hasLanded = true;
             answerLandings(store.rows);
             answerPointers = new Map(rows.map(row => [row.channel_id, row.last_message_id]));
             // the fresh counts are the platform's, which name no message
@@ -779,6 +790,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         setLoadFailed: (): void => {
             if (store.loadState !== "loaded") {
                 store.loadState = "failed";
+                store.hasLanded = true;
                 answerLandings(null);
             }
         },
