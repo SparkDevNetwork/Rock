@@ -26,9 +26,9 @@
 // Until the next page read, the original's room is named on the card only while it is a public
 // channel, as the live event names it; the page then also names a private room to a reader in it.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { reactive } from "vue";
+import { computed, reactive, shallowRef } from "vue";
 import { isConnectionCause, messageForError } from "../errors.partial";
-import { ChatError, PersonRow, QuoteKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
+import { ChatError, PersonRow, QuoteKind, RoomKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { rowPeople } from "../ui/face.partial";
 import { Reached } from "./useDirectMessage.partial";
 import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
@@ -37,6 +37,9 @@ import { QuoteCrossing, quotePreview } from "./useSend.partial";
 
 /** The most conversations one forward reaches, people and channels together. */
 export const forwardMax = 5;
+
+/** The order To lists conversations in, by kind. */
+const kindOrder: readonly RoomKind[] = ["channel", "person", "group"];
 
 /** What the dialog holds while it is open. */
 export type ForwardState = {
@@ -107,14 +110,15 @@ export type Forwards = {
 
     /**
      * The people the search found for what is typed with no direct message with the reader yet,
-     * or null before an answer.
+     * or null before an answer. The same list until the next answer.
      */
     results: () => PersonRow[] | null;
 
     /**
      * The conversations the reader is in whose names match what is typed, and the direct messages
-     * of the people the search found, not chosen yet: channels first, then direct messages and
-     * groups, each in the sidebar's order.
+     * of the people the search found, not chosen yet: channels first, then direct messages, so a
+     * person's own comes before the groups they are in, then groups. Each kind is in the sidebar's
+     * order as the name was typed or answered, which stays as it was while messages land.
      */
     roomResults: () => RoomPick[];
 
@@ -291,29 +295,70 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     // Held by room while the dialog stays open.
     const retryKeys = new Map<string, string>();
 
+    // What To offers, worked out as the name typed changes and as its search answers, and held
+    // between. The sidebar's rows change with every message anywhere, and a list that followed them
+    // would be a new answer each time: the mark would move, and a waiting Enter would pick from it.
+    const offered = shallowRef<{ rooms: RoomPick[], people: PersonRow[] | null }>({ rooms: [], people: null });
+
+    const offeredRooms = computed((): RoomPick[] => {
+        const chosen = new Set(state.chosenRooms.map(room => room.channel_id));
+        return offered.value.rooms.filter(room => !chosen.has(room.channel_id));
+    });
+
     const search = useLatestSearch<PersonRow[]>(async query => {
         const answer = await dependencies.searchPeople(query);
         if (!answer.ok) {
             throw answer.error;
         }
         return answer.people;
-    }, { pause: dependencies.searchPause ?? defaultSearchPause, isSearchable: query => query.trim() !== "" });
+    }, { pause: dependencies.searchPause ?? defaultSearchPause, isSearchable: query => query.trim() !== "", onAnswer: offer });
 
     const count = (): number => state.chosen.length + state.chosenRooms.length;
+
+    /**
+     * Works out what To offers for the name typed: the conversations the sidebar's own search
+     * finds, over the titles its rows are drawn under, and the direct message of anyone the people
+     * search found, which finds by more than a title holds. A person found who has one is offered
+     * as that conversation, never also as a person.
+     *
+     * @param people The people search's answer for the name, or null before one: the people of the
+     * last answer stay listed until then, but find no conversation for a name they do not answer.
+     */
+    function offer(people: PersonRow[] | null): void {
+        const typed = state.query.trim().toLowerCase();
+        if (!typed) {
+            offered.value = { rooms: [], people: null };
+            return;
+        }
+
+        const found = new Set(people?.map(person => person.person_alias_guid.toLowerCase()));
+        const rows = dependencies.rooms().filter(row => row.is_member);
+        const matched = rows.filter(row => row.title.toLowerCase().includes(typed) || found.has(dmPersonOf(row) ?? ""));
+        const withDm = new Set(rows.map(dmPersonOf));
+        offered.value = {
+            rooms: kindOrder.flatMap(kind => matched.filter(row => row.room_kind === kind)).map(pickOf),
+            people: people?.filter(person => !withDm.has(person.person_alias_guid.toLowerCase())) ?? offered.value.people
+        };
+    }
+
+    function setQuery(query: string): void {
+        state.query = query;
+        search.set(query);
+        offer(null);
+    }
 
     /**
      * What was typed found the conversation just chosen, so the name and its search are cleared for
      * the next, as New message's To does; left, the next name would be typed onto the last.
      */
     function clearQuery(): void {
-        state.query = "";
-        search.set("");
+        setQuery("");
     }
 
     function clear(): void {
         opening++;
         retryKeys.clear();
-        search.set("");
+        clearQuery();
         Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
     }
 
@@ -416,25 +461,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     return {
         state,
 
-        results: (): PersonRow[] | null => {
-            // Someone the reader has a direct message with is offered as that conversation.
-            const withDm = new Set(dependencies.rooms().filter(row => row.is_member).map(dmPersonOf));
-            return search.results?.filter(person => !withDm.has(person.person_alias_guid.toLowerCase())) ?? null;
-        },
+        results: () => offered.value.people,
 
-        roomResults: (): RoomPick[] => {
-            const typed = state.query.trim().toLowerCase();
-            if (!typed) {
-                return [];
-            }
-            // The sidebar's own search, over the titles its rows are drawn under; and the direct
-            // message of anyone the people search found, which finds by more than a title holds.
-            const chosen = new Set(state.chosenRooms.map(room => room.channel_id));
-            const found = new Set((search.results ?? []).map(person => person.person_alias_guid.toLowerCase()));
-            const offered = dependencies.rooms().filter(row => row.is_member && !chosen.has(row.channel_id)
-                && (row.title.toLowerCase().includes(typed) || found.has(dmPersonOf(row) ?? "")));
-            return [...offered.filter(row => row.room_kind === "channel"), ...offered.filter(row => row.room_kind !== "channel")].map(pickOf);
-        },
+        roomResults: () => offeredRooms.value,
 
         isSearching: () => search.busy,
 
@@ -453,10 +482,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             state.sourceChannelId = channelId;
         },
 
-        setQuery: (query: string): void => {
-            state.query = query;
-            search.set(query);
-        },
+        setQuery,
 
         choose: (person: PersonRow): void => {
             if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {

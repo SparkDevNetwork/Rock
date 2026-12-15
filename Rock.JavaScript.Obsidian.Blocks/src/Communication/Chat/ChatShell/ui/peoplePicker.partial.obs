@@ -116,7 +116,7 @@
                              :data-person="option.person?.person_alias_guid"
                              :data-testid="`${prefix}-option`"
                              @mousedown.prevent="pick(option)"
-                             @mouseenter="onOptionEnter(index)">
+                             @mousemove="onOptionMove(index)">
                             <!-- A conversation drawn as the sidebar's row draws its kind: a channel's mark, a direct message's face with its status, a group's paired faces. -->
                             <ChannelMark v-if="option.room && kindOf(option.room) === 'channel'" class="chat-pk-o-room" :isPublic="option.room.is_public" :imageUrl="option.room.icon_url" :tileName="option.room.name" iconSize="sm" />
                             <Avatar v-else-if="option.room && kindOf(option.room) === 'person'" class="chat-pk-o-face" :people="[dmFaceOf(option.room)]" :size="32" :status="statusOf(dmAliasOf(option.room))" />
@@ -704,8 +704,11 @@
 
     const listElement = ref<HTMLElement>();
 
-    /** The option Enter would pick, by its place in the list. */
-    const activeIndex = ref(0);
+    /**
+     * The option the person moved the mark to, by its key, so it is still theirs when an answer or
+     * the owner changes the list around it. Null until they move it for the name typed.
+     */
+    const markedKey = ref<string | null>(null);
 
     /**
      * Focus is in the field or in the list under it, as on a failed search's Try again, so the
@@ -786,6 +789,9 @@
         return [...roomOptions.value, ...people];
     });
 
+    /** The option Enter would pick, by its place in the list: the one the person marked while it is there to pick, else the first. */
+    const activeIndex = computed((): number => Math.max(0, options.value.findIndex(option => !option.why && option.key === markedKey.value)));
+
     /** Inline, always; else on text typed, or suggestions offered, in the focused field, and not once the cap is reached. */
     const isListOpen = computed((): boolean => props.isInline || (isFocused.value
         && !isListClosed.value
@@ -844,7 +850,7 @@
 
     function onInput(event: Event): void {
         const text = (event.target as HTMLInputElement).value;
-        activeIndex.value = 0;
+        markedKey.value = null;
         isListClosed.value = false;
         if (text.trim() === "") {
             isEnterWaiting.value = false;
@@ -852,9 +858,11 @@
         emit("input", text);
     }
 
-    function onOptionEnter(index: number): void {
-        if (!options.value[index]?.why) {
-            activeIndex.value = index;
+    /** Marks the row the pointer moves onto; a list that comes to a still pointer moves no mark. */
+    function onOptionMove(index: number): void {
+        const option = options.value[index];
+        if (option && !option.why) {
+            markedKey.value = option.key;
         }
     }
 
@@ -871,7 +879,7 @@
             event.preventDefault();
             const at = enabled.indexOf(activeIndex.value);
             const step = event.key === "ArrowDown" ? 1 : -1;
-            activeIndex.value = enabled[at < 0 ? 0 : (at + step + enabled.length) % enabled.length];
+            markedKey.value = options.value[enabled[at < 0 ? 0 : (at + step + enabled.length) % enabled.length]].key;
         }
         else if (event.key === "Enter") {
             event.preventDefault();
@@ -1014,7 +1022,7 @@
         }
 
         isListClosed.value = true;
-        activeIndex.value = 0;
+        markedKey.value = null;
         newChipId.value = roomKey(room);
         emit("chooseRoom", room);
         inputElement.value?.focus({ preventScroll: true });
@@ -1033,7 +1041,7 @@
         }
 
         isListClosed.value = true;
-        activeIndex.value = 0;
+        markedKey.value = null;
         newChipId.value = person.person_alias_guid;
         const focused = document.activeElement;
         emit("choose", person);
@@ -1062,10 +1070,9 @@
 
     // #region Watchers
 
-    // An answer moves the mark to its first person. An Enter that was waiting for it picks from it;
-    // otherwise what it found is said. A failed search says so through its owner.
+    // An Enter that was waiting for the answer picks from it; otherwise what it found is said. A
+    // failed search says so through its owner.
     watch(() => props.results, results => {
-        activeIndex.value = 0;
         if (!results || props.searchError) {
             isEnterWaiting.value = false;
             return;
@@ -1081,6 +1088,14 @@
             const count = options.value.filter(option => !option.why).length;
             const noun = roomOptions.value.length > 0 ? (count === 1 ? "result" : "results") : (count === 1 ? "person" : "people");
             emit("announce", count ? `${count} ${noun} found` : roomOptions.value.length > 0 ? "Nothing found" : "No one found");
+        }
+    });
+
+    // A failure leaves the last answer as it was, so the Enter waiting is let go here, or the answer
+    // to the next name typed would pick for it.
+    watch(() => props.searchError, error => {
+        if (error) {
+            isEnterWaiting.value = false;
         }
     });
 
