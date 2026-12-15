@@ -220,7 +220,9 @@ describe("sending a forward", () => {
         expect(sent[0].crossing.quoted.room_name).toBeNull();
     });
 
-    test("a refusal names its conversation and why, and the others stand", async () => {
+    // Notices keep one per code, so refusals told one by one would each replace the last: one notice
+    // names every conversation refused and why, after what went.
+    test("refusals are told in one notice naming each conversation and why, and the others stand", async () => {
         const { forwards, sent, notices } = setup({
             reach: async () => ({ ok: false, text: "Peggy isn't taking messages." }),
             send: async (channelId, note, message, crossing) => {
@@ -236,11 +238,73 @@ describe("sending a forward", () => {
         await forwards.confirm();
 
         expect(sent.map(s => s.channelId)).toEqual([facilities, elders]);
-        expect(notices.map(notice => notice.text)).toEqual([
-            "Couldn't forward to Facilities: Only leaders post here.",
-            "Couldn't forward to Peggy Carter: Peggy isn't taking messages.",
-            "Forwarded to 1 conversation"
+        expect(notices).toEqual([
+            expect.objectContaining({ code: "forwarded", text: "Forwarded to 1 conversation" }),
+            expect.objectContaining({ code: "forward-refused", text: "Couldn't forward to Facilities: Only leaders post here. Couldn't forward to Peggy Carter: Peggy isn't taking messages." })
         ]);
+        expect(forwards.state.message).toBeNull();
+    });
+
+    test("conversations refused for the same reason are named together", async () => {
+        const { forwards, notices } = setup({
+            send: async channelId => channelId === deckerDm ? { ok: true } : { ok: false, text: "This message has a word that isn't allowed in chat." }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.chooseRoom(pick(elders));
+        forwards.choose(ted);
+        forwards.choose(peggy);
+
+        await forwards.confirm();
+
+        expect(notices.map(notice => notice.text)).toEqual([
+            "Forwarded to 1 conversation",
+            "Couldn't forward to Facilities, Elders and Peggy Carter: This message has a word that isn't allowed in chat."
+        ]);
+    });
+
+    // Nothing went, so closing would throw the person's note and choices away: the dialog stays as it
+    // was, Forward ready again, and says why inside it, where a notice under its scrim would not be seen.
+    test("when every conversation refuses, the dialog stays open with its note and choices, and says why in it", async () => {
+        const { forwards, notices } = setup({
+            send: async () => ({ ok: false, text: "This message has a word that isn't allowed in chat." })
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(ted);
+        forwards.state.note = "For your list";
+
+        await forwards.confirm();
+
+        expect(notices).toEqual([]);
+        expect(forwards.state).toEqual(expect.objectContaining({
+            message: source,
+            note: "For your list",
+            isSending: false,
+            refusal: "Couldn't forward to Facilities and Ted Decker: This message has a word that isn't allowed in chat."
+        }));
+        expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Facilities"]);
+        expect(forwards.state.chosen).toEqual([ted]);
+    });
+
+    test.each([
+        ["Forward is pressed again", (forwards: ReturnType<typeof createForwards>): void => void forwards.confirm()],
+        ["a conversation is taken out", (forwards: ReturnType<typeof createForwards>): void => forwards.unchooseRoom(pick(facilities))],
+        ["a person is taken out", (forwards: ReturnType<typeof createForwards>): void => forwards.unchoose(ted)],
+        ["another conversation is chosen", (forwards: ReturnType<typeof createForwards>): void => forwards.chooseRoom(pick(elders))],
+        ["another person is chosen", (forwards: ReturnType<typeof createForwards>): void => forwards.choose(peggy)],
+        ["the dialog closes", (forwards: ReturnType<typeof createForwards>): void => forwards.close()]
+    ])("the reason goes once %s", async (_change, change) => {
+        const { forwards } = setup({ send: async () => ({ ok: false, text: "Only leaders post here." }) });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(ted);
+        await forwards.confirm();
+        expect(forwards.state.refusal).not.toBeNull();
+
+        change(forwards);
+
+        expect(forwards.state.refusal).toBeNull();
     });
 
     test("is Forwarding while the sends are out, and asks nothing twice", async () => {
@@ -397,6 +461,32 @@ describe("Cancel while Forwarding", () => {
 
         expect(forwards.state).toEqual(expect.objectContaining({ message: later, note: "Another", isSending: false }));
         expect(forwards.state.chosenRooms.map(room => room.name)).toEqual(["Elders"]);
+    });
+
+    // The dialog Cancel closed holds no line to say it in, so the send already out that is refused
+    // is told in the notice, and a dialog opened since keeps no reason of another forward's.
+    test("a send already out that is refused after Cancel is told in a notice, never in a dialog opened since", async () => {
+        const queue: (() => void)[] = [];
+        const { forwards, notices } = setup({
+            send: async () => {
+                await new Promise<void>(resolve => queue.push(resolve));
+                return { ok: false, text: "Only leaders post here." };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(ted);
+        const forwarding = forwards.confirm();
+        await settle();
+        forwards.close();
+        forwards.ask(prayer, later);
+
+        queue.shift()?.();
+        await forwarding;
+        await settle();
+
+        expect(notices.map(notice => notice.text)).toEqual(["Couldn't forward to Facilities: Only leaders post here."]);
+        expect(forwards.state).toEqual(expect.objectContaining({ message: later, refusal: null }));
     });
 
     test("a second forward waits for the first's send, then goes", async () => {

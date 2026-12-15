@@ -26,12 +26,13 @@
 //
 //   props: message: TimelineMessage | null (null draws nothing), chosen: PersonRow[],
 //          chosenRooms: RoomPick[], query, results: PersonRow[] | null, roomResults: RoomPick[],
-//          isSearching, searchError, note, noteLimit, isSending, max (5), returnFocus
+//          isSearching, searchError, note, noteLimit, isSending, refusal: string | null, max (5), returnFocus
 //   emits: close, confirm, query, choose, unchoose, chooseRoom, unchooseRoom, update:note
 //   marks: the dialog's own (dialog, dialog-cancel, dialog-preview), fw-input, fw-list, fw-chip,
-//          fw-option, fw-message, fw-confirm
+//          fw-option, fw-message, fw-refused, fw-confirm
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
 import ForwardDialog from "../../../../../src/Communication/Chat/ChatShell/components/forwardDialog.partial.obs";
 import { PersonRow, RoomPick, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
@@ -178,6 +179,26 @@ describe("Forward", () => {
         await w.get("[data-testid='dialog-cancel']").trigger("click");
 
         expect(w.emitted("close")).toHaveLength(1);
+    });
+
+    // Every conversation refused, the dialog stays with the note: the reason is drawn inside it,
+    // under the note and above the buttons, as Report's refusal is, since a notice under the scrim
+    // would not be seen; Forward is ready again.
+    test("a forward every conversation refused shows why in the line under the note, said at once, and Forward is ready again", async () => {
+        const w = draw({ chosenRooms: [deckers], note: "For your list" });
+        await nextTick();
+        expect(w.find("[data-testid='fw-refused']").exists()).toBe(false);
+
+        await w.setProps({ refusal: "Couldn't forward to Decker Group: Only leaders post here." });
+        await nextTick();
+
+        const refused = w.get("[data-testid='fw-refused']");
+        expect(plain(refused.text())).toBe("Couldn't forward to Decker Group: Only leaders post here.");
+        expect(refused.attributes("role")).toBeUndefined();
+        expect(w.get("[data-testid='fw-message']").element.compareDocumentPosition(refused.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(refused.element.compareDocumentPosition(w.get("[data-testid='fw-confirm']").element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(w.get("[data-testid='dialog'] [data-testid='announcer-assertive']").text()).toBe("Couldn't forward to Decker Group: Only leaders post here.");
+        expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
     });
 });
 
