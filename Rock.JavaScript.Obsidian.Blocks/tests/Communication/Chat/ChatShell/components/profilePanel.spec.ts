@@ -657,6 +657,12 @@ describe("a bot's panel", () => {
         expect(await openMore(w)).toEqual(["unblock"]);
     });
 
+    test("a blocked bot's panel names the bot it blocked, by its one name", () => {
+        const w = mountPanel(chip({ is_blocked: true }));
+
+        expect(w.get("[data-testid='profile-blocked']").text()).toMatch(/^You blocked Chip\. /);
+    });
+
     test("a person's panel is drawn as before with a page given: Message, View profile and More", () => {
         const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true, botPageUrl: chipPage });
 

@@ -751,10 +751,11 @@ describe("online status", () => {
     only Block, since a bot is never reported as a person (its posts are reported as messages).
 */
 describe("a bot's card", () => {
+    // A bot's one name is its last, as Rock keeps a bot's person; it has no first name.
     const chip = (overrides: Partial<PersonProfile> = {}): PersonProfile => profile({
         person_alias_guid: anna,
-        nick_name: "Chip",
-        last_name: "",
+        nick_name: "",
+        last_name: "Chip",
         campus_id: downtown.guid,
         details: null,
         can_message: false,
@@ -878,6 +879,12 @@ describe("a bot's card", () => {
         expect(w.find("[data-testid='profile-blocked']").exists()).toBe(true);
         expect(controlIds(w)).toEqual(["profile-bot-details", "profile-more"]);
         expect(await openMore(w)).toEqual(["unblock"]);
+    });
+
+    test("a blocked bot's card names the bot it blocked, by its one name", () => {
+        const w = mountCard(chip({ is_blocked: true }));
+
+        expect(w.get("[data-testid='profile-blocked']").text()).toMatch(/^You blocked Chip\. /);
     });
 
     test("a person's card is drawn as before with a page given: its own Details, which opens their profile in the panel", async () => {
