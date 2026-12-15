@@ -7648,6 +7648,40 @@ describe("the connection owner's check", () => {
         await h.shell.stop();
     });
 
+    // The list's wait for its first rows follows the read now loading, not the first load's end: a
+    // first visit the sidebar answered with our code, then a Try again that meets an outage, still
+    // opens the first row once the connection check's rows land, and shows the strip meanwhile.
+    test("a first visit answered with our code whose list Try again meets an outage shows the strip, and the check's rows open the first row", async () => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrapRefusal.value = sidebarRefused;
+
+        void h.shell.start();
+        await advance(0);
+        expect(h.shell.channels.loadState).toBe("failed");
+
+        h.bootstrapRefusal.value = null;
+        h.bootstrap.value = new TypeError("Failed to fetch");
+        h.shell.channels.retryLoad();
+        await advance(0);
+
+        expect(h.shell.state.connection.cause).not.toBe("ok");
+        expect(h.shell.state.connection.isFirstLoad).toBe(false);
+
+        h.bootstrap.value = { channels: [{ channel_id: channelB } as SidebarRow, { channel_id: channelC } as SidebarRow] };
+        h.shell.connection.retry();
+        await advance(0);
+        for (let reads = 0; reads < 3 && h.history[channelB]?.length; reads++) {
+            answerHistory(h, channelB, 20);
+            await advance(0);
+        }
+
+        expect(h.shell.state.connection).toEqual({ cause: "ok", isFirstLoad: false, isTrying: false });
+        expect(h.shell.channels.listed.map(row => row.channel_id)).toEqual([channelB, channelC]);
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        expect(h.shell.timelines.state(channelB).messages.map(m => m.id)).toEqual([20]);
+        await h.shell.stop();
+    });
+
     // A first visit waits for the list's rows through the outage, and the person may choose a room
     // meanwhile, a push's tap or a tap of their own: once the rows land, the load opens nothing over
     // the room they chose.
