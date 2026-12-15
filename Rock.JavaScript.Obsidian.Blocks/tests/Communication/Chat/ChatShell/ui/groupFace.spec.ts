@@ -202,7 +202,7 @@ describe("a group's face ring", () => {
     });
 
     test.each([
-        ["a sidebar row", "components/channelSidebar.partial.obs", /^\.chat-row(\[|:|$)/, "--chat-row-fill"]
+        ["a sidebar row", "ui/sideRow.partial.obs", /^\.chat-row(\[|:|$)/, "--chat-row-fill"]
     ])("follows %s's hover and current state through its fill", (_name, file, selector, fill) => {
         const states = rules(file, selector);
         const backgrounds = states.flatMap(body => Array.from(body.matchAll(/(?:^|[;\s])background(?:-color)?:\s*([^;]+);/g)).map(match => match[1].trim()));
@@ -215,7 +215,7 @@ describe("a group's face ring", () => {
     // A row a message moves glides to its place and is never washed, so its ring has no arrival
     // fill to follow: no flash in the sheet, no fill registered to fade.
     test("has no sidebar row's arrival wash to follow: no flash in the sheet, no fill registered to fade", () => {
-        const text = readFileSync(join(shell, "components/channelSidebar.partial.obs"), "utf8");
+        const text = ["components/channelSidebar.partial.obs", "ui/sideRow.partial.obs"].map(file => readFileSync(join(shell, file), "utf8")).join("\n");
         const sheet = readFileSync(join(shell, "../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
         expect(sheet).not.toMatch(/@keyframes chat-row-flash/);

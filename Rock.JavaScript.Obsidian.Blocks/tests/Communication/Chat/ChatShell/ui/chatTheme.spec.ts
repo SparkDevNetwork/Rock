@@ -1315,14 +1315,16 @@ describe("the components' own styles", () => {
             expect(declarationOf(resolve(components, "threadsPanel.partial.obs"), ".chat-ls-foot", "line-height")).toBe("20px");
         });
 
+        // The rows are the shared sidebar row, whose part holds their lines and heights.
         test("the sidebar's headings and rows have pinned whole-pixel lines and heights", () => {
+            const rowPath = resolve(components, "../ui/sideRow.partial.obs");
             expect(declarationOf(sidebarPath, ".chat-sec h3", "line-height")).toBe("16px");
-            expect(declarationOf(sidebarPath, ".chat-row-name", "line-height")).toBe("20px");
-            expect(declarationOf(sidebarPath, ".chat-row-prev", "line-height")).toBe("18px");
-            expect(declarationOf(sidebarPath, ".chat-row", "height")).toBe("52px");
-            expect(declarationOf(sidebarPath, ".chat-row.is-cs", "height")).toBe("44px");
-            expect(declarationOf(sidebarPath, ".is-phone .chat-row", "height")).toBe("56px");
-            expect(declarationOf(sidebarPath, ".is-phone .chat-row.is-cs", "height")).toBe("48px");
+            expect(declarationOf(rowPath, ".chat-row-name", "line-height")).toBe("20px");
+            expect(declarationOf(rowPath, ".chat-row-prev", "line-height")).toBe("18px");
+            expect(declarationOf(rowPath, ".chat-row", "height")).toBe("52px");
+            expect(declarationOf(rowPath, ".chat-row.is-cs", "height")).toBe("44px");
+            expect(declarationOf(rowPath, ".chat-row.is-phone", "height")).toBe("56px");
+            expect(declarationOf(rowPath, ".chat-row.is-phone.is-cs", "height")).toBe("48px");
         });
     });
 

@@ -17,9 +17,12 @@
 // The bots page's sidebar picks a bot. It lists the bots that are on under Bots and those turned
 // off under Turned off, greyed, each with its face, its name, its last post and when; a search
 // narrows the list by name, and New bot sits beside it for someone who may make one. A bot has
-// no status, so no row carries a status dot.
+// no status, so no row carries a status dot. Each row is chat's own sidebar row, and the list is
+// one stop for Tab with the arrows between its rows, as chat's conversations are.
 import { mount, VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
 import BotList from "../../../../src/Communication/Chat/ChatBots/botList.partial.obs";
+import Avatar from "../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 import { ChatBot } from "../../../../src/Communication/Chat/ChatBots/types.partial";
 import { dayLabel, timeLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
 
@@ -43,7 +46,7 @@ function draw(props: Record<string, unknown> = {}): VueWrapper {
 function sections(wrapper: VueWrapper): Array<{ heading: string, names: string[] }> {
     return wrapper.findAll("[data-testid='bot-section']").map(section => ({
         heading: section.get("[data-testid='bot-section-heading']").text(),
-        names: section.findAll("[data-testid='bot-row-name']").map(name => name.text())
+        names: section.findAll("[data-testid='row-name']").map(name => name.text())
     }));
 }
 
@@ -63,9 +66,25 @@ describe("the bots sidebar", () => {
         const rows = draw().findAll("[data-testid='bot-row']");
 
         expect(rows[0].get("img").attributes("src")).toBe("/b1.png");
-        expect(rows[0].get("[data-testid='bot-row-preview']").text()).toBe("Serve Day is this Saturday!");
-        expect(rows[0].get("[data-testid='bot-row-time']").text()).toBe(timeLabel(todayAt));
-        expect(rows[1].get("[data-testid='bot-row-time']").text()).toBe(dayLabel(yesterdayAt, new Date()));
+        expect(rows[0].get("[data-testid='row-preview']").text()).toBe("Serve Day is this Saturday!");
+        expect(rows[0].get("[data-testid='row-time']").text()).toBe(timeLabel(todayAt));
+        expect(rows[1].get("[data-testid='row-time']").text()).toBe(dayLabel(yesterdayAt, new Date()));
+    });
+
+    // The approved picture is chat's direct-message row: the face in its 36px column, the name
+    // and time over the last post, the end mark's place kept empty.
+    test("draws each bot as chat's own two-line sidebar row, its face 36px", () => {
+        const rows = draw().findAll("[data-testid='bot-row']");
+
+        expect(rows).toHaveLength(4);
+        for (const row of rows) {
+            expect(row.element.tagName).toBe("BUTTON");
+            expect(row.classes()).toContain("chat-row");
+            expect(row.classes()).not.toContain("is-cs");
+            expect(row.find(".chat-lrow").exists()).toBe(false);
+            expect(row.get(".chat-row-face").findComponent(Avatar).props("size")).toBe(36);
+            expect(row.get(".chat-row-sub .chat-row-end").text()).toBe("");
+        }
     });
 
     // The server sends a bot's last post only from channels the reader can read, so with nothing
@@ -73,9 +92,9 @@ describe("the bots sidebar", () => {
     test("leaves the line empty for a bot with no post the reader can read, and says a turned-off bot is turned off, greyed", () => {
         const rows = draw().findAll("[data-testid='bot-row']");
 
-        expect(rows[2].get("[data-testid='bot-row-preview']").text()).toBe("");
-        expect(rows[2].find("[data-testid='bot-row-time']").exists()).toBe(false);
-        expect(rows[3].get("[data-testid='bot-row-preview']").text()).toBe("Turned off");
+        expect(rows[2].get("[data-testid='row-preview']").text()).toBe("");
+        expect(rows[2].get("[data-testid='row-time']").text()).toBe("");
+        expect(rows[3].get("[data-testid='row-preview']").text()).toBe("Turned off");
         expect(rows[3].classes()).toContain("is-dimmed");
         expect(rows[0].classes()).not.toContain("is-dimmed");
     });
@@ -88,11 +107,31 @@ describe("the bots sidebar", () => {
         const wrapper = draw();
         const rows = wrapper.findAll("[data-testid='bot-row']");
 
-        expect(rows[0].get("button").attributes("aria-current")).toBe("true");
-        expect(rows[1].get("button").attributes("aria-current")).toBeUndefined();
+        expect(rows[0].attributes("aria-current")).toBe("true");
+        expect(rows[1].attributes("aria-current")).toBeUndefined();
 
-        await rows[1].get("button").trigger("click");
+        await rows[1].trigger("click");
         expect(wrapper.emitted("select")).toEqual([["b2"]]);
+    });
+
+    test("is one stop for Tab, on the open bot, with the arrows between its rows", async () => {
+        const wrapper = mount(BotList, { props: { bots: [chip, github, missions, easter], selectedIdKey: "b2" }, attachTo: document.body });
+        try {
+            const rows = wrapper.findAll("[data-testid='bot-row']");
+            expect(rows.map(row => row.attributes("tabindex"))).toEqual(["-1", "0", "-1", "-1"]);
+
+            (rows[1].element as HTMLElement).focus();
+            await rows[1].trigger("keydown", { key: "ArrowDown" });
+            await nextTick();
+            expect(document.activeElement).toBe(rows[2].element);
+            expect(wrapper.findAll("[data-testid='bot-row']").map(row => row.attributes("tabindex"))).toEqual(["-1", "-1", "0", "-1"]);
+
+            await rows[2].trigger("keydown", { key: "End" });
+            expect(document.activeElement).toBe(rows[3].element);
+        }
+        finally {
+            wrapper.unmount();
+        }
     });
 
     test("narrows the list by name as the search is typed, and says when none match", async () => {

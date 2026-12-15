@@ -151,7 +151,7 @@ describe("the Chat Bots page", () => {
         expect(wrapper.get("[data-testid='header-subtitle']").text()).toBe("What Chip has posted, in every channel you can read");
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Serve Day is this Saturday!");
         expect(wrapper.get("[data-testid='bot-card-name']").text()).toBe("Chip");
-        expect(wrapper.findAll("[data-testid='bot-row']")[0].get("button").attributes("aria-current")).toBe("true");
+        expect(wrapper.findAll("[data-testid='bot-row']")[0].attributes("aria-current")).toBe("true");
     });
 
     test("tags the header Bot, and its About closes the side panel and opens it again", async () => {
@@ -177,7 +177,7 @@ describe("the Chat Bots page", () => {
         answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b1" ? chip : github)), GetChannels: () => ok([prayer]) });
         const wrapper = await draw({ bots: [chip, github] });
 
-        await wrapper.findAll("[data-testid='bot-row']")[1].get("button").trigger("click");
+        await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
 
         expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { botIdKey: "b2" });
@@ -204,7 +204,7 @@ describe("the Chat Bots page", () => {
         expect(mockInvoke).toHaveBeenCalledWith("PostNow", { botIdKey: "b1", channelId: "ch-prayer", body: "Prayer meeting tonight" });
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Prayer meeting tonight");
         expect(wrapper.findComponent(Composer).props("text")).toBe("");
-        expect(wrapper.get("[data-testid='bot-row-preview']").text()).toBe("Prayer meeting tonight");
+        expect(wrapper.get("[data-testid='row-preview']").text()).toBe("Prayer meeting tonight");
     });
 
     test("edits a post in chat's editor in its place: Save asks the bot's EditPost and the post shows as edited", async () => {
@@ -430,7 +430,7 @@ describe("the Chat Bots page", () => {
         await flushPromises();
 
         expect(mockInvoke).toHaveBeenCalledWith("SaveBot", { botIdKey: null, name: "Missions", description: "", isPhotoChanged: false, photoFileGuid: null });
-        expect(wrapper.findAll("[data-testid='bot-row-name']").map(name => name.text())).toEqual(["Chip", "Missions"]);
+        expect(wrapper.findAll("[data-testid='row-name']").map(name => name.text())).toEqual(["Chip", "Missions"]);
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
         expect(wrapper.find(".chat-dialog").exists()).toBe(false);
     });
@@ -451,7 +451,7 @@ describe("the Chat Bots page", () => {
         await flushPromises();
 
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip Puppet");
-        expect(wrapper.get("[data-testid='bot-row-name']").text()).toBe("Chip Puppet");
+        expect(wrapper.get("[data-testid='row-name']").text()).toBe("Chip Puppet");
     });
 
     test("keeps a refused save in the dialog, in the server's words", async () => {
@@ -509,7 +509,7 @@ describe("the Chat Bots page on a phone", () => {
         expect(page(wrapper).attributes("data-phone")).toBe("true");
         expect(page(wrapper).attributes("data-pane")).toBe("list");
 
-        await wrapper.findAll("[data-testid='bot-row']")[0].get("button").trigger("click");
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
         await flushPromises();
         expect(page(wrapper).attributes("data-pane")).toBe("bot");
         expect(wrapper.find("[data-testid='bot-box']").exists()).toBe(true);
@@ -520,7 +520,7 @@ describe("the Chat Bots page on a phone", () => {
 
     test("opens the side panel as its own pane over the feed, the panel's Back returning to the feed", async () => {
         const wrapper = await drawAt(375);
-        await wrapper.findAll("[data-testid='bot-row']")[0].get("button").trigger("click");
+        await wrapper.findAll("[data-testid='bot-row']")[0].trigger("click");
         await flushPromises();
 
         expect(wrapper.find("[data-testid='bot-card']").exists()).toBe(false);
