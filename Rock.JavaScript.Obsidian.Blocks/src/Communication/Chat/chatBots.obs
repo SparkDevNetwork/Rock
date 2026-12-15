@@ -50,6 +50,7 @@
                         :bot="detail.bot"
                         :channels="channels"
                         :refusal="refusal"
+                        :isPosting="isPosting"
                         :posterNames="detail.posterNames"
                         :mentionSource="mentionSource"
                         :emojiSource="emojiSource"
@@ -263,6 +264,9 @@
     const text = ref("");
     const refusal = ref<string | null>(null);
 
+    /** Whether a post is out, which holds the box's Send until it is answered. */
+    const isPosting = ref(false);
+
     /** A change the server refused that has no place of its own, such as turning a bot off. */
     const pageError = ref("");
 
@@ -427,13 +431,15 @@
         }
     }
 
+    /** Posts once: Send is held while the post is out, and a send that reaches here anyway is dropped. */
     async function onPost(channelId: string, body: string): Promise<void> {
         const opened = detail.value;
-        if (!opened) {
+        if (!opened || isPosting.value) {
             return;
         }
 
-        const answer = await data.postNow(opened.bot.idKey, channelId, body);
+        isPosting.value = true;
+        const answer = await data.postNow(opened.bot.idKey, channelId, body).finally(() => isPosting.value = false);
         if (detail.value?.bot.idKey !== opened.bot.idKey) {
             return;
         }

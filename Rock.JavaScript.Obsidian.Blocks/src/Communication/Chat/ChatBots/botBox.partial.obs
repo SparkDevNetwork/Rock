@@ -35,7 +35,7 @@
                   isChannel
                   isTextKeptOnSend
                   :placeholder="`Posting as ${bot.name}`"
-                  :isSendHeld="!channel"
+                  :isSendHeld="!channel || isPosting"
                   :mentionSource="mentionSource"
                   :emojiSource="emojiSource"
                   @mentionQuery="emit('mentionQuery', $event)"
@@ -103,6 +103,12 @@
         channel: {
             type: Object as PropType<RoomPick | null>,
             default: null
+        },
+
+        /** Whether a post from this box is out, which holds Send until its answer: the box keeps its words until then, so another Enter would post them again. */
+        isPosting: {
+            type: Boolean,
+            default: false
         },
 
         /** The box's words, kept by the page for the open bot. */
