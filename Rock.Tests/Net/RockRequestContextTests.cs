@@ -676,9 +676,24 @@ public class RockRequestContextTests
     public void CurrentVisitorId_AnonymousWithVisitorCookie_ReturnsVisitorAliasId()
     {
         using var scope = TestHelper.CreateScopedRockApp();
+        SeedAnonymousVisitorAlias( scope.App.CreateRockContext(), 42 );
         var context = BuildRequestContext( CreateVisitorCookies( 42 ), new NullRockResponseContext() );
 
         Assert.AreEqual( 42, context.CurrentVisitorId );
+    }
+
+    /// <summary>
+    /// An anonymous request whose visitor cookie names a person's own alias,
+    /// rather than an anonymous visitor alias, has no visitor alias id.
+    /// </summary>
+    [TestMethod]
+    public void CurrentVisitorId_AnonymousWithPersonAliasCookie_IsNull()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var person = SeedPerson( scope.App.CreateRockContext(), 7 );
+        var context = BuildRequestContext( CreateVisitorCookies( person.Aliases.First().Id ), new NullRockResponseContext() );
+
+        Assert.IsNull( context.CurrentVisitorId );
     }
 
     /// <summary>
@@ -724,6 +739,7 @@ public class RockRequestContextTests
     public void CurrentVisitorId_IdentityChangedAfterRead_IsRecalculated()
     {
         using var scope = TestHelper.CreateScopedRockApp();
+        SeedAnonymousVisitorAlias( scope.App.CreateRockContext(), 42 );
         var context = BuildRequestContext( CreateVisitorCookies( 42 ), new NullRockResponseContext() );
 
         Assert.AreEqual( 42, context.CurrentVisitorId );
@@ -748,6 +764,7 @@ public class RockRequestContextTests
         var rockContext = scope.App.CreateRockContext();
         var page = MockBlockHelper.SeedPage( rockContext, hasParentPage: false );
         page.Layout.Site.EnableVisitorTracking = true;
+        SeedAnonymousVisitorAlias( rockContext, 42 );
         var context = BuildRequestContext( CreateVisitorCookies( 42 ), new NullRockResponseContext() );
 
         context.PrepareRequestForPage( PageCache.Get( page.Id, rockContext ) );
@@ -953,6 +970,7 @@ public class RockRequestContextTests
     public void RunInBackground_CopiesSessionInteractionVisitorAndClient()
     {
         using var scope = CreateScopedRockAppWithAccessor();
+        SeedAnonymousVisitorAlias( scope.App.CreateRockContext(), 42 );
         var sessionGuid = Guid.NewGuid();
         var cookies = CreateVisitorCookies( 42 );
         cookies[Rock.Personalization.RequestCookieKey.ROCK_SESSION_ID] = sessionGuid.ToString();
@@ -1296,6 +1314,17 @@ public class RockRequestContextTests
         rockContext.Set<PersonAlias>().Add( personAlias );
 
         return person;
+    }
+
+    /// <summary>
+    /// Seeds an alias of the Anonymous Visitor person into the mocked context, as Rock creates for each new visitor.
+    /// </summary>
+    private static void SeedAnonymousVisitorAlias( Rock.Data.RockContext rockContext, int personAliasId )
+    {
+        var anonymousVisitor = new Person { Id = 4, Guid = Rock.SystemGuid.Person.ANONYMOUS_VISITOR.AsGuid() };
+
+        rockContext.Set<Person>().Add( anonymousVisitor );
+        rockContext.Set<PersonAlias>().Add( new PersonAlias { Id = personAliasId, Guid = Guid.NewGuid(), PersonId = anonymousVisitor.Id, Person = anonymousVisitor } );
     }
 
     /// <summary>

@@ -1728,6 +1728,13 @@ namespace Rock.Web.UI
                         // isn't in the database, so it isn't a valid ROCK_VISITOR_KEY.
                         visitorKeyCookie = null;
                     }
+                    else if ( currentPersonAlias == null && currentVisitorCookiePersonAlias.PersonId != new PersonService( rockContext ).GetOrCreateAnonymousVisitorPersonId() )
+                    {
+                        // The browser sets this cookie, so with nobody logged in it only counts when it is an
+                        // anonymous visitor alias. Otherwise this browser starts over as a new visitor.
+                        visitorKeyCookie = null;
+                        currentVisitorCookiePersonAlias = null;
+                    }
                 }
             }
 

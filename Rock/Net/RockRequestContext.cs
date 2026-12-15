@@ -2358,13 +2358,15 @@ namespace Rock.Net
 
             var visitorKeyCookie = GetCookieValue( Rock.Personalization.RequestCookieKey.ROCK_VISITOR_KEY );
 
-            // If we have a visitor key, try to get the person alias Id from the IdKey.
-            if ( visitorKeyCookie.IsNotNullOrWhiteSpace() )
+            if ( visitorKeyCookie.IsNullOrWhiteSpace() )
             {
-                return IdHasher.Instance.GetId( visitorKeyCookie );
+                return null;
             }
 
-            return null;
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                return new PersonAliasService( rockContext ).GetAnonymousVisitorAliasId( visitorKeyCookie );
+            }
         }
 
         /// <summary>
