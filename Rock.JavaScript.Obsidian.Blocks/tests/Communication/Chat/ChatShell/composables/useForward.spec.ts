@@ -313,6 +313,35 @@ describe("Cancel while Forwarding", () => {
         expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation"]);
     });
 
+    // Starting a direct message can take many seconds, the longest wait in a forward, so it is where
+    // a Cancel most often lands: the send there has not begun, so it never goes.
+    test("sends nothing to a person whose direct message was still being started at Cancel", async () => {
+        let reached!: () => void;
+        const { forwards, sent, notices, calls } = setup({
+            reach: async target => {
+                calls.push(`reach ${target.nick_name}`);
+                await new Promise<void>(resolve => reached = resolve);
+                return { ok: true, channelId: deckerDm };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(facilities));
+        forwards.choose(ted);
+
+        const forwarding = forwards.confirm();
+        await settle();
+        expect(calls).toEqual(["reach Ted"]);
+        forwards.close();
+
+        reached();
+        await forwarding;
+        await settle();
+
+        expect(sent.map(s => s.channelId)).toEqual([facilities]);
+        expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation"]);
+        expect(forwards.state).toEqual(expect.objectContaining({ message: null, isSending: false }));
+    });
+
     test("never clears a dialog opened after it", async () => {
         const sent: Sent[] = [];
         const held = heldSends(sent);
