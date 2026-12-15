@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-pk" :class="{ 'is-inline': isInline }" @focusout="onFocusout">
+    <div class="chat-pk" :class="{ 'is-inline': isInline, 'is-list-above': isListAbove }" @focusout="onFocusout">
         <!--
             The one text box holds the chips and the input, so its border, hover and focus are the
             field's own. Over the page, at the cap there is no one left to type for, so the input
@@ -8,18 +8,21 @@
             keeps focus. A press on the box's empty space puts focus in the input.
         -->
         <div class="chat-pk-field" @mousedown="onFieldMousedown">
-            <Field size="lg">
+            <Field :size="size">
                 <template #content>
                     <span :id="labelId" class="chat-pk-label" :data-testid="labelTestId">{{ label }}</span>
-                    <span class="chat-pk-chips" role="list" :aria-label="chosenRooms.length > 0 ? 'Chosen conversations' : 'Chosen people'">
+                    <span class="chat-pk-chips" role="list" :aria-label="chipsLabel">
                         <span v-for="room in chosenRooms"
                               :key="roomKey(room)"
                               class="chat-pk-chip"
-                              :class="{ 'is-new': newChipId === roomKey(room) }"
+                              :class="{ 'is-new': newChipId === roomKey(room), 'is-pill': roomKind === 'channel' }"
                               role="listitem"
                               :data-testid="`${prefix}-chip`">
-                            <ChannelMark class="chat-pk-chip-room" :isPublic="room.is_public" :imageUrl="room.icon_url" :tileName="room.name" iconSize="xs" />
-                            <span class="chat-pk-chip-n">{{ room.name }}</span>
+                            <ChannelPill v-if="roomKind === 'channel'" :room="room" />
+                            <template v-else>
+                                <ChannelMark class="chat-pk-chip-room" :isPublic="room.is_public" :imageUrl="room.icon_url" :tileName="room.name" iconSize="xs" />
+                                <span class="chat-pk-chip-n">{{ room.name }}</span>
+                            </template>
                             <button type="button"
                                     class="chat-pk-x"
                                     :aria-label="`Remove ${room.name}`"
@@ -98,7 +101,7 @@
                                 @action="onRetry" />
                     <div v-else-if="!isSuggesting && results === null && roomOptions.length === 0" class="chat-pk-msg" :data-testid="`${prefix}-searching`">Searching…</div>
                     <div v-else-if="options.length === 0" class="chat-pk-msg" :data-testid="`${prefix}-none`">{{ noneText }}</div>
-                    <div v-else :id="listId" role="listbox" :aria-label="roomOptions.length > 0 ? 'Conversations' : 'People'">
+                    <div v-else :id="listId" role="listbox" :aria-label="listLabel">
                         <div v-for="(option, index) in options"
                              :id="optionId(option)"
                              :key="option.key"
@@ -167,6 +170,13 @@
     color: var(--chat-text);
     background: var(--chat-brand-tint);
     border-radius: var(--chat-r-full);
+}
+
+/* A channel's chip is its pill and the x beside it, so the pill is the only fill and corner. */
+.chat-shell .chat-pk-chip.is-pill {
+    padding: 0;
+    background: none;
+    border-radius: 0;
 }
 
 /* Only the chip just chosen enters, so the others stay still as one is added. */
@@ -277,6 +287,12 @@
     box-shadow: var(--chat-shadow-pop);
     animation: chat-pop-in var(--chat-t-base) var(--chat-ease-in);
     scrollbar-width: thin;
+}
+
+/* Over the field instead, as a list opened from a page's foot. */
+.chat-shell .chat-pk.is-list-above .chat-pk-list {
+    top: auto;
+    bottom: calc(100% + 6px);
 }
 
 .chat-shell .chat-pk-opt {
@@ -422,6 +438,7 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import Avatar, { AvatarPerson } from "./avatar.partial.obs";
     import ChannelMark from "./channelMark.partial.obs";
+    import ChannelPill from "./channelPill.partial.obs";
     import EmptyState from "./emptyState.partial.obs";
     import Field from "./field.partial.obs";
     import Icon from "./icon.partial.obs";
@@ -495,6 +512,28 @@
          * reached; otherwise it opens over the page only while a name is typed in the focused field.
          */
         isInline: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
+         * What the rooms offered are: conversations of any kind, each chip a mark and a name, or
+         * channels alone, each chip the channel's pill as a feed names the channel, and the lists
+         * named for channels.
+         */
+        roomKind: {
+            type: String as PropType<"conversation" | "channel">,
+            default: "conversation"
+        },
+
+        /** The field's size: large as a dialog's main control, or the middle one beside a box of that height. */
+        size: {
+            type: String as PropType<"md" | "lg">,
+            default: "lg"
+        },
+
+        /** The list opens above the field, for a field on a page's foot with no room under it. */
+        isListAbove: {
             type: Boolean,
             default: false
         },
@@ -676,12 +715,30 @@
     /** The cap counts channels and people together. */
     const isFull = computed((): boolean => props.chosen.length + props.chosenRooms.length >= props.max);
 
+    /** What the chips are, for a screen reader: channels, conversations, or people. */
+    const chipsLabel = computed((): string => {
+        if (props.roomKind === "channel") {
+            return props.max === 1 ? "Chosen channel" : "Chosen channels";
+        }
+
+        return props.chosenRooms.length > 0 ? "Chosen conversations" : "Chosen people";
+    });
+
     /** The channels the owner handed down, less those already chosen, listed first. */
     const roomOptions = computed((): Option[] => {
         const picked = new Set(props.chosenRooms.map(room => room.channel_id));
         return props.roomResults
             .filter(room => !picked.has(room.channel_id))
             .map(room => ({ key: roomKey(room), room, name: room.name, why: "", campus: "" }));
+    });
+
+    /** What the list offers, for a screen reader. */
+    const listLabel = computed((): string => {
+        if (roomOptions.value.length === 0) {
+            return "People";
+        }
+
+        return props.roomKind === "channel" ? "Channels" : "Conversations";
     });
 
     /** Whether the owner's suggestions stand in the list's place: nothing is typed and something is left to suggest. */

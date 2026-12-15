@@ -7,6 +7,9 @@
                           :query="query"
                           :results="[]"
                           :max="1"
+                          roomKind="channel"
+                          size="md"
+                          isListAbove
                           label="To:"
                           placeholder="Pick a channel"
                           noneText="No channel you can post in matches"
