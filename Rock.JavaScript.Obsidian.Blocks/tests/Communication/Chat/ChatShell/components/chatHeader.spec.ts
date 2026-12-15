@@ -1339,3 +1339,37 @@ describe("online status", () => {
         expect(badgesIn(w.element)).toHaveLength(to === carl ? 0 : 1);
     });
 });
+
+// A page drawn with chat's header outside a conversation, as the Chat Bots page draws a bot's feed:
+// a tag beside the title says what it names, and About opens and closes the page's side panel.
+describe("a tag and About", () => {
+    test("draws the tag beside the title in the one pill recipe, read aloud", () => {
+        const w = mountHeader({ title: "Chip", tag: "Bot" });
+
+        const tag = w.get("[data-testid='header-tag']");
+        expect(tag.text()).toBe("Bot");
+        expect(tag.classes()).toEqual(expect.arrayContaining(["chat-badge", "is-tag"]));
+        expect(tag.element.previousElementSibling?.getAttribute("data-testid")).toBe("header-title");
+    });
+
+    test("draws no tag unless given one", () => {
+        expect(mountHeader({ kind: "channel" }).find("[data-testid='header-tag']").exists()).toBe(false);
+    });
+
+    test("offers About only when asked, the info mark saying whether the panel is open, and asks for it", async () => {
+        expect(mountHeader().find("[data-testid='header-about']").exists()).toBe(false);
+        wrapper?.unmount();
+
+        const w = mountHeader({ title: "Chip", isAboutOffered: true, isAboutOpen: true });
+        const about = w.get("[data-testid='header-about']");
+        expect(about.attributes("aria-label")).toBe("About");
+        expect(about.attributes("aria-expanded")).toBe("true");
+        expect(hasIcon(w, about, "info")).toBe(true);
+
+        await about.trigger("click");
+        expect(w.emitted("about")).toHaveLength(1);
+
+        await w.setProps({ isAboutOpen: false });
+        expect(w.get("[data-testid='header-about']").attributes("aria-expanded")).toBe("false");
+    });
+});

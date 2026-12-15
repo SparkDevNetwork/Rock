@@ -146,6 +146,23 @@ describe("the Chat Bots page", () => {
         expect(wrapper.findAll("[data-testid='bot-row']")[0].get("button").attributes("aria-current")).toBe("true");
     });
 
+    test("tags the header Bot, and its About closes the side panel and opens it again", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [chip] });
+
+        expect(wrapper.get("[data-testid='header-tag']").text()).toBe("Bot");
+        const about = (): ReturnType<VueWrapper["get"]> => wrapper.get("[data-testid='header-about']");
+        expect(about().attributes("aria-expanded")).toBe("true");
+
+        await about().trigger("click");
+        expect(wrapper.find("[data-testid='bot-card-name']").exists()).toBe(false);
+        expect(about().attributes("aria-expanded")).toBe("false");
+
+        await about().trigger("click");
+        expect(wrapper.get("[data-testid='bot-card-name']").text()).toBe("Chip");
+    });
+
     test("opens another bot from the sidebar", async () => {
         const chip = bot("b1", "Chip");
         const github = bot("b2", "GitHub");
