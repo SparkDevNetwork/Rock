@@ -55,6 +55,13 @@ export type ForwardState = {
     note: string;
 
     isSending: boolean;
+
+    /**
+     * Why the last forward went nowhere, when every conversation refused it: the dialog stays open
+     * with the note and choices and says so inside it. Null otherwise; it goes as the choices change
+     * or Forward is pressed again.
+     */
+    refusal: string | null;
 };
 
 /** What the forward reaches outside itself. */
@@ -117,8 +124,9 @@ export type Forwards = {
     unchooseRoom: (room: RoomPick) => void;
 
     /**
-     * Sends to every conversation chosen, then closes and says how it went. Nothing while chat
-     * cannot reach its server; after an earlier forward's last send, as one forward goes at a time.
+     * Sends to every conversation chosen, then closes and says how it went, or, when every one
+     * refused, stays open and says why. Nothing while chat cannot reach its server; after an
+     * earlier forward's last send, as one forward goes at a time.
      */
     confirm: () => Promise<void>;
 
@@ -130,6 +138,44 @@ export type Forwards = {
 
 /** One conversation a forward goes to, with the name a refusal calls it. */
 type Target = { name: string, channelId: () => Promise<Reached> };
+
+/** A conversation that refused a forward, and the platform's words for why. */
+type Refused = { name: string, reason: string };
+
+/**
+ * Names joined as a sentence reads them: "A", "A and B", "A, B and C".
+ *
+ * @param names The names, in order.
+ *
+ * @returns The sentence's list.
+ */
+export function joinedNames(names: readonly string[]): string {
+    return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Every refusal of one forward in one sentence, so one notice or line tells them all: the
+ * conversations refused for the same reason named together, each reason once, in the order met.
+ *
+ * @param refused The conversations refused, in the order they were sent to.
+ *
+ * @returns The sentence.
+ */
+function refusalOf(refused: readonly Refused[]): string {
+    const reasons: string[] = [];
+    const namesBy = new Map<string, string[]>();
+    for (const one of refused) {
+        const names = namesBy.get(one.reason);
+        if (names) {
+            names.push(one.name);
+        }
+        else {
+            reasons.push(one.reason);
+            namesBy.set(one.reason, [one.name]);
+        }
+    }
+    return reasons.map(reason => `Couldn't forward to ${joinedNames(namesBy.get(reason) ?? [])}: ${reason}`).join(" ");
+}
 
 /**
  * A person's name as the dialog's chips write it.
@@ -168,7 +214,7 @@ export function crossingOf(kind: QuoteKind, rows: readonly SidebarRow[], channel
  * @returns The forward.
  */
 export function createForwards(dependencies: ForwardDependencies): Forwards {
-    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
 
     let isStopped = false;
 
@@ -204,7 +250,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     function clear(): void {
         opening++;
         search.set("");
-        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false });
+        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null });
     }
 
     /**
@@ -221,6 +267,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         const isStillAsked = (): boolean => !isStopped && asked === opening;
 
         let forwarded = 0;
+        const refused: Refused[] = [];
         for (const target of targets) {
             if (!isStillAsked()) {
                 break;
@@ -240,8 +287,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 forwarded++;
             }
             else {
-                const reason = sent.text ?? messageForError({ code: "rpc.transport", severity: "failed" });
-                dependencies.notify({ code: "forward-refused", text: `Couldn't forward to ${target.name}: ${reason}`, icon: "alert" });
+                refused.push({ name: target.name, reason: sent.text ?? messageForError({ code: "rpc.transport", severity: "failed" }) });
             }
         }
 
@@ -249,8 +295,22 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         if (isStopped) {
             return;
         }
+
+        // Every conversation refused it and the dialog is still open: nothing went, so closing would
+        // throw the note and choices away. It stays as it was, Forward ready again, and says why
+        // inside it, since a notice sits under the dialog's scrim.
+        if (forwarded === 0 && refused.length > 0 && isStillAsked()) {
+            state.isSending = false;
+            state.refusal = refusalOf(refused);
+            return;
+        }
+
         if (forwarded > 0) {
             dependencies.notify({ code: "forwarded", text: `Forwarded to ${forwarded} ${forwarded === 1 ? "conversation" : "conversations"}`, icon: "forward" });
+        }
+        // Notices keep one per code, so the refusals go in one, naming every conversation refused.
+        if (refused.length > 0) {
+            dependencies.notify({ code: "forward-refused", text: refusalOf(refused), icon: "alert" });
         }
         if (isStillAsked()) {
             clear();
@@ -298,23 +358,27 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         choose: (person: PersonRow): void => {
             if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {
                 state.chosen.push(person);
+                state.refusal = null;
                 clearQuery();
             }
         },
 
         unchoose: (person: PersonRow): void => {
             state.chosen = state.chosen.filter(p => p.person_alias_guid !== person.person_alias_guid);
+            state.refusal = null;
         },
 
         chooseRoom: (room: RoomPick): void => {
             if (count() < forwardMax && !state.chosenRooms.some(r => r.channel_id === room.channel_id)) {
                 state.chosenRooms.push(room);
+                state.refusal = null;
                 clearQuery();
             }
         },
 
         unchooseRoom: (room: RoomPick): void => {
             state.chosenRooms = state.chosenRooms.filter(r => r.channel_id !== room.channel_id);
+            state.refusal = null;
         },
 
         confirm: async (): Promise<void> => {
@@ -325,6 +389,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             }
 
             state.isSending = true;
+            state.refusal = null;
             const asked = opening;
             const note = state.note;
             const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);
