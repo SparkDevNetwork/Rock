@@ -6953,6 +6953,41 @@ describe("the profile card", () => {
         expect(document.querySelector("[data-testid='profile-about']")?.textContent).toBe("Rock Solid Church's helper.");
     });
 
+    // Rock decides who may edit the bot and answers its Chat Bots page address with the card;
+    // the card offers Details only once that answer holds one.
+    test("a bot's card offers Details to the bot's page once Rock answers with its address", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        await cardFor(w, annaProfile({ nick_name: "Chip", last_name: "", can_message: false, is_bot: true }));
+        expect(document.querySelector("[data-testid='profile-bot-details']")).toBeNull();
+
+        profileOf().state.card = {
+            ...profileOf().state.card,
+            rock: { kind: "answered", details: { isShown: false, isBot: true, botDescription: null, botPageUrl: "/communications/chat-bots?ChatBotId=Kx8pQ" } }
+        } as never;
+        await settle();
+
+        expect(document.querySelector("[data-testid='profile-bot-details']")?.getAttribute("href")).toBe("/communications/chat-bots?ChatBotId=Kx8pQ");
+    });
+
+    test("on a phone a bot's profile offers Details to the bot's page once Rock answers with its address", async () => {
+        const w = await mountBlock(390);
+        await openRow(w, team.channel_id);
+        const anchor = document.createElement("button");
+        shellRoot(w).appendChild(anchor);
+
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "person", personAliasGuid: annaPerson.person_alias_guid, anchor });
+        profileOf().state.card = {
+            personAliasGuid: annaPerson.person_alias_guid,
+            channelId: team.channel_id,
+            person: annaProfile({ nick_name: "Chip", last_name: "", can_message: false, is_bot: true }),
+            rock: { kind: "answered", details: { isShown: false, isBot: true, botDescription: null, botPageUrl: "/communications/chat-bots?ChatBotId=Kx8pQ" } }
+        } as never;
+        await settle();
+
+        expect(document.querySelector("[data-testid='frame-panel'] [data-testid='profile-bot-details']")?.getAttribute("href")).toBe("/communications/chat-bots?ChatBotId=Kx8pQ");
+    });
+
     test("Message opens the conversation the two already have, closing the card", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);

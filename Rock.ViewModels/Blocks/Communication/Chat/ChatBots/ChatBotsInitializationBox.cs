@@ -51,9 +51,16 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public List<string> DefaultPosterNames { get; set; }
 
         /// <summary>
-        /// Gets or sets where the send action's help explains how a workflow posts as a bot; null for none.
+        /// Gets or sets the address of Rock's Workflow Configuration page, where a workflow is set
+        /// to post as a bot; null for a reader that page does not let in.
         /// </summary>
         public string WorkflowHelpUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets the bot the page opens first, as the address names it from a bot's card in
+        /// chat; null when the address names none of the bots listed, and the first bot opens.
+        /// </summary>
+        public string SelectedBotIdKey { get; set; }
 
         /// <summary>
         /// Gets or sets the signed-in person's primary alias, for chat's own parts.

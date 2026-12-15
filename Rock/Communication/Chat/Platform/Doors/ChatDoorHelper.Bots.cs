@@ -198,6 +198,39 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         #endregion Rights
 
+        #region Ways in
+
+        /// <summary>
+        /// The Chat Bots page's parameter that names the bot it opens, by the bot's key.
+        /// </summary>
+        internal const string BotPageParameter = "ChatBotId";
+
+        /// <summary>
+        /// The address of Rock's Workflow Configuration page, where a workflow is set to post as a
+        /// bot, for the Chat Bots page's How it works; null for someone that page keeps out.
+        /// </summary>
+        /// <param name="viewer">The person reading, or null for nobody signed in.</param>
+        /// <returns>The address on this site, or null.</returns>
+        internal static string WorkflowHelpUrlOf( Person viewer )
+        {
+            return null;
+        }
+
+        /// <summary>
+        /// The bot the Chat Bots page opens first: the one its address names, as a bot's card
+        /// links to it, only when the page lists that bot for the person; null otherwise, and the
+        /// page opens its first.
+        /// </summary>
+        /// <param name="listed">The bots the page lists for the person.</param>
+        /// <param name="named">The bot's key the address names, or null for none.</param>
+        /// <returns>The key of the bot to open, or null.</returns>
+        internal static string BotToOpen( IEnumerable<ChatBotBag> listed, string named )
+        {
+            return null;
+        }
+
+        #endregion Ways in
+
         #region The page's reads
 
         /// <summary>

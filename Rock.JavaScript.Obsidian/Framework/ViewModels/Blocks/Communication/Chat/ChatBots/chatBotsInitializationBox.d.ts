@@ -50,6 +50,15 @@ export type ChatBotsInitializationBox = {
     /** Gets or sets the binary file type a bot's photo is uploaded as. */
     photoFileTypeGuid?: Guid | null;
 
-    /** Gets or sets where the send action's help explains how a workflow posts as a bot; null for none. */
+    /**
+     * Gets or sets the bot the page opens first, as the address names it from a bot's card in
+     * chat; null when the address names none of the bots listed, and the first bot opens.
+     */
+    selectedBotIdKey?: string | null;
+
+    /**
+     * Gets or sets the address of Rock's Workflow Configuration page, where a workflow is set
+     * to post as a bot; null for a reader that page does not let in.
+     */
     workflowHelpUrl?: string | null;
 };

@@ -30,6 +30,13 @@ export type ChatProfileDetailsBag = {
     botDescription?: string | null;
 
     /**
+     * Gets or sets the address that opens the bot on the Chat Bots page, which the card's
+     * Details links to; set only when Rock security lets the person asking edit the bot and
+     * the page lets them in, and null for a person.
+     */
+    botPageUrl?: string | null;
+
+    /**
      * Gets or sets whether the person shows their details to the person asking. False when they
      * hide them, and then only the profile page's link may be set; false too wherever chat would
      * not show this person to the person asking, and then nothing is set at all.
@@ -38,7 +45,7 @@ export type ChatProfileDetailsBag = {
 
     /**
      * Gets or sets whether the card is a chat bot's, which shows its description and offers
-     * Block but never Message, Details or Report.
+     * Block, and Details to those who may edit the bot, but never Report.
      */
     isBot: boolean;
 

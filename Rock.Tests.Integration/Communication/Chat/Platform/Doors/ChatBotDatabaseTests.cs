@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
+using System.Web.Routing;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -28,6 +29,8 @@ using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
+using Rock.Web;
 using Rock.Web.Cache;
 using Rock.Workflow.Action.Communications;
 
@@ -153,6 +156,69 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// The card's Details is the way to the bot on the Chat Bots page, at the page's own
+        /// address with the bot named, for someone Rock security lets edit the bot and the page lets in.
+        /// </summary>
+        [TestMethod]
+        public void ABotsCardOpensItOnTheChatBotsPageForSomeoneWhoMayEditIt()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip", enrolled: true );
+                var editor = scene.Doors.AddChatPerson( "Editor" );
+                scene.Allow( scene.Load( bot.Id ), Authorization.EDIT, editor );
+                scene.Allow( PageCache.Get( Rock.SystemGuid.Page.CHAT_BOTS.AsGuid() ), Authorization.VIEW, editor );
+                scene.RouteAsTheWebDoes( Rock.SystemGuid.Page.CHAT_BOTS );
+
+                var card = scene.Card( editor, bot );
+
+                Assert.IsTrue( card.IsBot );
+                Assert.AreEqual( "/communications/chat-bots?ChatBotId=" + bot.IdKey, card.BotPageUrl );
+            }
+        }
+
+        /// <summary>
+        /// Someone who may only view the bot gets its card without Details, though the page lets
+        /// them in: the page would let them read the bot, not change it.
+        /// </summary>
+        [TestMethod]
+        public void ABotsCardOffersNoWayInToSomeoneWhoMayNotEditIt()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip", enrolled: true, description: "News and reminders." );
+                var viewer = scene.Doors.AddChatPerson( "Viewer" );
+                scene.Allow( PageCache.Get( Rock.SystemGuid.Page.CHAT_BOTS.AsGuid() ), Authorization.VIEW, viewer );
+                scene.RouteAsTheWebDoes( Rock.SystemGuid.Page.CHAT_BOTS );
+                Assert.IsFalse( scene.Load( bot.Id ).IsAuthorized( Authorization.EDIT, scene.Doors.Person( viewer ) ), "the scene: only the two roles edit a bot" );
+
+                var card = scene.Card( viewer, bot );
+
+                Assert.AreEqual( "News and reminders.", card.BotDescription );
+                Assert.IsNull( card.BotPageUrl );
+            }
+        }
+
+        /// <summary>
+        /// An editor the Chat Bots page itself refuses is offered no way in, since the page would
+        /// only say they are not allowed.
+        /// </summary>
+        [TestMethod]
+        public void ABotsCardOffersNoWayInWhereTheChatBotsPageRefusesTheEditor()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip", enrolled: true );
+                var editor = scene.Doors.AddChatPerson( "Editor" );
+                scene.Allow( scene.Load( bot.Id ), Authorization.EDIT, editor );
+                scene.RouteAsTheWebDoes( Rock.SystemGuid.Page.CHAT_BOTS );
+                Assert.IsFalse( PageCache.Get( Rock.SystemGuid.Page.CHAT_BOTS.AsGuid() ).IsAuthorized( Authorization.VIEW, scene.Doors.Person( editor ) ), "the scene: Rock's own pages keep out anyone but staff" );
+
+                Assert.IsNull( scene.Card( editor, bot ).BotPageUrl );
+            }
+        }
+
         #endregion The card
 
         #region The page
@@ -251,6 +317,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// The About panel's How it works opens Rock's Workflow Configuration page at its own
+        /// address, for someone that page lets in; anyone else gets the line without the link.
+        /// </summary>
+        [TestMethod]
+        public void HowItWorksOpensWorkflowConfigurationForSomeoneThatPageLetsIn()
+        {
+            using ( var scene = new BotScene() )
+            {
+                scene.RouteAsTheWebDoes( Rock.SystemGuid.Page.WORKFLOW_CONFIGURATION );
+                var plain = scene.Doors.Person( scene.Doors.AddChatPerson( "Plain" ) );
+                Assert.IsFalse( PageCache.Get( Rock.SystemGuid.Page.WORKFLOW_CONFIGURATION.AsGuid() ).IsAuthorized( Authorization.VIEW, plain ), "the scene: Rock's own pages keep out anyone but staff" );
+
+                Assert.AreEqual( "/admin/general/workflows", ChatDoorHelper.WorkflowHelpUrlOf( scene.Doors.Person( scene.RockAdministratorId ) ) );
+                Assert.IsNull( ChatDoorHelper.WorkflowHelpUrlOf( plain ) );
+                Assert.IsNull( ChatDoorHelper.WorkflowHelpUrlOf( null ), "nobody signed in" );
+            }
+        }
+
         #endregion The page
 
         #region Workflows
@@ -290,12 +375,92 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
             private readonly List<Guid> _ruleGuids = new List<Guid>();
 
+            private readonly List<int> _grantedAliasIds = new List<int>();
+
+            private readonly List<RouteBase> _routes = new List<RouteBase>();
+
             public BotScene()
             {
                 Doors = new ChatDoorScene();
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var administratorsGuid = Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid();
+                    RockAdministratorId = new GroupMemberService( rockContext ).Queryable()
+                        .Where( m => m.Group.Guid == administratorsGuid && m.GroupMemberStatus == GroupMemberStatus.Active )
+                        .OrderBy( m => m.Id )
+                        .Select( m => m.PersonId )
+                        .First();
+                }
             }
 
             public ChatDoorScene Doors { get; }
+
+            /// <summary>
+            /// A member of Rock's own administrators, whom every page and bot lets in.
+            /// </summary>
+            public int RockAdministratorId { get; }
+
+            public ChatBot Load( int botId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return Load( botId, rockContext );
+                }
+            }
+
+            /// <summary>
+            /// Gives one person an action on an entity, a bot or a page, taken away again when disposed.
+            /// </summary>
+            public void Allow( ISecured entity, string action, int personId )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    Authorization.AllowPerson( entity, action, new PersonService( rockContext ).Get( personId ), rockContext );
+
+                    var entityTypeId = entity.TypeId;
+                    var aliasIds = new PersonAliasService( rockContext ).Queryable().Where( a => a.PersonId == personId ).Select( a => a.Id ).ToList();
+                    _ruleGuids.AddRange( new AuthService( rockContext ).Queryable()
+                        .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.PersonAliasId.HasValue && aliasIds.Contains( a.PersonAliasId.Value ) )
+                        .Select( a => a.Guid )
+                        .ToList() );
+                    _grantedAliasIds.AddRange( aliasIds );
+                }
+
+                Authorization.Clear();
+            }
+
+            /// <summary>
+            /// Adds a page's routes to the route table as the web adds every page's at its start,
+            /// so an address Rock builds for the page is the one a browser is given; taken away
+            /// again when disposed.
+            /// </summary>
+            public void RouteAsTheWebDoes( string pageGuid )
+            {
+                var page = PageCache.Get( pageGuid.AsGuid() );
+                Assert.IsTrue( page.PageRoutes.Any(), "the page has a route " + pageGuid );
+
+                var before = RouteTable.Routes.ToList();
+                foreach ( var route in page.PageRoutes )
+                {
+                    RouteTable.Routes.AddPageRoute( route.Route, new PageAndRouteId { PageId = page.Id, RouteId = route.Id } );
+                }
+
+                _routes.AddRange( RouteTable.Routes.Except( before ) );
+            }
+
+            /// <summary>
+            /// The card a bot's face or name opens, as chat's block reads it for the person looking.
+            /// </summary>
+            public ChatProfileDetailsBag Card( int viewerId, ChatBot bot )
+            {
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var viewer = new PersonService( rockContext ).Get( viewerId );
+                    return ChatDoorHelper.GetProfileDetails( viewer, Doors.Alias( bot.PersonId ), Doors.Configuration, Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES, () => new Dictionary<string, object>(), rockContext );
+                }
+            }
 
             public ChatBot AddBot( string name, bool enrolled = false, string description = null )
             {
@@ -400,6 +565,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     {
                         rockContext.Database.ExecuteSqlCommand( "DELETE FROM [Auth] WHERE [Guid] = @p0;", guid );
                     }
+
+                    var audits = new AuthAuditLogService( rockContext );
+                    audits.DeleteRange( audits.Queryable().Where( a => a.PersonAliasId.HasValue && _grantedAliasIds.Contains( a.PersonAliasId.Value ) ) );
+                    rockContext.SaveChanges();
+                }
+
+                foreach ( var route in _routes )
+                {
+                    RouteTable.Routes.Remove( route );
                 }
 
                 Authorization.Clear();

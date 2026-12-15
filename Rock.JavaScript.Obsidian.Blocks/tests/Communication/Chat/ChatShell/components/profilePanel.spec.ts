@@ -611,4 +611,56 @@ describe("a bot's panel", () => {
         expect(w.find("[data-testid='profile-bot-tag']").exists()).toBe(false);
         expect(w.find("[data-testid='profile-about']").exists()).toBe(false);
     });
+
+    /*
+        The card's rule on a phone: someone who may edit the bot, as Rock answered with its Chat
+        Bots page address, is offered Details, which opens the bot there in a new tab; everyone
+        else sees the panel as before.
+    */
+    const chipPage = "/communications/chat-bots?ChatBotId=Kx8pQ";
+
+    test("offers someone who may edit the bot Details, opening it on the Chat Bots page in a new tab", () => {
+        const w = mountPanel(chip(), { rock: answered({ isBot: true }), botPageUrl: chipPage });
+
+        expect(actionIds(w)).toEqual(["profile-bot-details", "profile-more"]);
+        const details = w.get("[data-testid='profile-bot-details']");
+        expect(details.element.tagName).toBe("A");
+        expect(details.text()).toBe("Details");
+        expect(details.attributes("href")).toBe(chipPage);
+        expect(details.attributes("target")).toBe("_blank");
+        expect(details.attributes("rel")).toBe("noopener noreferrer");
+    });
+
+    test("its Details looks and stands as a person's way into Rock does: the same button, wide beside the square More", () => {
+        const bots = mountPanel(chip(), { botPageUrl: chipPage }).get("[data-testid='profile-bot-details']");
+        const botClasses = bots.classes();
+        const botHolder = bots.element.parentElement!.className;
+        wrapper!.unmount();
+        document.body.innerHTML = "";
+
+        const persons = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true }).get("[data-testid='profile-view']");
+
+        expect(botClasses).toEqual(persons.classes());
+        expect(botHolder).toBe(persons.element.parentElement!.className);
+    });
+
+    test("offers someone who may not edit the bot no Details", () => {
+        expect(actionIds(mountPanel(chip(), { rock: answered({ isBot: true }) }))).toEqual(["profile-more"]);
+    });
+
+    // Blocking hides the bot's posts from the person; it takes nothing from the bot's editor.
+    test("a blocked bot's panel still offers its editor Details, beside the More that holds Unblock", async () => {
+        const w = mountPanel(chip({ is_blocked: true }), { botPageUrl: chipPage });
+
+        expect(w.find("[data-testid='profile-blocked']").exists()).toBe(true);
+        expect(actionIds(w)).toEqual(["profile-bot-details", "profile-more"]);
+        expect(await openMore(w)).toEqual(["unblock"]);
+    });
+
+    test("a person's panel is drawn as before with a page given: Message, View profile and More", () => {
+        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true, botPageUrl: chipPage });
+
+        expect(actionIds(w)).toEqual(["profile-message", "profile-view", "profile-more"]);
+        expect(w.get("[data-testid='profile-view']").attributes("href")).toBe("/Person/77");
+    });
 });

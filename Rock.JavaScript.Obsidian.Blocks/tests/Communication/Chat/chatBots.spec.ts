@@ -166,6 +166,18 @@ describe("the Chat Bots page", () => {
         expect(wrapper.findAll("[data-testid='bot-row']")[0].attributes("aria-current")).toBe("true");
     });
 
+    // A bot's card in chat links here with the bot named, for someone who may edit it.
+    test("opens the bot its address names instead of the first, its first request that bot", async () => {
+        const github = bot("b2", "GitHub");
+        answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b2" ? github : bot("b1", "Chip"))), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [bot("b1", "Chip"), github], selectedBotIdKey: "b2" });
+
+        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { botIdKey: "b2" }]);
+        expect(actions().filter(action => action === "OpenBot")).toHaveLength(1);
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
+        expect(wrapper.findAll("[data-testid='bot-row']")[1].attributes("aria-current")).toBe("true");
+    });
+
     test("tags the header Bot, and its About closes the side panel and opens it again", async () => {
         const chip = bot("b1", "Chip");
         answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]) });
@@ -1025,6 +1037,20 @@ describe("the Chat Bots page on a phone", () => {
         await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
         expect(wrapper.get("[data-testid='bots-load-error']").text()).toContain("Chat could not be reached. Try again in a few minutes.");
+
+        await wrapper.get("[data-testid='header-back']").trigger("click");
+        expect(page(wrapper).attributes("data-pane")).toBe("list");
+    });
+
+    test("opened at an address naming a bot, shows that bot's feed first, its Back returning to the list", async () => {
+        const github = bot("b2", "GitHub");
+        answer({ OpenBot: () => ok(detail(github)), GetChannels: () => ok([prayer]) });
+        const wrapper = await draw({ bots: [bot("b1", "Chip"), github], selectedBotIdKey: "b2" });
+        widths.forEach(told => told([{ contentRect: { width: 375 } }]));
+        await flushPromises();
+
+        expect(page(wrapper).attributes("data-pane")).toBe("bot");
+        expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
 
         await wrapper.get("[data-testid='header-back']").trigger("click");
         expect(page(wrapper).attributes("data-pane")).toBe("list");

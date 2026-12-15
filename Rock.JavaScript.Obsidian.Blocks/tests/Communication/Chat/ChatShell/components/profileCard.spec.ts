@@ -828,4 +828,64 @@ describe("a bot's card", () => {
         expect(w.find("[data-testid='profile-bot-tag']").exists()).toBe(false);
         expect(w.find("[data-testid='profile-about']").exists()).toBe(false);
     });
+
+    /*
+        Someone who may edit the bot, as Rock answered with its Chat Bots page address, is offered
+        Details, which opens the bot there, in a new tab as chat's other ways into Rock's pages
+        open; everyone else sees the card as before.
+    */
+    const chipPage = "/communications/chat-bots?ChatBotId=Kx8pQ";
+
+    /** Every control in the card's actions, links and buttons alike, by test id. */
+    const controlIds = (w: VueWrapper): string[] =>
+        w.findAll("[data-testid='profile-actions'] a, [data-testid='profile-actions'] button").map(control => control.attributes("data-testid") ?? "");
+
+    test("offers someone who may edit the bot Details, opening it on the Chat Bots page in a new tab", () => {
+        const w = mountCard(chip(), { botPageUrl: chipPage });
+
+        expect(controlIds(w)).toEqual(["profile-bot-details", "profile-more"]);
+        const details = w.get("[data-testid='profile-bot-details']");
+        expect(details.element.tagName).toBe("A");
+        expect(details.text()).toBe("Details");
+        expect(details.attributes("href")).toBe(chipPage);
+        expect(details.attributes("target")).toBe("_blank");
+        expect(details.attributes("rel")).toBe("noopener noreferrer");
+    });
+
+    test("its Details looks and stands as a person's Details does: the same button, wide beside the square More", () => {
+        const bots = mountCard(chip(), { botPageUrl: chipPage }).get("[data-testid='profile-bot-details']");
+        const botClasses = bots.classes();
+        const botHolder = bots.element.parentElement!.className;
+        wrapper!.unmount();
+        document.body.innerHTML = "";
+
+        const persons = mountCard(profile()).get("[data-testid='profile-details-open']");
+
+        expect(botClasses).toEqual(persons.classes());
+        expect(botHolder).toBe(persons.element.parentElement!.className);
+    });
+
+    test("offers someone who may not edit the bot no Details, link or button", () => {
+        const w = mountCard(chip());
+
+        expect(controlIds(w)).toEqual(["profile-more"]);
+    });
+
+    // Blocking hides the bot's posts from the person; it takes nothing from the bot's editor.
+    test("a blocked bot's card still offers its editor Details, beside the More that holds Unblock", async () => {
+        const w = mountCard(chip({ is_blocked: true }), { botPageUrl: chipPage });
+
+        expect(w.find("[data-testid='profile-blocked']").exists()).toBe(true);
+        expect(controlIds(w)).toEqual(["profile-bot-details", "profile-more"]);
+        expect(await openMore(w)).toEqual(["unblock"]);
+    });
+
+    test("a person's card is drawn as before with a page given: its own Details, which opens their profile in the panel", async () => {
+        const w = mountCard(profile(), { botPageUrl: chipPage });
+
+        expect(controlIds(w)).toEqual(["profile-message", "profile-details-open", "profile-more"]);
+        expect(w.find("[data-testid='profile-actions'] a").exists()).toBe(false);
+        await w.get("[data-testid='profile-details-open']").trigger("click");
+        expect(w.emitted("details")).toHaveLength(1);
+    });
 });

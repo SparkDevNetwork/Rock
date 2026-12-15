@@ -521,6 +521,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.IsFalse( card.IsShown );
         }
 
+        /// <summary>
+        /// The Chat Bots page opens on the bot its address names, as a card's Details links to it,
+        /// only when the page lists that bot for the person; any other key opens it as a bare
+        /// address does.
+        /// </summary>
+        [TestMethod]
+        public void ThePageOpensTheBotItsAddressNamesOnlyWhereItListsIt()
+        {
+            var listed = new List<ChatBotBag> { new ChatBotBag { IdKey = "Kx8pQ" }, new ChatBotBag { IdKey = "Zr4tW" } };
+
+            Assert.AreEqual( "Zr4tW", ChatDoorHelper.BotToOpen( listed, "Zr4tW" ) );
+            Assert.IsNull( ChatDoorHelper.BotToOpen( listed, "Qq1aB" ), "a bot not listed for the person" );
+            Assert.IsNull( ChatDoorHelper.BotToOpen( listed, "zr4tw" ), "a key is exact" );
+            Assert.IsNull( ChatDoorHelper.BotToOpen( listed, null ), "no bot named" );
+        }
+
         #endregion The card
 
         #region Whose words a case is about

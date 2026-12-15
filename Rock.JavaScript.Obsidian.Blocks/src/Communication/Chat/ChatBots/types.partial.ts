@@ -128,8 +128,11 @@ export type BotsPageConfig = {
     /** Who can post as a new bot until someone changes it, by Rock security's names. */
     defaultPosterNames?: string[] | null;
 
-    /** Where the send action's help explains how a workflow posts as a bot. */
+    /** Rock's Workflow Configuration page, for a reader it lets in; null for anyone else. */
     workflowHelpUrl?: string | null;
+
+    /** The bot the address names, as a bot's card in chat links here; null to open the first. */
+    selectedBotIdKey?: string | null;
 
     /** The signed-in person, for the chat's own parts. */
     personAliasGuid?: string | null;

@@ -61,7 +61,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
 
         /// <summary>
         /// Gets or sets whether the card is a chat bot's, which shows its description and offers
-        /// Block but never Message, Details or Report.
+        /// Block, and Details to those who may edit the bot, but never Report.
         /// </summary>
         public bool IsBot { get; set; }
 
@@ -69,5 +69,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// Gets or sets a bot's description as plain text, never run as a template; null for a person.
         /// </summary>
         public string BotDescription { get; set; }
+
+        /// <summary>
+        /// Gets or sets the address that opens the bot on the Chat Bots page, which the card's
+        /// Details links to; set only when Rock security lets the person asking edit the bot and
+        /// the page lets them in, and null for a person.
+        /// </summary>
+        public string BotPageUrl { get; set; }
     }
 }
