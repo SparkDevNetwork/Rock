@@ -116,6 +116,8 @@
             </Transition>
 
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
+                <!-- What the owner leads the box with, such as the face a post will go as. -->
+                <slot name="lead" />
                 <IconButton ref="emojiButton"
                             icon="smile"
                             label="Add emoji"
@@ -155,7 +157,7 @@
                             :text="text"
                             :pieces="mentions"
                             class="chat-composer-input"
-                            :placeholder="placeholder"
+                            :placeholder="placeholderText"
                             :isDisabled="isDisabled"
                             :isConversation="!isChannel"
                             :people="mentionSource?.people ?? []"
@@ -653,6 +655,18 @@
             default: null
         },
 
+        /** The box's own words in place of the conversation's name, such as "Posting as Chip"; null for the name. */
+        placeholder: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** Whether the owner holds Send until something it needs, such as a bot post's channel, is given. */
+        isSendHeld: {
+            type: Boolean,
+            default: false
+        },
+
         /** Whether the open conversation is a channel, which draws the squarer box of its look. */
         isChannel: {
             type: Boolean,
@@ -921,7 +935,11 @@
     /** The Busy note as the inline notice: a note, never a failure, its words drawn in parts inside it. */
     const busyNotice = computed((): Note => ({ kind: "info", text: busyNote.value?.sentence ?? "" }));
 
-    const placeholder = computed((): string => {
+    const placeholderText = computed((): string => {
+        if (props.placeholder) {
+            return props.placeholder;
+        }
+
         if (props.isThread) {
             return "Reply in thread";
         }
@@ -1022,10 +1040,11 @@
     });
 
     /**
-     * Whether Send can send now: something to send, and chat reaching its server. The one rule for
-     * the button's fill, its disabled and the submit, so a paused Send never looks ready.
+     * Whether Send can send now: something to send, chat reaching its server, and the owner not
+     * holding it. The one rule for the button's fill, its disabled and the submit, so a paused or
+     * held Send never looks ready.
      */
-    const canSend = computed((): boolean => isReady.value && !isSendPaused.value);
+    const canSend = computed((): boolean => isReady.value && !isSendPaused.value && !props.isSendHeld);
 
     /** The emoji button, which the picker is placed above and hands focus back to. */
     const emojiAnchor = computed((): HTMLElement | null => emojiButton.value?.buttonElement ?? null);

@@ -31,10 +31,15 @@
                   :conversationKey="`bot-${bot.idKey}`"
                   isChannel
                   isTextKeptOnSend
+                  :placeholder="`Posting as ${bot.name}`"
+                  :isSendHeld="!channel"
                   :mentionSource="mentionSource"
                   @mentionQuery="emit('mentionQuery', $event)"
                   @update:text="onText"
                   @send="onSend">
+            <template #lead>
+                <span class="chat-bots-box-face" data-testid="bot-box-face"><Avatar :people="[{ name: bot.name, photoUrl: bot.photoUrl }]" :size="24" /></span>
+            </template>
             <template #hint><kbd>Enter</kbd> to post now, <kbd>Shift + Enter</kbd> for a new line</template>
         </Composer>
     </div>
@@ -52,6 +57,14 @@
     padding: 0 20px 8px;
 }
 
+/* The bot's face leads the box's line, centred on it, the box's own gap after it. */
+.chat-bots-box-face {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    margin-left: 6px;
+}
+
 .chat-bots-box-refusal {
     margin: 0 20px 8px;
 }
@@ -64,6 +77,7 @@
     import type { MentionPickerSource } from "../ChatShell/components/mentionPicker.partial.obs";
     import { RoomPick } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
+    import Avatar from "../ChatShell/ui/avatar.partial.obs";
     import InlineNotice, { Note } from "../ChatShell/ui/inlineNotice.partial.obs";
     import PeoplePicker from "../ChatShell/ui/peoplePicker.partial.obs";
 
