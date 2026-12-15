@@ -3548,6 +3548,33 @@ describe("a send that carries a message across rooms", () => {
         await h.shell.stop();
     });
 
+    // Cancel while Forwarding: the send already out cannot be called back, so it finishes and the
+    // notice says what went once its answer comes, though the dialog has closed; nothing more goes.
+    test("Cancel while a forward's first send is out sends nothing more, and says what went once that send answers", async () => {
+        const h = await started();
+        const shell = h.shell as unknown as CrossingShell & { forwards: { close: () => void } };
+        h.heldSends.value = [];
+        shell.forwards.ask(channelA, page(10).messages[0]);
+        shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        shell.forwards.chooseRoom({ channel_id: channelA, name: "Prayer Requests", is_public: true, icon_url: null });
+        shell.forwards.state.note = "For your list";
+
+        const forwarding = shell.forwards.confirm();
+        await settle();
+        expect(h.heldSends.value).toHaveLength(1);
+        shell.forwards.close();
+        await settle();
+        expect(h.toasts).toEqual([]);
+
+        h.heldSends.value[0].resolve();
+        await forwarding;
+        await settle();
+
+        expect(h.sent.map(sent => sent.channelId)).toEqual([channelB]);
+        expect(h.toasts).toEqual([{ code: "forwarded", text: "Forwarded to 1 conversation" }]);
+        await h.shell.stop();
+    });
+
     // Nothing is queued or sent again while chat cannot reach its server, as Send sends nothing.
     test("a forward sends nothing while the connection owner's state shows", async () => {
         const h = await started();
