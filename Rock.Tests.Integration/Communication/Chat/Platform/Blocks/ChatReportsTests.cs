@@ -532,53 +532,39 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             {
                 var moderator = scene.AddChatAdministrator( "Moderator" );
                 int botPersonId;
-                int botId;
                 using ( var rockContext = new RockContext() )
                 {
                     var created = new ChatBotService( rockContext ).Create( "Deploy Check Bot", "Checks deploys.", null );
+
+                    // The fixture's own key, so it takes the bot and its person away with everyone else's.
+                    created.Person.ForeignKey = scene.Fixture.ForeignKey;
                     rockContext.SaveChanges();
                     botPersonId = created.PersonId;
-                    botId = created.Id;
                 }
 
-                try
+                var botAlias = scene.Fixture.PrimaryAliasGuid( botPersonId );
+                var theCase = Case( 1, botAlias, scene.Channel );
+                theCase["snapshot"] = new JArray
                 {
-                    var botAlias = scene.Fixture.PrimaryAliasGuid( botPersonId );
-                    var theCase = Case( 1, botAlias, scene.Channel );
-                    theCase["snapshot"] = new JArray
+                    new JObject
                     {
-                        new JObject
-                        {
-                            ["id"] = 101,
-                            ["person_alias_guid"] = botAlias.ToString(),
-                            ["sender_last_name"] = "Deploy Check Bot",
-                            ["sender_is_bot"] = true,
-                            ["body"] = "Sandbox deploy check",
-                            ["visibility"] = "visible",
-                            ["created_at"] = "2026-12-04T14:59:00+00:00"
-                        }
-                    };
-                    scene.Platform.Cases = new[] { theCase };
-
-                    var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
-
-                    Assert.IsNull( bag.BanListUrl, "no ban for a bot" );
-                    StringAssert.Contains( bag.Subject.PhotoUrl, "Text=DB", "the face's initials as chat draws them" );
-                    Assert.IsNull( bag.Subject.ConnectionStatus, "no connection status" );
-                    Assert.IsTrue( bag.Snapshot.Single().IsBot, "the bot's message is tagged" );
-                }
-                finally
-                {
-                    using ( var rockContext = new RockContext() )
-                    {
-                        var bots = new ChatBotService( rockContext );
-                        bots.Delete( bots.Get( botId ) );
-                        rockContext.SaveChanges();
-                        var people = new PersonService( rockContext );
-                        people.Delete( people.Get( botPersonId ) );
-                        rockContext.SaveChanges();
+                        ["id"] = 101,
+                        ["person_alias_guid"] = botAlias.ToString(),
+                        ["sender_last_name"] = "Deploy Check Bot",
+                        ["sender_is_bot"] = true,
+                        ["body"] = "Sandbox deploy check",
+                        ["visibility"] = "visible",
+                        ["created_at"] = "2026-12-04T14:59:00+00:00"
                     }
-                }
+                };
+                scene.Platform.Cases = new[] { theCase };
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                Assert.IsNull( bag.BanListUrl, "no ban for a bot" );
+                StringAssert.Contains( bag.Subject.PhotoUrl, "Text=DB", "the face's initials as chat draws them" );
+                Assert.IsNull( bag.Subject.ConnectionStatus, "no connection status" );
+                Assert.IsTrue( bag.Snapshot.Single().IsBot, "the bot's message is tagged" );
             }
         }
 
