@@ -18,7 +18,7 @@
 // named here, so the rest is left out of the file. Built into Rock like the other vendor libraries,
 // so it is served with Rock and cached once per site, and never loaded from a third party at runtime.
 export { Annotation, Compartment, EditorState, Prec, RangeSet, StateEffect, StateField, Transaction } from "@codemirror/state";
-export { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
+export { Decoration, EditorView, keymap, runScopeHandlers, WidgetType } from "@codemirror/view";
 export { history, isolateHistory, redo, undo } from "@codemirror/commands";
 export type { Extension, Range, TransactionSpec } from "@codemirror/state";
 export type { DecorationSet, KeyBinding, ViewUpdate } from "@codemirror/view";

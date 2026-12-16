@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="host" class="chat-ed-host" :class="$attrs.class"></div>
+    <div ref="host" class="chat-ed-host" :class="$attrs.class" @keydown.capture="onHeldKey"></div>
 </template>
 
 <!-- Not scoped: CodeMirror makes every element in the box, so none carries the component's mark. -->
@@ -104,7 +104,7 @@
 
 <script setup lang="ts">
     import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
-    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
+    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, pieceCap } from "../formatGrammar.partial";
@@ -652,6 +652,10 @@
 
     function erase(kind: Parameters<typeof deleted>[1]): () => boolean {
         return () => {
+            // A letter taken from a word still being made is the input method's own edit of it.
+            if (view!.compositionStarted) {
+                return false;
+            }
             change(readEdit(), { erase: kind }, true);
             return true;
         };
@@ -782,6 +786,22 @@
     // #region Event Handlers
 
     /**
+     * Android's Enter and Backspace, run the moment they come. CodeMirror holds both for a frame, in
+     * case the keyboard is still changing the page, then drops them if anything else changed and
+     * forgets a held Shift. A keyboard with its own copy of the words never changes the page, so
+     * there is nothing to wait for. A key the keyboard keeps for itself, as the Enter that ends a
+     * word, has another number, and one CodeMirror makes up is not held.
+     */
+    function onHeldKey(event: KeyboardEvent): void {
+        if (event.isTrusted && !event.defaultPrevented && [8, 13].includes(event.keyCode) && keyboardCopy()) {
+            finishComposition();
+            if (runScopeHandlers(view!, event, "editor")) {
+                event.preventDefault();
+            }
+        }
+    }
+
+    /**
      * Paste is plain text only, so markup from a web page never reaches the wire. A token the
      * editor can name, as a copied chip writes, is drawn as its chip again; one it cannot name
      * stays the text it is, as the server would leave it.
@@ -844,10 +864,20 @@
     /**
      * A browser's or a phone's own menu asks for a format as an edit, and dictation for a new line,
      * which the browser would write with a second break at the end, to hold the line open. A
-     * keyboard with its own copy of the words means Enter by it, which is left to CodeMirror.
+     * keyboard with its own copy of the words asks for its keys this way, and they too are run at once.
      */
     function onBeforeInput(event: InputEvent): boolean {
-        if (event.inputType === "insertLineBreak" && !(view!.contentDOM as { editContext?: EventTarget | null }).editContext) {
+        const key = keyboardCopy() && ({
+            insertParagraph: "Enter",
+            insertLineBreak: "Enter",
+            deleteContentBackward: "Backspace",
+            deleteContentForward: "Delete"
+        } as Record<string, string>)[event.inputType];
+        if (key) {
+            finishComposition();
+            return runScopeHandlers(view!, new KeyboardEvent("keydown", { key }), "editor");
+        }
+        if (event.inputType === "insertLineBreak") {
             finishComposition();
             change(readEdit(), { line: true });
             return true;
@@ -889,9 +919,7 @@
         }
         else if (update.view.compositionStarted) {
             // Android's keyboard talks to an object beside the page, which hears the end in the page's place.
-            const { contentDOM } = update.view;
-            const target = (contentDOM as { editContext?: EventTarget | null }).editContext ?? contentDOM;
-            target.addEventListener("compositionend", onCompositionEnd, { once: true });
+            (keyboardCopy() ?? update.view.contentDOM).addEventListener("compositionend", onCompositionEnd, { once: true });
         }
         else {
             endComposed();
@@ -901,6 +929,11 @@
     // #endregion Event Handlers
 
     // #region Functions
+
+    /** The copy of the words Android's keyboard keeps and edits, beside the page; nothing where the browser edits the page. */
+    function keyboardCopy(): EventTarget | null {
+        return (view?.contentDOM as { editContext?: EventTarget | null } | undefined)?.editContext ?? null;
+    }
 
     /** The wire text the box holds now, as it would be sent. */
     function getText(): string {
