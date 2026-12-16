@@ -25,6 +25,7 @@
 // card is a dialog named for the person, takes focus as it opens, and Escape gives focus back to
 // what opened it.
 /* eslint-disable @typescript-eslint/naming-convention */
+import { providedSession } from "../sessionShapes";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ProfileCard from "../../../../../src/Communication/Chat/ChatShell/components/profileCard.partial.obs";
@@ -895,4 +896,13 @@ describe("a bot's card", () => {
         await w.get("[data-testid='profile-details-open']").trigger("click");
         expect(w.emitted("details")).toHaveLength(1);
     });
+});
+
+test("the still point total includes zero only while enabled", () => {
+    const person = profile({ chat_points: 0 });
+    expect(mountCard(person).text()).not.toContain("chat points");
+    wrapper?.unmount();
+    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
+    expect(wrapper.text()).toContain("0 chat points");
+    expect(wrapper.find(".is-rolling").exists()).toBe(false);
 });

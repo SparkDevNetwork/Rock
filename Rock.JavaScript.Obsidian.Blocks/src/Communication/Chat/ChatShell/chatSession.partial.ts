@@ -31,7 +31,11 @@ export type ChatMe = {
     photoUrl: string | null;
 };
 
+export type PointImage = { smallUrl: string, largeUrl: string };
+
 export type SessionContext = {
+    pointsEnabled?: Readonly<Ref<boolean>>;
+    pointImage?: PointImage;
     isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;
 

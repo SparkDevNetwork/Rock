@@ -419,7 +419,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
         // the bootstrap's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        const answer = result.data as { channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
+        const answer = result.data as { chat_points_enabled?: boolean, channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
+        channels.pointsEnabled = answer?.chat_points_enabled === true;
         const rows = answer?.channels ?? [];
         // The two-person rows' people, told before the rows are held so none draws before its
         // status. Only those it says something of: the map answers whom the rows show, and a time

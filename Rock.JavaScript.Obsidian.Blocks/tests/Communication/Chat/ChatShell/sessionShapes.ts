@@ -23,6 +23,8 @@ import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.p
 
 /** What a spec sets of the session; the rest reads as a wide window with no one signed in. */
 export type SessionShape = {
+    points?: boolean;
+    pointImage?: SessionContext["pointImage"];
     isPhone?: boolean;
 
     /** Whether the header is compact, a tablet's width or narrower; a phone's always is. */
@@ -61,6 +63,8 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
     const me: ChatMe = { personAliasGuid: "", name: "", photoUrl: null, ...shape.me };
     return {
         [chatSessionKey as symbol]: {
+            pointsEnabled: ref(shape.points ?? false),
+            pointImage: shape.pointImage,
             isPhone: ref(shape.isPhone ?? false),
             isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),
             me: computed(() => me),

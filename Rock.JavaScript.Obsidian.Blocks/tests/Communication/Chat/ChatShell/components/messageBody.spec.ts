@@ -18,6 +18,7 @@
 // A released client lives for years, so anything it was not built with (a piece, a block) is drawn
 // by the text the server put beside it, and a link or an image is drawn only from an address this
 // client trusts, whatever the server sent.
+import { DisplayPiece } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import MessageBody from "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs";
@@ -1250,3 +1251,36 @@ describe("Lava a person pasted", () => {
 });
 
 // #endregion Lava a person pasted
+
+describe("points on admitted names", () => {
+    const pieces: DisplayPiece[] = [
+        { type: "mention", text: "@Ted", person_alias_guid: "ted", point: 1 },
+        { type: "text", text: "  ++. Thanks " },
+        { type: "mention", text: "@Jo", person_alias_guid: "jo", point: -1 },
+        { type: "text", text: "--!" }
+    ];
+    const text = "@Ted  ++. Thanks @Jo--!";
+
+    test.each([true, false])("only the drawing consumes signs, compact %s", async isCompact => {
+        const body = mount(MessageBody, { props: { pieces, text, isCompact }, global: { provide: providedSession({ points: true, pointImage: { smallUrl: "/pick.svg", largeUrl: "/large.svg" } }) } });
+        expect(body.get(".chat-mn").attributes("aria-label")).toBe("@Ted plus one point");
+        expect(body.findAll(".chat-mn")[1].attributes("aria-label")).toBe("@Jo minus one point");
+        expect(body.text()).toBe("@Ted+1. Thanks @Jo−1!");
+        expect(body.get(".chat-point img").attributes()).toMatchObject({ src: "/pick.svg", alt: "" });
+        expect(body.find(".is-rolling").exists()).toBe(false);
+        expect(pieces.map(piece => piece.text).join("")).toBe(text);
+        await body.get(".chat-point img").trigger("error");
+        expect(body.text()).toContain("+1.");
+    });
+
+    test("off, missing or malformed data leaves the words alone", () => {
+        expect(draw({ pieces, text }).text()).toBe(text);
+        const global = { provide: providedSession({ points: true }) };
+        for (const suffix of ["+++", " ++more", " --", "\n++"]) {
+            expect(mount(MessageBody, { props: { pieces: [pieces[0], fallback(suffix)], text }, global }).text()).toBe("@Ted" + suffix);
+        }
+        const body = mount(MessageBody, { props: { pieces, text }, global });
+        expect(body.text()).toContain("@Ted+1.");
+        expect(body.find("img").exists()).toBe(false);
+    });
+});

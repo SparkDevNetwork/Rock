@@ -320,6 +320,7 @@ export type DirectoryPage = {
  * client that does not know its type shows; the other keys depend on the type.
  */
 export type DisplayPiece = {
+    point?: 1 | -1;
     type: string;
     text: string;
     [key: string]: unknown;
@@ -500,6 +501,8 @@ export type QuoteKind = "forward" | "reply";
 
 /** One message of a channel's timeline, as chat_get_history returns it. */
 export type TimelineMessage = {
+    helped?: boolean;
+    helped_by?: HelpedBy | null;
     id: number;
     parent_id?: number | null;
     quoted_message_id?: number | null;
@@ -872,6 +875,7 @@ export type RoomPick = Pick<SidebarRow, "channel_id" | "is_public" | "icon_url">
 
 /** One person as chat_get_person answers for the profile card, in the room the card was opened from. */
 export type PersonProfile = PersonRow & {
+    chat_points?: number;
     /** Their campus, shown whatever their setting; null when they have none. */
     campus_id: string | null;
 
@@ -1145,6 +1149,8 @@ export type TypingSnapshot = {
 
 /** A new message on a channel topic. */
 export type MessageCreatedEvent = {
+    helped?: boolean;
+    sender_is_bot?: boolean;
     id: number;
     channel_id: string;
     parent_id: number | null;
@@ -1245,7 +1251,10 @@ export type MessageVisibilityEvent = {
  * A thread's root changed its counts, on the channel topic: once per reply sent and per reply
  * deleted. repliers is null once no live reply is left.
  */
+export type HelpedBy = { people: Replier[], count: number };
+
 export type ThreadUpdatedEvent = {
+    helped_by?: HelpedBy | null;
     channel_id: string;
     root_id: number;
     reply_count: number;

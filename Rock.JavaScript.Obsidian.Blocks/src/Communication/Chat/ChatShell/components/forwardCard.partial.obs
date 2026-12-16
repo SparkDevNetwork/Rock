@@ -22,7 +22,7 @@
                 <div v-if="gone" class="chat-fwd-gone" data-testid="forward-card-gone"><Icon :name="gone.icon" size="xs" class="chat-fwd-gone-ic" />{{ gone.text }}</div>
                 <template v-else>
                     <div v-if="hasWords" class="chat-fwd-body" dir="auto" data-testid="forward-card-body">
-                        <MessageBody :text="quoted.body ?? ''" :pieces="quoted.pieces ?? null" />
+                        <MessageBody isQuoted :text="quoted.body ?? ''" :pieces="quoted.pieces ?? null" />
                     </div>
                     <Attachments v-if="files.length > 0" class="chat-fwd-files" data-testid="forward-card-files" :items="files" :isOwn="isOwn" />
                 </template>

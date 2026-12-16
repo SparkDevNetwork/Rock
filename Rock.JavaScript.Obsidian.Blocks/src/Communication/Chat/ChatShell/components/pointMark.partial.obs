@@ -1,0 +1,23 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <img v-if="source && failed !== source" class="chat-point-image" :src="source" alt="" @error="failed = source" />
+</template>
+
+<style scoped>
+.chat-point-image {
+    flex: none;
+    height: calc(var(--chat-point-pill, 1lh) * 2 / 3);
+    width: auto;
+    aspect-ratio: 9 / 10;
+    object-fit: contain;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+
+    const session = useChatSession();
+    const source = computed(() => session.pointsEnabled?.value ? session.pointImage?.smallUrl : undefined);
+    const failed = ref<string>();
+</script>

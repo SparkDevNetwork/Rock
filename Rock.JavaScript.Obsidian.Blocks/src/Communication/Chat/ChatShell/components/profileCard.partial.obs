@@ -35,6 +35,9 @@
                         <span v-if="cardWords && campusName" class="chat-sr-only">, </span>
                         <span v-if="campusName" class="chat-pc-campus" data-testid="profile-campus"><Icon class="chat-pc-ic" name="pin" size="xs" /><span class="chat-pc-place">{{ campusName }}</span></span>
                     </div>
+                    <div v-if="pointsEnabled && !isBot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
+                        <PointMark /><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "chat point" : "chat points" }}
+                    </div>
                 </div>
             </div>
 
@@ -123,6 +126,25 @@
     display: flex;
     gap: 12px;
     align-items: center;
+}
+
+.chat-pc-points {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    color: var(--chat-text-2);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.chat-pc-points b {
+    font-size: 15px;
+    color: var(--chat-text);
+}
+
+.chat-pc-points :deep(.chat-point-image) {
+    height: 20px;
 }
 
 .chat-pc-who {
@@ -252,6 +274,8 @@
 </style>
 
 <script setup lang="ts">
+    import PointMark from "./pointMark.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
     import { computed, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import Avatar from "../ui/avatar.partial.obs";
@@ -266,6 +290,7 @@
     import { CardPlace, PersonProfile } from "../types.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
 
+    const { pointsEnabled } = useChatSession();
     const props = defineProps({
         /** The person as chat_get_person answered for the room the card was opened from. */
         person: {

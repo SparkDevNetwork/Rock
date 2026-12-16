@@ -116,6 +116,7 @@ export type ChannelStore = {
     activeChannelId: string | null;
 
     /** The church's chat badges, in the order the bootstrap lists them. */
+    pointsEnabled: boolean;
     badges: ChatBadge[];
 
     /** Whether the person keeps the rows unread first, Unread on top; off until their settings say so. */
@@ -341,6 +342,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         hasLanded: false,
         activeChannelId: null as string | null,
         previewChannelId: null as string | null,
+        pointsEnabled: false,
         badges: [] as ChatBadge[],
         isUnreadFirst: false,
         heldUnreadId: null as string | null
