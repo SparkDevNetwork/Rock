@@ -898,11 +898,18 @@ describe("a bot's card", () => {
     });
 });
 
+test("one point uses the singular on a person's profile", () => {
+    const person = profile({ chat_points: 1 });
+    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
+    expect(wrapper.get(".chat-pc-points").text()).toBe("1 Chat Point");
+});
+
 test("the still point total includes zero only while enabled", () => {
     const person = profile({ chat_points: 0 });
     expect(mountCard(person).text().toLowerCase()).not.toContain("chat points");
     wrapper?.unmount();
-    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
+    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true, pointImage: { smallUrl: "/small.svg?v=1", largeUrl: "/large.svg?v=2" } }) } });
+    expect(wrapper.get(".chat-pc-points img").attributes("src")).toBe("/large.svg?v=2");
     expect(wrapper.get(".chat-pc-points").text()).toBe("0 Chat Points");
     expect(wrapper.find(".is-rolling").exists()).toBe(false);
 });

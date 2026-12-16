@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div v-if="pointsEnabled && !person.is_bot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
-        <PointMark /><b>{{ person.chat_points }}</b> Chat Points
+        <PointMark isProfile /><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "Chat Point" : "Chat Points" }}
     </div>
 </template>
 

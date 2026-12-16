@@ -7,7 +7,7 @@
 <style scoped>
 .chat-point-image {
     flex: none;
-    height: var(--chat-point-height, calc(var(--chat-point-pill, 1lh) * 2 / 3));
+    height: var(--chat-point-height, 14px);
     width: auto;
     aspect-ratio: 9 / 10;
     object-fit: contain;
@@ -30,6 +30,7 @@
     import { TimelineMessage } from "../types.partial";
 
     const props = defineProps({
+        isProfile: Boolean,
         label: String,
         point: Number,
         message: Object as PropType<TimelineMessage | null>,
@@ -39,6 +40,10 @@
     const rolling = ref(!!props.message && (props.label
         ? claimHelp(props.message)
         : props.point === 1 && !!props.recipient && claimPoint(props.message, props.recipient, isOwnMessage(props.message, session.me.value.personAliasGuid))));
-    const source = computed(() => session.pointsEnabled?.value ? session.pointImage?.smallUrl : undefined);
+    const source = computed(() => {
+        const image = session.pointsEnabled?.value ? session.pointImage : null;
+
+        return (props.isProfile ? image?.largeUrl : image?.smallUrl) ?? undefined;
+    });
     const failed = ref<string>();
 </script>
