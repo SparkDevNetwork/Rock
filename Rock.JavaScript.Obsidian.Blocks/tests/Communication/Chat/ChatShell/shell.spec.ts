@@ -450,7 +450,7 @@ function build(options: {
             }
             if (url.endsWith("/rest/v1/rpc/chat_register_device")) {
                 deviceCalls.push({ name: "chat_register_device", body });
-                return fakeResponse(200, {});
+                return fakeResponse(deviceAnswer.value.status, deviceAnswer.value.body);
             }
             if (url.endsWith("/rest/v1/rpc/chat_unregister_device")) {
                 deviceCalls.push({ name: "chat_unregister_device", body });
@@ -2999,6 +2999,7 @@ describe("the tab's title", () => {
         await settle();
         expect(h.pageDocument.title).toBe("(1) Chat | Rock");
 
+        expect(h.shell.appBadge()).toBe(1);
         personal(h, "channel.read", { channel_id: channelA, read_cursor: 11 });
         await settle();
         expect(h.pageDocument.title).toBe("Chat | Rock");
@@ -8200,6 +8201,29 @@ describe("a start the platform cannot answer yet", () => {
     // devices coming back together do not all ask in one moment. A hidden page asks nothing of
     // anyone: a wait that ends while it is hidden holds its try, which runs within a second of
     // being shown.
+    test("desktop retries startup, registration and refresh while hidden without a read or presence", async () => {
+        const h = build({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        h.pageDocument.visibilityState = "hidden";
+        h.exchangeAnswers.value = ["unreachable"];
+        h.deviceAnswer.value = { status: 503, body: { code: "rpc.unavailable", message: "unavailable" } };
+        void h.shell.start();
+        await advance(750);
+        expect(h.exchangeTimes).toEqual([0, 750]);
+        answerHistory(h, channelA, 10);
+        await advance(100);
+        expect(h.deviceCalls).toHaveLength(1);
+        h.deviceAnswer.value = { status: 200, body: {} };
+        await advance(5000);
+        expect(h.deviceCalls.length).toBeGreaterThan(1);
+        expect(h.shell.state.push).toBe("on");
+        h.exchangeAnswers.value = ["unreachable"];
+        await advance(300000);
+        expect(h.exchangeTimes.length).toBeGreaterThanOrEqual(4);
+        expect(h.statusCalls).toEqual([]);
+        expect(h.channelReads).toEqual([]);
+        await h.shell.stop();
+    });
+
     test("the network coming back brings the next try within a second, and so does the page shown, but a page hidden holds its try until shown", async () => {
         // waits of 0.75, 1.5 and 3 s, then a fourth failure at 5.25 s waits 6 s, to 11.25 s
         const failing = (): ReturnType<typeof build> => {
