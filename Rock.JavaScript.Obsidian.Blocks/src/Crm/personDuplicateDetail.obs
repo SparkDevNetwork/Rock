@@ -2,7 +2,7 @@
 <template>
     <NotificationBox v-if="errorMessage" alertType="danger">{{ errorMessage }}</NotificationBox>
     <NotificationBox v-if="isPersonNotFound" alertType="warning">The requested person could not be found.</NotificationBox>
-    <NotificationBox v-if="hasNoDuplicates" alertType="success" class="alert-grid">No duplicates found for this person.</NotificationBox>
+    <NotificationBox v-if="hasNoDuplicates" alertType="success">No duplicates found for this person.</NotificationBox>
     <Grid v-if="!isPersonNotFound"
           :definition="config.gridDefinition ?? undefined"
           title="Person Duplicates"
@@ -81,7 +81,7 @@
                 :wrapped="false"
                 :disableSort="true">
             <template #format="{ row }">
-                <ul class="list-unstyled">
+                <ul class="list-unstyled person-duplicate-detail-list">
                     <li v-for="(address, index) in row.addresses" :key="index" class="address clearfix">
                         <strong>{{ address.groupLocationTypeValue }}</strong>
                         <div v-html="address.formattedHtmlAddress"></div>
@@ -94,7 +94,7 @@
                 field="phoneNumbers"
                 :disableSort="true">
             <template #format="{ row }">
-                <ul class="list-unstyled">
+                <ul class="list-unstyled person-duplicate-detail-list">
                     <li v-for="(phoneNumber, index) in row.phoneNumbers" :key="index" class="phone clearfix">
                         <strong>{{ phoneNumber.phoneNumberTypeValue }}</strong>
                         <p>{{ phoneNumber.phoneNumber }}</p>
@@ -137,18 +137,6 @@
         <AttributeColumns :attributes="config.gridDefinition?.attributeFields ?? []" />
     </Grid>
 </template>
-
-<style scoped>
-/*
-    Bootstrap's default `ul` has a bottom margin. The address and phone
-    number lists render inline inside grid cells, so the trailing margin
-    adds an awkward gap beneath each cell. Strip it via a scoped override.
-*/
-:deep(.list-unstyled) {
-    margin-bottom: 0;
-}
-</style>
-
 
 <script setup lang="ts">
     import { ref } from "vue";
