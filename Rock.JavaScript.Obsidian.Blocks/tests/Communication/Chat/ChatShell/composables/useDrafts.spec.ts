@@ -522,3 +522,17 @@ test("a late answer cannot clear a different request with identical words", asyn
     expect(createDrafts(options).of(team)).toMatchObject({ text: "Same", later });
     queue.stop();
 });
+
+test("an accepted schedule clears the saved words even when the request did not fit on the device", async () => {
+    const storage = memoryStorage();
+    const d = drafts(storage);
+    d.write(team, "Hello");
+    const queue = createScheduled(async (_name, args) => ({ ok: true, data: { id: args.p_id, messages: [] } }), d);
+    queue.choose(team, "2027-01-03T09:00");
+    expect(drafts(storage).of(team).text).toBe("Hello");
+    storage.setItem = () => { throw new Error("Full"); };
+    await queue.schedule(team);
+    queue.stop();
+    d.stop();
+    expect(drafts(storage).of(team).text).toBe("");
+});

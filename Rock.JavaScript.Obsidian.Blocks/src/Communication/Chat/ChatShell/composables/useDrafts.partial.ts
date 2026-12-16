@@ -277,7 +277,15 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 kept.set(key, at);
             }
             catch {
-                // Intentionally ignored: full or blocked storage keeps the draft for this page only.
+                // A request that only fits in memory must not leave its words ready to
+                // schedule again on reload. Another tab's words or request stay its own.
+                const asked = draft.later?.asked;
+                if (asked) {
+                    const stored = read(place);
+                    if (!stored.later?.asked && stored.text === asked.body) {
+                        remove(key);
+                    }
+                }
             }
         }
         waiting.clear();
