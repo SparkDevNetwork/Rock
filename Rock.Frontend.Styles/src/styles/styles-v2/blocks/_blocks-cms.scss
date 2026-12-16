@@ -959,11 +959,19 @@ ul.activeusers {
     padding-left: 0px;
 }
 
-.panel-body .activeusers .recent i {
+.active-users-item,
+.active-users-guests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-tiny);
+}
+
+.active-users-item.recent i {
   color: var(--color-success-strong);
 }
 
-.panel-body .activeusers .not-recent i {
+.active-users-item.not-recent i {
   color: var(--color-warning-strong);
 }
 
