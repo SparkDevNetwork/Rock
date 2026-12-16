@@ -483,44 +483,54 @@ SELECT
         /// <param name="commandTimeout">The command timeout.</param>
         private void UpdateStatistics( int commandTimeout )
         {
-            // derived from http://www.sqlservercentral.com/scripts/Indexing/31823/
             // NOTE: Can't use sp_MSForEachtable because it isn't supported on AZURE (and it is undocumented)
             // NOTE: Can't use sp_updatestats because it requires membership in the sysadmin fixed server role, or ownership of the database (dbo)
-            string statisticsQuery = @"
-                DECLARE updatestats CURSOR
-                FOR
-                SELECT TABLE_NAME
-                FROM INFORMATION_SCHEMA.TABLES
-                WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA = 'dbo'
-                ORDER BY TABLE_NAME
 
-                OPEN updatestats
+            /*
+                12/11/2026 - ZK
 
-                DECLARE @tablename NVARCHAR(max)
-                DECLARE @Statement NVARCHAR(max)
+                Statistics used to be updated for every table in one SQL batch under a single command
+                timeout, so one slow table (such as Communication with very large message columns)
+                failed the whole statistics update. Each table now gets its own command and timeout.
+                A table that fails is logged and reported, and the rest still get updated.
 
-                FETCH NEXT
-                FROM updatestats
-                INTO @tablename
+                Reason: One slow table should not fail the whole statistics update. (Issue #7149)
+            */
+            var tablesQuery = @"
+SELECT [TABLE_NAME]
+FROM [INFORMATION_SCHEMA].[TABLES]
+WHERE [TABLE_TYPE] = 'BASE TABLE' AND [TABLE_SCHEMA] = 'dbo'
+ORDER BY [TABLE_NAME]";
 
-                WHILE (@@FETCH_STATUS = 0)
-                BEGIN
-	                PRINT N'UPDATING STATISTICS [' + @tablename + ']'
-	                SET @Statement = 'UPDATE STATISTICS [' + @tablename + ']'
+            var stopwatch = Stopwatch.StartNew();
+            var dataTable = DbService.GetDataTable( tablesQuery, System.Data.CommandType.Text, null, commandTimeout );
+            var tableNames = dataTable.Rows.OfType<DataRow>().Select( row => row["TABLE_NAME"].ToString() ).ToList();
+            var failedTableResults = new List<DatabaseMaintenanceTaskResult>();
 
-	                EXEC sp_executesql @Statement
+            foreach ( var tableName in tableNames )
+            {
+                this.UpdateLastStatusMessage( $"Updating Statistics [{tableName}]" );
+                var tableStopwatch = Stopwatch.StartNew();
+                var statisticsSql = $"UPDATE STATISTICS [dbo].[{tableName.Replace( "]", "]]" )}]";
 
-	                FETCH NEXT
-	                FROM updatestats
-	                INTO @tablename
-                END
+                try
+                {
+                    DbService.ExecuteCommand( statisticsSql, System.Data.CommandType.Text, null, commandTimeout );
+                }
+                catch ( Exception ex )
+                {
+                    tableStopwatch.Stop();
 
-                CLOSE updatestats
+                    ExceptionLogService.LogException( new Exception( $"Error updating statistics for [{tableName}]. Elapsed time: {tableStopwatch.Elapsed}", ex ) );
+                    failedTableResults.Add( new DatabaseMaintenanceTaskResult
+                    {
+                        Title = $"Statistics Update [{tableName}]",
+                        Elapsed = tableStopwatch.Elapsed,
+                        Exception = ex
+                    } );
+                }
+            }
 
-                DEALLOCATE updatestats";
-
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            DbService.ExecuteCommand( statisticsQuery, System.Data.CommandType.Text, null, commandTimeout );
             stopwatch.Stop();
 
             _databaseMaintenanceTaskResults.Add( new DatabaseMaintenanceTaskResult
@@ -528,6 +538,8 @@ SELECT
                 Title = "Statistics Update",
                 Elapsed = stopwatch.Elapsed
             } );
+
+            _databaseMaintenanceTaskResults.AddRange( failedTableResults );
         }
 
         /// <summary>
