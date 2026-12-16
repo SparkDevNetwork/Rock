@@ -1255,3 +1255,10 @@ describe("unchanged content survives a redraw", () => {
         expect(textOf(w)).toBe("<@" + anna + ">");
     });
 });
+
+test("a mention can start just after the space in a line prefix", () => {
+    const w = draw("> first\n- ", null);
+    caretAtEnd(w);
+    typeKeys(w, "@an");
+    expect(w.emitted("mentionQuery")?.slice(-1)[0][0]).toMatchObject({ query: "an" });
+});
