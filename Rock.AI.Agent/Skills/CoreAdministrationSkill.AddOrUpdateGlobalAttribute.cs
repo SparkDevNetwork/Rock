@@ -118,16 +118,19 @@ internal sealed partial class CoreAdministrationSkill
             }
 
             // Seed from the existing definition so an omitted parameter is preserved.
-            editableAttribute.Id = existing.Id;
-            editableAttribute.Guid = existing.Guid;
-            editableAttribute.Key = existing.Key;
-            editableAttribute.Name = existing.Name;
-            editableAttribute.Description = existing.Description;
-            editableAttribute.FieldTypeId = existing.FieldTypeId;
-            editableAttribute.IsRequired = existing.IsRequired;
-            editableAttribute.DefaultValue = existing.DefaultValue;
-            editableAttribute.Order = existing.Order;
-            editableAttribute.IsSystem = existing.IsSystem;
+            // SaveAttributeEdits writes every property and deletes any field type
+            // setting that is missing, so all of them have to be carried over.
+            editableAttribute.CopyPropertiesFrom( existing );
+
+            foreach ( var qualifier in existing.AttributeQualifiers )
+            {
+                editableAttribute.AttributeQualifiers.Add( new AttributeQualifier
+                {
+                    IsSystem = qualifier.IsSystem,
+                    Key = qualifier.Key,
+                    Value = qualifier.Value
+                } );
+            }
         }
         else
         {
