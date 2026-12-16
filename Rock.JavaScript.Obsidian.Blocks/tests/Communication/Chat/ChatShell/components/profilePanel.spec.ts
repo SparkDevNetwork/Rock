@@ -24,6 +24,7 @@
 // private. Last, the channels and group conversations the two share, each opening its room.
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
+import { providedSession } from "../sessionShapes";
 import { nextTick } from "vue";
 import ProfilePanel from "../../../../../src/Communication/Chat/ChatShell/components/profilePanel.partial.obs";
 import { ChatBadge, PersonProfile, SharedConversation } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -669,4 +670,14 @@ describe("a bot's panel", () => {
         expect(actionIds(w)).toEqual(["profile-message", "profile-view", "profile-more"]);
         expect(w.get("[data-testid='profile-view']").attributes("href")).toBe("/Person/77");
     });
+});
+
+it("shows the same total as the card on a phone and hides it for a blocked person or a church with points off", async () => {
+    const person = profile({ chat_points: 2 });
+    expect(mountPanel(person).text()).not.toContain("Chat Points");
+    wrapper?.unmount();
+    wrapper = mount(ProfilePanel, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
+    expect(wrapper.text()).toContain("2 Chat Points");
+    await wrapper.setProps({ person: { ...person, is_blocked: true } });
+    expect(wrapper.text()).not.toContain("Chat Points");
 });

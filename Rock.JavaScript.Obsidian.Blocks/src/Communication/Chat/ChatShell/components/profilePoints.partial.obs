@@ -1,0 +1,38 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div v-if="pointsEnabled && !person.is_bot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
+        <PointMark /><b>{{ person.chat_points }}</b> Chat Points
+    </div>
+</template>
+
+<style scoped>
+.chat-pc-points {
+    --chat-point-height: 20px;
+    text-transform: lowercase;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    color: var(--chat-text-2);
+    font-size: var(--chat-fs-ui);
+    font-weight: 500;
+}
+
+.chat-pc-points b {
+    font-size: var(--chat-fs-body);
+    color: var(--chat-text);
+}
+</style>
+
+<script setup lang="ts">
+    import { PropType } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { PersonProfile } from "../types.partial";
+    import PointMark from "./pointMark.partial.obs";
+
+    defineProps({
+        person: { type: Object as PropType<PersonProfile>, required: true }
+    });
+
+    const { pointsEnabled } = useChatSession();
+</script>

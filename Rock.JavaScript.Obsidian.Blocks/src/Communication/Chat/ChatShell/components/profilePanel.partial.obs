@@ -23,6 +23,7 @@
                     <span v-if="statusWords && campusName" class="chat-sr-only">, </span>
                     <span v-if="campusName" class="chat-pp-campus" data-testid="profile-campus"><Icon class="chat-pp-ic" name="pin" size="xs" /><span class="chat-pp-place">{{ campusName }}</span></span>
                 </div>
+                <ProfilePoints :person="person" />
             </div>
 
             <!--
@@ -500,6 +501,7 @@
     import Icon from "../ui/icon.partial.obs";
     import ListRow from "../ui/listRow.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import ProfilePoints from "./profilePoints.partial.obs";
     import PanelHost from "../ui/panelHost.partial.obs";
     import { calledName, cardStatusWords, personName, shownStatus } from "../ui/face.partial";
     import { ProfileRockState } from "../composables/useProfile.partial";
