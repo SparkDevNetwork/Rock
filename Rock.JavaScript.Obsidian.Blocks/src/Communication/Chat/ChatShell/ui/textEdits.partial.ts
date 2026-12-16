@@ -546,8 +546,7 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
     };
 }
 
-/** All edits share the same boundary decisions, including edits already
- * performed in a browser text node during composition. */
+/** All edits share the same boundary decisions, including the words an input method made. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
     // Joining two halves of the same mark is the inverse of splitting
     // it. The keyboard range may include either invisible edge.
@@ -634,47 +633,4 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
     const edit = caret(text.slice(0, from) + insert + text.slice(to), at);
     const run = active && { ...active, to: active.to + at - to };
     return { edit, run };
-}
-
-/**
- * Seed with the loaded text, then push each resulting edit. The box knows
- * when typing pauses or the caret moves. Pushing the current text with
- * burst false ends the burst and records the selection for the next undo.
- */
-export class UndoStack {
-    private readonly entries: TextEdit[] = [];
-    private index = -1;
-    private isTyping = false;
-
-    public push(edit: TextEdit, burst: boolean): void {
-        const current = this.entries[this.index];
-        if (current?.text === edit.text) {
-            this.entries[this.index] = { ...edit };
-            this.isTyping = this.isTyping && burst;
-            return;
-        }
-
-        if (!(burst && this.isTyping)) {
-            this.index++;
-        }
-        this.entries.length = this.index + 1;
-        this.entries[this.index] = { ...edit };
-        this.isTyping = burst && !!current;
-    }
-
-    public undo(): TextEdit | null {
-        this.isTyping = false;
-        return this.index > 0 ? { ...this.entries[--this.index] } : null;
-    }
-
-    public redo(): TextEdit | null {
-        this.isTyping = false;
-        return this.index + 1 < this.entries.length ? { ...this.entries[++this.index] } : null;
-    }
-
-    public clear(): void {
-        this.entries.length = 0;
-        this.index = -1;
-        this.isTyping = false;
-    }
 }

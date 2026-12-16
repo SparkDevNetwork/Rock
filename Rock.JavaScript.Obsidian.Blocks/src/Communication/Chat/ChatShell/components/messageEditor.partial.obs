@@ -88,12 +88,8 @@
 .chat-editor .chat-editor-input {
     min-height: 44px;
     max-height: 220px;
-    padding: 2px 6px;
-}
-
-.chat-editor .chat-editor-input:empty::before {
-    top: 2px;
-    left: 6px;
+    --chat-ed-pad-y: 2px;
+    --chat-ed-pad-x: 6px;
 }
 
 /* Cancel and Save stand at the end, with or without the keys' names before them. */
@@ -355,30 +351,11 @@
 
     // #endregion Event Handlers
 
-    // #region Functions
-
-    /** Puts the caret after the last of the text, where the person most often picks up. */
-    function placeCaretAtEnd(): void {
-        const box = editor.value?.editorElement;
-        if (!box) {
-            return;
-        }
-
-        editor.value?.focus();
-        const range = document.createRange();
-        range.selectNodeContents(box);
-        range.collapse(false);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-    }
-
-    // #endregion Functions
-
     // #region Lifecycle Hooks
 
     onMounted(() => {
-        placeCaretAtEnd();
+        // The box opens with the caret after the last of its text, where a person most often picks up.
+        editor.value?.focus();
         rootElement.value?.scrollIntoView?.({ block: "nearest", behavior: isMotionReduced() ? "auto" : "smooth" });
     });
 

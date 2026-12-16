@@ -61,21 +61,20 @@
 
                 <!--
                     The composer's resting place from the sheet, so the real box takes over where it
-                    stands. Its box holds the opening room's draft in the editor that will hold it,
-                    unseen, between a place for each of the box's controls, so the editor wraps it
-                    as the real one will and the box stands as tall as the box holding it.
+                    stands. Its box holds the words of the opening room's draft, unseen, drawn as
+                    the box will draw them and between a place for each of its controls, so they
+                    wrap as they will there and the box stands as tall as the box holding it. Plain
+                    elements, so the first paint waits on no editor.
                 -->
                 <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
                     <div class="chat-composer-box chat-veil-composer">
                         <span class="chat-veil-place" data-part="emoji"></span>
                         <span v-if="isAttachOffered" class="chat-veil-place" data-part="attach"></span>
-                        <ChipEditor class="chat-veil-draft"
-                                    :text="draft?.text ?? ''"
-                                    :pieces="draft?.mentions ?? []"
-                                    :isConversation="kind !== 'channel'"
-                                    isDisabled
-                                    data-part="draft"
-                                    data-testid="veil-draft" />
+                        <div class="chat-ed-host chat-veil-draft" data-part="draft" data-testid="veil-draft">
+                            <div class="chat-ed" :class="{ 'is-phone': isPhone }">
+                                <div v-for="(line, index) in draftLines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
+                            </div>
+                        </div>
                         <span class="chat-veil-place" data-part="format"></span>
                         <span class="chat-veil-place" data-part="send"></span>
                     </div>
@@ -176,6 +175,7 @@
     in with the controls, as it fades in the empty box's placeholder.
 */
 .chat-veil-draft {
+    overflow: hidden;
     visibility: hidden;
 }
 
@@ -190,14 +190,15 @@
 </style>
 
 <script setup lang="ts">
+    import { computed } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { ComposerDraft } from "../composables/useDrafts.partial";
+    import { parseFormat } from "../formatGrammar.partial";
     import { RoomLook } from "../pageLoad.partial";
-    import ChipEditor from "../ui/chipEditor.partial.obs";
     import Dot from "../ui/dot.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
 
-    defineProps<{
+    const props = defineProps<{
         /** The part of the frame this stands in for. */
         region: "sidebar" | "main";
 
@@ -235,6 +236,21 @@
 
     /** Whether the frame is a phone's, read from the session as the composer reads it, so the stand-in takes a phone's place too. */
     const { isPhone } = useChatSession();
+
+    /** The draft's lines as the box draws them: no marker, no fence and no address, a person's name for their token. */
+    const draftLines = computed((): { kind: string, parts: { text: string, isChip: boolean }[] }[] => {
+        const text = props.draft?.text ?? "";
+        const names = new Map((props.draft?.mentions ?? []).map(piece => [piece.all ? "all" : String(piece.person_alias_guid).toLowerCase(), piece.text.replace(/^@/, "")]));
+        const { lines, ranges } = parseFormat(text);
+        return lines.filter(line => line.kind !== "fence").map(line => ({
+            kind: line.kind,
+            parts: ranges.filter(range => range.from >= line.from && range.to <= line.to && range.role !== "marker" && range.role !== "address").map(range => {
+                const words = text.slice(range.from, range.to);
+                const name = range.role === "token" ? names.get(words.slice(2, -1).toLowerCase()) : undefined;
+                return { text: name ?? words, isChip: name !== undefined };
+            })
+        }));
+    });
 
     /**
      * The region is revealed and the veil fades out over it: inert from that moment, to pointer

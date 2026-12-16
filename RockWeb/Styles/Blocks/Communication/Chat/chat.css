@@ -1793,18 +1793,6 @@ body:has(#cms-admin-footer) .chat-shell {
     white-space: nowrap;
 }
 
-/* The editor builds these elements directly, outside the component template. */
-.chat-shell .chat-ed [data-marker]:not(br),
-.chat-shell .chat-ed [data-line=fence] {
-    display: none;
-}
-
-/* Keep the code fill as wide as the lines beside it, as in the sent message. */
-.chat-shell .chat-ed .chat-ed-lines {
-    width: fit-content;
-    max-width: 100%;
-}
-
 .chat-shell .chat-ed [data-line=bullet],
 .chat-shell .chat-ed [data-line=ordered] {
     display: list-item;
@@ -1814,6 +1802,14 @@ body:has(#cms-admin-footer) .chat-shell {
 
 .chat-shell .chat-ed [data-number]::marker {
     content: attr(data-number) ". ";
+}
+
+/* A fenced block's lines share one fill. */
+.chat-shell .chat-ed [data-line=code] {
+    padding: 0 10px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    background: var(--chat-code-fill);
 }
 
 /* The editable code must wrap so that the caret stays within the box. */
