@@ -100,8 +100,10 @@
     opacity: .22;
 }
 
+/* Cutting a long name must not cut the tails of its letters, as the pill's own line height would. */
 .chat-tsum-helped span {
     overflow: hidden;
+    line-height: normal;
     text-overflow: ellipsis;
 }
 
