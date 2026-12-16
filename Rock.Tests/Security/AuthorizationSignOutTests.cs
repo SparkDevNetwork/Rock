@@ -21,9 +21,11 @@ using System.Web;
 using System.Web.Hosting;
 using System.Web.Security;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Shared.TestFramework;
 
@@ -43,13 +45,17 @@ namespace Rock.Tests.Security
         public void TestInitialize()
         {
             // Sign-out reads the cookie domain and the SameSite setting from the global attributes.
-            _app = TestHelper.CreateScopedRockApp();
+            _app = TestHelper.CreateScopedRockApp( sc => sc.AddSingleton<IRockRequestContextAccessor, RockRequestContextAccessor>() );
         }
 
         [TestCleanup]
         public void TestCleanup()
         {
-            HttpContext.Current = null;
+            if ( HttpContext.Current != null )
+            {
+                RockRequestContext.DetachFromCurrentRequest( HttpContext.Current );
+                HttpContext.Current = null;
+            }
             _app.Dispose();
         }
 
@@ -89,6 +95,7 @@ namespace Rock.Tests.Security
             var domainCookie = $"{FormsAuthentication.FormsCookieName}_DOMAIN=church.example";
             var header = cookies.Length > 0 ? $"{cookies}; {domainCookie}" : domainCookie;
             HttpContext.Current = new HttpContext( new CookieRequest( header ) );
+            RockRequestContext.AttachToCurrentRequest( HttpContext.Current );
         }
 
         /// <summary>
