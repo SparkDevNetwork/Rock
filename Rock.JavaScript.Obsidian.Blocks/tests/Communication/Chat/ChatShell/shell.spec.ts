@@ -1319,6 +1319,14 @@ describe("the page load", () => {
         expect(h.shell.state.isOpening).toBe(false);
     });
 
+    test.each([true, undefined])("the bootstrap switch alone enables points (%s)", async enabled => {
+        const h = build({ linkedChannelId: null });
+        h.bootstrap.value = { channels: [], ...(enabled ? { chat_points_enabled: true } : {}) };
+        await h.shell.start();
+        expect(h.shell.channels.pointsEnabled).toBe(enabled === true);
+        await h.shell.stop();
+    });
+
     // A first sidebar the connection may have failed is the whole chat's to tell: the owner checks
     // with one more read, then shows its state centred in place of the chat, offline here as Rock
     // does not answer either, and the list keeps loading under it with no line of its own. The page
