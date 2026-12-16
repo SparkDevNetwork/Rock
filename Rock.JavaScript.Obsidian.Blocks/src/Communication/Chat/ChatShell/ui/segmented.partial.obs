@@ -23,7 +23,7 @@
                 :data-testid="optionTestId || undefined"
                 :aria-describedby="option.description ? `${uid}-${index}` : undefined"
                 @click="choose(index)">
-            <span v-if="option.icon" class="chat-seg-ic"><Icon :name="option.icon" size="sm" /></span>{{ option.label }}
+            <span v-if="option.icon" class="chat-seg-ic"><Icon :name="option.icon" size="sm" /></span>{{ option.label }}<slot name="after" :option="option" />
         </button>
         <template v-for="(option, index) in options" :key="`${option.value}-line`">
             <span v-if="option.description" :id="`${uid}-${index}`" class="chat-sr-only">{{ option.description }}</span>

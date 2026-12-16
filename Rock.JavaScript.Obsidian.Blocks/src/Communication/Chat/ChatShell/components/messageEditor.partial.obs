@@ -2,27 +2,41 @@
 <template>
     <div ref="rootElement"
          class="chat-editor"
-         :class="{ 'is-community': isCommunity, 'is-phone': isPhone }"
+         :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
          data-testid="message-editor"
          @keydown="onKeydown">
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
+                    :isDisabled="isSaving || isGone"
                     :pieces="initialPieces"
                     :isConversation="!isCommunity"
                     placeholder="Edit message"
                     data-testid="edit-input"
                     @update:text="onType"
                     @send="onSave"
-                    @escape="emit('cancel')" />
-        <div v-if="errorSentence" class="chat-refusal" role="alert" data-testid="edit-error">
+                    @escape="!isSaving && emit('cancel')" />
+        <template v-if="isGone">
+            <div class="chat-editor-status">{{ goneText }} {{ copyStatus }}</div>
+            <div class="chat-editor-foot" data-testid="message-editor-foot">
+                <Button kind="ghost" size="sm" data-testid="edit-close" @click="emit('cancel')">Close</Button>
+                <Button kind="brand" size="sm" data-testid="edit-copy" @click="copy">Copy text</Button>
+            </div>
+        </template>
+        <div v-else-if="errorSentence" class="chat-refusal" role="alert" data-testid="edit-error">
             <Icon name="alert" size="xs" />
             <span>{{ errorSentence }}</span>
         </div>
-        <div class="chat-editor-foot" data-testid="message-editor-foot">
+        <div v-if="!isGone" class="chat-editor-foot" data-testid="message-editor-foot">
             <!-- A phone has no Escape, and its Enter key is the keyboard's own, so only a keyboard's screen names them. -->
+            <!-- A message waiting to go is edited with its time, pressed to choose another. -->
+            <LaterMenu v-if="later && at" :later="{ ...later, at, unavailable: null }" placement="top-start" @choose="onChooseTime">
+                <template #trigger="{ attrs }">
+                    <Button v-bind="attrs" :disabled="isSaving" kind="ghost" size="sm" icon="clock" class="chat-editor-time" data-testid="edit-time">{{ laterTitle(at, later.now()) }}</Button>
+                </template>
+            </LaterMenu>
             <span v-if="!isPhone" class="chat-editor-hint"><kbd>Esc</kbd> to cancel, <kbd>Enter</kbd> to save</span>
-            <Button kind="ghost" size="sm" data-testid="edit-cancel" @click="emit('cancel')">Cancel</Button>
+            <Button kind="ghost" size="sm" data-testid="edit-cancel" :disabled="isSaving" @click="emit('cancel')">Cancel</Button>
             <!-- Held while the save is out, so a second press does not send the same edit twice, while there is nothing to save, and while chat cannot reach its server. -->
             <Button kind="brand"
                     size="sm"
@@ -91,9 +105,48 @@
     color: var(--chat-muted);
 }
 
+.chat-editor-status {
+    padding-inline: 6px;
+    color: var(--chat-text-2);
+    font-size: var(--chat-fs-ui);
+}
+
 .chat-editor-hint {
     flex: 1;
     min-width: 0;
+}
+
+/*
+    With a time before them the keys' names are drawn only where the line has room for both, as in
+    the page's column; in a panel the time, Cancel and Save fill it.
+*/
+.chat-editor.is-later .chat-editor-foot {
+    padding-inline: 0;
+    gap: 4px;
+    container-type: inline-size;
+}
+
+/* Only the date may need a second line, especially when it includes a year.
+   Keep the two actions together and let the time use the remaining width. */
+.chat-editor.is-later .chat-editor-time {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-right: auto;
+    text-align: left;
+    text-wrap: balance;
+    padding-inline: 2px;
+    font-size: var(--chat-fs-small);
+    line-height: 1.3;
+    white-space: normal;
+    height: auto;
+    min-height: 28px;
+    overflow-wrap: anywhere;
+}
+
+@container (max-width: 440px) {
+    .chat-editor.is-later .chat-editor-hint {
+        display: none;
+    }
 }
 
 /* Rock's theme draws a kbd as a dark key cap; here it is the browser's plain key name. */
@@ -109,21 +162,25 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, onMounted, PropType, ref } from "vue";
+    import { computed, inject, nextTick, onMounted, PropType, ref, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { editTextsKey } from "../composables/useMessageActions.partial";
+    import { copyWords } from "../composables/useQueuedEdit.partial";
     import Button from "../ui/button.partial.obs";
     import ChipEditor from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
+    import { useAnnouncer } from "../ui/announcer.partial";
     import { isMotionReduced } from "../ui/viewport.partial";
     import { messageForError } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { ChatError, DisplayPiece, TimelineMessage } from "../types.partial";
+    import { laterRefusal, laterTitle, SendLater, WallTime } from "../sendLater.partial";
+    import LaterMenu from "./laterMenu.partial.obs";
 
     const props = defineProps({
         /** The message being edited, whose body and pieces the editor opens with. */
         message: {
-            type: Object as PropType<TimelineMessage>,
+            type: Object as PropType<Pick<TimelineMessage, "body" | "pieces"> & { id: number | string }>,
             required: true
         },
 
@@ -131,6 +188,11 @@
         error: {
             type: Object as PropType<ChatError | null>,
             default: null
+        },
+
+        isGone: {
+            type: Boolean,
+            default: false
         },
 
         isSaving: {
@@ -142,12 +204,24 @@
         isCommunity: {
             type: Boolean,
             default: false
+        },
+
+        /** For a message waiting to go, its time and the clock that changes it; null for one already sent. */
+        later: {
+            type: Object as PropType<SendLater | null>,
+            default: null
+        },
+
+        /** Whether the message still waits for that time, so its words may be saved at it however near it is. */
+        isTimeHeld: {
+            type: Boolean,
+            default: false
         }
     });
 
     const emit = defineEmits<{
-        /** Enter or Save, with the wire text, its mentions written as their tokens. */
-        (e: "save", body: string): void;
+        /** Enter or Save, with the wire text, its mentions written as their tokens, and the time of one waiting to go. */
+        (e: "save", body: string, at?: WallTime): void;
         (e: "cancel"): void;
     }>();
 
@@ -161,8 +235,11 @@
     /** Saving waits while the whole chat's connection state shows, as sending does; the words stay. */
     const isSavePaused = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
 
-    /** Where the words of an edit left unfinished are kept; absent for an editor drawn alone. */
-    const editTexts = inject(editTextsKey, null);
+    /**
+     * Where the words of an edit left unfinished are kept; absent for an editor drawn alone, and for
+     * a message waiting to go, whose id is of another kind and may be some message's own number.
+     */
+    const editTexts = props.later ? null : inject(editTextsKey, null);
 
     /**
      * The message's words and pieces, read once: the same message changed from another device
@@ -173,17 +250,37 @@
     const initialPieces: DisplayPiece[] | null = props.message.pieces ?? null;
 
     /** What the editor opens with: the words this edit was left with, else the message's own. */
-    const initialText = editTexts?.keptEditText(props.message.id) ?? originalText;
+    const initialText = (typeof props.message.id === "number" ? editTexts?.keptEditText(props.message.id) : null) ?? originalText;
 
     /** What the box holds now, as wire text. */
     const text = ref(initialText);
+    const copyStatus = ref("");
+    const goneText = "This message was already sent or canceled.";
+    const { announce } = useAnnouncer();
+    watch(() => props.isGone, gone => {
+        if (gone) {
+            announce(goneText);
+        }
+    });
+
+    async function copy(): Promise<void> {
+        copyStatus.value = (await copyWords(text.value)).status;
+        announce(copyStatus.value);
+    }
+
+    /** When it goes, as the editor has it now; null for a message already sent. */
+    const chosenTime = ref<WallTime | null>(null);
+    const at = computed(() => chosenTime.value ?? props.later?.at ?? null);
+
+    /** Why the time it was last saved with cannot be asked for, until another is chosen. */
+    const timeRefusal = ref<string | null>(null);
 
     // #endregion Values
 
     // #region Computed Values
 
-    /** Why the save failed; nothing while the whole chat's connection state explains it. */
-    const errorSentence = computed((): string => props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
+    /** Why the save failed, or cannot be made; nothing while the whole chat's connection state explains it. */
+    const errorSentence = computed((): string => timeRefusal.value ? timeRefusal.value : props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
 
     const isEmpty = computed((): boolean => text.value.trim() === "");
 
@@ -194,27 +291,49 @@
     /** Each change is kept with the message's actions, so a second edit opened over this one loses nothing. */
     function onType(value: string): void {
         text.value = value;
-        editTexts?.keepEditText(props.message.id, value);
+        if (typeof props.message.id === "number") {
+            editTexts?.keepEditText(props.message.id, value);
+        }
     }
 
     /**
      * Nothing to save does nothing, as Enter in an empty composer does; Escape or Cancel closes.
-     * The message's own words again change nothing, so they only close the editor.
+     * The message's own words again, at its own time, change nothing, so they only close the editor.
      */
     function onSave(value: string): void {
         const body = value.trim();
-        if (!body || isSavePaused.value) {
+        if (props.isGone || props.isSaving || !body || isSavePaused.value) {
             return;
         }
 
-        if (body === originalText.trim()) {
+        // Asked first, so a message that did not go is never closed as though its old time still stood.
+        const isOwnTimeHeld = props.isTimeHeld && !chosenTime.value;
+        timeRefusal.value = props.later && at.value && !isOwnTimeHeld ? laterRefusal(at.value, props.later.now()) : null;
+        if (timeRefusal.value) {
+            return;
+        }
+
+        if (body === originalText.trim() && !chosenTime.value) {
             emit("cancel");
             return;
         }
 
-        if (!props.isSaving) {
+        if (chosenTime.value) {
+            emit("save", body, chosenTime.value);
+        }
+        else {
             emit("save", body);
         }
+    }
+
+    /** Another time was chosen; the person goes back to the words, where Enter saves both. */
+    function onChooseTime(chosen: WallTime): void {
+        if (props.isSaving) {
+            return;
+        }
+        chosenTime.value = chosen;
+        timeRefusal.value = null;
+        void nextTick(() => editor.value?.focus());
     }
 
     /** Escape belongs to the editor alone, never also to the panel or the dialog behind it. */

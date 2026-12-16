@@ -5,7 +5,7 @@
              asked again, Try again at the end. A save that lands has no notice, since the control
              already shows it. Kept inside the root, since a comment beside it makes a fragment that
              drops the caller's attributes. -->
-        <Icon class="chat-set-note-ic" :name="note.kind === 'error' ? 'alert' : 'info'" size="sm" />
+        <Icon class="chat-set-note-ic" :name="note.icon ?? (note.kind === 'error' ? 'alert' : 'info')" size="sm" />
         <span class="chat-set-note-words"><slot>{{ note.text }}</slot></span>
         <!-- A space, so the words and Try again read as two, as a screen reader gives the box's text. -->
         <template v-if="note.retry || $slots.end">{{ " " }}</template>
@@ -84,9 +84,10 @@
 
     /**
      * A note or a failure said in place, and for a failure a way to ask it again and the failure
-     * it tells, which the whole chat's connection state may explain instead.
+     * it tells, which the whole chat's connection state may explain instead. Its mark is its kind's
+     * unless it names one that says more, as the clock of a time chosen.
      */
-    export type Note = { kind: "info" | "error", text: string, retry?: () => void, error?: ChatError };
+    export type Note = { kind: "info" | "error", text: string, icon?: string, retry?: () => void, error?: ChatError };
 
     const props = defineProps({
         /** What the notice says: its kind, its words and, when it can be asked again, how. */

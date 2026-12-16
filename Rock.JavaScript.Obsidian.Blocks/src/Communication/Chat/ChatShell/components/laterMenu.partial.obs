@@ -1,0 +1,251 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <span class="chat-later">
+        <!-- Greyed rather than disabled, so its tip and a screen reader still say why. -->
+        <IconButton v-if="later.unavailable"
+                    class="chat-later-off"
+                    icon="clock"
+                    :label="`${later.label}. ${later.unavailable}`"
+                    :tooltip="later.unavailable"
+                    aria-disabled="true"
+                    data-testid="later-clock" />
+        <Menu v-else
+              ref="menu"
+              icon="clock"
+              :label="later.label"
+              :heading="later.label"
+              :items="items"
+              :placement="placement"
+              :anchorAttrs="{ isOpen: !!later.at || picker.isOpen.value, disabled: isDisabled, 'data-testid': 'later-clock' }"
+              @openChange="onOpenChange"
+              @select="onSelect">
+            <!-- What opens it where it is not the clock, as the editor's time. -->
+            <template v-if="$slots.trigger" #trigger="{ attrs, isOpen }"><slot name="trigger" :attrs="attrs" :isOpen="isOpen" /></template>
+        </Menu>
+
+        <!-- A date and time of the person's own, in the menu's place: beside the clock, or a sheet on a phone. -->
+        <Popover :popover="picker" role="dialog" :label="pickTitle">
+            <div class="chat-later-picker" :class="{ 'is-phone': isPhone }" data-testid="later-picker">
+                <div class="chat-later-head chat-section-label">{{ pickTitle }}</div>
+                <div class="chat-later-fields">
+                    <Field ref="dateField"
+                           v-model="date"
+                           type="date"
+                           leadingIcon="calendar"
+                           class="chat-later-date"
+                           aria-label="Date"
+                           :aria-describedby="noteId"
+                           :invalid="!!refusal"
+                           data-testid="later-date"
+                           @keydown.enter.prevent="onSet" />
+                    <Field v-model="time"
+                           type="time"
+                           leadingIcon="clock"
+                           class="chat-later-time"
+                           aria-label="Time"
+                           :aria-describedby="noteId"
+                           :invalid="!!refusal"
+                           data-testid="later-time"
+                           @keydown.enter.prevent="onSet" />
+                </div>
+                <div :id="noteId" class="chat-later-note">
+                    <div v-if="refusal" class="chat-later-why" data-testid="later-why">{{ refusal }}</div>
+                    <div v-if="later.zoneNote" data-testid="later-zone">{{ later.zoneNote }}</div>
+                </div>
+                <div class="chat-later-foot">
+                    <Button kind="ghost" size="sm" data-testid="later-back" @click="onBack">Back</Button>
+                    <Button kind="brand" size="sm" :disabled="!!refusal" data-testid="later-set" @click="onSet">Set time</Button>
+                </div>
+            </div>
+        </Popover>
+    </span>
+</template>
+
+<style scoped>
+/* The clock lays out as if drawn where the menu is. */
+.chat-later {
+    display: contents;
+}
+
+.chat-later-off {
+    cursor: default;
+    opacity: .5;
+}
+
+.chat-later-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(320px, calc(100vw - 16px));
+    padding: 14px 16px;
+}
+
+/* On a phone the sheet has the width and the padding. */
+.chat-later-picker.is-phone {
+    width: auto;
+    padding: 4px 4px 0;
+}
+
+.chat-later-fields {
+    display: flex;
+    gap: 8px;
+}
+
+/* A date is longer than a time, so it takes the larger share. */
+.chat-later-date {
+    flex: 5;
+}
+
+.chat-later-time {
+    flex: 4;
+}
+
+.chat-later-note {
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
+}
+
+.chat-later-note:empty {
+    display: none;
+}
+
+.chat-later-why {
+    color: var(--chat-danger-ink);
+}
+
+.chat-later-foot {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+</style>
+
+<script setup lang="ts">
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { laterDay, laterRefusal, laterTime, laterTitle, quickTimes, SendLater, WallTime } from "../sendLater.partial";
+    import Button from "../ui/button.partial.obs";
+    import Field from "../ui/field.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+    import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import { usePopover } from "../ui/popover.partial";
+    import Popover from "../ui/popoverSurface.partial.obs";
+
+    // The clock that says when a message goes: the composer's, and the time an editor of a queued
+    // message shows. It offers times and tells the one chosen; what a time means, the zone it is in
+    // and what is done with it are the screen's.
+
+    const props = defineProps({
+        /** The clock's words, the time chosen and the time now in the screen's zone. */
+        later: {
+            type: Object as PropType<SendLater>,
+            required: true
+        },
+
+        /** Where the menu and the picker open: over the clock at its end, as at the box's foot, or at its start. */
+        placement: {
+            type: String as PropType<"top-end" | "top-start">,
+            default: "top-end"
+        },
+
+        /** Whether the clock takes no press, with the box's other buttons, as while a draft starts. */
+        isDisabled: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        /** A time was chosen, on the screen's own wall clock. */
+        (e: "choose", at: WallTime): void;
+    }>();
+
+    // #region Values
+
+    const { isPhone } = useChatSession();
+
+    const pickTitle = "Pick a date and time";
+    const noteId = `chat-later-note-${newGuid()}`;
+
+    const menu = ref<InstanceType<typeof Menu>>();
+    defineExpose({ open: () => menu.value?.open() });
+    const dateField = ref<InstanceType<typeof Field>>();
+
+    const picker = usePopover(computed(() => menu.value?.buttonElement ?? undefined), ref<HTMLElement>(), {
+        placement: props.placement,
+        isSheet: () => isPhone.value,
+        returnTo: () => menu.value?.buttonElement ?? null
+    });
+
+    /** The time as the menu last opened, which its days are named from. */
+    const openedAt = ref(props.later.now());
+    watch(() => props.later.now(), now => openedAt.value = now);
+
+    const date = ref("");
+    const time = ref("");
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const quick = computed(() => quickTimes(openedAt.value));
+
+    const items = computed((): MenuItem[] => [
+        // Each day is said by name, and the date under it makes it sure.
+        { key: "tomorrow", icon: "clock", label: laterTitle(quick.value.tomorrow, openedAt.value), description: laterDay(quick.value.tomorrow, openedAt.value) },
+        { key: "monday", icon: "clock", label: `Monday at ${laterTime(quick.value.monday)}`, description: laterDay(quick.value.monday, openedAt.value, { isWeekdayHidden: true }) },
+        { key: "pick", icon: "calendar", label: `${pickTitle}…` }
+    ]);
+
+    /** What the two fields hold, as a wall time. */
+    const picked = computed((): WallTime => `${date.value}T${time.value}`);
+
+    /** Why what is picked cannot be set; null when it can. */
+    const refusal = computed((): string | null => laterRefusal(picked.value, openedAt.value));
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    function onOpenChange(isOpen: boolean): void {
+        if (isOpen) {
+            openedAt.value = props.later.now();
+        }
+    }
+
+    /** A time pressed is the one the menu showed, even past midnight since; the picker takes the menu's place. */
+    async function onSelect(key: string): Promise<void> {
+        if (key === "tomorrow" || key === "monday") {
+            emit("choose", quick.value[key]);
+            return;
+        }
+
+        const [day, clock] = (props.later.at ?? quick.value.tomorrow).split("T");
+        date.value = day;
+        time.value = clock;
+
+        // once the menu has closed and given focus back, so the picker gives it back to the clock too
+        await nextTick();
+        if (await picker.open()) {
+            dateField.value?.focus();
+        }
+    }
+
+    async function onBack(): Promise<void> {
+        picker.close({ isFocusReturned: true });
+        await menu.value?.open();
+    }
+
+    function onSet(): void {
+        openedAt.value = props.later.now();
+        if (refusal.value) {
+            return;
+        }
+
+        picker.close({ isFocusReturned: true });
+        emit("choose", picked.value);
+    }
+
+    // #endregion Event Handlers
+</script>

@@ -1508,6 +1508,44 @@ describe("the composer's GIFs", () => {
         document.body.replaceChildren();
     });
 
+    test("a phone puts the reason only in the plus menu, with no extra clock beside Send", async () => {
+        const tray = createAttachments(harness().dependencies).trayFor(place, place);
+        tray.stageGif(result("waiting"));
+        const later = {
+            label: "Send later", lead: "Sends", inAddMenu: true, at: null, now: () => "2027-01-02T12:00",
+            unavailable: "Only words can be scheduled. Remove the GIF to send later."
+        };
+        const wrapper = mountComposer({
+            props: { tray, later },
+            attachTo: document.body,
+            global: { provide: { [gifsKey as symbol]: fakeGifs(), ...providedSession({ isPhone: true }) } }
+        });
+        expect(wrapper.find("[data-testid='later-clock']").exists()).toBe(false);
+        await wrapper.get("[data-testid='composer-add']").trigger("click");
+        await nextTick();
+        const item = document.querySelector("[data-key='later']");
+        expect(item?.getAttribute("aria-disabled")).toBe("true");
+        expect(item?.textContent).toContain(later.unavailable);
+        wrapper.unmount();
+    });
+
+    test.each([true, false])("on a phone Send later stays in + with GIFs on or off (%s)", async isOn => {
+        const tray = createAttachments(harness().dependencies).trayFor(place, place);
+        const later = { label: "Send later", lead: "Sends", inAddMenu: true, at: "2027-01-03T09:00", now: () => "2027-01-02T12:00" };
+        const wrapper = mountComposer({
+            props: { tray, later },
+            attachTo: document.body,
+            global: { provide: { [gifsKey as symbol]: fakeGifs(isOn), ...providedSession({ isPhone: true }) } }
+        });
+        expect(wrapper.find("[data-testid='later-clock']").exists()).toBe(false);
+        await wrapper.get("[data-testid='composer-add']").trigger("click");
+        await nextTick();
+        const items = Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']"));
+        expect(items.at(-1)?.textContent).toContain("Send later");
+        expect(items.filter(item => item.getAttribute("aria-disabled") === "true")).toHaveLength(isOn ? 2 : 1);
+        wrapper.unmount();
+    });
+
     test("with GIFs off the box keeps today's paperclip and no menu", () => {
         const { wrapper } = gifTray(fakeGifs(false));
 
@@ -1733,6 +1771,20 @@ describe("the composer's Busy note", () => {
     afterEach(() => {
         jest.useRealTimers();
         document.body.replaceChildren();
+    });
+
+    test("says nothing of her once a time is chosen, since the message goes then and not while she is Busy", async () => {
+        const store = createStatusStore({ isSeeded: false, clock: "page" });
+        store.store.told([told(cindy, busyNow(threePm))]);
+        const later = { label: "Send later", lead: "Sends", at: null as string | null, now: () => "2026-11-10T12:00" };
+        const wrapper = mountWith(store, { busyPerson: person(cindy, "Cindy"), later });
+        expect(noteOf(wrapper)).not.toBeNull();
+
+        await wrapper.setProps({ later: { ...later, at: "2026-11-11T09:00" } });
+        expect(describedBy(wrapper)?.replace(/\u202f/g, " ")).toBe("Sends tomorrow, Wed, Nov 11 at 9:00 AM");
+        jest.advanceTimersByTime(1000);
+        await nextTick();
+        expect(noteOf(wrapper) === null || noteOf(wrapper)!.classList.contains("chat-note-leave-active")).toBe(true);
     });
 
     test("names her, her end and that she won't be notified, in parts the line shortens one at a time", () => {
@@ -2235,4 +2287,152 @@ describe("while chat cannot reach its server", () => {
         await back.get("[data-testid='composer-failed-retry']").trigger("click");
         expect(back.emitted("retryFailed")).toHaveLength(1);
     });
+});
+
+// A composer that can schedule: one prop gives it the clock, and a time chosen turns Enter and Send
+// into scheduling. Without the prop the box is the one every conversation has.
+describe("scheduling from the composer", () => {
+    const tomorrow = "2026-12-16T09:00";
+
+    function later(shape: Record<string, unknown> = {}): Record<string, unknown> {
+        return { label: "Send later", lead: "Sends", at: null, now: () => "2026-12-15T16:40", ...shape };
+    }
+
+    function words(wrapper: VueWrapper, testId: string): string {
+        return wrapper.get(`[data-testid='${testId}']`).text().replace(/\u202f/g, " ").replace(/\s+/g, " ");
+    }
+
+    test("draws no clock, no notice and the same foot where it is not given", () => {
+        const wrapper = mountComposer();
+
+        expect(wrapper.find("[data-testid='later-clock']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='composer-later']").exists()).toBe(false);
+        expect(words(wrapper, "composer-hint")).toBe("Enter to send, Shift + Enter for a new line");
+    });
+
+    test("draws the clock between Formatting and Send, and sends as ever with no time chosen", async () => {
+        const wrapper = mountComposer({ props: { later: later() } });
+        const order = wrapper.findAll("form button").map(one => one.attributes("data-testid"));
+
+        expect(order.slice(-3)).toEqual(["composer-format", "later-clock", "composer-send"]);
+        await type(wrapper, "hello");
+        await wrapper.get("form").trigger("submit");
+        expect(wrapper.emitted("send")).toEqual([["hello"]]);
+        expect(wrapper.emitted("schedule")).toBeUndefined();
+    });
+
+    test("says the time chosen over the box, describes the box by it, and its foot says what Enter does", () => {
+        const wrapper = mountComposer({ props: { later: later({ lead: "Posts", tail: "in Prayer Requests", at: tomorrow }) } });
+
+        expect(words(wrapper, "composer-later-words")).toBe("Posts tomorrow, Wed, Dec 16 at 9:00 AM in Prayer Requests");
+        expect(editorOf(wrapper).getAttribute("aria-describedby")).toBe(wrapper.get("[data-testid='composer-later-words']").attributes("id"));
+        expect(words(wrapper, "composer-hint")).toBe("Enter to schedule, Shift + Enter for a new line");
+        expect(wrapper.get("[data-testid='composer-send']").attributes("aria-label")).toBe("Schedule");
+    });
+
+    test("marks the notice with a clock", () => {
+        const wrapper = mountComposer({ props: { later: later({ at: tomorrow }) } });
+
+        expect(wrapper.findComponent(InlineNotice).props("note")).toMatchObject({ kind: "info", icon: "clock" });
+        expect(wrapper.get("[data-testid='composer-later'] circle").attributes("r")).toBe("9");
+    });
+
+    test("leaves the date out of tomorrow on a phone", () => {
+        const wrapper = mountComposer({ props: { later: later({ at: tomorrow }) }, global: { provide: providedSession({ isPhone: true }) } });
+
+        expect(words(wrapper, "composer-later-words")).toBe("Sends tomorrow at 9:00 AM");
+    });
+
+    test("schedules the words for that time, and keeps them until the owner has its answer", async () => {
+        const wrapper = mountComposer({ props: { later: later({ at: tomorrow }) } });
+        await type(wrapper, "hello");
+        await wrapper.get("form").trigger("submit");
+
+        expect(wrapper.emitted("schedule")).toEqual([["hello", tomorrow]]);
+        expect(wrapper.emitted("send")).toBeUndefined();
+        expect(boxText(wrapper)).toBe("hello");
+    });
+
+    test("holds the schedule as it holds a send: no words, no server, or the owner holding it", async () => {
+        const empty = mountComposer({ props: { later: later({ at: tomorrow }) } });
+        await empty.get("form").trigger("submit");
+        expect(empty.emitted("schedule")).toBeUndefined();
+
+        const offline = mountComposer({ props: { text: "hello", later: later({ at: tomorrow }) }, global: { provide: providedSession({ connection: "offline" }) } });
+        await offline.get("form").trigger("submit");
+        expect(offline.emitted("schedule")).toBeUndefined();
+
+        const held = mountComposer({ props: { text: "hello", isSendHeld: true, later: later({ at: tomorrow }) } });
+        await held.get("form").trigger("submit");
+        expect(held.emitted("schedule")).toBeUndefined();
+        expect(held.emitted("sendHeld")).toHaveLength(1);
+    });
+
+    test("never schedules words over the limit", async () => {
+        const wrapper = mountComposer({ props: { text: "hello", maxLength: 3, later: later({ at: tomorrow }) } });
+        await wrapper.get("form").trigger("submit");
+
+        expect(wrapper.emitted("schedule")).toBeUndefined();
+        expect(wrapper.emitted("overLimit")).toEqual([[3]]);
+    });
+
+    test("schedules nothing while no time may be chosen, so what words cannot carry is never dropped", async () => {
+        const wrapper = mountComposer({ props: { text: "hello", later: later({ at: tomorrow, unavailable: "Only words can be scheduled." }) } });
+        await wrapper.get("form").trigger("submit");
+
+        expect(wrapper.emitted("schedule")).toBeUndefined();
+        expect(wrapper.emitted("send")).toBeUndefined();
+        expect(wrapper.get("[data-testid='composer-send']").attributes("disabled")).toBeDefined();
+    });
+
+    test("Clear asks the owner to take the time back and puts the person in the box", async () => {
+        const wrapper = mountComposer({ props: { later: later({ at: tomorrow }) }, attachTo: document.body });
+        await wrapper.get("[data-testid='composer-later-clear']").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.emitted("update:laterAt")).toEqual([[null]]);
+        expect(document.activeElement).toBe(editorOf(wrapper));
+        wrapper.unmount();
+    });
+
+    test("tells a time picked and puts the person in the box, where Enter schedules", async () => {
+        const wrapper = mountComposer({ props: { later: later() }, attachTo: document.body });
+        (wrapper.get("[data-testid='later-clock']").element as HTMLElement).click();
+        await flushPromises();
+        document.querySelector<HTMLElement>("[role='menu'] [data-key='tomorrow']")!.click();
+        await flushPromises();
+
+        expect(wrapper.emitted("update:laterAt")).toEqual([[tomorrow]]);
+        expect(document.activeElement).toBe(editorOf(wrapper));
+        wrapper.unmount();
+    });
+});
+
+test("a locked scheduled box rejects a late input event", async () => {
+    const later = { label: "Send later", lead: "Sends", at: "2027-01-03T09:00", now: () => "2027-01-02T12:00" };
+    const wrapper = mountComposer({ props: { text: "Submitted", later, isDisabled: true } });
+    expect(wrapper.get("[data-testid='composer-send']").classes()).not.toContain("is-ready");
+    await type(wrapper, "Late input");
+    expect(wrapper.emitted("update:text")).toBeUndefined();
+    expect(boxText(wrapper)).toBe("Submitted");
+    wrapper.unmount();
+});
+
+test("checks the chosen time again before scheduling", async () => {
+    let now = "2027-01-02T12:00";
+    const later = { label: "Send later", lead: "Sends", at: "2027-01-03T09:00", now: () => now };
+    const wrapper = mountComposer({ props: { text: "Still here", later } });
+    now = "2027-01-03T09:01";
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("schedule")).toBeUndefined();
+    expect(wrapper.get("[data-testid='composer-later']").text()).toContain("Pick a time at least two minutes from now.");
+    expect(boxText(wrapper)).toBe("Still here");
+    wrapper.unmount();
+});
+
+test("a restored time in the past asks for a new time immediately", () => {
+    const later = { label: "Send later", lead: "Sends", at: "2027-01-03T09:00", now: () => "2027-01-03T09:01" };
+    const wrapper = mountComposer({ props: { text: "Still here", later } });
+    expect(wrapper.get("[data-testid='composer-later']").text()).toContain("Pick a time at least two minutes from now.");
+    wrapper.unmount();
 });

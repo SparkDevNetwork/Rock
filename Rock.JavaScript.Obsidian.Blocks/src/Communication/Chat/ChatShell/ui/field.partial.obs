@@ -45,6 +45,7 @@
 }
 
 .chat-fld-box {
+    position: relative;
     display: flex;
     gap: 8px;
     align-items: center;
@@ -124,6 +125,24 @@
     appearance: none;
 }
 
+/*
+    A date or a time is typed into by a press on its words. Its leading icon opens the browser's
+    picker: the browser's own button lies over that icon, undrawn. An open picker takes what is
+    typed next, so a press on the words never opens one.
+*/
+.chat-fld-input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 36px;
+    height: auto;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    opacity: 0;
+}
+
 .chat-fld-helper {
     margin: 0 0 0 2px;
     font-size: var(--chat-fs-ui);
@@ -153,8 +172,9 @@
             default: ""
         },
 
+        /** A date or a time is the browser's own field, so a phone brings its own wheels and every keyboard works. */
         type: {
-            type: String as PropType<"text" | "search">,
+            type: String as PropType<"text" | "search" | "date" | "time">,
             default: "text"
         },
 

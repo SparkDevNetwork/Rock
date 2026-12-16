@@ -43,6 +43,12 @@
     cursor: text;
 }
 
+/* A disabled box reads as resting. */
+.chat-ed[aria-disabled="true"] {
+    color: var(--chat-muted);
+    cursor: default;
+}
+
 /*
     On a phone the text is the 16px title size: iOS zooms the page into a box whose text is smaller.
     Its leading makes the line a whole 23px, 37px in the padding, the editor line the sheet names
@@ -209,6 +215,9 @@
      */
     let lastRange: Range | null = null;
 
+    /** The wire text as it was last loaded or told to the host, which a locked box goes back to. */
+    let heldText = "";
+
     /**
      * The markers each mark is typed with, the server's own: the first is what a format types, and
      * any is read as wrapped, the longest first. A line format's marker is typed with its space.
@@ -284,8 +293,7 @@
             element.textContent = "";
         }
 
-        emit("update:text", getText());
-        emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
+        changed();
     }
 
     /**
@@ -347,7 +355,7 @@
      * typing carries on: where it was when the new text continues what the box held, else at the
      * end. Left alone, the browser would collapse it to the start of the box with the old nodes.
      */
-    function setText(text: string): void {
+    function setText(text: string, names?: Map<string, string>): void {
         const element = editorElement.value;
         if (!element) {
             return;
@@ -358,7 +366,8 @@
         const caret = isFocused ? caretRange(element) : null;
         const heldAt = caret ? offsetOf(element, caret.startContainer, caret.startOffset, false) : 0;
 
-        element.replaceChildren(...nodesFor(text));
+        element.replaceChildren(...nodesFor(text, names));
+        heldText = text;
         lastRange = null;
         if (isFocused) {
             const at = held !== "" && text.startsWith(held) ? Math.min(heldAt, text.length) : text.length;
@@ -877,9 +886,19 @@
         return sibling instanceof HTMLElement && sibling.dataset.token ? sibling : null;
     }
 
-    /** Hand-made edits fire no input event, so the host is told here. */
+    /**
+     * Every edit, typed or made by hand, ends here, where the host is told. A box that takes no
+     * typing is put back as it was: one locked while it has focus still gets its keys, a paste and
+     * the last input of an input method.
+     */
     function changed(): void {
-        emit("update:text", getText());
+        if (props.isDisabled) {
+            setText(heldText, pasteNames());
+            return;
+        }
+
+        heldText = getText();
+        emit("update:text", heldText);
         emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
     }
 

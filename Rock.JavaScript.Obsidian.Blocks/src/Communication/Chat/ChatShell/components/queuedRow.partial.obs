@@ -1,0 +1,311 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-queued"
+         :class="{ 'is-phone': isPhone, 'is-editing': isEditing }"
+         role="article"
+         :aria-label="`${face.name}, ${when}`"
+         data-testid="queued-row">
+        <!-- A pointer's two tools, on the row's corner as a message's bar is. A row that did not go has its ways out in view instead. -->
+        <div v-if="isToolsShown" class="chat-queued-tools" role="toolbar" :aria-label="`Scheduled for ${when}`" data-testid="queued-tools">
+            <IconButton v-if="!isCancelOnly" icon="pencil" label="Edit" @click="emit('edit')" />
+            <IconButton icon="x" :label="cancelLabel" @click="emit('cancel')" />
+        </div>
+        <span class="chat-queued-face"><Avatar :people="[face]" :size="isPhone ? 32 : 36" /></span>
+        <div class="chat-queued-main">
+            <div class="chat-queued-head">
+                <span class="chat-queued-name" data-testid="queued-name">{{ face.name }}</span>
+                <Badge v-if="isBot" tone="tag" label="Bot" isSpoken class="chat-queued-bot" data-testid="bot-pill" />
+                <span class="chat-queued-time" data-testid="queued-time"><Icon name="clock" size="xs" />{{ laterTitle(queued.at, later.now()) }}</span>
+            </div>
+            <MessageEditor v-if="isEditing"
+                           :message="queued"
+                           :later="{ ...later, at: queued.at }"
+                           :isTimeHeld="!queued.reason"
+                           :error="editError"
+                           :isSaving="isEditSaving"
+                           :isGone="isGone"
+                           isCommunity
+                           @save="onSave"
+                           @cancel="emit('cancelEdit')" />
+            <div v-else class="chat-queued-words" data-testid="queued-words">
+                <MessageBody :text="queued.body" :pieces="queued.pieces" isInline />
+            </div>
+            <!-- Where it goes and who scheduled it, in the screen's own words. -->
+            <slot v-if="!isGone" name="foot" />
+            <div v-if="queued.reason && !isEditing" class="chat-queued-failed" data-testid="queued-failed">
+                <span class="chat-queued-reason" data-testid="queued-reason">
+                    <Icon class="chat-queued-reason-ic" name="alert" size="sm" />
+                    <span><b>{{ failedLead }}</b>{{ ` ${queued.reason}` }}</span>
+                </span>
+                <span v-if="!isReadOnly" class="chat-queued-ways">
+                    <!-- What helps in Edit's place, where editing cannot, as Copy text once the room is closed to the person. -->
+                    <slot name="fix">
+                        <Button v-if="!isCancelOnly" size="sm" data-testid="queued-edit" @click="emit('edit')">Edit</Button>
+                    </slot>
+                    <Button kind="ghost" size="sm" data-testid="queued-cancel" @click="emit('cancel')">{{ cancelLabel }}</Button>
+                </span>
+            </div>
+        </div>
+    </div>
+</template>
+
+<style scoped>
+/*
+    A channel's message row, its gutter, gaps and padding the same on a screen and a phone, so what
+    is coming up lines up with what was said. It is a row of its own: a message waiting has no sender
+    to open, no reactions, no thread and no place in a feed's keys.
+*/
+.chat-queued {
+    position: relative;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+    padding: var(--chat-cm-row-pad) var(--chat-cm-column-pad, 20px);
+}
+
+.chat-queued.is-phone {
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 10px;
+    padding-inline: 12px;
+}
+
+.chat-queued:focus-within:not(.is-phone, .is-editing) {
+    background: var(--chat-hover);
+}
+
+/* Only where a pointer can hover: a touch screen keeps :hover on what was tapped until the next tap. */
+@media (hover: hover) {
+    .chat-queued:hover:not(.is-phone, .is-editing) {
+        background: var(--chat-hover);
+    }
+}
+
+/* The look of a message's bar, on the corner a channel's row keeps it. */
+.chat-queued-tools {
+    position: absolute;
+    top: -14px;
+    right: 20px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    background: var(--chat-raised);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-surface);
+    box-shadow: var(--chat-shadow-float);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.chat-queued:hover > .chat-queued-tools,
+.chat-queued:focus-within > .chat-queued-tools {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.chat-queued-face {
+    padding-top: 2px;
+    line-height: 0;
+}
+
+.chat-queued-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.chat-queued-head {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    align-items: center;
+    max-width: 100%;
+    min-height: 22px;
+    line-height: 22px;
+}
+
+.chat-queued-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--chat-fs-body);
+    font-weight: 700;
+    color: var(--chat-text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Heavier than a sent message's time, since when it goes is what the row is for. */
+.chat-queued-time {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--chat-text-2);
+    white-space: nowrap;
+}
+
+.chat-queued-words {
+    max-width: 100%;
+    font-size: var(--chat-fs-body);
+    line-height: 1.5;
+    color: var(--chat-text);
+    overflow-wrap: anywhere;
+}
+
+/* The reason, and the ways out beside it, or under it where the row is narrow. */
+.chat-queued-failed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    align-items: center;
+    padding-top: 6px;
+    margin-bottom: 12px;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.4;
+    color: var(--chat-text);
+}
+
+.chat-queued-reason {
+    display: inline-flex;
+    gap: 8px;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.chat-queued-reason-ic {
+    flex: none;
+    margin-top: 1px;
+    color: var(--chat-danger-ink);
+}
+
+.chat-queued-ways {
+    display: inline-flex;
+    flex: none;
+    gap: 6px;
+    align-items: center;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import MessageBody from "./messageBody.partial.obs";
+    import MessageEditor from "./messageEditor.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
+    import { Face } from "../composables/useMessageRowView.partial";
+    import { laterTitle, laterWords, SendLater, WallTime } from "../sendLater.partial";
+    import { ChatError, DisplayPiece } from "../types.partial";
+    import Avatar from "../ui/avatar.partial.obs";
+    import Badge from "../ui/badge.partial.obs";
+    import Button from "../ui/button.partial.obs";
+    import Icon from "../ui/icon.partial.obs";
+    import IconButton from "../ui/iconButton.partial.obs";
+
+    /** A message waiting for its time, or one whose time passed without it going. */
+    export type QueuedMessage = {
+        id: number | string;
+        body: string;
+        pieces: DisplayPiece[] | null;
+
+        /** When it goes, on the screen's own wall clock. */
+        at: WallTime;
+
+        /** Why it did not go, as the screen says it; null while it waits. */
+        reason: string | null;
+    };
+
+    const props = defineProps({
+        queued: {
+            type: Object as PropType<QueuedMessage>,
+            required: true
+        },
+
+        /** Whom it goes as. */
+        face: {
+            type: Object as PropType<Face>,
+            required: true
+        },
+
+        /** Whether it goes as a bot, which the row says as a message's does. */
+        isBot: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The clock an edit changes its time with; the time is the message's own. */
+        later: {
+            type: Object as PropType<SendLater>,
+            required: true
+        },
+
+        /** What is said before the reason of one that did not go, as "Didn't post." */
+        failedLead: {
+            type: String,
+            required: true
+        },
+
+        /** What taking it back is called, as "Cancel post". */
+        cancelLabel: {
+            type: String,
+            required: true
+        },
+
+        /** Whether the reader may only look, so neither way to change it is drawn. */
+        isReadOnly: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the reader may take it back and not change it, as one who scheduled it and may no longer post there. */
+        isCancelOnly: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether it is open in the editor, its words and its time. */
+        isEditing: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether it went or was canceled while it was open in the editor. */
+        isGone: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The refusal the editor's last save met. */
+        editError: {
+            type: Object as PropType<ChatError | null>,
+            default: null
+        },
+
+        /** Whether the editor's save is out, so Save is held. */
+        isEditSaving: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "edit"): void;
+        (e: "cancel"): void;
+        (e: "saveEdit", body: string, at?: WallTime): void;
+        (e: "cancelEdit"): void;
+    }>();
+
+    const { isPhone } = useChatSession();
+
+    const when = computed((): string => laterWords(props.queued.at, props.later.now()));
+
+    /** A phone has no hover, so its screen opens the same two as a sheet, as it does a message's. */
+    const isToolsShown = computed((): boolean => !props.isReadOnly && !props.isEditing && !props.queued.reason && !isPhone.value);
+
+    /** Only a new choice changes the time. */
+    function onSave(body: string, at?: WallTime): void {
+        emit("saveEdit", body, at);
+    }
+</script>

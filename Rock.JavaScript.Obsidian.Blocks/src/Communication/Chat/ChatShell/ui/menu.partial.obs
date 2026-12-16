@@ -284,11 +284,11 @@
 
         /**
          * Where the menu opens from its button: below it at its end by default; above it at its
-         * start, as at the foot of the chat; or below it at its start, as for a button that leads
-         * a row, such as Browse channels' campus.
+         * start, as at the foot of the chat, or at its end, as at the end of the composer's box; or
+         * below it at its start, as for a button that leads a row, such as Browse channels' campus.
          */
         placement: {
-            type: String as PropType<"bottom-end" | "top-start" | "bottom-start">,
+            type: String as PropType<"bottom-end" | "top-start" | "top-end" | "bottom-start">,
             default: "bottom-end"
         },
 
@@ -413,7 +413,7 @@
 
     // #region Functions
 
-    async function open(at: "first" | "last"): Promise<void> {
+    async function open(at: "first" | "last" = "first"): Promise<void> {
         if (!await pop.open()) {
             return;
         }
@@ -467,5 +467,6 @@
     /** The button that opens the menu, for what it opens next to be placed by and hand focus back to. */
     const buttonElement = computed((): HTMLElement | null => anchorElement.value ?? null);
 
-    defineExpose({ buttonElement });
+    // Opened from outside by what a choice led to, as Back from the picker that took the menu's place.
+    defineExpose({ buttonElement, open });
 </script>

@@ -130,6 +130,7 @@
         // Two ticks, Tabler's checks: every conversation read, where one tick marks a chosen item.
         "checks": [{ d: "m7 12 5 5L22 7" }, { d: "m2 12 5 5m5-5 5-5" }],
         "clock": [{ cx: 12, cy: 12, r: 9 }, { d: "M12 7v5l3 3" }],
+        "calendar": [{ x: 4, y: 5, width: 16, height: 16, rx: 2 }, { d: "M16 3v4M8 3v4M4 11h16" }],
         "plus": [{ d: "M12 5v14M5 12h14" }],
         // The letters GIF in a rounded box, as a menu item and a picker name a GIF.
         "gif": [{ x: 2.5, y: 5.5, width: 19, height: 13, rx: 3 }, { d: "M10 10.2a2 2 0 0 0-1.6-.7 2.5 2.5 0 0 0 0 5c.9 0 1.6-.4 1.6-1.2V12.4H8.6M12.5 9.5v5M15.2 14.5v-5h2.6M15.2 12h2.1" }],

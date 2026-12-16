@@ -74,6 +74,26 @@ describe("the text field", () => {
         expect(onKeydown).toHaveBeenCalledTimes(1);
     });
 
+    // An open picker takes what is typed next, so typing after a press would be lost.
+    test("a press in a date or a time is for typing in it, and opens no picker over it", async () => {
+        const showPicker = jest.fn();
+        (HTMLInputElement.prototype as unknown as { showPicker?: () => void }).showPicker = showPicker;
+        try {
+            for (const [type, typed] of [["date", "2026-12-16"], ["time", "14:30"]] as const) {
+                const field = mount(Field, { props: { modelValue: "", type } });
+                await field.get("input").trigger("click");
+                await field.get("input").setValue(typed);
+
+                expect(field.emitted("update:modelValue")).toEqual([[typed]]);
+                field.unmount();
+            }
+            expect(showPicker).not.toHaveBeenCalled();
+        }
+        finally {
+            delete (HTMLInputElement.prototype as unknown as { showPicker?: () => void }).showPicker;
+        }
+    });
+
     describe("clearable", () => {
         test("shows its close only while it holds words", async () => {
             draw({ clearable: true });

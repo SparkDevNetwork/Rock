@@ -39,7 +39,7 @@
                 fades it. Drawn for the eye; the box is described by its sentence, never announced.
             -->
             <Transition name="chat-note" :key="busyPerson?.person_alias_guid ?? ''">
-                <InlineNotice v-if="busyNote" class="chat-composer-note" :note="busyNotice" aria-hidden="true" data-testid="composer-busy-note">
+                <InlineNotice v-if="busyNote && !$slots.scheduleNotice" class="chat-composer-note" :note="busyNotice" aria-hidden="true" data-testid="composer-busy-note">
                     <span class="chat-composer-note-line">
                         <span class="chat-composer-note-name" data-part="name">{{ busyNote.name }}</span>
                         <span class="chat-composer-note-fixed" data-part="fixed">{{ " is busy" }}</span>
@@ -49,6 +49,17 @@
                     <span :id="busyNoteId" class="chat-sr-only">{{ busyNote.sentence }}</span>
                 </InlineNotice>
             </Transition>
+
+            <slot name="scheduleNotice" />
+
+            <!-- When what is written goes, once a time is chosen, with the way to send it now instead. The box is described by it. -->
+            <InlineNotice v-if="later?.at" class="chat-composer-note" :note="laterNote" data-testid="composer-later">
+                <span v-if="laterError" :id="laterNoteId">{{ laterError }}</span>
+                <span v-else :id="laterNoteId" data-testid="composer-later-words">{{ `${later.lead} ` }}<b>{{ laterWhen }}</b>{{ later.tail ? ` ${later.tail}` : "" }}</span>
+                <template #end>
+                    <Button kind="ghost" size="sm" :disabled="isDisabled" data-testid="composer-later-clear" @click="onLaterAt(null)">Clear</Button>
+                </template>
+            </InlineNotice>
 
             <!-- The files waiting to go with the next send, each uploading as it was picked. -->
             <Attachments v-if="tray" :tray="tray" />
@@ -127,12 +138,12 @@
                             :disabled="isDisabled"
                             data-testid="composer-emoji"
                             @click="onEmojiClick" />
-                <template v-if="tray">
-                    <!-- With GIFs on, one "+" holds GIF and files; with them off, the paperclip alone. -->
-                    <Menu v-if="isGifOffered"
+                <template v-if="tray || isLaterInAdd">
+                    <!-- On a phone the clock shares the plus, leaving room for the words. -->
+                    <Menu v-if="isGifOffered || isLaterInAdd"
                           ref="addMenu"
                           icon="plus"
-                          label="Add a GIF or file"
+                          :label="isLaterInAdd ? 'Add or send later' : 'Add a GIF or file'"
                           placement="top-start"
                           :items="addItems"
                           :anchorAttrs="{ disabled: isDisabled, 'data-testid': 'composer-add', isOpen: isGifOpen }"
@@ -140,8 +151,8 @@
                     <IconButton v-else
                                 icon="paperclip"
                                 label="Attach files"
-                                tooltip="Attach"
-                                :disabled="isDisabled"
+                                :tooltip="later?.at ? 'Clear the time to add a file.' : 'Attach'"
+                                :disabled="isDisabled || !!later?.at"
                                 data-testid="composer-attach"
                                 @click="fileInput?.click()" />
                     <input ref="fileInput"
@@ -162,7 +173,7 @@
                             :isConversation="!isChannel"
                             :people="mentionSource?.people ?? []"
                             :conversationKey="conversationKey"
-                            :aria-describedby="busyNote ? busyNoteId : undefined"
+                            :aria-describedby="later?.at ? laterNoteId : busyNote ? busyNoteId : undefined"
                             data-testid="composer-input"
                             data-focus-stop="composer"
                             @update:text="emit('update:text', $event)"
@@ -178,6 +189,9 @@
                             :disabled="isDisabled"
                             @pointerdown.prevent
                             @click="isFormatOpen = !isFormatOpen" />
+                <LaterMenu v-if="later && !(isLaterInAdd && later.unavailable)" ref="laterMenu" :later="later" :isDisabled="isDisabled" @choose="onLaterAt">
+                    <template v-if="isLaterInAdd" #trigger><button type="button" hidden /></template>
+                </LaterMenu>
                 <!--
                     Send keeps its own control, the form's submit in the church's fill, and says
                     what it does in the shared tip, drawn in the chat's overlay layer.
@@ -186,9 +200,9 @@
                         type="submit"
                         class="chat-composer-send"
                         :class="{ 'is-ready': canSend }"
-                        aria-label="Send"
+                        :aria-label="sendLabel"
                         data-testid="composer-send"
-                        :disabled="isDisabled || !canSend"
+                        :disabled="!canSend"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
                         @pointerdown="sendTip.onPointerDown"
@@ -196,7 +210,7 @@
                         @blur="sendTip.onBlur"
                         @click="sendTip.hideTip">
                     <Icon name="arrow-up" />
-                    <Tip :tip="sendTip">Send</Tip>
+                    <Tip :tip="sendTip">{{ sendLabel }}</Tip>
                 </button>
             </form>
 
@@ -207,7 +221,7 @@
                     <span class="chat-composer-also-text">Also send to <b v-if="alsoName">{{ alsoName }}</b><template v-else>the conversation</template></span>
                 </label>
                 <!-- How Enter sends, unless the view gives its own words for it, as New message does. -->
-                <span v-else-if="!isPhone" class="chat-composer-hint" data-testid="composer-hint"><slot name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
+                <span v-else-if="!isPhone" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>Enter</kbd> to schedule, <kbd>Shift + Enter</kbd> for a new line</template><slot v-else name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
                 <span class="chat-composer-count" data-testid="composer-count" :data-tone="count?.tone">{{ count?.text ?? "" }}</span>
             </div>
 
@@ -390,12 +404,6 @@
 .chat-composer-box:focus-within {
     border-color: var(--chat-composer-line);
     box-shadow: 0 0 0 3px var(--chat-brand-ring), 0 6px 18px -10px var(--chat-composer-glow);
-}
-
-/* The editor carries its own line, padding and cap; a disabled box, while a draft starts, reads as resting. */
-.chat-composer-input[aria-disabled="true"] {
-    color: var(--chat-muted);
-    cursor: default;
 }
 
 /* The staged GIF: 120px high at its own shape, its badge and a way to take it out on the GIF. */
@@ -618,6 +626,7 @@
     import Attachments from "./attachments.partial.obs";
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import GifPicker from "./gifPicker.partial.obs";
+    import LaterMenu from "./laterMenu.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
@@ -625,6 +634,7 @@
     import { useChatSession } from "../chatSession.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { canMakeSendKey, SendFailure, SendFailureNews, textAfterSend } from "../composables/useSend.partial";
+    import { ComposerLater, laterRefusal, laterWords, WallTime } from "../sendLater.partial";
     import { ChatPerson, DisplayPiece, GifResult, TimelineMessage } from "../types.partial";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -804,12 +814,25 @@
         busyPerson: {
             type: Object as PropType<ChatPerson | null>,
             default: null
+        },
+
+        /**
+         * The clock that schedules what is written rather than sending it, with the time chosen, as
+         * the owner keeps it for the place the box types into; null offers none.
+         */
+        later: {
+            type: Object as PropType<ComposerLater | null>,
+            default: null
         }
     });
 
     const emit = defineEmits<{
         /** The text, and for a thread's reply whether it is also sent to the conversation. */
         (e: "send", body: string, isAlsoSent?: boolean): void;
+        /** The text, to go at the time chosen. The box keeps both until the owner, told it is kept, clears them. */
+        (e: "schedule", body: string, at: WallTime): void;
+        /** A time was chosen, or cleared with null. */
+        (e: "update:laterAt", at: WallTime | null): void;
         /** The box's text changed, a send's emptying included. */
         (e: "update:text", text: string): void;
         /** The also-send choice changed, or was cleared by a send. */
@@ -890,6 +913,9 @@
     /** The Busy note's sentence, which describes the box; its own per composer, as a thread's can show beside the conversation's. */
     const busyNoteId = `chat-busy-note-${newGuid()}`;
 
+    /** The chosen time's words, which describe the box while one is. */
+    const laterNoteId = `chat-later-note-${newGuid()}`;
+
     /** Send's tip, shown on a rest or a keyboard focus as every icon button's is. */
     const sendTip = useTooltip(sendElement);
 
@@ -924,7 +950,8 @@
      * switch hides her, and its end words move with the store's own revision, past midnight too.
      */
     const busyNote = computed((): ReturnType<typeof busyNoteWords> | null => {
-        const person = props.busyPerson;
+        // A message for later says nothing of now, when she is Busy.
+        const person = props.later?.at ? null : props.busyPerson;
         const status = person?.person_alias_guid ? statusOf(person.person_alias_guid) : null;
         if (!person || status?.state !== "busy") {
             return null;
@@ -936,6 +963,19 @@
 
     /** The Busy note as the inline notice: a note, never a failure, its words drawn in parts inside it. */
     const busyNotice = computed((): Note => ({ kind: "info", text: busyNote.value?.sentence ?? "" }));
+
+    /** When it goes, with tomorrow's date beside it where there is the width to check it by. */
+    const laterWhen = computed((): string => props.later?.at ? laterWords(props.later.at, props.later.now(), { isDateNamed: !isPhone.value }) : "");
+
+    const timeError = ref<string | null>(null);
+    watch([() => props.later?.at, () => props.conversationKey], () => {
+        timeError.value = props.later?.at ? laterRefusal(props.later.at, props.later.now()) : null;
+    }, { immediate: true });
+    const laterError = computed(() => props.later?.error || timeError.value);
+    const laterNote = computed((): Note => laterError.value ? { kind: "error", text: laterError.value } : { kind: "info", icon: "clock", text: laterWhen.value });
+
+    /** What Send does, for its tip and a screen reader. */
+    const sendLabel = computed((): string => props.later?.at ? "Schedule" : "Send");
 
     const placeholderText = computed((): string => {
         if (props.placeholder) {
@@ -1021,10 +1061,23 @@
     const isGifOffered = computed((): boolean => !!props.tray && !!gifs?.isOn());
 
     /** The "+" menu: a message carries a GIF or files, so the one waiting holds the other back. */
-    const addItems = computed((): MenuItem[] => [
-        { key: "gif", label: "GIF", icon: "gif", isDisabled: hasFiles.value },
-        { key: "file", label: "Photo or file", icon: "paperclip", isDisabled: !!props.tray?.gif }
-    ]);
+    const laterMenu = ref<InstanceType<typeof LaterMenu>>();
+    const isLaterInAdd = computed(() => isPhone.value && !!props.later && !!props.later.inAddMenu);
+    const addItems = computed((): MenuItem[] => {
+        const items: MenuItem[] = [];
+        if (isGifOffered.value) {
+            items.push({ key: "gif", label: "GIF", icon: "gif", isDisabled: hasFiles.value || !!props.later?.at,
+                description: props.later?.at ? "Clear the time to add a GIF." : undefined });
+        }
+        if (props.tray) {
+            items.push({ key: "file", label: "Photo or file", icon: "paperclip", isDisabled: !!props.tray.gif || !!props.later?.at,
+                description: props.later?.at ? "Clear the time to add a file." : undefined });
+        }
+        if (isLaterInAdd.value) {
+            items.push({ key: "later", label: "Send later", icon: "clock", isDisabled: !!props.later?.unavailable, description: props.later?.unavailable ?? undefined });
+        }
+        return items;
+    });
 
     /** The "+", which the GIF picker is placed above and hands focus back to. */
     const addAnchor = computed((): HTMLElement | null => addMenu.value?.buttonElement ?? null);
@@ -1034,6 +1087,11 @@
      * or files or a GIF alone; and every file waiting is up, since the send names them.
      */
     const isReady = computed((): boolean => {
+        // Only words are scheduled, so with anything else waiting nothing goes rather than going without it.
+        if (props.later?.at) {
+            return props.text.trim() !== "" && !props.later.unavailable && !hasFiles.value && !props.tray?.gif;
+        }
+
         if (hasFiles.value && !isTrayReady(props.tray as AttachmentTray)) {
             return false;
         }
@@ -1046,7 +1104,7 @@
      * holding it. The one rule for the button's fill, its disabled and the submit, so a paused or
      * held Send never looks ready.
      */
-    const canSend = computed((): boolean => isReady.value && !isSendPaused.value && !props.isSendHeld);
+    const canSend = computed((): boolean => !props.isDisabled && isReady.value && !isSendPaused.value && !props.isSendHeld);
 
     /** The emoji button, which the picker is placed above and hands focus back to. */
     const emojiAnchor = computed((): HTMLElement | null => emojiButton.value?.buttonElement ?? null);
@@ -1097,6 +1155,16 @@
         }
 
         const body = props.text;
+
+        // No row in the feed holds a scheduled message's words if it is refused, so the box does.
+        if (props.later?.at) {
+            timeError.value = laterRefusal(props.later.at, props.later.now());
+            if (!timeError.value) {
+                emit("schedule", body, props.later.at);
+            }
+            return;
+        }
+
         if (props.isThread) {
             emit("send", body, isAlsoSent.value);
         }
@@ -1105,6 +1173,12 @@
         }
         emit("update:text", textAfterSend(body, props.isTextKeptOnSend || !canMakeSendKey()));
         setAlsoSent(false);
+    }
+
+    /** A time chosen or cleared: the person goes back to the words, where Enter now does what the foot says. */
+    function onLaterAt(at: WallTime | null): void {
+        emit("update:laterAt", at);
+        void nextTick(() => editor.value?.focus());
     }
 
     /** Turns the choice and tells its owner, who keeps it for the place. */
@@ -1150,7 +1224,7 @@
     /** Files chosen in the browser's picker go into the tray; the picker is cleared so the same file can be chosen again. */
     function onFilesPicked(): void {
         const input = fileInput.value;
-        if (props.tray && input?.files?.length) {
+        if (props.tray && !props.later?.at && input?.files?.length) {
             props.tray.add(Array.from(input.files));
         }
         if (input) {
@@ -1173,7 +1247,9 @@
         }
 
         event.preventDefault();
-        props.tray.add(Array.from(files));
+        if (!props.later?.at) {
+            props.tray.add(Array.from(files));
+        }
     }
 
     /**
@@ -1192,7 +1268,9 @@
 
         event.preventDefault();
         event.stopPropagation();
-        props.tray.add(Array.from(files));
+        if (!props.later?.at) {
+            props.tray.add(Array.from(files));
+        }
     }
 
     /** The emoji button opens the picker, or closes it when it is already open. */
@@ -1228,7 +1306,10 @@
 
     /** The "+" menu's choice: the GIF picker in its place, or the browser's file chooser, from the click itself. */
     function onAddSelect(key: string): void {
-        if (key === "gif") {
+        if (key === "later") {
+            void nextTick(() => laterMenu.value?.open());
+        }
+        else if (key === "gif") {
             isGifOpen.value = true;
         }
         else if (key === "file") {
@@ -1238,7 +1319,9 @@
 
     /** A GIF chosen waits in the tray, in place of one already there. */
     function onGifPick(result: GifResult): void {
-        props.tray?.stageGif(result);
+        if (!props.later?.at) {
+            props.tray?.stageGif(result);
+        }
     }
 
     /** The remove button leaves with the GIF, so focus goes on to the box rather than to the page. */

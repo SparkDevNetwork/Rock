@@ -261,6 +261,53 @@ describe("copy and paste", () => {
     });
 });
 
+// A box locked while its words are being saved keeps the focus it had, and its keys with it.
+describe("a box locked while it has focus", () => {
+    const body = `Hi <@${lee}> there`;
+
+    async function locked(): Promise<VueWrapper> {
+        const w = draw(body, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
+        editor(w).focus();
+        caretAt(range => range.setStartAfter(chips(w)[0]));
+        await w.setProps({ isDisabled: true });
+        return w;
+    }
+
+    test.each<[string, (w: VueWrapper) => unknown]>([
+        ["a paste", w => editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "more" }))],
+        ["a new line", w => key(w, "Enter", { shiftKey: true })],
+        ["a chip's Backspace", w => key(w, "Backspace")],
+        ["a cut", w => {
+            select(range => range.selectNodeContents(editor(w)));
+            editor(w).dispatchEvent(clipboardEvent("cut"));
+        }],
+        ["the last input of an input method", w => {
+            editor(w).append("late");
+            editor(w).dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+        }]
+    ])("keeps its words and its chips through %s, and tells the host of no change", async (_name, act) => {
+        const w = await locked();
+
+        await act(w);
+        await nextTick();
+
+        expect(await sent(w)).toBe(body);
+        expect(chips(w)).toHaveLength(1);
+        expect(w.emitted("update:text")).toBeUndefined();
+    });
+
+    test("takes typing again once it is unlocked", async () => {
+        const w = await locked();
+        await key(w, "Enter", { shiftKey: true });
+        await w.setProps({ isDisabled: false });
+        caretAtEnd(w);
+
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": " now" }));
+
+        expect(await sent(w)).toBe(`${body} now`);
+    });
+});
+
 describe("pasting a copied chip", () => {
     test("draws a token the editor has a chip for as that chip again, never as the raw token", async () => {
         const w = draw(`Hi <@${lee}>`, [{ type: "text", text: "Hi " }, mentionLee]);
