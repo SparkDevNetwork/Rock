@@ -56,6 +56,7 @@ export type ReadTrackerDependencies<K = string, A = MarkReadResult> = {
 
 /** The parts of the page the tracker listens to. */
 export type PageEventTargets = {
+    isDesktop?: boolean;
     document: {
         visibilityState: string;
 
@@ -129,6 +130,7 @@ export type ReadTracker<K = string> = {
  */
 export function createReadTracker<K = string, A = MarkReadResult>(dependencies: ReadTrackerDependencies<K, A>): ReadTracker<K> {
     let activeKey: K | null = null;
+    let desktop: PageEventTargets["document"] | undefined;
     let newestSeen: number | null = null;
     let lastSaved: number | null = null;
 
@@ -241,6 +243,11 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         },
 
         seen: (messageId: number, heldFrom?: number): void => {
+            // A feed can keep drawing in the tray. Only a visible window can advance a cursor.
+            if (desktop && desktop.visibilityState !== "visible") {
+                return;
+            }
+
             // a held visit has moved its place back on purpose: what is scrolled past stays unread
             if (held.value !== null) {
                 return;
@@ -321,6 +328,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         readHere: (): { key: K, messageId: number } | null => activeKey !== null && told !== null ? { key: activeKey, messageId: told } : null,
 
         attach: (targets: PageEventTargets): (() => void) => {
+            desktop = targets.isDesktop ? targets.document : undefined;
             const onVisibility = (): void => {
                 if (targets.document.visibilityState === "hidden") {
                     void flush();
@@ -640,7 +648,7 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
 
         // Each room the platform moved is settled as a save's answer, all in one list; one it did
         // not move was read already, on another device, and stays as cleared.
-        const saves: ReadSave[] = (moved as Array<Partial<MarkReadResult> & { channel_id?: unknown }>)
+        const saves: ReadSave[] = (moved as Array<Partial<MarkReadResult & Record<"channel_id", unknown>>>)
             .filter(answer => typeof answer?.channel_id === "string")
             .map(answer => ({
                 channelId: answer.channel_id as string,

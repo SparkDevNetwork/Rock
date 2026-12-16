@@ -41,7 +41,7 @@ import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
 import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, QuoteCrossing, Sender } from "./composables/useSend.partial";
-import { AttachmentTypes, ChatSettings, PlatformLimits, readSettings, serviceBanner } from "./composables/useSession.partial";
+import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
@@ -239,7 +239,7 @@ export type ShellState = {
     isChurchEmailOn: boolean;
 
     /** The platform's limits as the latest token exchange answered them, which the screens draw. */
-    limits: PlatformLimits & AttachmentTypes;
+    limits: ChatSettings["limits"];
 
     /** Whether the church's prompt timing would offer push now. */
     isPushOffered: boolean;
@@ -247,6 +247,9 @@ export type ShellState = {
     /** This browser's push as Chat settings draws it. */
     push: PushState;
     isPersonalJoined?: boolean;
+
+    /** A late press belongs only to the church and person the alert was drawn for. */
+    alertOwner?: string;
 
     /**
      * Which of the panes that draw the open conversation and the open thread are out of view, as
@@ -516,6 +519,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // known once push starts after the first channel is on screen
         push: "unavailable",
         isPersonalJoined: false,
+        alertOwner: options.push?.desktopDevice && tenantId && personAliasGuid ? `${tenantId.toLowerCase()}:${personAliasGuid.toLowerCase()}` : undefined,
         hiddenPanes: { conversation: false, thread: false },
         preview: { channelId: null, isLoading: false, error: null }
     }) as ShellState;
@@ -1584,7 +1588,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
             hub = createRealtimeHub({
                 client, tenantId, personAliasGuid, page: options.pageTargets, rejoinAfterMs: realtime.rejoinAfterMs, ...live.handlers, onPersonalEvent,
-                onPersonalStatus: joined => { state.isPersonalJoined = joined; }
+                onPersonalStatus: joined => {
+                    state.isPersonalJoined = joined;
+                }
             });
             // Another tab's read is taken as one saved on another device, the same signal by the
             // same route, so it is kept over a sidebar read in flight as that signal is.
@@ -1602,8 +1608,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (isStopped) {
                 return;
             }
-            detachPage = tracker.attach(options.pageTargets);
-            detachThreads = threads.attach(options.pageTargets);
+            const readTargets = { ...options.pageTargets, isDesktop: !!options.push?.desktopDevice };
+            detachPage = tracker.attach(readTargets);
+            detachThreads = threads.attach(readTargets);
             detachProblems = problems.attach(options.pageTargets);
             detachTitle = title.attachTitle();
             detachMarkAll = markAll.attach(options.pageTargets);
@@ -1647,9 +1654,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // A row of a window far back counts only from where the window holds every message after:
         // its oldest, or the conversation's first once nothing older is left.
         seen: (messageId: number): void => {
-            if (options.push?.desktopDevice && options.pageTargets.document.visibilityState !== "visible") {
-                return;
-            }
             const window = state.activeChannelId ? timelines.windowOf(state.activeChannelId) : null;
             tracker.seen(messageId, window ? window.hasMore ? window.messages[0]?.id : 0 : undefined);
         },

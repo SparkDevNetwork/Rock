@@ -253,6 +253,7 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
             // theirs, so it loads again rather than move every topic under a live connection.
             const person = tokenPerson(session.currentToken());
             if (person !== null && personAliasGuid !== "" && person !== personAliasGuid.toLowerCase()) {
+                state.alertOwner = undefined;
                 (options.reloadPage ?? (() => globalThis.location?.reload()))();
                 return;
             }

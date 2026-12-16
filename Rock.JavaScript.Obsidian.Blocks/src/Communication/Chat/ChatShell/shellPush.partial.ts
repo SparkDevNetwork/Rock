@@ -93,7 +93,7 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
     let listener: Parameters<ShellPush["listen"]>[0] = null;
 
     function alert(payload: unknown): void {
-        const id = (payload as { device_id?: unknown } | null)?.device_id;
+        const id = (payload as Record<string, unknown> | null)?.device_id;
         const registration = push;
         const active = (): boolean => registration === push && registration?.acceptsDesktop(id) === true && state.phase === "ready";
         if (active()) {
@@ -221,7 +221,9 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
 
     return {
         alert,
-        listen: handler => { listener = handler; },
+        listen: handler => {
+            listener = handler;
+        },
         start,
         noteSend,
         turnOn,

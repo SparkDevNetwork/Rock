@@ -19,7 +19,8 @@
 // shell holds push itself; this is what the block's page hears and draws for it, with listeners
 // of its own that the block attaches as it mounts and lets go of as it unmounts.
 
-import { computed, Ref, watch } from "vue";
+import { computed, ref, Ref, watch } from "vue";
+import { computeBackoff } from "../platformCall.partial";
 import type { ChatShell } from "../shell.partial";
 import type { Frame } from "./useFrameView.partial";
 
@@ -29,28 +30,20 @@ type Banner = { title: string, options: NotificationOptions };
 type Presentation = (payload: unknown, windows: { focused: boolean }[], play: (sound: string) => boolean,
     ask: (client: unknown, channelId: string, rootId?: string) => boolean) => Promise<Banner | null>;
 
+type DesktopEvent = { type: "press", place: string } | { type: "refused" | "shown" };
+
 declare global {
+    // eslint-disable-next-line @typescript-eslint/naming-convention
     interface Window {
-        rockChatDesktop?: { show: () => void, badge: (count: number) => void };
+        rockChatDesktop?: {
+            notify: (alert: { place: string, title: string, body: string, silent: boolean }) => void;
+            dismiss: () => void;
+            badge: (count: number) => void;
+            live: (isLive: boolean) => void;
+            listen: (handler: (event: DesktopEvent) => void) => () => void;
+        };
         chatPushPresentation?: Presentation;
     }
-}
-
-let loading: Promise<Presentation> | null = null;
-
-/** The same script is served by Rock to the web worker and the desktop page. */
-function presentation(): Promise<Presentation> {
-    if (window.chatPushPresentation) {
-        return Promise.resolve(window.chatPushPresentation);
-    }
-    loading ??= new Promise<Presentation>((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = "/Scripts/Rock/Chat/chatPushWorker.js";
-        script.onload = () => window.chatPushPresentation ? resolve(window.chatPushPresentation) : reject();
-        script.onerror = () => reject();
-        document.head.appendChild(script);
-    });
-    return loading;
 }
 
 /** What the push worker posts to a window of the site, in the worker's own names. */
@@ -126,66 +119,118 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
         openPlace(channelId.toLowerCase(), messageIdOf(root), messageIdOf(message));
     }
 
-    const notifications = new Set<Notification>();
+    const desktop = window.rockChatDesktop;
+    const isReady = ref(false);
+    let stopListening: (() => void) | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let script: HTMLScriptElement | undefined;
+    let rules: Promise<Presentation>;
+    let generation = 0;
 
-    async function alert(payload: unknown, active: () => boolean): Promise<void> {
-        const desktop = window.rockChatDesktop;
-        if (!desktop) {
+    // Start with the page. Alerts arriving during a failed load wait for the same rules
+    // as the worker, and recheck their registration before playing or drawing anything.
+    function loadRules(ready: (present: Presentation) => void, attempt = 0): void {
+        if (window.chatPushPresentation) {
+            isReady.value = true;
+            ready(window.chatPushPresentation);
             return;
         }
-        try {
-            const present = await presentation();
-            if (!active()) {
+        script = document.createElement("script");
+        script.src = "/Scripts/Rock/Chat/chatPushWorker.js";
+        script.onload = script.onerror = () => {
+            script?.remove();
+            if (window.chatPushPresentation) {
+                isReady.value = true;
+                ready(window.chatPushPresentation);
                 return;
             }
-            const banner = await present(payload, [{ focused: document.hasFocus() }],
-                sound => active() && shell.value.playPushSound(sound), (_client, channel, root) => onScreen(channel, root));
-            if (!banner || !active()) {
-                return;
-            }
+            const limits = shell.value.state.limits;
+            retry = setTimeout(() => loadRules(ready, attempt + 1),
+                computeBackoff(attempt, limits.reconnect_base_ms, limits.reconnect_cap_ms, Math.random));
+        };
+        document.head.appendChild(script);
+    }
 
-            const notification = new Notification(banner.title, banner.options);
-            notifications.add(notification);
-            notification.onclose = () => notifications.delete(notification);
-            notification.onerror = () => {
-                notifications.delete(notification);
-                if (active()) {
-                    shell.value.state.push = "blocked";
-                }
-            };
-            notification.onclick = () => {
-                notification.close();
-                const data = banner.options.data as { channel_id: string, parent_id?: string, message_id: string };
-                if (active() && data.channel_id) {
-                    desktop.show();
-                    open(data.channel_id, data.parent_id, data.message_id);
-                }
-            };
+    async function alert(payload: unknown, registered: () => boolean): Promise<void> {
+        const owner = shell.value.state.alertOwner;
+        const started = generation;
+        const active = (): boolean => !!owner && owner === shell.value.state.alertOwner && generation === started && registered();
+        const present = await rules;
+        if (!active()) {
+            return;
         }
-        catch {
-            loading = null;
-            if (active()) {
-                shell.value.state.push = "blocked";
+        const banner = await present(payload, [{ focused: document.hasFocus() }],
+            sound => active() && shell.value.playPushSound(sound), (_client, channel, root) => onScreen(channel, root));
+        if (!banner || !active()) {
+            return;
+        }
+        const { data, body, silent } = banner.options;
+        const place = JSON.stringify([owner, data.channel_id, data.parent_id, data.message_id]);
+        desktop?.notify({ place, title: banner.title.slice(0, 100), body: (body ?? "").slice(0, 300), silent: !!silent });
+    }
+
+    function onDesktopEvent(event: DesktopEvent): void {
+        const { state } = shell.value;
+        if (event.type === "press") {
+            // A press may reach a fresh page before sign-in. openPlace holds that link.
+            let place: unknown;
+            try {
+                place = JSON.parse(event.place);
             }
+            catch {
+                return;
+            }
+            if (Array.isArray(place) && state.alertOwner && place[0] === state.alertOwner && typeof place[1] === "string"
+                && (state.phase === "starting" || state.phase === "ready")) {
+                open(place[1], place[2], place[3]);
+            }
+        }
+        else if (state.push === "on" || state.push === "blocked") {
+            state.push = event.type === "refused" ? "blocked" : "on";
         }
     }
 
-    function closeAlerts(): void {
-        notifications.forEach(notification => notification.close());
-        notifications.clear();
-    }
-
-    if (window.rockChatDesktop) {
+    if (desktop) {
+        rules = new Promise(resolve => loadRules(resolve));
         watch(shell, (current, previous) => {
             previous?.listenForAlerts?.(null);
-            closeAlerts();
             current.listenForAlerts?.(alert);
         }, { immediate: true });
-        watch(() => shell.value.state.push, state => {
-            if (state !== "on") {
-                closeAlerts();
+
+        watch(() => shell.value.state.alertOwner, current => {
+            // The window may reload with another person already signed in.
+            const key = "rock-chat:alert-owner";
+            try {
+                const owner = localStorage.getItem(key);
+                if (owner && owner !== current) {
+                    desktop.dismiss();
+                }
+                localStorage.setItem(key, current ?? "");
             }
-        });
+            catch {
+                // Without storage there is no way to verify who drew the old alerts.
+                desktop.dismiss();
+            }
+        }, { immediate: true, flush: "sync" });
+
+        const registered = computed(() => shell.value.state.push === "on" || shell.value.state.push === "blocked");
+        watch(() => registered.value && !!shell.value.state.alertOwner && isReady.value && shell.value.state.phase === "ready"
+            && shell.value.state.isPersonalJoined === true, live => desktop.live(live), { immediate: true });
+        watch(registered, (on, wasOn) => {
+            if (wasOn && !on) {
+                generation++;
+                desktop.dismiss();
+            }
+        }, { flush: "sync" });
+        watch(() => shell.value.state.gate === "sign_in_required", signedOut => {
+            if (signedOut) {
+                desktop.dismiss();
+                document.documentElement.setAttribute("data-sign-in-required", "true");
+            }
+            else {
+                document.documentElement.removeAttribute("data-sign-in-required");
+            }
+        }, { immediate: true });
     }
 
     /** A message id the worker posted as a string, or null when it is not one. */
@@ -213,7 +258,12 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     });
 
     function attach(): void {
-        navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
+        if (desktop) {
+            stopListening = desktop.listen(onDesktopEvent);
+        }
+        else {
+            navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
+        }
         // On the window and captured, so a press anywhere counts, even one a part stops. A touch
         // lets a page play only as the finger lifts, so the lift is heard as well as the press.
         window.addEventListener("pointerdown", onPress, true);
@@ -222,8 +272,15 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     }
 
     function detach(): void {
+        generation++;
         shell.value.listenForAlerts?.(null);
-        closeAlerts();
+        stopListening?.();
+        desktop?.live(false);
+        clearTimeout(retry);
+        if (script) {
+            script.onload = script.onerror = null;
+            script.remove();
+        }
         navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
         window.removeEventListener("pointerdown", onPress, true);
         window.removeEventListener("pointerup", onPress, true);

@@ -100,7 +100,12 @@ function choice(initial: PushChoice | null = null): { read: () => PushChoice | n
 }
 
 /** Dependencies with every outside call recorded, overridable per test. */
-function dependencies(overrides: Partial<PushDependencies> & { prompt?: string, permission?: string } = {}) {
+function dependencies(overrides: Partial<Omit<PushDependencies, "permission">> & { prompt?: string, permission?: string } = {}): {
+    deps: PushDependencies;
+    calls: Array<{ name: string, args: Record<string, unknown> }>;
+    cookies: Array<string | null>;
+    setPermission: (value: string) => void;
+} {
     const calls: Array<{ name: string, args: Record<string, unknown> }> = [];
     const cookies: Array<string | null> = [];
     let permission = overrides.permission ?? "default";
@@ -130,7 +135,14 @@ function dependencies(overrides: Partial<PushDependencies> & { prompt?: string, 
     // prompt and permission seed the fakes above; only real dependencies replace the base ones
     const { prompt: _prompt, permission: _permission, ...replacements } = overrides;
 
-    return { deps: { ...base, ...replacements } as PushDependencies, calls, cookies, setPermission: (value: string) => { permission = value; } };
+    return {
+        deps: { ...base, ...replacements },
+        calls,
+        cookies,
+        setPermission: (value: string) => {
+            permission = value;
+        }
+    };
 }
 
 describe("web push on this browser", () => {
@@ -988,8 +1000,8 @@ describe("the sound player", () => {
 // #endregion The sound player
 
 describe("desktop registration", () => {
-    test("a kept sign-in needs no Firebase and turning off stops delivery before the answer", async () => {
-        const { deps, calls } = dependencies({ permission: "denied", choice: choice(),
+    test.each(["granted", "denied"])("a kept sign-in needs no Firebase and turning off stops delivery before the answer with web permission %s", async permission => {
+        const { deps, calls } = dependencies({ permission, choice: choice(),
             settings: () => ({ web: null, vapid_key: null, prompt: "off" }),
             desktopDevice: async () => ({ token: "installation", id: "digest" }) });
         const push = createPushRegistration(deps);

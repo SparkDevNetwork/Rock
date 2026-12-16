@@ -25,7 +25,7 @@ import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communica
 import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
-import { HistoryPage, MentionRow, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
+import { HistoryPage, MentionRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -2001,6 +2001,17 @@ describe("the live cut", () => {
         expect(h.reloads.count).toBe(1);
     });
 
+    test("a desktop retires the old person's alerts before the reload after a merge", async () => {
+        const h = await started({ push: { ...fakeBrowserPush({ value: "denied" }), desktopDevice: async () => ({ token: "local", id: "device" }) } });
+        expect(h.shell.state.alertOwner).toBe(`${tenant}:${person}`);
+        h.tokenPerson.value = "a0000099-0000-4000-8000-000000000000";
+        personal(h, "session.recheck", {});
+        await settle();
+        expect(h.shell.state.alertOwner).toBeUndefined();
+        expect(h.reloads.count).toBe(1);
+        await h.shell.stop();
+    });
+
     test("a refreshed token that names the same person does not reload the page", async () => {
         const h = await started();
         h.tokenPerson.value = person;
@@ -3541,7 +3552,7 @@ describe("a send that carries a message across rooms", () => {
     type CrossingShell = {
         forwards: {
             ask: (channelId: string, message: TimelineMessage) => void,
-            chooseRoom: (room: { channel_id: string, name: string, is_public: boolean, icon_url: string | null }) => void,
+            chooseRoom: (room: RoomPick) => void,
             state: { note: string },
             confirm: () => Promise<void>
         },
@@ -3595,7 +3606,7 @@ describe("a send that carries a message across rooms", () => {
     // is answered as the first rather than posted twice.
     test("a forward's send the connection failed stays chosen with no notice, and Forward sends that row again under its key", async () => {
         const h = await started();
-        const shell = h.shell as unknown as CrossingShell & { forwards: { state: { chosenRooms: Array<{ channel_id: string }>, message: TimelineMessage | null, stopped: { text: string } | null } } };
+        const shell = h.shell as unknown as CrossingShell & { forwards: { state: { chosenRooms: Array<Pick<RoomPick, "channel_id">>, message: TimelineMessage | null, stopped: { text: string } | null } } };
         h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
         shell.forwards.ask(channelA, page(10).messages[0]);
         shell.forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
@@ -4212,7 +4223,7 @@ describe("the live sidebar", () => {
     }
 
     /** The sidebar as the page loaded it, and as a reload taken before any change answers it. */
-    function snapshot(): { channels: SidebarRow[], reactions: [], me: { unread_mentions: UnreadMention[] } } {
+    function snapshot(): { channels: SidebarRow[], reactions: [], me: Record<"unread_mentions", UnreadMention[]> } {
         return {
             channels: [
                 sidebarRow(channelA, { read_cursor: 9 }),
@@ -8227,6 +8238,12 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.isPersonalJoined).toBe(true);
         h.exchangeAnswers.value = ["unreachable"];
         await advance(300000);
+        h.listAnswers.chat_get_thread_history = {
+            root: page(10).messages[0], messages: [{ ...page(11).messages[0], parent_id: 10 }], has_more: false, following: true, read_cursor: 10
+        };
+        await h.shell.threads.openThread(channelA, 10);
+        expect(h.shell.threads.state.thread?.replies[0]?.id).toBe(11);
+        h.shell.threads.seen(11);
         h.shell.seen(11);
         h.fireShown();
         h.fireBlur();
