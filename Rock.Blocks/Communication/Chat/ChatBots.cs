@@ -66,6 +66,10 @@ namespace Rock.Blocks.Communication.Chat
             // The chat's token sheet, which the chat's own parts draw the page with.
             RequestContext.Response.AddCssLink( RequestContext.ResolveRockUrl( "~/Styles/Blocks/Communication/Chat/chat.css" ), true );
 
+            // The library the message box is built on, asked for with the page rather than once the block that
+            // names it has arrived, so the box can be typed in as early.
+            RequestContext.Response.AddScript( "chat-message-box", "Obsidian.onReady( () => System.import( '@Obsidian/Libs/codemirror' ) );" );
+
             var box = new ChatBotsInitializationBox();
             var person = GetChatPerson();
 
