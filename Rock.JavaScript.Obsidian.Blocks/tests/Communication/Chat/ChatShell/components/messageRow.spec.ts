@@ -1392,16 +1392,25 @@ describe("edit in place", () => {
     });
 
     test("Escape asks to cancel, and is not heard by the panel behind", async () => {
-        const w = editing({ message: lineup });
-        await nextTick();
+        jest.useFakeTimers();
         const behind = jest.fn();
-        document.addEventListener("keydown", behind);
+        try {
+            const w = editing({ message: lineup });
+            await nextTick();
+            // Vue drops a bubbling event stamped in the same millisecond its parent
+            // listener was mounted. A separate key press happens after that mount.
+            jest.advanceTimersByTime(1);
+            document.addEventListener("keydown", behind);
 
-        await key(w, "Escape");
-        document.removeEventListener("keydown", behind);
+            await key(w, "Escape");
 
-        expect(requests(w)).toEqual([{ kind: "cancelEdit", message: lineup }]);
-        expect(behind).not.toHaveBeenCalled();
+            expect(requests(w)).toEqual([{ kind: "cancelEdit", message: lineup }]);
+            expect(behind).not.toHaveBeenCalled();
+        }
+        finally {
+            document.removeEventListener("keydown", behind);
+            jest.useRealTimers();
+        }
     });
 
     test("Cancel asks to cancel", async () => {
