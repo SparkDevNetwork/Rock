@@ -407,7 +407,8 @@ function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
     }
 
     const backward = kind === "backward" || kind === "wordBackward";
-    let at = backward ? from - 1 : from;
+    const beside = backward ? from - 1 : from;
+    let at = beside;
     const byWord = kind === "wordBackward" || kind === "wordForward";
     let source = text;
     if (byWord) {
@@ -423,12 +424,15 @@ function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
         }
     }
 
-    if (at < 0 || at >= source.length || (source[at] === "\n" && at !== (backward ? from - 1 : from))) {
+    if (at < 0 || at >= source.length || (source[at] === "\n" && at !== beside)) {
         return backward ? { from: at + 1, to } : { from, to: at };
     }
 
     const part = segmentAt(source, at, byWord);
-    return { from: Math.min(from, part.from), to: Math.max(to, part.to) };
+    if (byWord) {
+        return backward ? { from: part.from, to } : { from, to: part.to };
+    }
+    return part;
 }
 
 /**

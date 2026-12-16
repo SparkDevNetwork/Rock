@@ -150,6 +150,10 @@ describe("deleting and cutting", () => {
         ["_one two|_", "wordBackward", "_one_ |"],
         ["*|one two*", "wordForward", "| *two*"],
         ["go!  |", "wordBackward", "go|"],
+        ["*Sun|day*", "wordBackward", "*|day*"],
+        ["*Sun|day*", "wordForward", "*Sun|*"],
+        ["one Sun|day two", "wordBackward", "one |day two"],
+        ["one Sun|day two", "wordForward", "one Sun| two"],
         ["a🌙|b", "backward", "a|b"],
         ["a|👩‍💻b", "forward", "a|b"],
         ["e\u0301|", "backward", "|"],
@@ -333,4 +337,3 @@ test("the box still loads and deletes whole characters without the browser's seg
         Object.defineProperty(Intl, "Segmenter", descriptor);
     }
 });
-
