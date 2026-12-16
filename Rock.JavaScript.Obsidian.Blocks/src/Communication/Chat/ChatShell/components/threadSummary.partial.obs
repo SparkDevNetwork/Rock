@@ -90,7 +90,8 @@
 }
 
 .chat-tsum-helped {
-    --chat-point-pill: 100%;
+    /* A percentage resolves after WebKit sizes the label and can clip even a short name. */
+    --chat-point-pill: 24px;
     height: inherit;
     display: inline-flex;
     align-items: center;
