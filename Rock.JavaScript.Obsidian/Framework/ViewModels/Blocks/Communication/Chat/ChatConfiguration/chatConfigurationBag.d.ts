@@ -38,6 +38,9 @@ export type ChatConfigurationBag = {
     /** Gets or sets the optional Person attribute that receives the total. */
     pointsAttributeGuid?: string | null;
 
+    /** Gets or sets whether this save retries an unconfirmed request for existing totals. */
+    isPointsResendRetry: boolean;
+
     /** Gets or sets the integer Person attributes the editor may choose. */
     pointsAttributes?: ListItemBag[] | null;
 

@@ -801,6 +801,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        public void PointsSetting_ResendDoesNotChangeTheSwitch()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "{\"enabled\":true}" );
+            using ( var client = Client( handler ) )
+            {
+                Assert.AreEqual( true, client.PointsSettingAsync( null, CancellationToken.None, resend: true ).GetAwaiter().GetResult() );
+            }
+
+            Assert.AreEqual( "{\"p_resend\":true}", handler.Requests.Single().Body );
+        }
+
+        [TestMethod]
         public void PointsSetting_DownTimeoutAndUnknownCallNeverMeanOff()
         {
             var handler = StubHandler.AnsweringInTurn(

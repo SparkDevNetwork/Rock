@@ -37,6 +37,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool IsPointsAttributeKept { get; set; }
 
         /// <summary>
+        /// Whether the same form is retrying delivery to an authorized destination.
+        /// </summary>
+        public bool IsPointsResendRetry { get; set; }
+
+        /// <summary>
         /// The settings to store, or null when the save was refused.
         /// </summary>
         public ChatPlatformConfiguration Configuration { get; set; }

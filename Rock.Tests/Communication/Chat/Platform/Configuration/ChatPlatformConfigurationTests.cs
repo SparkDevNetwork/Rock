@@ -24,6 +24,7 @@ using Rock.Configuration;
 using Rock.Model;
 using Rock.SystemKey;
 using Rock.Tests.Shared.TestFramework;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.Web;
 using Rock.Web.Cache;
 
@@ -207,6 +208,50 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 Assert.IsTrue( read.IsMissedEmailEnabled );
                 Assert.IsNull( read.ChatPageGuid );
+            }
+        }
+
+        [TestMethod]
+        public void Points_StoreANewDestinationBeforeResendAndRetryOnlyAnUnconfirmedRequest()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var bag = new ChatConfigurationBag { ArePointsEnabled = true, PointsAttributeGuid = Guid.NewGuid().ToString() };
+                var requests = 0;
+
+                bool? Resend()
+                {
+                    // The mock context does not run Rock's cache invalidation hook.
+                    RockCache.ClearAllCachedItems( false );
+                    Assert.AreEqual( bag.PointsAttributeGuid, ChatPlatformConfigurationService.Read().PointsAttributeGuid?.ToString() );
+                    requests++;
+                    return requests == 1 ? ( bool? ) null : true;
+                }
+
+                string Save()
+                {
+                    var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, id => true, id => true, enabled => enabled );
+                    var error = ChatPlatformConfigurationService.StoreConfiguration( result, Resend );
+                    RockCache.ClearAllCachedItems( false );
+                    return error;
+                }
+
+                StringAssert.Contains( Save(), "Save again" );
+                Assert.AreEqual( bag.PointsAttributeGuid, ChatPlatformConfigurationService.Read().PointsAttributeGuid?.ToString() );
+                bag.IsPointsResendRetry = true;
+                Assert.IsNull( Save() );
+                Assert.AreEqual( 2, requests );
+                bag.IsPointsResendRetry = false;
+                Assert.IsNull( Save() );
+                Assert.AreEqual( 2, requests );
+                bag.PointsAttributeGuid = Guid.NewGuid().ToString();
+                Assert.IsNull( Save() );
+                Assert.AreEqual( 3, requests );
+                bag.PointsAttributeGuid = null;
+                bag.IsPointsResendRetry = true;
+                Assert.IsNull( Save() );
+                Assert.AreEqual( 3, requests );
             }
         }
 

@@ -1149,6 +1149,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
+        public void Points_AResendClaimedByAnAlreadyRunningJobUsesTheNewDestination()
+        {
+            var destination = Guid.NewGuid();
+            Guid? written = null;
+            var world = new World { ResolvePointsWriter = guid => ( personId, total ) => written = guid };
+
+            // The job started with no destination. A save and resend can happen before a claim.
+            world.ReadChatPageUrl = () =>
+            {
+                world.PointsAttributeGuid = destination;
+                return null;
+            };
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 17 ) ) );
+
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( destination, written );
+        }
+
+        [TestMethod]
         public void Points_NoAttributeDrainsAndADeletedAttributeWarnsWithoutBlockingTheQueue()
         {
             var world = new World { ResolvePointsWriter = guid => null };
@@ -1410,7 +1429,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 {
                     return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
                     {
-                        PointsAttributeGuid = PointsAttributeGuid,
+                        ReadPointsAttributeGuid = () => PointsAttributeGuid,
                         ResolvePointsWriter = ResolvePointsWriter,
                         ReadChatPageUrl = ReadChatPageUrl,
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,

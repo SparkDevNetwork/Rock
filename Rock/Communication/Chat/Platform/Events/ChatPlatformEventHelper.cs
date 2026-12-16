@@ -133,7 +133,7 @@ namespace Rock.Communication.Chat.Platform.Events
             /// <summary>
             /// Where this church wants totals written, or null to drain them without writing.
             /// </summary>
-            public Guid? PointsAttributeGuid { get; set; }
+            public Func<Guid?> ReadPointsAttributeGuid { get; set; } = ChatPlatformConfigurationService.ReadPointsAttributeGuid;
 
             /// <summary>
             /// Resolves the current attribute or returns null if it no longer accepts totals.
@@ -927,12 +927,15 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         private static EventOutcome ReceivePoints( RockContext rockContext, PlatformEvent platformEvent, DeliveryOptions options, RunReport report )
         {
-            if ( !options.PointsAttributeGuid.HasValue )
+            // A job already running when the administrator saves can claim the requested
+            // resend. Resolve its destination after the claim.
+            var destination = options.ReadPointsAttributeGuid();
+            if ( !destination.HasValue )
             {
                 return EventOutcome.PointsHandled;
             }
 
-            var write = options.ResolvePointsWriter( options.PointsAttributeGuid.Value );
+            var write = options.ResolvePointsWriter( destination.Value );
             if ( write == null )
             {
                 const string reason = "The Chat Points Person attribute is missing or no longer a whole number. Choose another or clear it in Chat Configuration.";

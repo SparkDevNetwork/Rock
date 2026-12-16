@@ -97,6 +97,27 @@ describe("Chat Points", () => {
         wrapper.unmount();
     });
 
+    it("asks again for existing totals after an unconfirmed resend, then stops", async () => {
+        const wrapper = draw(true);
+        wrapper.getComponent(DropDownList).vm.$emit("update:modelValue", pointsAttributes[0].value);
+        await flushPromises();
+        const submit = async (isSuccess: boolean): Promise<void> => {
+            mockInvoke.mockResolvedValueOnce({ isSuccess, errorMessage: "Totals did not start. Save again." });
+            await wrapper.get(".chat-configuration-settings").trigger("submit");
+            await flushPromises();
+        };
+
+        await submit(false);
+        expect(wrapper.text()).toContain("Totals did not start");
+        await submit(true);
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { bag: expect.objectContaining({
+            pointsAttributeGuid: pointsAttributes[0].value, isPointsResendRetry: true
+        }) });
+        await submit(true);
+        expect(mockInvoke.mock.calls[mockInvoke.mock.calls.length - 1][1].bag).not.toHaveProperty("isPointsResendRetry");
+        wrapper.unmount();
+    });
+
     it("shows the optional attribute while on and never reports an unconfirmed save", async () => {
         const wrapper = draw(false);
         expect(wrapper.findComponent(DropDownList).exists()).toBe(false);

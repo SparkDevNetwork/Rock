@@ -45,6 +45,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public string PointsAttributeGuid { get; set; }
 
         /// <summary>
+        /// Gets or sets whether this save retries an unconfirmed request for existing totals.
+        /// </summary>
+        public bool IsPointsResendRetry { get; set; }
+
+        /// <summary>
         /// Gets or sets the integer Person attributes the editor may choose.
         /// </summary>
         public List<ListItemBag> PointsAttributes { get; set; }

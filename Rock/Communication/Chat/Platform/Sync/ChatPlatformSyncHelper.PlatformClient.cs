@@ -652,12 +652,17 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// Reads or sets the church's switch. A missing or malformed answer cannot confirm a save.
             /// </summary>
-            public async Task<bool?> PointsSettingAsync( bool? enabled, CancellationToken cancellationToken )
+            public async Task<bool?> PointsSettingAsync( bool? enabled, CancellationToken cancellationToken, bool resend = false )
             {
                 var request = new JObject();
                 if ( enabled.HasValue )
                 {
                     request["p_enabled"] = enabled.Value;
+                }
+
+                if ( resend )
+                {
+                    request["p_resend"] = true;
                 }
 
                 var answer = await PostAsync( "/rest/v1/rpc/chat_rock_points_setting", request, cancellationToken ).ConfigureAwait( false );

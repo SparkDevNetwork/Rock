@@ -140,7 +140,12 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept, result.IsPointsAttributeKept );
+            var error = ChatPlatformConfigurationService.StoreConfiguration( result,
+                () => PointsSetting( ChatPlatformConfigurationService.Read(), null, resend: true ) );
+            if ( error != null )
+            {
+                return ActionBadRequest( error );
+            }
 
             // The line depends on what was just saved (the switch, the chat page), so the screen is
             // given it fresh, read back from storage as the next opening of the screen would read it.
@@ -160,7 +165,7 @@ namespace Rock.Blocks.Communication.Chat
         /// <summary>
         /// Reads or changes the switch under the church's sync credential.
         /// </summary>
-        private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled )
+        private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled, bool resend = false )
         {
             if ( !configuration.IsConfigured )
             {
@@ -170,7 +175,7 @@ namespace Rock.Blocks.Communication.Chat
             using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) ) )
             {
                 return ChatPlatformSyncHelper.TransportFor( configuration )
-                    .PointsSettingAsync( enabled, timeout.Token ).GetAwaiter().GetResult();
+                    .PointsSettingAsync( enabled, timeout.Token, resend ).GetAwaiter().GetResult();
             }
         }
 

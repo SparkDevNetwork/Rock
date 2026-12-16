@@ -93,7 +93,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
         /// <param name="isMissedEmailKept">Whether the stored missed message email switch and chat page are kept rather than taken from <paramref name="configuration"/>.</param>
         /// <param name="isPointsAttributeKept">Whether the stored points attribute stays as it is.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false, bool isPointsAttributeKept = true )
+        /// <returns>Whether a new points destination needs the totals already earned.</returns>
+        public static bool SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false, bool isPointsAttributeKept = true )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
 
@@ -111,6 +112,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.AreGifsEnabled = source.AreGifsEnabled;
                 stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
 
+                var needsTotals = !isPointsAttributeKept && source.PointsAttributeGuid.HasValue
+                    && stored.PointsAttributeGuid != source.PointsAttributeGuid;
+
                 if ( !isPointsAttributeKept )
                 {
                     stored.PointsAttributeGuid = source.PointsAttributeGuid;
@@ -125,7 +129,23 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 }
 
                 Write( stored );
+                return needsTotals;
             }
+        }
+
+        /// <summary>
+        /// Request existing totals only after the new destination is visible to the events job.
+        /// A failed request leaves the destination saved, so the next press can safely retry.
+        /// </summary>
+        internal static string StoreConfiguration( ChatConfigurationSaveResult result, Func<bool?> resend )
+        {
+            var needsTotals = SaveChurchSettings( result.Configuration, result.IsMissedEmailKept, result.IsPointsAttributeKept );
+            if ( ( needsTotals || result.IsPointsResendRetry ) && resend() != true )
+            {
+                return "Rock stored the attribute, but the chat platform did not confirm that delivery of existing totals started. Save again to retry.";
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -254,6 +274,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
             {
                 IsSaved = true,
                 IsPointsAttributeKept = sent.ArePointsEnabled != true,
+                IsPointsResendRetry = pointsAttributeGuid.HasValue && sent.IsPointsResendRetry,
                 IsMissedEmailKept = !sent.IsMissedEmailEnabled.HasValue,
                 Configuration = new ChatPlatformConfiguration
                 {
@@ -405,6 +426,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public static bool MayEnable( ChatPlatformConfiguration stored )
         {
             return !( stored ?? new ChatPlatformConfiguration() ).HasBeenEnabled;
+        }
+
+        /// <summary>
+        /// Reads the current points destination without decrypting the church's signing key.
+        /// </summary>
+        internal static Guid? ReadPointsAttributeGuid()
+        {
+            return ReadStored().PointsAttributeGuid;
         }
 
         /// <summary>

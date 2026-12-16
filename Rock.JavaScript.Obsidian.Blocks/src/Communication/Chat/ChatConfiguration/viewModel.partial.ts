@@ -131,6 +131,9 @@ export function toBag(form: ChatConfigurationFormModel, saved?: ChatConfiguratio
 
     return {
         ...(pointsChanged ? {
+            // An unconfirmed save leaves the switch unknown on this form. The destination
+            // may already be stored, so comparing it with storage alone would miss the retry.
+            isPointsResendRetry: saved?.arePointsEnabled === null && !!form.arePointsEnabled && !!form.pointsAttributeGuid,
             arePointsEnabled: form.arePointsEnabled,
             pointsAttributeGuid: form.arePointsEnabled ? form.pointsAttributeGuid || null : null
         } : {}),
