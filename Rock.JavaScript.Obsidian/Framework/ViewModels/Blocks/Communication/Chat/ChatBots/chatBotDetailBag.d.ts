@@ -34,6 +34,9 @@ export type ChatBotDetailBag = {
     /** Gets or sets the time now on the church's wall clock, to the second, as "2026-12-16T09:00:00". */
     churchNow?: string | null;
 
+    /** Gets or sets the church's IANA time zone for a page left open across a clock change. */
+    churchTimeZone?: string | null;
+
     /** Gets or sets the line that names the church's time zone. */
     churchZoneNote?: string | null;
 
@@ -46,6 +49,9 @@ export type ChatBotDetailBag = {
 
     /** Gets or sets the cursor the next older page of posts is read from; null where these are the oldest. */
     nextCursor?: number | null;
+
+    /** Gets or sets the instant of the clock reading in Unix milliseconds. */
+    nowUtcMs: number;
 
     /** Gets or sets who may post as it, by the names Rock security gives them. */
     posterNames?: string[] | null;

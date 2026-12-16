@@ -26,6 +26,8 @@ using Rock.Data;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatBots;
 
+using TimeZoneConverter;
+
 using BotQueuedPost = Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.BotQueuedPost;
 
 namespace Rock.Communication.Chat.Platform.Doors
@@ -35,9 +37,8 @@ namespace Rock.Communication.Chat.Platform.Doors
     /// and canceling a post.
     /// </summary>
     /// <remarks>
-    /// The page deals only in the church's wall clock, "2026-12-16T09:00", and the platform only in
-    /// UTC. This file is the one place a time crosses between the two, so a browser's zone and the
-    /// server's never enter into it.
+    /// A time chosen on the church's wall clock, "2026-12-16T09:00", becomes a posting instant
+    /// here alone. The page also receives the instants it needs to keep time between readings.
     /// </remarks>
     internal static partial class ChatDoorHelper
     {
@@ -139,8 +140,12 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="rockContext">The context names are read in.</param>
         private static void AddComingUp( ChatBotDetailBag detail, BotRights rights, List<BotQueuedPost> rows, Person viewer, RockContext rockContext )
         {
-            detail.ChurchNow = RockDateTime.Now.ToString( "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture );
-            detail.ChurchZoneNote = ChurchZoneNote( RockDateTime.OrgTimeZoneInfo.DisplayName );
+            var zone = RockDateTime.OrgTimeZoneInfo;
+            var now = new DateTimeOffset( RockDateTime.SystemDateTime ).ToUniversalTime();
+            detail.ChurchNow = TimeZoneInfo.ConvertTime( now, zone ).ToString( "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture );
+            detail.NowUtcMs = now.ToUnixTimeMilliseconds();
+            detail.ChurchTimeZone = TZConvert.TryWindowsToIana( zone.Id, out var name ) ? name : zone.Id;
+            detail.ChurchZoneNote = ChurchZoneNote( zone.DisplayName );
 
             if ( rows == null )
             {
@@ -148,7 +153,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             var names = PersonNamesByAlias( rows.Where( r => r.ScheduledByAlias.HasValue ).Select( r => r.ScheduledByAlias.Value ), rockContext );
-            detail.ComingUp = ComingUpRows( rights, rows, AliasesOfViewer( rights, rows, viewer, rockContext ), names, RockDateTime.OrgTimeZoneInfo );
+            detail.ComingUp = ComingUpRows( rights, rows, AliasesOfViewer( rights, rows, viewer, rockContext ), names, zone );
         }
 
         /// <summary>
@@ -174,6 +179,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                     Body = row.Body,
                     Pieces = row.Pieces,
                     At = ToChurchTime( row.SendAt, zone ),
+                    SendAtUtcMs = row.SendAt.ToUnixTimeMilliseconds(),
                     ScheduledBy = row.ScheduledByAlias.HasValue && names.TryGetValue( row.ScheduledByAlias.Value, out var name ) ? name : "Someone no longer in Rock",
                     NotPostedReason = row.NotPostedReason,
 

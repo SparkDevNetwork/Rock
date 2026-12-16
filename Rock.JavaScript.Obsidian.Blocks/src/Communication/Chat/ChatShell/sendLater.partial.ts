@@ -212,7 +212,7 @@ export function deviceMomentOf(at: WallTime): Date | null {
     return !isNaN(moment.getTime()) && wallTimeOf(moment) === at ? moment : null;
 }
 
-/** One clock per page. Read fresh for actions and wake cached labels at the next local or church midnight. */
+/** Read fresh for actions. Wake cached labels at midnight and as the church clock changes. */
 export function useLaterClock(refresh: () => void, church?: Ref<{ now: () => WallTime, nowMs: () => number }>): () => WallTime {
     const read = shallowRef(() => wallTimeOf(new Date()));
     let timer: number;
@@ -220,13 +220,16 @@ export function useLaterClock(refresh: () => void, church?: Ref<{ now: () => Wal
     function wait(): void {
         window.clearTimeout(timer);
         const now = new Date();
-        const delay = church
-            ? dayMs - church.value.nowMs() % dayMs
+        // A church day can be short or long. Check the wall minute locally and ask Rock
+        // for another reading only when the calendar day actually changes.
+        const wall = church?.value.nowMs();
+        const delay = wall !== undefined
+            ? 60_000 - wall % 60_000
             : +new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - +now;
         timer = window.setTimeout(() => {
             triggerRef(read);
             wait();
-            if (church) {
+            if (church && wall !== undefined && Math.floor(church.value.nowMs() / dayMs) !== Math.floor(wall / dayMs)) {
                 refresh();
             }
         }, delay);

@@ -92,6 +92,9 @@ export type QueuedPost = {
     /** When it posts, on the church's wall clock. */
     at: WallTime;
 
+    /** The posting instant, including which occurrence of a repeated minute. */
+    sendAtUtcMs?: number;
+
     /** The full name of who scheduled it, or last edited it. */
     scheduledBy: string;
 
@@ -129,6 +132,10 @@ export type BotDetail = {
 
     /** The time now on the church's wall clock, to the second. */
     churchNow?: string | null;
+
+    /** The server instant and IANA zone that keep the church clock true between reads. */
+    nowUtcMs?: number;
+    churchTimeZone?: string;
 
     /** The line that names the church's time zone. */
     churchZoneNote?: string | null;

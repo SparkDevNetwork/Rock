@@ -57,6 +57,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public string At { get; set; }
 
         /// <summary>
+        /// Gets or sets the posting instant in Unix milliseconds for the next queue refresh.
+        /// </summary>
+        public long SendAtUtcMs { get; set; }
+
+        /// <summary>
         /// Gets or sets the full name of the person it posts for, who scheduled it or last edited it.
         /// </summary>
         public string ScheduledBy { get; set; }

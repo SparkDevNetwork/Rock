@@ -17,6 +17,8 @@
 // What the Chat Bots page works out about a bot's queue before it draws it: the church's clock
 // kept going, why a post did not go out, when to look again for one due, and how a new reading of
 // the bot is laid over the one on screen without losing a post, a place or an open editor.
+import { computed, effectScope, shallowRef } from "vue";
+import { useLaterClock } from "../../../../src/Communication/Chat/ChatShell/sendLater.partial";
 import { withHeld as hold } from "../../../../src/Communication/Chat/ChatShell/composables/useQueuedEdit.partial";
 import { churchClockOf, msToNextRead, notPostedWords, wallMs, withNewest, withPost } from "../../../../src/Communication/Chat/ChatBots/botQueue.partial";
 import { BotDetail, QueuedPost } from "../../../../src/Communication/Chat/ChatBots/types.partial";
@@ -38,6 +40,21 @@ describe("the church's clock", () => {
         jest.setSystemTime(Date.now() + 10_000);
         expect(clock.now()).toBe("2026-12-15T10:01");
         expect(clock.nowMs()).toBe(wallMs("2026-12-15T10:01:00"));
+    });
+
+    test("an open picker sees the spring jump and the following midnight on a short day", () => {
+        const clock = churchClockOf("2027-03-14T01:59:50", Date.parse("2027-03-14T06:59:50Z"), "America/New_York");
+        const scope = effectScope();
+        const refresh = jest.fn();
+        const label = scope.run(() => computed(useLaterClock(refresh, shallowRef(clock))))!;
+        expect(label.value).toBe("2027-03-14T01:59");
+        jest.advanceTimersByTime(10_000);
+        expect(label.value).toBe("2027-03-14T03:00");
+        expect(refresh).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(21 * 60 * 60_000);
+        expect(label.value).toBe("2027-03-15T00:00");
+        expect(refresh).toHaveBeenCalledTimes(1);
+        scope.stop();
     });
 
     test("is the device's own clock where Rock gave none", () => {

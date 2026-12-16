@@ -53,6 +53,26 @@ describe("the open bot's reading", () => {
         jest.useRealTimers();
     });
 
+    test.each([
+        ["2027-03-14", "05", "07", 2, "03"],
+        ["2027-11-07", "04", "07", 3, "02"]
+    ] as const)("keeps church time and the next read across the clock change on %s", async (day, start, due, elapsed, hourShown) => {
+        const shown = {
+            ...at9([]),
+            churchNow: `${day}T00:00:00`,
+            churchTimeZone: "America/New_York",
+            nowUtcMs: Date.parse(`${day}T${start}:00:00Z`),
+            comingUp: [{ ...queued("1", `${day}T${hourShown}:30`), sendAtUtcMs: Date.parse(`${day}T${due}:30:00Z`) }]
+        };
+        reading.show(shown);
+        await jest.advanceTimersByTimeAsync(elapsed * hour);
+        expect(reading.clock.value.now()).toBe(`${day}T${hourShown}:00`);
+        await jest.advanceTimersByTimeAsync(30 * minute + 9 * second);
+        expect(readAgain).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(6 * second);
+        expect(readAgain.mock.calls).toEqual([["b1"]]);
+    });
+
     test("is asked for again 10 to 15 seconds after the next scheduled post's minute", async () => {
         reading.show(at9([queued("1", "2026-12-15T09:05")]));
 

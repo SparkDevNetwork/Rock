@@ -808,6 +808,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.AreEqual( FirstQueued, rows[0].Id );
             Assert.AreEqual( 3, rows[0].Revision );
             Assert.AreEqual( "Alisha Marble", rows[1].ScheduledBy );
+            Assert.AreEqual( new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ).ToUnixTimeMilliseconds(), rows[1].SendAtUtcMs );
             Assert.AreEqual( "2026-12-16T09:00", rows[1].At, "the church's time, not the server's or the browser's" );
             Assert.IsTrue( rows[1].CanEdit );
         }

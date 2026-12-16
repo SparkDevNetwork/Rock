@@ -54,4 +54,7 @@ export type ChatBotQueuedPostBag = {
 
     /** Gets or sets the full name of the person it posts for, who scheduled it or last edited it. */
     scheduledBy?: string | null;
+
+    /** Gets or sets the posting instant in Unix milliseconds for the next queue refresh. */
+    sendAtUtcMs: number;
 };

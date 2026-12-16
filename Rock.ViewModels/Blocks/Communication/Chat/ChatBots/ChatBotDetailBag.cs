@@ -48,6 +48,16 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public string ChurchNow { get; set; }
 
         /// <summary>
+        /// Gets or sets the instant of the clock reading in Unix milliseconds.
+        /// </summary>
+        public long NowUtcMs { get; set; }
+
+        /// <summary>
+        /// Gets or sets the church's IANA time zone for a page left open across a clock change.
+        /// </summary>
+        public string ChurchTimeZone { get; set; }
+
+        /// <summary>
         /// Gets or sets the line that names the church's time zone.
         /// </summary>
         public string ChurchZoneNote { get; set; }

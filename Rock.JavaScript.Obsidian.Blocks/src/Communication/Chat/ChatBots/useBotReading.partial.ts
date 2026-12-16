@@ -95,7 +95,7 @@ export function useBotReading(openBot: BotData["openBot"], readAgain: (botIdKey:
 
     function show(shown: BotDetail): void {
         detail.value = shown;
-        clock.value = churchClockOf(shown.churchNow);
+        clock.value = churchClockOf(shown.churchNow, shown.nowUtcMs, shown.churchTimeZone);
         waitedIdKey = shown.bot.idKey;
         wait();
     }
@@ -114,7 +114,7 @@ export function useBotReading(openBot: BotData["openBot"], readAgain: (botIdKey:
             return;
         }
 
-        const waitMs = msToNextRead(detail.value?.comingUp ?? [], clock.value.nowMs(), lagMs);
+        const waitMs = msToNextRead(detail.value?.comingUp ?? [], clock.value.nowMs(), lagMs, clock.value.utcMs?.());
         if (waitMs !== null) {
             timer = window.setTimeout(waitMs > longestWaitMs ? wait : lookAgain, Math.min(waitMs, longestWaitMs));
         }

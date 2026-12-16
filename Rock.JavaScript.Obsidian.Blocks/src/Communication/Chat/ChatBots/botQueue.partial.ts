@@ -27,6 +27,9 @@ export type ChurchClock = {
 
     /** The time now in milliseconds, comparable with `wallMs` of a time on the same clock and with nothing else. */
     nowMs: () => number;
+
+    /** The server instant, absent on older answers that gave only wall time. */
+    utcMs?: () => number;
 };
 
 /** A wall time in milliseconds, for counting between times on one clock alone. */
@@ -39,15 +42,35 @@ export function wallMs(at: string): number {
  * since, so neither the device's zone nor its idea of the time enters into it.
  *
  * @param churchNow The church's time as the answer was made; the device's own clock where it gave none.
+ * @param nowUtcMs The instant of that same reading.
+ * @param timeZone The church's IANA time zone.
  *
  * @returns The clock.
  */
-export function churchClockOf(churchNow: string | null | undefined): ChurchClock {
+export function churchClockOf(churchNow: string | null | undefined, nowUtcMs?: number, timeZone?: string): ChurchClock {
     const readAt = Date.now();
+    const utcMs = nowUtcMs === undefined ? undefined : () => nowUtcMs + Date.now() - readAt;
+    if (utcMs && timeZone) {
+        try {
+            const format = new Intl.DateTimeFormat("en-US", {
+                timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", minute: "2-digit", second: "2-digit"
+            });
+            const nowMs = (): number => {
+                const instant = utcMs();
+                const parts = Object.fromEntries(format.formatToParts(instant).map(part => [part.type, Number(part.value)]));
+                return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, instant % 1000);
+            };
+            return { utcMs, nowMs, now: () => new Date(nowMs()).toISOString().slice(0, 16) };
+        }
+        catch {
+            // An older browser may not know Rock's zone. Keep its wall reading and UTC deadlines.
+        }
+    }
+
     const base = wallMs(churchNow ?? `${wallTimeOf(new Date(readAt))}:00`);
     const nowMs = (): number => base + Date.now() - readAt;
 
-    return { nowMs, now: () => new Date(nowMs()).toISOString().slice(0, 16) };
+    return { utcMs, nowMs, now: () => new Date(nowMs()).toISOString().slice(0, 16) };
 }
 
 /**
@@ -99,12 +122,15 @@ const eachMinuteMs = 60_000;
  * @param queue What is scheduled.
  * @param nowMs The church's time now.
  * @param lagMs How long after its time a post is first looked for.
+ * @param utcMs The current instant when Rock supplied it.
  *
  * @returns The wait in milliseconds, or null with nothing waiting.
  */
-export function msToNextRead(queue: QueuedPost[], nowMs: number, lagMs: number): number | null {
+export function msToNextRead(queue: QueuedPost[], nowMs: number, lagMs: number, utcMs?: number): number | null {
     const waits = queue.filter(post => !post.notPostedReason).map(post => {
-        const overdueMs = nowMs - wallMs(`${post.at}:00`);
+        const overdueMs = utcMs !== undefined && post.sendAtUtcMs !== undefined
+            ? utcMs - post.sendAtUtcMs
+            : nowMs - wallMs(`${post.at}:00`);
         if (overdueMs < lagMs) {
             return lagMs - overdueMs;
         }
