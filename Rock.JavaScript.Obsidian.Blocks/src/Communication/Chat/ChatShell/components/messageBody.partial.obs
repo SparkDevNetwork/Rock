@@ -17,9 +17,9 @@
                         @click="onButton(`${rowIndex}:${buttonIndex}`, button)">{{ button.label }}</Button>
             </div>
             <component :is="row.kind === 'code' ? CodeBlock : row.tag ?? 'div'" v-else v-bind="rowAttributes(row)">
-                <Wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
+                <piece-wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
                     <template v-for="(piece, pieceIndex) in item.pieces" :key="pieceIndex">
-                        <Wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><span v-if="piece.kind === 'link'" class="chat-lnk-pair"><a
+                        <piece-wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><span v-if="piece.kind === 'link'" class="chat-lnk-pair"><a
                               class="chat-lnk"
                               :href="piece.url"
                               target="_blank"
@@ -27,7 +27,7 @@
                               @mouseenter="onLinkEnter($event, piece)"
                               @mouseleave="bodyTip.onPointerLeave"
                               @focus="onLinkFocus($event, piece)"
-                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></Wrap>
+                              @blur="bodyTip.onBlur">{{ piece.text }}</a><span v-if="piece.host" class="chat-lnk-host" data-testid="link-host">({{ piece.host }})</span></span><mark v-else-if="piece.kind === 'highlight'" class="chat-hl" data-testid="piece-highlight">{{ piece.text }}</mark><code v-else-if="piece.isCode" class="chat-code">{{ piece.text }}</code><template v-else>{{ piece.text }}</template></piece-wrap>
                         <span v-else-if="piece.kind === 'mention'" :class="{ 'chat-mn-wrap': !!piece.trail }"><component
                               :is="isOpenable(piece) ? 'button' : 'span'"
                               :type="isOpenable(piece) ? 'button' : undefined"
@@ -45,7 +45,7 @@
                         <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
                         <template v-else>{{ piece.text }}</template>
                     </template>
-                </Wrap>
+                </piece-wrap>
             </component>
         </template>
         <Tip :tip="bodyTip">{{ tipText }}</Tip>
@@ -426,7 +426,7 @@ button.chat-mn {
      * Wraps what it holds in the given elements, outermost first, the value on a list's item; with
      * none it draws what it holds as it is. Its elements carry no look of their own.
      */
-    const Wrap: FunctionalComponent<{ tags: readonly WrapTag[], value?: number }> = (wrapProps, { slots }) => {
+    const pieceWrap: FunctionalComponent<{ tags: readonly WrapTag[], value?: number }> = (wrapProps, { slots }) => {
         let content: VNode | VNodeArrayChildren = slots.default?.() ?? [];
         for (let index = wrapProps.tags.length - 1; index >= 0; index--) {
             const tag = wrapProps.tags[index];
@@ -435,7 +435,7 @@ button.chat-mn {
 
         return content as VNode;
     };
-    Wrap.props = ["tags", "value"];
+    pieceWrap.props = ["tags", "value"];
 
     /**
      * About one line of a panel row's text, in characters: past this a first mark would fall on a
@@ -702,7 +702,7 @@ button.chat-mn {
      * not break the run.
      */
     function labelText(label: string): string {
-        return label.replace(/[\s⠀ㅤﾠᅟᅠ][\s⠀ㅤﾠᅟᅠ‍͏︀-️]*[\s⠀ㅤﾠᅟᅠ]/g, " ");
+        return label.replace(/[\s⠀ㅤﾠᅟᅠ](?:[\s⠀ㅤﾠᅟᅠ]|\u200d|\u034f|[\ufe00-\ufe0f])*[\s⠀ㅤﾠᅟᅠ]/g, " ");
     }
 
     /** The pieces to draw, or the text as one piece when the server sent none. */
