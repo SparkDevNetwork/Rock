@@ -493,8 +493,8 @@
     }
 
     /** The words put in place of a part of the text, by our rules. */
-    function ruled(before: TextEdit, words: string, doc: FormatDoc, run: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
-        const next = editAtCaret(before, { insert: clean(words).replace(/\r\n?/g, "\n") }, doc, run, read);
+    function ruled(before: TextEdit, words: string, doc: FormatDoc, run: OpenRun | null, caret?: number): { edit: TextEdit, run: OpenRun | null } {
+        const next = editAtCaret(before, { insert: clean(words).replace(/\r\n?/g, "\n"), caret }, doc, run, read);
         return addressLabels(before, next.edit, next.run);
     }
 
@@ -537,7 +537,8 @@
                 return [tr, { effects: next.edit.text === tr.newDoc.toString() ? [setComposed.of(now), setRun.of(next.run)] : setComposed.of(now) }];
             }
 
-            const next = ruled({ text, from, to }, tr.newDoc.sliceString(from, end), doc, run);
+            const { head, empty } = tr.startState.selection.main;
+            const next = ruled({ text, from, to }, tr.newDoc.sliceString(from, end), doc, run, empty ? head : undefined);
             if (next.edit.text === tr.newDoc.toString()) {
                 return [tr, { effects: setRun.of(next.run) }];
             }
@@ -893,7 +894,8 @@
         }
 
         let copied = edit.text.slice(edit.from, edit.to);
-        for (const { open, close } of view!.state.field(drawing).pairs) {
+        const { doc } = view!.state.field(drawing);
+        for (const { open, close } of markerPairs(edit.text, doc, true)) {
             if (edit.from >= open.to && edit.from < close.from) {
                 copied = edit.text.slice(open.from, open.to) + copied;
             }

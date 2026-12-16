@@ -34,6 +34,7 @@
 // not editable itself.
 import { readFileSync } from "fs";
 import { join } from "path";
+import { EditorView } from "@Obsidian/Libs/codemirror";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
@@ -822,6 +823,89 @@ function inputType(w: VueWrapper, kind: string): void {
 function typeKeys(w: VueWrapper, text: string): void {
     typeText(editor(w), text);
 }
+
+describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
+    const style = (words: string): string => mark + words + mark;
+    const link = (words: string): string => "[" + words + "](https://x.org)";
+
+    test.each([
+        [style("a " + link("b") + " c"), 3, style("a") + " ", null],
+        [style("see " + link("Camp") + " now"), 8, style("see") + " ", style("see " + link("Camp"))],
+        [link(style("ab")), 1, link(style("a")), null],
+        [link("a " + style("b")), 1, link("a "), null],
+        [style(link("ab")), 1, style(link("a")), null]
+    ] as const)("Backspace from the end of %s, then undo", async (before, count, after, intermediate) => {
+        const w = draw(before, null);
+        for (let i = 0; i < count; i++) {
+            await key(w, "Backspace", { repeat: i > 0 });
+        }
+        expect(textOf(w)).toBe(after);
+        inputType(w, "historyUndo");
+        // The hidden address separates edits inside the label from edits after the link.
+        if (intermediate) {
+            expect(textOf(w)).toBe(intermediate);
+            inputType(w, "historyUndo");
+        }
+        expect(textOf(w)).toBe(before);
+    });
+
+    describe.each([
+        ["link inside", (words: string) => style(link(words))],
+        ["link outside", (words: string) => link(style(words))]
+    ] as const)("%s", (order, nested) => {
+        test.each([
+            ["deleteContentForward", "ab", "b"],
+            ["deleteWordForward", "one two", " two"],
+            ["deleteWordBackward", "one two", "one "]
+        ])("%s from outside", (kind, words, left) => {
+            const before = nested(words);
+            const w = draw(before, null);
+            selectRange(w, kind.endsWith("Backward") ? before.length : 0);
+            inputType(w, kind);
+            expect(textOf(w)).toBe(order === "link outside"
+                ? link(left.replace(/\S+/u, style)) : nested(left));
+            inputType(w, "historyUndo");
+            expect(textOf(w)).toBe(before);
+        });
+
+        test.each(["backward", "forward"])("a keyboard's own %s deletion at the edge", direction => {
+            const before = nested("ab");
+            const w = draw(before, null);
+            const view = EditorView.findFromDOM(editor(w))!;
+            const backward = direction === "backward";
+            const start = backward ? before.length : 0;
+            selectRange(w, start);
+            const from = backward ? start - 1 : start;
+            view.dispatch({ changes: { from, to: from + 1 }, selection: { anchor: from }, userEvent: "input.type" });
+            expect(textOf(w)).toBe(nested(backward ? "a" : "b"));
+            inputType(w, "historyUndo");
+            expect(textOf(w)).toBe(before);
+        });
+
+        test.each(["Backspace", "Delete"])("holding %s empties the box", async name => {
+            const w = draw(nested("abc"), null);
+            if (name === "Delete") {
+                selectRange(w, 0);
+            }
+            for (let i = 0; i < 5; i++) {
+                await key(w, name, { repeat: i > 0 });
+            }
+            expect(textOf(w)).toBe("");
+        });
+
+        test("cutting across both openings takes both closings", () => {
+            const before = "go " + nested("ab") + " now";
+            const w = draw(before, null);
+            selectRange(w, 0, before.indexOf("b"));
+            const cut = clipboardEvent("cut");
+            editor(w).dispatchEvent(cut);
+            expect(textOf(w)).toBe("b now");
+            expect(cut.store["text/plain"]).toBe("go " + nested("a"));
+            inputType(w, "historyUndo");
+            expect(textOf(w)).toBe(before);
+        });
+    });
+});
 
 describe("plain text input actions", () => {
     test.each([
