@@ -15,6 +15,7 @@
          autocapitalize="sentences"
          data-testid="chip-editor"
          @keydown="onKeydown"
+         @beforeinput="onBeforeInput"
          @compositionstart="composing = true"
          @compositionend="onCompositionEnd"
          @input="onInput"
@@ -99,7 +100,7 @@
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, FormatRange, labelHost, parseFormat } from "../formatGrammar.partial";
-    import { TextEdit, fenced, FormatEdit, linePatterns, prefixed, wrapped } from "./textEdits.partial";
+    import { continued, deleted, fenced, FormatEdit, linePatterns, markerPairs, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -193,6 +194,12 @@
     let composing = false;
     let drawing: FormatDoc = parseFormat("");
     let wire = "";
+    const history = new UndoStack();
+    let typingAt = -1;
+    let pairs: ReturnType<typeof markerPairs> = [];
+    type Held = { from: number, to: number, marker: string };
+    let heldRun: Held | null = null;
+
 
 
     /**
@@ -232,18 +239,17 @@
 
     function onKeydown(event: KeyboardEvent): void {
         // A picker on top claims its keys first by preventing them; an input method owns Enter.
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+        if (props.isDisabled || composing || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
             return;
         }
 
         if (event.key === "Enter") {
             event.preventDefault();
-            if (event.shiftKey) {
-                insertText("\n");
-            }
-            else {
-                emit("send", getText());
-            }
+            enter(event.shiftKey);
+        }
+        else if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key)) {
+            event.preventDefault();
+            restore(event.shiftKey || event.key.toLowerCase() === "y");
         }
         else if (event.key === "Escape") {
             emit("escape");
@@ -261,8 +267,85 @@
             event.preventDefault();
         }
         else if (event.key === "Backspace" || event.key === "Delete") {
-            removeChipBeside(event);
+            const range = caretRange(editorElement.value!);
+            if (range.collapsed && chipBeside(range, event.key === "Backspace")) {
+                event.preventDefault();
+                erase(event.key === "Backspace" ? "backward" : "forward");
+            }
         }
+    }
+
+    const deletes: Record<string, Parameters<typeof deleted>[1]> = {
+        deleteContentBackward: "backward",
+        deleteContentForward: "forward",
+        deleteWordBackward: "wordBackward",
+        deleteWordForward: "wordForward",
+        deleteSoftLineBackward: "lineBackward",
+        deleteHardLineBackward: "lineBackward"
+    };
+
+    function onBeforeInput(input: Event): void {
+        const event = input as InputEvent;
+        if (props.isDisabled || composing || event.isComposing || event.defaultPrevented || !event.cancelable) {
+            return;
+        }
+
+        const type = event.inputType;
+        if (type === "insertText" && event.data !== null) {
+            event.preventDefault();
+            insertText(event.data, undefined, true);
+        }
+        else if (type === "insertParagraph" || type === "insertLineBreak") {
+            event.preventDefault();
+            enter(type === "insertLineBreak");
+        }
+        else if (type in deletes) {
+            event.preventDefault();
+            erase(deletes[type]);
+        }
+        else if (type.startsWith("format")) {
+            event.preventDefault();
+            const kind = ({ formatBold: "bold", formatItalic: "italic", formatStrikeThrough: "strike" } as Record<string, FormatKind>)[type];
+            if (kind) {
+                applyFormat(kind);
+            }
+        }
+        else if (type === "historyUndo" || type === "historyRedo") {
+            event.preventDefault();
+            restore(type === "historyRedo");
+        }
+    }
+
+    function enter(newLine: boolean): void {
+        const edit = settle();
+        if (!newLine) {
+            history.clear();
+            typingAt = -1;
+            emit("send", edit.text);
+            return;
+        }
+        const next = continued(edit);
+        if (next) {
+            commit(edit, next);
+        }
+        else {
+            insertText("\n");
+        }
+    }
+
+    function restore(redo: boolean): void {
+        const edit = redo ? history.redo() : history.undo();
+        if (edit) {
+            heldRun = null;
+            typingAt = -1;
+            draw(edit, pasteNames());
+            changed();
+        }
+    }
+
+    function erase(kind: Parameters<typeof deleted>[1]): void {
+        const edit = settle();
+        commit(edit, deleted(edit, kind));
     }
 
     function onCompositionEnd(): void {
@@ -277,7 +360,11 @@
 
         const edit = readEdit();
         if (edit.text !== wire || !edit.text) {
-            draw(edit, mentionNames());
+            if (heldRun) {
+                heldRun.to += edit.text.length - wire.length;
+            }
+            draw(edit, pasteNames());
+            history.push(resolved(edit, heldRun), false);
         }
         changed();
     }
@@ -300,11 +387,19 @@
         }
 
         event.preventDefault();
-        const range = selection.getRangeAt(0);
-        event.clipboardData.setData("text/plain", serialize(range.cloneContents(), false));
+        const edit = settle();
+        let copied = edit.text.slice(edit.from, edit.to);
+        for (const { open, close } of pairs) {
+            if (edit.from >= open.to && edit.from < close.from) {
+                copied = wire.slice(open.from, open.to) + copied;
+            }
+            if (edit.to > open.to && edit.to <= close.from) {
+                copied += wire.slice(close.from, close.to);
+            }
+        }
+        event.clipboardData.setData("text/plain", copied);
         if (isCut) {
-            range.deleteContents();
-            changed();
+            commit(edit, deleted(edit, "backward"));
         }
     }
 
@@ -312,7 +407,7 @@
     function onSelectionChange(): void {
         const element = editorElement.value;
         const selection = window.getSelection();
-        if (!element || !selection) {
+        if (!element || !selection || composing) {
             return;
         }
 
@@ -325,6 +420,12 @@
                 return;
             }
             lastRange = range.cloneRange();
+            if (heldRun) {
+                const edit = readEdit();
+                if (edit.from <= heldRun.from || edit.to >= heldRun.to) {
+                    settle();
+                }
+            }
         }
 
         for (const chip of Array.from(element.querySelectorAll<HTMLElement>("[data-token]"))) {
@@ -338,7 +439,8 @@
 
     /** The wire text the box holds now. */
     function getText(): string {
-        return editorElement.value ? serialize(editorElement.value, true) : "";
+        const text = editorElement.value ? serialize(editorElement.value, true) : "";
+        return resolved({ text, from: 0, to: 0 }, heldRun).text;
     }
 
     /**
@@ -358,6 +460,9 @@
         const caret = isFocused ? caretRange(element) : null;
         const heldAt = caret ? offsetOf(element, caret.startContainer, caret.startOffset, false) : 0;
 
+        heldRun = null;
+        history.clear();
+        typingAt = -1;
         paint(text, mentionNames());
         lastRange = null;
         if (isFocused) {
@@ -368,6 +473,7 @@
             placeCaret(element, range);
         }
 
+        history.push({ text, from: text.length, to: text.length }, false);
         // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
         emit("mentionQuery", null);
     }
@@ -388,21 +494,46 @@
         }
     }
 
-    /**
-     * Inserts plain text at the caret, or at the end when the box has none. New lines become
-     * line breaks built by hand, since a browser's own turn into divs or raw text under pre-wrap.
-     */
-    function insertText(text: string, names?: Map<string, string>): void {
-        const element = editorElement.value;
+    /** Resolve the box-only state before changing the selection or sending. */
+    function settle(): TextEdit {
+        const edit = readEdit();
+        if (!heldRun) {
+            return edit;
+        }
+        const next = resolved(edit, heldRun);
+        heldRun = null;
+        if (next.text !== edit.text) {
+            draw(next, pasteNames());
+        }
+        return next;
+    }
+
+    function commit(before: TextEdit, after: TextEdit, burst = false, run: Held | null = null, names = pasteNames()): void {
+        if (!burst || before.from !== typingAt || before.to !== typingAt) {
+            history.push(resolved(before, heldRun), false);
+        }
+        heldRun = run;
+        draw(after, names);
+        history.push(resolved(after, heldRun), burst);
+        typingAt = burst ? after.to : -1;
+        changed();
+    }
+
+    function insertText(text: string, names?: Map<string, string>, burst = false): void {
         const normalized = text.replace(/\r\n?/g, "\n");
-        if (!element || !normalized) {
+        if (!editorElement.value || !normalized || props.isDisabled) {
             return;
         }
 
-        const current = readEdit();
-        const at = current.from + normalized.length;
-        draw({ text: current.text.slice(0, current.from) + normalized + current.text.slice(current.to), from: at, to: at }, names ?? mentionNames());
-        changed();
+        const before = readEdit();
+        const { from, to } = before;
+        const at = from + normalized.length;
+        const made = before.text.slice(0, from) + normalized + before.text.slice(to);
+        const pair = pairs.find(({ open, close }) => open.to <= from && close.from >= to && "*_~".includes(wire[open.from]));
+        const run = heldRun ?? (pair ? { from: pair.open.from, to: pair.close.to, marker: wire.slice(pair.open.from, pair.open.to) } : null);
+        const next = run && from > run.from && to < run.to && !normalized.includes("\n")
+            ? { ...run, to: run.to + at - to } : null;
+        commit(before, { text: made, from: at, to: at }, burst, next, names);
     }
 
     /**
@@ -417,10 +548,26 @@
             return;
         }
 
-        const text = getText();
-        const range = caretRange(element);
-        const start = Math.min(offsetOf(element, range.startContainer, range.startOffset, false), text.length);
-        const end = range.collapsed ? start : Math.min(offsetOf(element, range.endContainer, range.endOffset, true), text.length);
+        const markers = markMarkers[kind];
+        if (heldRun && markers?.includes(heldRun.marker)) {
+            const end = heldRun.to;
+            const closed = settle();
+            const at = Math.min(end + closed.text.length - wire.length, closed.text.length);
+            selectEdit({ text: closed.text, from: at, to: at });
+            changed();
+            return;
+        }
+
+        const before = settle();
+        const { text, from: start, to: end } = before;
+        const pair = pairs.find(({ open, close }) => open.to <= start && close.from >= end && markers?.includes(text.slice(open.from, open.to)));
+        if (pair) {
+            const { open, close } = pair;
+            const unmarked = text.slice(0, open.from) + text.slice(open.to, close.from) + text.slice(close.to);
+            const width = open.to - open.from;
+            commit(before, { text: unmarked, from: start - width, to: end - width });
+            return;
+        }
 
         let edit: FormatEdit | null;
         if (kind in markMarkers) {
@@ -437,12 +584,8 @@
             return;
         }
 
-        paint(edit.text, pasteNames());
-        const selected = document.createRange();
-        selected.setStart(...pointAt(element, edit.start));
-        selected.setEnd(...pointAt(element, edit.end));
-        placeCaret(element, selected);
-        changed();
+        const run = markers && start === end ? { from: start, to: start + 2, marker: markers[0] } : null;
+        commit(before, { text: edit.text, from: edit.start, to: edit.end }, false, run);
     }
 
     /** The format a shortcut asks for: a letter as typed, a line format by the key's place, so every layout works. */
@@ -543,29 +686,12 @@
         drawnPhotos.set(token.slice(2, -1).toLowerCase(), photoUrl);
 
         const typed = mentionQueryAtCaret();
-        let range: Range;
-        if (typed) {
-            range = document.createRange();
-            range.setStart(typed.node, typed.start);
-            range.setEnd(typed.node, typed.end);
-        }
-        else {
-            range = caretRange(element);
-        }
-
-        range.deleteContents();
-        const space = document.createTextNode(" ");
-        // Both go in at the range's start, so the chip lands before the space.
-        range.insertNode(space);
-        range.insertNode(chipFor(token, name));
-
-        // An emptied query's text would sit between the chip and the caret and read as a word start.
-        if (typed && !typed.node.data) {
-            typed.node.remove();
-        }
-
-        placeCaretAfter(element, space);
-        changed();
+        const before = readEdit();
+        const start = typed ? before.from - typed.query.length - 1 : before.from;
+        drawnNames.set(token.slice(2, -1).toLowerCase(), name);
+        const at = start + token.length + 1;
+        const text = before.text.slice(0, start) + token + " " + before.text.slice(before.to);
+        commit(before, { text, from: at, to: at });
     }
 
     /**
@@ -648,13 +774,6 @@
         return range;
     }
 
-    function placeCaretAfter(element: HTMLElement, node: Node): void {
-        const range = document.createRange();
-        range.setStartAfter(node);
-        range.collapse(true);
-        placeCaret(element, range);
-    }
-
     function placeCaret(element: HTMLElement, range: Range): void {
         if (document.activeElement !== element) {
             element.focus({ preventScroll: true });
@@ -664,31 +783,6 @@
         selection?.removeAllRanges();
         selection?.addRange(range);
         lastRange = range.cloneRange();
-    }
-
-    /**
-     * Backspace beside a chip, or Delete before one, removes the chip whole; the browser would
-     * otherwise step into it or leave half of it.
-     */
-    function removeChipBeside(event: KeyboardEvent): void {
-        const element = editorElement.value;
-        const selection = window.getSelection();
-        if (!element || !selection || selection.rangeCount === 0 || !selection.isCollapsed) {
-            return;
-        }
-
-        const chip = chipBeside(selection.getRangeAt(0), event.key === "Backspace");
-        if (!chip) {
-            return;
-        }
-
-        event.preventDefault();
-        const range = document.createRange();
-        range.setStartBefore(chip);
-        range.collapse(true);
-        chip.remove();
-        placeCaret(element, range);
-        changed();
     }
 
     /** The chip touching a collapsed caret on one side, past the empty text nodes edits leave. */
@@ -837,15 +931,54 @@
         }
     }
 
+    // Give the grammar a non-space at the two unfinished edges only. The
+    // ranges still read the original wire text. An empty pair needs one
+    // temporary character, removed from every offset before drawing.
+    function parseDrawing(text: string): FormatDoc {
+        if (!heldRun) {
+            return parseFormat(text);
+        }
+        const start = heldRun.from + heldRun.marker.length;
+        const end = heldRun.to - heldRun.marker.length;
+        const empty = start === end;
+        const middle = empty ? "x" : text.slice(start, end).replace(/^[\s\u0085]|[\s\u0085]$/g, "x");
+        const doc = parseFormat(text.slice(0, start) + middle + text.slice(end));
+        if (empty) {
+            for (const part of [...doc.lines, ...doc.ranges]) {
+                if (part.from > start) {
+                    part.from--;
+                }
+                if (part.to > start) {
+                    part.to--;
+                }
+            }
+            for (const line of doc.lines) {
+                if (line.markerTo && line.markerTo > start) {
+                    line.markerTo--;
+                }
+            }
+        }
+        return doc;
+    }
+
     function paint(text: string, names: Map<string, string>): void {
         wire = text;
-        drawing = parseFormat(text);
+        drawing = parseDrawing(text);
+        pairs = markerPairs(text, drawing);
         const nodes: Node[] = [];
         let i = 0;
+        const plain = drawing.lines.every(line => line.kind === "plain");
         drawing.lines.forEach((line, index) => {
             const children: Node[] = [];
             if (index) {
-                children.push(hidden("\n"));
+                if (plain) {
+                    const br = document.createElement("br");
+                    br.dataset.marker = "\n";
+                    children.push(br);
+                }
+                else {
+                    children.push(hidden("\n"));
+                }
             }
             if (line.markerTo !== undefined) {
                 children.push(hidden(text.slice(line.from, line.markerTo)));
@@ -853,7 +986,12 @@
             while (i < drawing.ranges.length && drawing.ranges[i].from < line.to) {
                 children.push(drawnRange(drawing.ranges[i++], names));
             }
-            if (drawing.lines.length === 1 && line.kind === "plain") {
+            if (plain) {
+                if (index && line.from === text.length) {
+                    const pad = document.createElement("br");
+                    pad.dataset.marker = "";
+                    children.push(pad);
+                }
                 nodes.push(...children);
                 return;
             }
@@ -1014,6 +1152,9 @@
     watch(() => props.conversationKey, () => {
         drawnNames.clear();
         drawnPhotos.clear();
+        history.clear();
+        typingAt = -1;
+        heldRun = null;
     });
 
     // #endregion Watchers

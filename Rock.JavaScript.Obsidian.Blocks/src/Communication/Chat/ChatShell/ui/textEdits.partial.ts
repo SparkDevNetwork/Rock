@@ -332,7 +332,7 @@ type Pair = { open: Span, close: Span };
  * Only marker ranges pair. Stars left as text, even in code or link labels,
  * never participate. The grammar disallows crossing, so inner pairs close first.
  */
-function markerPairs(text: string, { lines, ranges }: FormatDoc): Pair[] {
+export function markerPairs(text: string, { lines, ranges }: FormatDoc): Pair[] {
     const fences = new Set(lines.filter(line => line.kind === "fence").map(line => line.from));
     const pairs: Pair[] = [];
     const stack: Span[] = [];
