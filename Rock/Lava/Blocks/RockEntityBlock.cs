@@ -276,8 +276,29 @@ namespace Rock.Lava.Blocks
                             hasFilter = true;
                         }
 
-                        var getResult = getMethod.Invoke( serviceInstance, new object[] { paramExpression, queryExpression, null, null } );
-                        var queryResult = getResult as IQueryable<IEntity>;
+                        IQueryable<IEntity> queryResult;
+
+                        /*
+                            12/15/26 - ZK
+
+                            PersonService.Queryable() leaves out deceased people, so a person query built
+                            through "Get" could never return them, even with includedeceased:'true'.
+                            For the person command we start from a queryable that keeps deceased people
+                            and let PersonFilters() decide whether to remove them.
+
+                            Reason: Make includedeceased:'true' return deceased people (Issue #7241).
+                        */
+                        if ( EntityName == "person" && serviceInstance is PersonService personService )
+                        {
+                            queryResult = personService
+                                .Queryable( new PersonService.PersonQueryOptions { IncludeDeceased = true } )
+                                .Where( paramExpression, queryExpression );
+                        }
+                        else
+                        {
+                            var getResult = getMethod.Invoke( serviceInstance, new object[] { paramExpression, queryExpression, null, null } );
+                            queryResult = getResult as IQueryable<IEntity>;
+                        }
 
                         // process entity specific filters
                         switch ( EntityName )
@@ -879,6 +900,32 @@ namespace Rock.Lava.Blocks
                 if ( isCorrectDataType )
                 {
                     var whereExpression = dataViewSource.GetExpression( service, parmExpression );
+
+                    /*
+                        12/16/26 - ZK
+
+                        A person data view normally leaves out deceased people through the
+                        queryable it starts from (see DataViewQueryBuilder), not through its
+                        filter expression. The Lava person command builds its own queryable,
+                        so we add that rule to the expression here. Otherwise
+                        includedeceased:'true' would return deceased people from a data view
+                        whose own "Include Deceased" setting is off.
+
+                        Reason: Respect the data view's "Include Deceased" setting in Lava (Issue #7241).
+                    */
+                    var isPersonDataView = dataViewSource.EntityTypeId == EntityTypeCache.GetId<Person>();
+
+                    if ( isPersonDataView && !dataViewSource.IncludeDeceased )
+                    {
+                        var notDeceasedExpression = Expression.Equal(
+                            Expression.Property( parmExpression, nameof( Person.IsDeceased ) ),
+                            Expression.Constant( false ) );
+
+                        whereExpression = whereExpression == null
+                            ? notDeceasedExpression
+                            : Expression.AndAlso( whereExpression, notDeceasedExpression );
+                    }
+
                     return whereExpression;
                 }
                 else
