@@ -329,49 +329,6 @@
     }
 }
 
-/* The message being quoted, above the box, rising into place as it appears. */
-.chat-composer-quote {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 8px 8px 8px 12px;
-    background: var(--chat-sidebar);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
-}
-
-/* A channel's look is squarer, matching its box. */
-.chat-composer.is-channel .chat-composer-quote {
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-}
-
-/* The icon draws in the color around it, so its holder gives it the church's ink. */
-.chat-composer-quote-mark {
-    display: inline-flex;
-    color: var(--chat-brand-ink);
-}
-
-.chat-composer-quote-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.3;
-}
-
-.chat-composer-quote-main b {
-    font-size: var(--chat-fs-ui);
-}
-
-.chat-composer-quote-main span {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 /*
     The box draws the focus for the text inside it, a ring and a soft glow in the church color. Its
     row, one control height so every control centres on the others, and its padding, ring and
