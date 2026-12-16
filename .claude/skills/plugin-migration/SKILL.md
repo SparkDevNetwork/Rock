@@ -119,7 +119,7 @@ Before writing the migration, you must understand the actual database schema. Do
 
 ## Step 4: Write the Migration File
 
-Use the following template. The copyright block, namespace, class structure, and XML doc comments must match exactly:
+Use the following template. The copyright block, namespace, class structure, and XML doc comments must match exactly. The namespace stays a block here, even though other new files use file-scoped namespaces: `.github/scripts/hotfix-conversion.mjs` only converts HotFixes that use a block.
 
 ```csharp
 // <copyright>
