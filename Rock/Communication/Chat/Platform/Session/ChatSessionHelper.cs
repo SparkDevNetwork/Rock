@@ -790,16 +790,16 @@ namespace Rock.Communication.Chat.Platform.Session
         /// Clears this browser's draft marker and push registration even when
         /// sign-out happens on a page without a chat block.
         /// </summary>
-        internal static void SignOut( RockRequestContext request, int? personId )
+        internal static void SignOut( RockRequestContext request, int? personId, Action<int, string> start )
         {
             if ( request.GetCookieValue( SignedInCookieName ) != null )
             {
-                request.Response.RemoveCookie( new BrowserCookie { Name = SignedInCookieName, Path = "/" } );
+                request.RemoveCookie( new BrowserCookie { Name = SignedInCookieName, Path = "/" } );
             }
 
-            if ( UnregisterPushDeviceAtSignOut( personId, request.GetCookieValue( PushCookieName ) ) )
+            if ( UnregisterPushDeviceAtSignOut( personId, request.GetCookieValue( PushCookieName ), start ?? UnregisterPushDeviceInBackground ) )
             {
-                request.Response.RemoveCookie( new BrowserCookie { Name = PushCookieName, Path = "/" } );
+                request.RemoveCookie( new BrowserCookie { Name = PushCookieName, Path = "/" } );
             }
         }
 

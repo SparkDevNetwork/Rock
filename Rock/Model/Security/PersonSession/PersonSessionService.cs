@@ -69,6 +69,11 @@ public partial class PersonSessionService
 
     #endregion Constants
 
+    /// <summary>
+    /// Overrides the background unregister for this service instance in tests.
+    /// </summary>
+    internal Action<int, string> StartPushUnregister { get; set; }
+
     #region Auth Cookie Settings
 
     /// <summary>
@@ -662,7 +667,7 @@ public partial class PersonSessionService
 
         if ( priorSession != null && priorSession.Guid != session.Guid )
         {
-            MarkSessionAndImpersonatorsInactive( priorSession.Guid );
+            LeaveBrowserSession( requestContext, Get( priorSession.Guid ), endChain: true );
         }
 
         if ( session.Id == 0 )
@@ -964,6 +969,11 @@ public partial class PersonSessionService
         session.IsActive = false;
         rockContext.SaveChanges();
 
+        if ( requestContext != null )
+        {
+            LeaveBrowserSession( requestContext, session, endChain: false );
+        }
+
         if ( priorSession == null )
         {
             // The restore reference is dangling. Fail closed: the user
@@ -1151,6 +1161,7 @@ public partial class PersonSessionService
             // sid field, and the cookie's Expires attribute is computed
             // from the new session's IsPersistent + ExpiresDateTime.
             service.SetAuthCookie( newSession, context );
+            service.LeaveBrowserSession( context, impersonatorSession, endChain: false );
 
             // Replace the cached PersonSession on the request context so the
             // remainder of this request observes the impersonated identity.
@@ -1636,7 +1647,7 @@ public partial class PersonSessionService
             return;
         }
 
-        MarkSessionAndImpersonatorsInactive( existingGuid.Value );
+        LeaveBrowserSession( requestContext, attached, endChain: true );
         ( Context as RockContext ).SaveChanges();
     }
 
@@ -2145,21 +2156,14 @@ public partial class PersonSessionService
         // sign-out must forget that identity too.
         ExpireUnsecuredPersonIdentifierCookie( requestContext );
 
-        // A revoked session can be here while its cookie is still being resolved.
-        // Reading CurrentUser again would re-enter the same session factory.
-        ChatSessionHelper.SignOut( requestContext, personSession?.UserLogin?.PersonId );
-
-        // Clear the authentication cookie from the browser.
         ExpireAuthCookie( requestContext );
 
-        // Mark the session inactive when one was supplied. Reload it on this
-        // service's RockContext so the IsActive flip + SaveHook run against a
-        // tracked entity (the supplied instance may have been resolved on a
-        // different, possibly disposed, context). Mirrors the reload pattern in
-        // EndImpersonationAndRestore.
-        if ( personSession != null )
+        // This can run inside the session factory. Use the supplied session
+        // without resolving the request identity again, and reload it for tracking.
+        var attached = personSession == null ? null : Get( personSession.Guid );
+        LeaveBrowserSession( requestContext, attached, endChain: true );
+        if ( attached != null )
         {
-            MarkSessionAndImpersonatorsInactive( personSession.Guid );
             ( Context as RockContext ).SaveChanges();
         }
 
@@ -2171,32 +2175,48 @@ public partial class PersonSessionService
     }
 
     /// <summary>
-    /// Marks a session inactive, along with the session of the admin who
-    /// started it when it is an impersonation. Does NOT save.
+    /// Releases the outgoing browser session's chat state. Signing out or
+    /// replacing the login ends the whole chain. Entering and leaving
+    /// impersonation must keep the administrator's session available.
     /// </summary>
-    /// <param name="sessionGuid">The unique identifier of the session to end.</param>
-    private void MarkSessionAndImpersonatorsInactive( Guid sessionGuid )
+    private void LeaveBrowserSession( RockRequestContext requestContext, PersonSession session, bool endChain )
     {
-        /*
-            12/15/26 - CLAUDE
-
-            While impersonating, the browser only holds the impersonation cookie.
-            Ending just that session would leave the admin's own session active
-            with no browser able to sign it out. EndImpersonationAndRestore does
-            not use this method because it returns to the admin's session.
-
-            Reason: Signing out while impersonating must also sign the admin out.
-        */
-        var session = Get( sessionGuid );
-
-        while ( session != null )
+        // A browser in impersonation holds only the innermost cookie. End the
+        // whole chain on logout and use only the original administrator for push.
+        // Never substitute the impersonated person if a reference is missing.
+        var hasDevice = requestContext.GetCookieValue( ChatSessionHelper.PushCookieName ).IsNotNullOrWhiteSpace();
+        while ( session != null && ( endChain || hasDevice ) )
         {
-            var impersonatorSession = GetImpersonatorSession( session );
+            if ( endChain )
+            {
+                session.IsActive = false;
+            }
 
-            // SaveHook stamps InactiveDateTime when IsActive flips false.
-            session.IsActive = false;
-            session = impersonatorSession;
+            if ( session.CreationSource != PersonSessionCreationSource.Impersonation )
+            {
+                break;
+            }
+
+            session = GetImpersonatorSession( session );
         }
+
+        int? personId = null;
+        if ( session != null && hasDevice )
+        {
+            try
+            {
+                // An email session or a deleted login has no UserLogin.
+                personId = new PersonAliasService( Context as RockContext )
+                    .GetSelect( session.PersonAliasId, a => ( int? ) a.PersonId );
+            }
+            catch ( Exception ex )
+            {
+                // A failed push lookup must never stop sign-out.
+                ExceptionLogService.LogException( ex );
+            }
+        }
+
+        ChatSessionHelper.SignOut( requestContext, personId, StartPushUnregister );
     }
 
     /// <summary>

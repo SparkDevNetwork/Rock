@@ -2244,6 +2244,16 @@ namespace Rock.Net
         }
 
         /// <summary>
+        /// Expires a browser cookie and forgets its incoming value so a second
+        /// session change on this request cannot consume it again.
+        /// </summary>
+        internal void RemoveCookie( BrowserCookie cookie )
+        {
+            Cookies.Remove( cookie.Name );
+            Response.RemoveCookie( cookie );
+        }
+
+        /// <summary>
         /// Gets all cookie names from the request.
         /// </summary>
         /// <returns>A collection of strings.</returns>

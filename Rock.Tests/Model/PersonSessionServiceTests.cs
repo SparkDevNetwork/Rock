@@ -26,6 +26,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
 
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -1001,12 +1002,16 @@ public class PersonSessionServiceTests
             out var targetPersonAliasId );
 
         var response = new TrackingResponseContext();
-        var requestContext = new RockRequestContext( response );
+        var requestContext = BuildRequestContext( new Dictionary<string, string>
+        {
+            [ChatSessionHelper.SignedInCookieName] = "1"
+        }, response );
         requestContext.SetPersonSession( adminSession );
         requestContext.SetBrowserSessionId( adminInteractionSession.Guid );
 
         PersonSessionService.ImpersonatePerson( requestContext, targetPersonAliasId );
 
+        Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
         var newSessions = rockContext.Set<PersonSession>()
             .Where( s => s.CreationSource == PersonSessionCreationSource.Impersonation )
             .ToList();
@@ -3293,6 +3298,80 @@ public class PersonSessionServiceTests
     #endregion RevalidateUserTokenSession
 
     #region SignOut
+
+    /// <summary>
+    /// The device belongs to the person who signed in, even when the
+    /// current session has no login or belongs to an impersonated person.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "logout" )]
+    [DataRow( "impersonated logout" )]
+    [DataRow( "email session logout" )]
+    [DataRow( "expired link" )]
+    [DataRow( "used link" )]
+    [DataRow( "different person link" )]
+    [DataRow( "new login" )]
+    [DataRow( "restore" )]
+    public void BrowserSessionChange_ClearsChatOnceForOriginalPerson( string transition )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedSystemData( rockContext );
+        SeedPerson( rockContext, personId: 42, personAliasId: 100 );
+        SeedPerson( rockContext, personId: 43, personAliasId: 200 );
+        SeedPerson( rockContext, personId: 44, personAliasId: 300 );
+        var (admin, _, second, _) = SeedImpersonationChain( rockContext );
+        admin.UserLogin = new UserLogin { Id = 50, PersonId = 42 };
+
+        var response = new TrackingResponseContext();
+        var request = BuildRequestContext( new Dictionary<string, string>
+        {
+            [ChatSessionHelper.PushCookieName] = "fcm%3Adevice",
+            [ChatSessionHelper.SignedInCookieName] = "1"
+        }, response );
+        request.SetPersonSession( transition == "impersonated logout" || transition == "restore" ? second : admin );
+
+        var started = new List<(int PersonId, string Token)>();
+        var service = new PersonSessionService( rockContext )
+        {
+            StartPushUnregister = ( id, token ) => started.Add( (id, token) )
+        };
+
+        switch ( transition )
+        {
+            case "email session logout":
+                admin.UserLogin = null;
+                admin.UserLoginId = null;
+                admin.CreationSource = PersonSessionCreationSource.UserToken;
+                service.SignOut( request );
+                break;
+            case "logout":
+            case "impersonated logout":
+                service.SignOut( request );
+                break;
+            case "restore":
+                service.EndImpersonationAndRestore( second, request );
+                Assert.HasCount( 1, started );
+                // A second transition in this request must not reuse the device cookie.
+                service.SignOut( request );
+                break;
+            case "new login":
+                service.SignInWithSession( service.StartComponentSession( request, 200, 51, 1, false ), request );
+                break;
+            default:
+                var link = SeedPersonToken( rockContext, 200, 7,
+                    expireDateTime: transition == "expired link" ? RockDateTime.Now.AddMinutes( -5 ) : ( DateTime? ) null,
+                    usageLimit: 1, timesUsed: transition == "used link" ? 1 : 0 );
+                var result = service.ProcessImpersonationToken( link, request );
+                Assert.AreEqual( transition == "different person link", result.Session != null );
+                break;
+        }
+
+        Assert.HasCount( 1, started );
+        Assert.AreEqual( (42, "fcm:device"), started.Single() );
+        Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.PushCookieName && c.Path == "/" ) );
+        Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.SignedInCookieName && c.Path == "/" ) );
+    }
 
     /// <summary>
     /// Signing out an authenticated request marks the current
