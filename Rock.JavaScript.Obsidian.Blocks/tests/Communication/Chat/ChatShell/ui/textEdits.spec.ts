@@ -317,3 +317,20 @@ describe("continuing through inline formatting", () => {
     });
 });
 
+
+test("the box still loads and deletes whole characters without the browser's segmenter", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
+    try {
+        Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true });
+        jest.isolateModules(() => {
+            const legacy = jest.requireActual("../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial");
+            expect(legacy.deleted(edit("a🌙|b"), "backward")).toEqual(edit("a|b"));
+            expect(legacy.deleted(edit("a|e\u0301b"), "forward")).toEqual(edit("a|b"));
+            expect(legacy.deleted(edit("a *word|*"), "wordBackward")).toEqual(edit("a |"));
+        });
+    }
+    finally {
+        Object.defineProperty(Intl, "Segmenter", descriptor);
+    }
+});
+

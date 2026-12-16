@@ -372,8 +372,27 @@ function markerPairs(text: string, { lines, ranges }: FormatDoc): Pair[] {
     return pairs;
 }
 
-const characterBreaks = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const wordBreaks = new Intl.Segmenter(undefined, { granularity: "word" });
+const characterBreaks = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+const wordBreaks = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+
+function segmentAt(text: string, at: number, byWord: boolean): Span {
+    const breaks = byWord ? wordBreaks : characterBreaks;
+    const part = breaks?.segment(text).containing?.(at);
+    if (part) {
+        return { from: part.index, to: part.index + part.segment.length };
+    }
+
+    // Older browsers lack Segmenter. Still keep surrogate pairs, accents
+    // and joined emoji together, even without language-specific word breaks.
+    const pattern = byWord ? /[\p{L}\p{N}\p{M}_]+|[\s\S]/gu : /[\s\S][\p{M}\p{Emoji_Modifier}]*(?:\u200d[\s\S][\p{M}\p{Emoji_Modifier}]*)*/gu;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text))) {
+        if (pattern.lastIndex > at) {
+            return { from: match.index, to: pattern.lastIndex };
+        }
+    }
+    return { from: at, to: at };
+}
 
 /** Word jumps see past hidden markers, without losing their wire offsets. */
 function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
@@ -404,11 +423,12 @@ function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
         }
     }
 
-    const part = (byWord ? wordBreaks : characterBreaks).segment(source).containing(at);
-    if (!part || (byWord && source[at] === "\n" && (backward ? at + 1 !== from : at !== from))) {
+    if (at < 0 || at >= source.length || (source[at] === "\n" && at !== (backward ? from - 1 : from))) {
         return backward ? { from: at + 1, to } : { from, to: at };
     }
-    return { from: Math.min(from, part.index), to: Math.max(to, part.index + part.segment.length) };
+
+    const part = segmentAt(source, at, byWord);
+    return { from: Math.min(from, part.from), to: Math.max(to, part.to) };
 }
 
 /**
