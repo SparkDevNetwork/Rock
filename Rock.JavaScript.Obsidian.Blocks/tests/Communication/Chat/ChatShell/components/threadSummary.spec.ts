@@ -380,14 +380,17 @@ test("a thread and a signed mention use the same fixed point height before the n
     expect(component("messageBody")).not.toContain("--chat-point-pill");
 });
 
-test("the people who helped replace faces until the last withdrawal", async () => {
+test("the people who helped are named after the faces, which stay", async () => {
     const people = ["Ted", "Jo"].map(name => ({ nick_name: name, last_name: null, person_alias_guid: name, avatar_url: null }));
     const message: TimelineMessage = { ...root(), helped_by: { people, count: 2 } };
     const pill = mount(ThreadSummary, { props: { message }, global: { provide: providedSession({ points: true }) } });
+    const plainPill = mount(ThreadSummary, { props: { message: root() } });
     expect(pill.text()).toContain("Helped by Ted and Jo");
-    expect(pill.find(".chat-tsum-faces").exists()).toBe(false);
+    expect(faces(pill)).toBe(faces(plainPill));
+    expect(pill.find(".chat-tsum-faces ~ .chat-tsum-helped").exists()).toBe(true);
     await pill.setProps({ message: { ...message, helped_by: { people, count: 5 } } });
     expect(pill.attributes("aria-label")).toContain("Helped by Ted and 4 others");
     await pill.setProps({ message: { ...message, helped_by: null } });
-    expect(pill.find(".chat-tsum-faces").exists()).toBe(true);
+    expect(pill.find(".chat-tsum-helped").exists()).toBe(false);
+    expect(faces(pill)).toBe(faces(plainPill));
 });

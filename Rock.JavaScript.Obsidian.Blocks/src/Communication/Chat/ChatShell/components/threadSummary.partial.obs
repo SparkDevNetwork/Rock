@@ -14,13 +14,13 @@
             @blur="onBlur"
             @click="onClick"
             @animationend.self="isPopping = false">
-        <!-- Icon, count and the newest repliers, the unread dot at the pill's outer top corner. -->
+        <!-- Icon, count and the newest repliers, then who helped, the unread dot at the pill's outer top corner. -->
         <Icon name="thread" size="sm" class="chat-tsum-ic" />
         <b data-testid="thread-count">{{ count }}</b>
-        <span v-if="helped" class="chat-tsum-helped chat-point-detail"><PointMark /><span>{{ helped }}</span></span>
-        <span v-else class="chat-tsum-faces" data-testid="thread-faces">
+        <span class="chat-tsum-faces" data-testid="thread-faces">
             <Avatar v-if="faces.length > 0" :people="faces" :size="18" isOneLetter />
         </span>
+        <span v-if="helped" class="chat-tsum-helped chat-point-detail"><PointMark /><span>{{ helped }}</span></span>
         <Dot v-if="isUnread" ringed class="chat-tsum-dot" :class="{ 'is-leading': isOwn }" data-testid="thread-unread-dot" />
         <!-- Carried out to the chat's overlay layer, so the pill stays one element and its hover lift never holds the tip to the pill's width. -->
         <Tip :tip="tip">Last reply {{ lastTime }}</Tip>
@@ -109,6 +109,7 @@
 
 .chat-tsum-faces {
     display: inline-flex;
+    flex: none;
 }
 
 /* At the outer top corner: the right for another person's message, the left for the reader's own bubble. */
