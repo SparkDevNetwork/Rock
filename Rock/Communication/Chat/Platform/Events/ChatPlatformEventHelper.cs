@@ -941,7 +941,9 @@ namespace Rock.Communication.Chat.Platform.Events
                     report.AddProblem( reason );
                 }
 
-                return EventOutcome.Failed;
+                // A replacement attribute requests all current totals. Leasing these rows
+                // repeatedly in the meantime would crowd out unrelated events.
+                return EventOutcome.PointsHandled;
             }
 
             var alias = ReadGuid( platformEvent.Payload?["person_alias_guid"] );

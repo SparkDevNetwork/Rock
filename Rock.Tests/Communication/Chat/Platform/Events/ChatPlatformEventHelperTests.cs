@@ -1149,15 +1149,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void Points_NoAttributeDrainsButADeletedAttributeWarnsAndRetries()
+        public void Points_NoAttributeDrainsAndADeletedAttributeWarnsWithoutBlockingTheQueue()
         {
             var world = new World { ResolvePointsWriter = guid => null };
             var id = Guid.NewGuid();
-            world.Platform.ClaimsInTurn( Claim( Points( id, Guid.NewGuid(), 7 ) ), Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+            var deleted = Guid.NewGuid();
+            var mail = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( id, Guid.NewGuid(), 7 ) ),
+                Claim( Points( deleted, Cindy, 7 ), Event( mail, Payload( Pair( 1 ) ) ) ) );
             Assert.IsFalse( world.Run().IsFailure );
             world.PointsAttributeGuid = Guid.NewGuid();
-            Assert.IsTrue( world.Run().IsFailure );
-            CollectionAssert.AreEqual( new[] { id.ToString() }, world.Platform.AckedIds() );
+            var report = world.Run();
+            StringAssert.Contains( report.Describe(), "Chat Points Person attribute" );
+            Assert.IsFalse( report.IsFailure );
+            Assert.AreEqual( 1, report.PointsHandled );
+            Assert.AreEqual( 1, world.Sent.Count );
+            CollectionAssert.AreEqual( new[] { id.ToString(), deleted.ToString(), mail.ToString() }, world.Platform.AckedIds() );
         }
 
         [TestMethod]
@@ -1167,12 +1174,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             {
                 ReadChatPageUrl = () => null,
                 PointsAttributeGuid = Guid.NewGuid(),
-                ResolvePointsWriter = guid => null
+                ResolvePointsWriter = guid => ( personId, total ) => throw new InvalidOperationException()
             };
             world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
 
             var summary = world.Run().Describe();
-            StringAssert.Contains( summary, "Chat Points Person attribute" );
+            StringAssert.Contains( summary, "1 claimed" );
             StringAssert.Contains( summary, "1 failed." );
             StringAssert.Contains( summary, "Missed message emails are off" );
         }
