@@ -1911,6 +1911,7 @@ namespace Rock.Blocks.Event
         /// A child collection that is <c>null</c> was not edited and is skipped.
         /// </summary>
         /// <param name="entity">The template with the box already applied.</param>
+        /// <param name="originalCategoryId">The category identifier the template had before the box was applied.</param>
         /// <param name="forms">The normalized incoming forms, or <c>null</c> when they were not edited.</param>
         /// <param name="fees">The normalized incoming fees, or <c>null</c> when they were not edited.</param>
         /// <param name="discounts">The normalized incoming discounts, or <c>null</c> when they were not edited.</param>
@@ -1918,7 +1919,7 @@ namespace Rock.Blocks.Event
         /// <param name="registrationAttributes">The incoming registration attributes, or <c>null</c> when they were not edited.</param>
         /// <param name="groupsByGuid">The shared placement groups keyed by unique identifier.</param>
         /// <returns>The validation errors, empty when the save can proceed.</returns>
-        private List<string> ValidateSave( RegistrationTemplate entity, List<RegistrationTemplateFormBag> forms, List<RegistrationTemplateFeeBag> fees, List<RegistrationTemplateDiscountBag> discounts, List<RegistrationTemplatePlacementBag> placements, List<PublicEditableAttributeBag> registrationAttributes, Dictionary<Guid, Rock.Model.Group> groupsByGuid )
+        private List<string> ValidateSave( RegistrationTemplate entity, int? originalCategoryId, List<RegistrationTemplateFormBag> forms, List<RegistrationTemplateFeeBag> fees, List<RegistrationTemplateDiscountBag> discounts, List<RegistrationTemplatePlacementBag> placements, List<PublicEditableAttributeBag> registrationAttributes, Dictionary<Guid, Rock.Model.Group> groupsByGuid )
         {
             var errors = new List<string>();
 
@@ -1927,15 +1928,18 @@ namespace Rock.Blocks.Event
                 errors.Add( "Name is required." );
             }
 
+            // Edit rights to the category are only needed to add a registration template to it or move one into it.
+            // Saving one that stays in its category only needs the edit rights that were checked when it was loaded.
+            var isCategoryEditRequired = entity.Id == 0 || entity.CategoryId != originalCategoryId;
             var category = entity.CategoryId.HasValue ? CategoryCache.Get( entity.CategoryId.Value ) : null;
 
             if ( category == null )
             {
                 errors.Add( "You must select a valid category." );
             }
-            else if ( !category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            else if ( isCategoryEditRequired && !category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
-                errors.Add( "You are not authorized to create or edit templates for the selected category." );
+                errors.Add( "You are not authorized to add a registration template to the selected category." );
             }
 
             var hasFees = fees != null ? fees.Any() : entity.Fees.Any();
@@ -3091,6 +3095,8 @@ namespace Rock.Blocks.Event
                 return actionError;
             }
 
+            var originalCategoryId = entity.CategoryId;
+
             if ( !UpdateEntityFromBox( entity, box ) )
             {
                 return ActionBadRequest( "Invalid data." );
@@ -3117,7 +3123,7 @@ namespace Rock.Blocks.Event
                 ? GetSharedGroupsByGuid( placements )
                 : new Dictionary<Guid, Rock.Model.Group>();
 
-            var errors = ValidateSave( entity, forms, fees, discounts, placements, registrationAttributes, sharedGroupsByGuid );
+            var errors = ValidateSave( entity, originalCategoryId, forms, fees, discounts, placements, registrationAttributes, sharedGroupsByGuid );
 
             if ( errors.Any() )
             {
