@@ -619,6 +619,8 @@ function fakeProfile(): Record<string, unknown> {
             state.card = null;
         }),
         refreshCardDetails: jest.fn(),
+        applyMessageEvent: jest.fn(),
+        resync: jest.fn(),
         stop: jest.fn()
     };
 }

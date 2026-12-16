@@ -513,6 +513,88 @@ describe("the profile card's details from Rock", () => {
     });
 });
 
+describe("points given while the card is open", () => {
+    const anna = "a0000002-0000-4000-8000-000000000000";
+    const ben = "a0000003-0000-4000-8000-000000000000";
+    const person = (points: number): PersonProfileResult => ({
+        ok: true,
+        person: { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null, campus_id: null, is_self: false, is_leader: false, details: null, can_message: true, dm_channel_id: null, chat_points: points }
+    });
+    const giving = (guid: string, point?: 1 | -1): unknown => ({ id: 9, pieces: [{ type: "mention", text: "@Anna", person_alias_guid: guid, point }, { type: "text", text: " ++" }] });
+
+    async function opened(): Promise<Setup> {
+        const s = setup({ hasDetailsDoor: false });
+        s.profile.openCard(anna, team);
+        s.personCalls[0].answer.resolve(person(2));
+        await settle();
+        return s;
+    }
+
+    test.each([
+        ["message.created", giving(anna.toUpperCase(), 1)],
+        ["message.created", giving(anna, -1)],
+        ["message.edited", { id: 9, pieces: null }],
+        ["message.deleted", { id: 9 }],
+        ["message.visibility", { id: 9, state: "hidden" }],
+        ["thread.updated", { root_id: 4, helped_reply: { id: 9, helped: true } }]
+    ])("%s reads the total again without closing the card", async (event, payload) => {
+        const s = await opened();
+        s.profile.applyMessageEvent(event, payload);
+        expect(s.personCalls[1]).toMatchObject({ personAliasGuid: anna, channelId: team });
+        expect(s.profile.state.card?.person?.chat_points).toBe(2);
+        s.personCalls[1].answer.resolve(person(3));
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(3);
+    });
+
+    test.each([
+        ["message.created", giving(ben, 1)],
+        ["message.created", giving(anna)],
+        ["message.created", { id: 9, pieces: null }],
+        ["message.created", null],
+        ["message.preview", { id: 9 }],
+        ["thread.updated", { root_id: 4 }]
+    ])("%s that gives this person nothing reads nothing (%j)", async (event, payload) => {
+        const s = await opened();
+        s.profile.applyMessageEvent(event, payload);
+        expect(s.personCalls).toHaveLength(1);
+    });
+
+    test("only the newest total is drawn, a failed read keeps the one shown, and a closed card asks nothing", async () => {
+        const s = await opened();
+        s.profile.applyMessageEvent("message.created", giving(anna, 1));
+        s.profile.applyMessageEvent("message.created", giving(anna, 1));
+        s.personCalls[2].answer.resolve(person(4));
+        await settle();
+        s.personCalls[1].answer.resolve(person(3));
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(4);
+
+        s.profile.resync();
+        s.personCalls[3].answer.reject(new Error("offline"));
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(4);
+
+        s.profile.closeCard();
+        s.profile.applyMessageEvent("message.created", giving(anna, 1));
+        s.profile.resync();
+        expect(s.personCalls).toHaveLength(4);
+    });
+
+    test("a point given while the card is still opening is read once it has opened", async () => {
+        const s = setup({ hasDetailsDoor: false });
+        s.profile.openCard(anna, team);
+        s.profile.applyMessageEvent("message.created", giving(anna, 1));
+        expect(s.personCalls).toHaveLength(1);
+        s.personCalls[0].answer.resolve(person(2));
+        await settle();
+        expect(s.personCalls).toHaveLength(2);
+        s.personCalls[1].answer.resolve(person(3));
+        await settle();
+        expect(s.profile.state.card?.person?.chat_points).toBe(3);
+    });
+});
+
 describe("the card once stopped", () => {
     test("nothing still on its way reaches the screen and nothing more is asked", async () => {
         const s = setup();

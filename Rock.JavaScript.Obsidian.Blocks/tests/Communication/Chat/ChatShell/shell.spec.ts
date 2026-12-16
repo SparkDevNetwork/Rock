@@ -5734,6 +5734,24 @@ describe("the live sidebar", () => {
             expect(h.shell.profile.state.card).toEqual({ personAliasGuid: anna, channelId: channelA, person: annaProfile, rock: { kind: "failed" } });
         });
 
+        test.each([true, false])("a point given in the room moves the open card's total when points are on (%s)", async enabled => {
+            const h = await startedLive();
+            h.shell.channels.pointsEnabled = enabled;
+            h.personAnswer.value = { status: 200, body: { ...annaProfile, chat_points: 2 } };
+            h.shell.profile.openCard(anna, channelA);
+            await settle();
+
+            h.personAnswer.value = { status: 200, body: { ...annaProfile, chat_points: 3 } };
+            const topic = topicOf(h, channelTopic(tenant, channelA));
+            topic.listeners["broadcast"]?.({
+                event: "message.created",
+                payload: { id: 41, channel_id: channelA, person_alias_guid: person, message_type: "text", body: "@Anna ++", created_at: "2026-09-23T10:01:00Z", parent_id: null, rev: 7, pieces: [{ type: "mention", text: "@Anna", person_alias_guid: anna, point: 1 }] }
+            });
+            await settle();
+
+            expect(h.shell.profile.state.card?.person?.chat_points).toBe(enabled ? 3 : 2);
+        });
+
         test("a person the platform does not list opens no card", async () => {
             const h = await startedLive();
             h.personAnswer.value = { status: 400, body: { code: "P0001", message: "rpc.person_not_found", hint: "This person isn't available in chat." } };

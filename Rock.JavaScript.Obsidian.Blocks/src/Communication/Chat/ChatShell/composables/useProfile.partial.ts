@@ -23,7 +23,7 @@
 // its way reaches the screen.
 import { reactive } from "vue";
 import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
-import { ChatError, PersonProfile } from "../types.partial";
+import { ChatError, DisplayPiece, PersonProfile, ThreadUpdatedEvent } from "../types.partial";
 
 /** The profile card's person, or the refusal; a person the platform does not list is a refusal. */
 export type PersonProfileResult = { ok: true, person: PersonProfile } | { ok: false, error: ChatError };
@@ -80,8 +80,29 @@ export type Profile = {
     /** Reads the open card again, from the platform and from Rock, once a change to the person's own switch has been saved. */
     refreshCardDetails: (saved: Promise<unknown>) => void;
 
+    /** A live event of a room: the open card's person is read again when it may have changed their points. */
+    applyMessageEvent: (event: string, payload: unknown) => void;
+
+    /** Reads the open card's person again after events may have been missed. */
+    resync: () => void;
+
     stop: () => void;
 };
+
+/**
+ * Whether a live event may have changed a person's points. A new message names whom it gave one to.
+ * An edit, a delete, a hide and a reply's mark do not name whose point they took back, so each counts.
+ */
+function mayChangePoints(event: string, payload: unknown, personAliasGuid: string): boolean {
+    if (event === "message.created") {
+        const pieces = (payload as { pieces?: DisplayPiece[] | null } | null)?.pieces;
+        return Array.isArray(pieces) && pieces.some(piece => !!piece.point
+            && String(piece.person_alias_guid).toLowerCase() === personAliasGuid.toLowerCase());
+    }
+
+    return event === "message.edited" || event === "message.deleted" || event === "message.visibility"
+        || (event === "thread.updated" && !!(payload as Partial<ThreadUpdatedEvent> | null)?.helped_reply);
+}
 
 /**
  * Creates the profile.
@@ -100,6 +121,10 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     // Each refresh of the open card moves this on, so of quick changes of the person's own switch
     // only the newest refresh's reads land, the platform's and Rock's alike.
     let cardRefresh = 0;
+    // Each read of the open card's person moves this on, so only the newest lands, whatever asked for it.
+    let personRead = 0;
+    // The person's points changed while the card's first read was out, so its answer may be from before.
+    let isChangedWhileOpening = false;
     let cardWaitTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Rock's answer for each person showing details this visit, by alias in lower case, so a card
@@ -120,6 +145,22 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
         const result = await dependencies.getPerson(personAliasGuid, channelId)
             .catch((): PersonProfileResult => ({ ok: false, error: { code: "rpc.transport", severity: "failed" } }));
         return !isStopped && result.ok ? result.person : null;
+    }
+
+    /** Reads the open card's person again, in place: the card stays as it is until the answer, and through a failed one. */
+    function rereadCard(): void {
+        const card = state.card;
+        if (isStopped || !card) {
+            return;
+        }
+
+        const generation = cardGeneration;
+        const read = ++personRead;
+        void readPerson(card.personAliasGuid, card.channelId).then(person => {
+            if (person && !isStopped && generation === cardGeneration && read === personRead && state.card) {
+                state.card = { ...state.card, person };
+            }
+        });
     }
 
     /**
@@ -145,6 +186,16 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
         return details;
     }
 
+    /** A card still reading its person for the first time is read again once that answer is drawn. */
+    function refreshOpenCard(): void {
+        if (state.card && !state.card.person) {
+            isChangedWhileOpening = true;
+            return;
+        }
+
+        rereadCard();
+    }
+
     function cancelCardWait(): void {
         if (cardWaitTimer !== null) {
             clearTimeout(cardWaitTimer);
@@ -162,6 +213,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
             cancelCardWait();
             const generation = ++cardGeneration;
+            isChangedWhileOpening = false;
             const kept = rockAnswers.get(personAliasGuid.toLowerCase());
             const card: ProfileCardState = {
                 personAliasGuid,
@@ -220,6 +272,9 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
             void readPerson(personAliasGuid, channelId).then(person => {
                 read = person;
                 draw();
+                if (isChangedWhileOpening && generation === cardGeneration) {
+                    rereadCard();
+                }
             });
         },
 
@@ -243,6 +298,8 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
             const generation = cardGeneration;
             const refresh = ++cardRefresh;
+            // a read already out answers from before the change
+            personRead++;
             const isCurrent = (): boolean => !isStopped && generation === cardGeneration && refresh === cardRefresh && !!state.card;
             void saved.catch(() => undefined).then(() => {
                 if (!isCurrent()) {
@@ -251,11 +308,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
                 // The platform is read again too: the save waits for the change to reach it, and
                 // until then its answer, the badges among it, is the one from before the change.
-                void readPerson(card.personAliasGuid, card.channelId).then(person => {
-                    if (person && isCurrent()) {
-                        state.card = { ...state.card as ProfileCardState, person };
-                    }
-                });
+                rereadCard();
 
                 void askRock(card.personAliasGuid).then(details => {
                     if (details !== undefined && isCurrent()) {
@@ -264,6 +317,14 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 });
             });
         },
+
+        applyMessageEvent: (event: string, payload: unknown): void => {
+            if (state.card && mayChangePoints(event, payload, state.card.personAliasGuid)) {
+                refreshOpenCard();
+            }
+        },
+
+        resync: refreshOpenCard,
 
         stop: (): void => {
             isStopped = true;
