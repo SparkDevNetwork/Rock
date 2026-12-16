@@ -637,10 +637,10 @@
 
         const before = settle();
         const { text, from: start, to: end } = before;
-        const pair = pairs.find(({ open, close }) => open.to <= start && close.from >= end && markers?.includes(text.slice(open.from, open.to)));
+        const pair = pairs.find(({ open, close }) => open.to <= start && close.from >= end && formatAt(open) === kind);
         if (pair) {
             const { open, close } = pair;
-            if (start === end && end === close.from) {
+            if (markers && start === end && end === close.from) {
                 selectEdit({ text, from: close.to, to: close.to });
                 changed();
                 return;
@@ -1281,6 +1281,12 @@
         return Object.keys(markMarkers).find(key => markMarkers[key].includes(marker)) as FormatKind | undefined;
     }
 
+    // Both a one-line block and a whole fenced region are a single tool
+    // target, even when the caret touches only one line in the middle.
+    function formatAt(open: { from: number, to: number }): FormatKind | undefined {
+        return wire.startsWith("```", open.from) ? "codeBlock" : markAt(open);
+    }
+
     function linkAt(edit: TextEdit): typeof pairs[number] | undefined {
         return pairs.find(({ open, close }) => wire[open.from] === "[" && edit.from >= open.to && edit.to <= close.from);
     }
@@ -1295,12 +1301,9 @@
         else if (line?.kind === "bullet" || line?.kind === "quote") {
             kinds.push(line.kind);
         }
-        else if (line?.kind === "code") {
-            kinds.push("codeBlock");
-        }
         for (const { open, close } of pairs) {
             if (open.to <= edit.from && close.from >= edit.to) {
-                const kind = markAt(open);
+                const kind = formatAt(open);
                 if (kind) {
                     kinds.push(kind);
                 }
