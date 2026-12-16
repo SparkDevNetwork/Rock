@@ -347,10 +347,16 @@
 
         const fences = new Set(doc.lines.filter(line => line.kind === "fence").map(line => line.from));
         const addresses = pairs.filter(({ open }) => text[open.from] === "[").map(({ close }) => close);
+        // Link closings and ranges both follow the text. Hide each closing as a single caret stop.
         addresses.forEach(close => put(close.from, close.to));
+        let address = 0;
         for (const range of doc.ranges) {
             const { from, to, role } = range;
-            if (from === to || addresses.some(close => from >= close.from && to <= close.to)) {
+            while (address < addresses.length && addresses[address].to <= from) {
+                address++;
+            }
+            const close = addresses[address];
+            if (from === to || (close && from >= close.from && to <= close.to)) {
                 continue;
             }
             if (role === "marker" || role === "address") {
