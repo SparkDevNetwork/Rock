@@ -475,7 +475,7 @@ select private.chat_missed_sweep() as result, (select channel_id from public.mes
         [TestMethod]
         public void TheTemplatePinsWhatTheChurchsEmailHeaderStyles()
         {
-            var body = Rock.Migrations.AddChatPlatformEventsJob.MissedMessagesBody;
+            var body = Rock.Data.Migrations.AddChatPlatformEventsJob.MissedMessagesBody;
 
             foreach ( System.Text.RegularExpressions.Match declaration in Regex.Matches( body, @"[A-Za-z-]+\s*:[^;""]*!important" ) )
             {

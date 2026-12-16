@@ -167,7 +167,7 @@ test('the integration suite runs only when the label asks for it', () => {
   // everything the image is built from may restore one.
   const image = (job.steps ?? []).find((step) => /RockUnitTests/.test(String(step.with?.path ?? '')));
   assert.ok(image, 'nothing restores the test database image');
-  for (const input of ['Rock.Migrations/Migrations/**', 'Rock.Tests.Integration/TestData/SampleData/**']) {
+  for (const input of ['Rock.Data.Migrations/Migrations/**', 'Rock.Tests.Integration/TestData/SampleData/**']) {
     assert.ok(String(image.with.key).includes(`'${input}'`), `the image key does not name ${input}`);
   }
   assert.ok(!image.with['restore-keys'], 'an image built from other migrations would stand in for a fresh one');
