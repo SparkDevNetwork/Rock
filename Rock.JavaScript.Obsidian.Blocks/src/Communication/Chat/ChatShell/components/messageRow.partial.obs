@@ -486,6 +486,10 @@ img.chat-sheet-glyph {
     background: var(--chat-mn-bg-hover);
 }
 
+.chat-help.chat-chip:focus-visible {
+    outline: none;
+}
+
 .chat-help:focus-visible .chat-help-face {
     outline: var(--chat-focus-ring);
     outline-offset: 2px;

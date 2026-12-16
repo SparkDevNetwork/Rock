@@ -205,7 +205,7 @@
         if (!names.length || count < 1) {
             return "";
         }
-        const extra = count === 1 ? "" : count === 2 && names[1] ? ` and ${names[1]}` : ` and ${count - 1} others`;
+        const extra = count === 1 ? "" : count === 2 ? ` and ${names[1] ?? "1 other"}` : ` and ${count - 1} others`;
         return `Helped by ${names[0]}${extra}`;
     });
 

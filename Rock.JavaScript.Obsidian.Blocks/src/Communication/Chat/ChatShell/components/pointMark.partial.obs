@@ -25,7 +25,6 @@
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";
     import { useChatSession } from "../chatSession.partial";
-
     import { claimPoint } from "../messageMotion.partial";
     import { isOwnMessage } from "../feedLayout.partial";
     import { TimelineMessage } from "../types.partial";

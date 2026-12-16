@@ -35,7 +35,7 @@
             </template>
             <span v-else-if="isStateAtTime && view.isSendingShown" class="chat-cm-gutter-state"><Icon name="clock" size="xs" /><span class="chat-sr-only" data-testid="message-state">Sending…</span></span>
             <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-gutter-state is-sent"><Icon name="check" size="xs" /><span class="chat-sr-only" data-testid="message-state">Sent</span></span>
-            <span v-else class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
+            <span v-else-if="!isPhone || !view.help" class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
         </div>
         <div class="chat-cm-main">
             <div v-if="view.isHead || (isPhone && view.help)" class="chat-cm-head" data-testid="message-head">
@@ -46,13 +46,13 @@
                            data-testid="sender-name"
                            @click="view.authorGuid && on.author($event)">{{ view.displayName }}</component>
                 <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
-                <Badge v-else-if="isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
+                <Badge v-else-if="view.isHead && isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />
                 <span ref="timeElement" class="chat-cm-time" data-testid="message-time" @mouseenter="timeTip.onPointerEnter" @mouseleave="timeTip.onPointerLeave" @pointerdown="timeTip.onPointerDown">{{ view.time }}</span>
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
-                <span v-if="isPinShown" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
+                <span v-if="view.isHead && isPinShown" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
+                <span v-if="view.isHead && view.readerMention" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
                 <slot v-if="isPhone" name="help" />
-                <span v-if="view.readerMention" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
             </div>
             <MessageEditor v-if="view.isEditorShown && view.message"
                            :message="view.message"

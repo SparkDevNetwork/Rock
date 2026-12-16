@@ -1284,3 +1284,18 @@ describe("points on admitted names", () => {
         expect(body.find("img").exists()).toBe(false);
     });
 });
+
+test("copying a selection through a pill keeps the original spaces and signs", () => {
+    const pieces: DisplayPiece[] = [{ type: "mention", text: "@Ted", person_alias_guid: "ted", point: 1 }, { type: "text", text: "   ++!" }];
+    const body = mount(MessageBody, { attachTo: document.body, props: { pieces, text: "@Ted   ++!" }, global: { provide: providedSession({ points: true }) } });
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(body.element);
+    const setData = jest.fn();
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { setData } });
+    body.element.dispatchEvent(event);
+    selection.removeAllRanges();
+    body.unmount();
+    expect(setData).toHaveBeenCalledWith("text/plain", "@Ted   ++!");
+    expect(event.defaultPrevented).toBe(true);
+});

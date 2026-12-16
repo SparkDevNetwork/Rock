@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-message-body" :class="{ 'is-inline': isInline }" data-testid="message-body">
+    <div class="chat-message-body" :class="{ 'is-inline': isInline }" data-testid="message-body" @copy="onCopy">
         <template v-for="(row, rowIndex) in rows" :key="rowIndex">
             <hr v-if="row.kind === 'divider'" class="chat-block-divider" data-testid="block-divider" />
             <div v-else-if="row.kind === 'image'" class="chat-block-image" data-testid="block-image">
@@ -36,11 +36,19 @@
                               :data-testid="piece.isPending ? 'piece-mention-pending' : 'piece-mention'"
                               :data-mention="piece.isPending ? undefined : piece.mention"
                               :aria-label="piece.label"
+                              :role="piece.point && !isOpenable(piece) ? 'img' : undefined"
                               @click="isOpenable(piece) && onPerson(piece, $event)"><span v-if="piece.mention === 'all'" class="chat-mn-glyph chat-all-mark" aria-hidden="true"><Icon name="users" size="xs" /></span><span v-else
                               class="chat-av chat-mn-av"
                               :data-initial="piece.photoUrl ? undefined : piece.initial"
                               :style="{ '--chat-av-hue': piece.hue }"
-                              aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span><span v-if="piece.point" class="chat-point" :class="{ 'is-minus': piece.point < 0 }" aria-hidden="true"><PointMark :key="piece.point" :point="piece.point" :message="liveMessage" :recipient="piece.guid" /></span></component>{{ piece.trail }}</span>
+                              aria-hidden="true"><img v-if="piece.photoUrl" v-reveal="reveal" class="chat-av-photo" :src="piece.photoUrl" alt="" /></span><span class="chat-sr-only">@</span><span class="chat-mn-name">{{ piece.name }}</span><span
+                              v-if="piece.point"
+                              class="chat-point"
+                              :data-point-sign="piece.sign"
+                              :class="{ 'is-minus': piece.point < 0 }" aria-hidden="true"><PointMark :key="piece.point"
+                                  :point="piece.point"
+                                  :message="liveMessage"
+                                  :recipient="piece.guid" /></span></component>{{ piece.trail }}</span>
                         <span v-else-if="piece.kind === 'emoji'" class="chat-emoji" data-testid="piece-emoji" role="img" :aria-label="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave">{{ piece.text }}</span>
                         <img v-else-if="piece.kind === 'image'" class="chat-emoji-image" :src="piece.url" :alt="piece.label" @mouseenter="onEmojiEnter($event, piece.label)" @mouseleave="bodyTip.onPointerLeave" />
                         <template v-else>{{ piece.text }}</template>
@@ -218,6 +226,7 @@ button.chat-mn {
 
         /** A mention's chip: someone else, the reader, or the whole room. */
         point?: 1 | -1;
+        sign?: string;
         mention?: "person" | "you" | "all";
 
         /** Punctuation that follows a chip with no space, kept on the chip's line. */
@@ -464,6 +473,29 @@ button.chat-mn {
             const next = new Set(busyKeys.value);
             next.delete(key);
             busyKeys.value = next;
+        }
+    }
+
+    function onCopy(event: ClipboardEvent): void {
+        const body = event.currentTarget as HTMLElement;
+        const selection = window.getSelection();
+        if (event.defaultPrevented || !event.clipboardData || !selection?.rangeCount || !body.querySelector("[data-point-sign]")) {
+            return;
+        }
+        const range = selection.getRangeAt(0);
+        if (!body.contains(range.commonAncestorContainer)) {
+            return;
+        }
+        // Change only a selection containing a drawn sign. The menu's Copy text
+        // already uses the original pieces, and the editor owns its own copies.
+        const selected = range.cloneContents();
+        const amounts = selected.querySelectorAll<HTMLElement>("[data-point-sign]");
+        if (amounts.length) {
+            for (const amount of amounts) {
+                amount.replaceWith(amount.dataset.pointSign ?? "");
+            }
+            event.clipboardData.setData("text/plain", selected.textContent ?? "");
+            event.preventDefault();
         }
     }
 
@@ -819,6 +851,7 @@ button.chat-mn {
                 const amount = next?.kind === "text" && !next.isCode ? pointSuffix(piece.point, next.text) : null;
                 if (amount) {
                     piece.label = (piece.label ?? piece.text) + amount.words;
+                    piece.sign = next.text.slice(0, amount.length);
                     next.text = next.text.slice(amount.length);
                     if (!next.text) {
                         index++;

@@ -144,7 +144,6 @@
     color: var(--chat-text);
 }
 
-
 .chat-pc-who {
     flex: 1;
     min-width: 0;
