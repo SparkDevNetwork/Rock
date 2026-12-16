@@ -376,7 +376,19 @@
      */
     function onPaste(event: ClipboardEvent): void {
         event.preventDefault();
-        insertText(event.clipboardData?.getData("text/plain") ?? "", pasteNames());
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (/^https?:\/\//i.test(text)) {
+            const edit = settle();
+            const pair = linkAt(edit);
+            if (pair) {
+                setLink(pair.open.from, text);
+                return;
+            }
+            if (edit.from !== edit.to && writeLink(edit, edit.text.slice(edit.from, edit.to), text)) {
+                return;
+            }
+        }
+        insertText(text, pasteNames());
     }
 
     /** Copy writes the wire text, so a chip pasted back into chat is the same mention. */
@@ -428,6 +440,9 @@
             }
         }
 
+        if (range && element.contains(range.commonAncestorContainer)) {
+            reportFormats(readEdit());
+        }
         for (const chip of Array.from(element.querySelectorAll<HTMLElement>("[data-token]"))) {
             chip.classList.toggle("is-selected", !!range && !range.collapsed && selection.containsNode(chip, false));
         }
@@ -817,6 +832,7 @@
     /** Hand-made edits fire no input event, so the host is told here. */
     function changed(): void {
         emit("update:text", getText());
+        reportFormats(readEdit());
         emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
     }
 
@@ -1136,6 +1152,76 @@
         return icon;
     }
 
+    function linkAt(edit: TextEdit): typeof pairs[number] | undefined {
+        return pairs.find(({ open, close }) => wire[open.from] === "[" && edit.from >= open.to && edit.to <= close.from);
+    }
+
+    /** The row keeps the whole link's offsets even while its field has focus. */
+    function reportFormats(edit: TextEdit): void {
+        const kinds: FormatKind[] = [];
+        const line = drawing.lines.find(each => each.from <= edit.from && each.to >= edit.from);
+        if (line?.kind === "ordered") {
+            kinds.push("numbered");
+        }
+        else if (line?.kind === "bullet" || line?.kind === "quote") {
+            kinds.push(line.kind);
+        }
+        else if (line?.kind === "code") {
+            kinds.push("codeBlock");
+        }
+        for (const { open, close } of pairs) {
+            if (open.to <= edit.from && close.from >= edit.to) {
+                const marker = wire.slice(open.from, open.to);
+                const kind = Object.keys(markMarkers).find(key => markMarkers[key].includes(marker));
+                if (kind) {
+                    kinds.push(kind as FormatKind);
+                }
+            }
+        }
+        const pair = linkAt(edit);
+        emit("formats", kinds, pair ? {
+            from: pair.open.from,
+            to: pair.close.to,
+            url: wire.slice(pair.close.from + 2, pair.close.to - 1)
+        } : null);
+    }
+
+    function setLink(from: number, url: string | null): void {
+        if (composing || props.isDisabled) {
+            return;
+        }
+        const pair = pairs.find(item => item.open.from === from && wire[from] === "[");
+        if (pair) {
+            writeLink({ text: wire, from, to: pair.close.to }, wire.slice(pair.open.to, pair.close.from), url);
+        }
+    }
+
+    /** The grammar must accept the entire replacement as a single labelled
+     * link. A closing bracket in the pasted text cannot change the label. */
+    function writeLink(before: TextEdit, label: string, url: string | null): boolean {
+        let replacement = label;
+        if (url !== null) {
+            try {
+                if (!/^https?:\/\//i.test(url) || !new URL(url).hostname) {
+                    return false;
+                }
+            }
+            catch {
+                return false;
+            }
+            replacement = "[" + label + "](" + url + ")";
+            const { ranges } = parseFormat(replacement);
+            if (ranges.length !== 5 || ranges[1].role !== "link" || ranges[1].url !== url || ranges[4].to !== replacement.length) {
+                return false;
+            }
+        }
+
+        const text = before.text.slice(0, before.from) + replacement + before.text.slice(before.to);
+        const at = before.from + replacement.length;
+        commit(before, { text, from: at, to: at });
+        return true;
+    }
+
     // #endregion Functions
 
     // #region Watchers
@@ -1171,10 +1257,6 @@
     });
 
     // #endregion Lifecycle Hooks
-
-    function setLink(_from: number, _url: string | null): void {
-        // The link row addresses the link by its original wire offset.
-    }
 
     defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
 </script>
