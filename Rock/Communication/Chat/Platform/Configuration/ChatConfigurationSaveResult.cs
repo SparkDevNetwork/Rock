@@ -27,6 +27,16 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool IsSaved { get; set; }
 
         /// <summary>
+        /// What the editor can do when a setting could not be saved.
+        /// </summary>
+        public string ErrorMessage { get; set; }
+
+        /// <summary>
+        /// Whether the form left the stored destination for points alone.
+        /// </summary>
+        public bool IsPointsAttributeKept { get; set; }
+
+        /// <summary>
         /// The settings to store, or null when the save was refused.
         /// </summary>
         public ChatPlatformConfiguration Configuration { get; set; }

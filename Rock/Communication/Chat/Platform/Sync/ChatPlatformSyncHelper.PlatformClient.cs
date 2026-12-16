@@ -650,6 +650,23 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Reads or sets the church's switch. A missing or malformed answer cannot confirm a save.
+            /// </summary>
+            public async Task<bool?> PointsSettingAsync( bool? enabled, CancellationToken cancellationToken )
+            {
+                var request = new JObject();
+                if ( enabled.HasValue )
+                {
+                    request["p_enabled"] = enabled.Value;
+                }
+
+                var answer = await PostAsync( "/rest/v1/rpc/chat_rock_points_setting", request, cancellationToken ).ConfigureAwait( false );
+                var value = ( answer.Body as JObject )?["enabled"];
+
+                return value?.Type == JTokenType.Boolean ? ( bool? ) value : null;
+            }
+
+            /// <summary>
             /// Takes up to a page of the events the platform holds for this church, of the kinds
             /// named. Each one is hidden from the next claim for the platform's lease, and comes
             /// back after it unless it is acknowledged.

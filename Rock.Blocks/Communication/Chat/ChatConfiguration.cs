@@ -17,6 +17,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
@@ -25,6 +26,7 @@ using Rock.Communication.Chat.Platform.Sync;
 using Rock.Model;
 using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Communication.Chat
@@ -85,6 +87,18 @@ namespace Rock.Blocks.Communication.Chat
                 var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
                 bag = WithChatPageName( bag );
                 bag.MissedEmailStatus = MissedEmailStatus( configuration );
+                var person = GetCurrentPerson();
+                if ( BlockCache.IsAuthorized( Authorization.EDIT, person ) )
+                {
+                    bag.ArePointsEnabled = PointsSetting( configuration, null );
+                    bag.PointsAttributes = AttributeCache.GetPersonAttributes()
+                        .Where( attribute => MayUsePointsAttribute( attribute, person ) )
+                        .OrderBy( attribute => attribute.Name )
+                        .Select( attribute => new ListItemBag { Text = attribute.Name, Value = attribute.Guid.ToString() } )
+                        .ToList();
+                    bag.PointsAttributeGuid = configuration.PointsAttributeGuid?.ToString();
+                }
+
                 box.Configuration = bag;
             }
 
@@ -110,19 +124,54 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionBadRequest( "No settings were supplied." );
             }
 
-            var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit, IsPersonDataView );
+            var person = RequestContext.CurrentPerson;
+            var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, person );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit, IsPersonDataView,
+                guid => MayUsePointsAttribute( AttributeCache.Get( guid ), person ),
+                enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ) );
+
+            if ( result.ErrorMessage != null )
+            {
+                return ActionBadRequest( result.ErrorMessage );
+            }
 
             if ( !result.IsSaved )
             {
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
+            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept, result.IsPointsAttributeKept );
 
             // The line depends on what was just saved (the switch, the chat page), so the screen is
             // given it fresh, read back from storage as the next opening of the screen would read it.
             return ActionOk( MissedEmailStatus( ChatPlatformConfigurationService.Read() ) );
+        }
+
+        /// <summary>
+        /// Checks the same permissions on a posted identifier as on a choice in the list.
+        /// </summary>
+        private static bool MayUsePointsAttribute( AttributeCache attribute, Person person )
+        {
+            return ChatPlatformConfigurationService.IsPointsAttribute( attribute )
+                && attribute.IsAuthorized( Authorization.VIEW, person )
+                && attribute.IsAuthorized( Authorization.EDIT, person );
+        }
+
+        /// <summary>
+        /// Reads or changes the switch under the church's sync credential.
+        /// </summary>
+        private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled )
+        {
+            if ( !configuration.IsConfigured )
+            {
+                return null;
+            }
+
+            using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) ) )
+            {
+                return ChatPlatformSyncHelper.TransportFor( configuration )
+                    .PointsSettingAsync( enabled, timeout.Token ).GetAwaiter().GetResult();
+            }
         }
 
         /// <summary>

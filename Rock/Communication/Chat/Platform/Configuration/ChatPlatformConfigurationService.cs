@@ -27,6 +27,7 @@ using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 using Rock.Web;
+using Rock.Web.Cache;
 
 using ConnectedServicesChatBag = Rock.ViewModels.Blocks.Administration.SparkConnectedServices.ChatConfigurationBag;
 
@@ -91,7 +92,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
         /// <param name="isMissedEmailKept">Whether the stored missed message email switch and chat page are kept rather than taken from <paramref name="configuration"/>.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false )
+        /// <param name="isPointsAttributeKept">Whether the stored points attribute stays as it is.</param>
+        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false, bool isPointsAttributeKept = true )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
 
@@ -108,6 +110,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
                 stored.AreGifsEnabled = source.AreGifsEnabled;
                 stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
+
+                if ( !isPointsAttributeKept )
+                {
+                    stored.PointsAttributeGuid = source.PointsAttributeGuid;
+                }
 
                 // The switch and the chat page arrived on the screen together, so a screen without
                 // the one has neither; both stay as stored, or its save would stop every email.
@@ -220,8 +227,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <param name="bag">What the screen sent back.</param>
         /// <param name="isAuthorizedToEdit">Whether the caller may change this block's settings.</param>
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
+        /// <param name="mayUsePointsAttribute">Whether the editor may target this integer Person attribute.</param>
+        /// <param name="setPoints">Sets the platform switch and returns its confirmed state.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
-        public static ChatConfigurationSaveResult SaveConfiguration( ChatConfigurationBag bag, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView )
+        public static ChatConfigurationSaveResult SaveConfiguration( ChatConfigurationBag bag, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
+            Func<Guid, bool> mayUsePointsAttribute = null, Func<bool, bool?> setPoints = null )
         {
             if ( !isAuthorizedToEdit )
             {
@@ -230,12 +240,24 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             var sent = bag ?? new ChatConfigurationBag();
 
-            return new ChatConfigurationSaveResult
+            Guid? pointsAttributeGuid = null;
+            if ( sent.ArePointsEnabled == true && sent.PointsAttributeGuid.IsNotNullOrWhiteSpace() )
+            {
+                pointsAttributeGuid = sent.PointsAttributeGuid.AsGuidOrNull();
+                if ( !pointsAttributeGuid.HasValue || mayUsePointsAttribute?.Invoke( pointsAttributeGuid.Value ) != true )
+                {
+                    return new ChatConfigurationSaveResult { ErrorMessage = "Choose an available whole number Person attribute or leave it blank." };
+                }
+            }
+
+            var result = new ChatConfigurationSaveResult
             {
                 IsSaved = true,
+                IsPointsAttributeKept = sent.ArePointsEnabled != true,
                 IsMissedEmailKept = !sent.IsMissedEmailEnabled.HasValue,
                 Configuration = new ChatPlatformConfiguration
                 {
+                    PointsAttributeGuid = pointsAttributeGuid,
                     AreChatProfilesVisible = sent.AreChatProfilesVisible,
                     IsOpenDirectMessagingAllowed = sent.IsOpenDirectMessagingAllowed,
                     MinimumAge = sent.MinimumAge,
@@ -262,6 +284,28 @@ namespace Rock.Communication.Chat.Platform.Configuration
                     AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled
                 }
             };
+
+            // A timeout can mean the answer was lost. Never infer a switch value from it.
+            if ( sent.ArePointsEnabled.HasValue && setPoints?.Invoke( sent.ArePointsEnabled.Value ) != sent.ArePointsEnabled )
+            {
+                return new ChatConfigurationSaveResult
+                {
+                    ErrorMessage = "The chat platform did not confirm Chat Points. Rock settings were not saved. Reload to check the switch and try again."
+                };
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Both the picker and delivery require a whole number attribute that applies to people.
+        /// </summary>
+        internal static bool IsPointsAttribute( AttributeCache attribute )
+        {
+            return attribute != null && attribute.IsActive
+                && attribute.EntityTypeId == EntityTypeCache.GetId<Person>()
+                && attribute.EntityTypeQualifierColumn.IsNullOrWhiteSpace()
+                && attribute.FieldType?.Guid == Rock.SystemGuid.FieldType.INTEGER.AsGuid();
         }
 
         /// <summary>

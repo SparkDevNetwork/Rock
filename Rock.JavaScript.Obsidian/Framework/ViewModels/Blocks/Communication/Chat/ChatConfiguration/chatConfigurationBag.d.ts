@@ -32,6 +32,15 @@ export type ChatConfigurationBag = {
      */
     areChatProfilesVisible: boolean;
 
+    /** Gets or sets the platform's switch, absent when unavailable or unchanged on save. */
+    arePointsEnabled?: boolean | null;
+
+    /** Gets or sets the optional Person attribute that receives the total. */
+    pointsAttributeGuid?: string | null;
+
+    /** Gets or sets the integer Person attributes the editor may choose. */
+    pointsAttributes?: ListItemBag[] | null;
+
     /** Gets or sets whether anyone may start a direct message by default. */
     isOpenDirectMessagingAllowed: boolean;
 

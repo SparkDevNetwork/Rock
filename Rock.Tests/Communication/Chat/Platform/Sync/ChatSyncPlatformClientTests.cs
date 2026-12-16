@@ -784,6 +784,37 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         #endregion Polling
 
+        [TestMethod]
+        public void PointsSetting_ReadOmitsTheArgumentAndSaveRequiresABooleanAnswer()
+        {
+            var handler = StubHandler.ReturningInTurn( "{\"enabled\":false}", "{\"enabled\":true}", "{\"enabled\":\"true\"}" );
+            using ( var client = Client( handler ) )
+            {
+                Assert.AreEqual( false, client.PointsSettingAsync( null, CancellationToken.None ).GetAwaiter().GetResult() );
+                Assert.AreEqual( true, client.PointsSettingAsync( true, CancellationToken.None ).GetAwaiter().GetResult() );
+                Assert.IsNull( client.PointsSettingAsync( true, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+
+            Assert.IsTrue( handler.Requests.All( r => r.Url.EndsWith( "/rest/v1/rpc/chat_rock_points_setting" ) ) );
+            Assert.AreEqual( "{}", handler.Requests[0].Body );
+            Assert.AreEqual( "{\"p_enabled\":true}", handler.Requests[1].Body );
+        }
+
+        [TestMethod]
+        public void PointsSetting_DownTimeoutAndUnknownCallNeverMeanOff()
+        {
+            var handler = StubHandler.AnsweringInTurn(
+                () => throw new HttpRequestException(),
+                () => throw new OperationCanceledException(),
+                () => StubHandler.Response( HttpStatusCode.NotFound, "{\"code\":\"PGRST202\"}" ) );
+            using ( var client = Client( handler ) )
+            {
+                Assert.IsNull( client.PointsSettingAsync( false, CancellationToken.None ).GetAwaiter().GetResult() );
+                Assert.IsNull( client.PointsSettingAsync( false, CancellationToken.None ).GetAwaiter().GetResult() );
+                Assert.IsNull( client.PointsSettingAsync( null, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+        }
+
         #region Events
 
         /// <summary>

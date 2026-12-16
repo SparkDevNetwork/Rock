@@ -76,6 +76,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool AreGifsEnabled { get; set; }
 
         /// <summary>
+        /// The optional integer Person attribute that receives the person's total from chat.
+        /// </summary>
+        public Guid? PointsAttributeGuid { get; set; }
+
+        /// <summary>
         /// Whether a person away from chat is emailed the mentions and direct messages they missed.
         /// On unless the church turns it off: settings stored before it existed carry no value, and
         /// reading them leaves this one as it starts.
