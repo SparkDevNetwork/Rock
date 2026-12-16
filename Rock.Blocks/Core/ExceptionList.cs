@@ -487,22 +487,32 @@ namespace Rock.Blocks.Core
 
                 The query is fully covered by IX_Outermost_ParentId_CreatedDateTime (see
                 PostV20AddExceptionListIndex): the ParentId filter matches the index's WHERE clause, the date range
-                seeks on CreatedDateTime, and ExceptionGroupHash, ExceptionType and Id are all carried by the index,
-                so the table is never read. Referencing any column the index does not carry (Description,
-                StackTrace) would force a key lookup for every row in the window.
+                seeks on CreatedDateTime, and ExceptionGroupHash and Id are both carried by the index, so the table
+                is never read. Referencing any column the index does not carry (Description, StackTrace) would force
+                a key lookup for every row in the window.
 
                 The shape matters too: project, then group, then aggregate. Referencing the group's elements in the
                 projection (g.First(), g.Count( predicate )) makes EF6 emit a correlated sub-query that re-scans the
                 index once per group.
 
                 Reason: Group in SQL with a single GROUP BY against a covering index so the block scales with the number of groups rather than the number of exceptions.
+
+                12/16/26 - CLAUDE
+
+                Do not add ExceptionType back to this aggregate, even though the index carries it. SQL Server grants
+                the grouping too little memory to hold that text for every group, so the hash aggregate spills to
+                tempdb. Grouping 571,000 exceptions took 17 to 18 seconds with the type and 0.2 seconds without it.
+
+                The type is part of the hash, so it is read by Id afterward with the description. The hash treats a
+                NULL type as an empty one, so a group can hold both. The grid shows both as blank.
+
+                Reason: Keep the grouping small enough to stay in memory.
             */
             var exceptionLogGroups = qry
                 .Select( e => new
                 {
                     e.ExceptionGroupHash,
                     e.Id,
-                    e.ExceptionType,
                     e.CreatedDateTime,
                     SubsetCount = e.CreatedDateTime >= minSubsetCountDate ? 1 : 0
                 } )
@@ -511,26 +521,26 @@ namespace Rock.Blocks.Core
                 {
                     ExceptionGroupHash = g.Key,
                     LatestExceptionId = g.Max( e => e.Id ),
-                    ExceptionType = g.Max( e => e.ExceptionType ),
                     LastExceptionDate = g.Max( e => e.CreatedDateTime ),
                     TotalCount = g.Count(),
                     SubsetCount = g.Sum( e => e.SubsetCount )
                 } )
                 .ToList();
 
-            var displayDescriptions = GetDisplayDescriptionsByExceptionId( exceptionLogGroups.Select( g => g.LatestExceptionId ).ToList() );
+            var displayInfos = GetDisplayInfoByExceptionId( exceptionLogGroups.Select( g => g.LatestExceptionId ).ToList() );
 
             return exceptionLogGroups
                 .Select( g =>
                 {
-                    displayDescriptions.TryGetValue( g.LatestExceptionId, out var description );
+                    // The exception can be missing if the log was cleared between the two queries.
+                    displayInfos.TryGetValue( g.LatestExceptionId, out var displayInfo );
 
                     return new ExceptionLogSummary
                     {
                         IdKey = g.LatestExceptionId.AsIdKey(),
                         LastExceptionDate = g.LastExceptionDate,
-                        ExceptionTypeName = g.ExceptionType,
-                        Description = description,
+                        ExceptionTypeName = displayInfo?.ExceptionType,
+                        Description = displayInfo?.Description,
                         TotalCount = g.TotalCount,
                         SubsetCount = g.SubsetCount
                     };
@@ -539,32 +549,32 @@ namespace Rock.Blocks.Core
         }
 
         /// <summary>
-        /// Gets the description to display for each of the specified exceptions, keyed by exception identifier.
+        /// Gets the type and description to display for each of the specified exceptions, keyed by exception identifier.
         /// </summary>
-        /// <param name="exceptionIds">The identifiers of the exceptions to read descriptions for, one per group.</param>
-        /// <returns>The descriptions to display, keyed by exception identifier.</returns>
-        private Dictionary<int, string> GetDisplayDescriptionsByExceptionId( List<int> exceptionIds )
+        /// <param name="exceptionIds">The identifiers of the exceptions to read, one per group.</param>
+        /// <returns>The types and descriptions to display, keyed by exception identifier.</returns>
+        private Dictionary<int, ExceptionLogDisplayInfo> GetDisplayInfoByExceptionId( List<int> exceptionIds )
         {
             if ( !exceptionIds.Any() )
             {
-                return new Dictionary<int, string>();
+                return new Dictionary<int, ExceptionLogDisplayInfo>();
             }
 
             /*
                 8/28/26 - MSE
 
-                The grouping hash cannot be displayed, so this second query reads the description of each group's
-                most recent exception by Id, a seek on the primary key. Every row in a group shares the first
-                DescriptionGroupingPrefixLength characters by definition, so any member's prefix describes the
-                group; the most recent one is used because that is the row the grid already links to. The cost
-                scales with the number of groups rather than the number of exceptions.
+                The grouping hash cannot be displayed, so this second query reads the type and description of each
+                group's most recent exception by Id, a seek on the primary key. Every row in a group shares the type
+                and the first DescriptionGroupingPrefixLength characters of the description by definition, so any
+                member describes the group; the most recent one is used because that is the row the grid already
+                links to. The cost scales with the number of groups rather than the number of exceptions.
 
                 Contains() on a list of ids is used rather than a sub-query because the aggregate above has already
                 been executed to build the grid rows, and re-expressing it as a sub-query would scan the covering
                 index a second time. The list is one entry per grid row, so it stays far below the parameter batch
                 size that makes WHERE IN a problem.
 
-                Reason: The hash cannot carry display text, so each group's description is read back by primary key.
+                Reason: The hash cannot carry display text, so each group's type and description are read back by primary key.
             */
             return new ExceptionLogService( RockContext )
                 .Queryable()
@@ -572,10 +582,15 @@ namespace Rock.Blocks.Core
                 .Select( e => new
                 {
                     e.Id,
+                    e.ExceptionType,
                     DescriptionPrefix = e.Description.Substring( 0, ExceptionLogService.DescriptionGroupingPrefixLength )
                 } )
                 .ToList()
-                .ToDictionary( e => e.Id, e => ExceptionLogService.GetDisplayDescription( e.DescriptionPrefix ) );
+                .ToDictionary( e => e.Id, e => new ExceptionLogDisplayInfo
+                {
+                    ExceptionType = e.ExceptionType,
+                    Description = ExceptionLogService.GetDisplayDescription( e.DescriptionPrefix )
+                } );
         }
 
         /// <summary>
@@ -661,9 +676,6 @@ namespace Rock.Blocks.Core
             /// </summary>
             public int LatestExceptionId { get; set; }
 
-            /// <inheritdoc cref="ExceptionLog.ExceptionType"/>
-            public string ExceptionType { get; set; }
-
             /// <summary>
             /// Gets or sets the most recent datetime for <see cref="ExceptionLog"/> entries in the group.
             /// </summary>
@@ -678,6 +690,20 @@ namespace Rock.Blocks.Core
             /// Gets or sets the count of <see cref="ExceptionLog"/> entries in the group within the summary date range.
             /// </summary>
             public int SubsetCount { get; set; }
+        }
+
+        /// <summary>
+        /// A POCO to represent the text to display for one group of exception logs.
+        /// </summary>
+        private class ExceptionLogDisplayInfo
+        {
+            /// <inheritdoc cref="ExceptionLog.ExceptionType"/>
+            public string ExceptionType { get; set; }
+
+            /// <summary>
+            /// Gets or sets the description to display, cut to the part that every <see cref="ExceptionLog"/> in the group shares.
+            /// </summary>
+            public string Description { get; set; }
         }
 
         /// <summary>
