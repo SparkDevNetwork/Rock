@@ -801,6 +801,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         }
 
         [TestMethod]
+        public void PointsSetting_OpeningWaitsThreeSecondsButWritesAllowTen()
+        {
+            Assert.AreEqual( TimeSpan.FromSeconds( 3 ), PlatformClient.PointsSettingTimeout( null, false ) );
+            Assert.AreEqual( TimeSpan.FromSeconds( 10 ), PlatformClient.PointsSettingTimeout( false, false ) );
+            Assert.AreEqual( TimeSpan.FromSeconds( 10 ), PlatformClient.PointsSettingTimeout( true, false ) );
+            Assert.AreEqual( TimeSpan.FromSeconds( 10 ), PlatformClient.PointsSettingTimeout( null, true ) );
+        }
+
+        [TestMethod]
         public void PointsSetting_ResendDoesNotChangeTheSwitch()
         {
             var handler = StubHandler.Returning( HttpStatusCode.OK, "{\"enabled\":true}" );

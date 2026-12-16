@@ -172,7 +172,7 @@ namespace Rock.Blocks.Communication.Chat
                 return null;
             }
 
-            using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) ) )
+            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.PlatformClient.PointsSettingTimeout( enabled, resend ) ) )
             {
                 return ChatPlatformSyncHelper.TransportFor( configuration )
                     .PointsSettingAsync( enabled, timeout.Token, resend ).GetAwaiter().GetResult();

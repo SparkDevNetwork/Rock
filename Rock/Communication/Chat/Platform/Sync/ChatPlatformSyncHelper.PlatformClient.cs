@@ -650,6 +650,14 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Bound the wait on page load more tightly than an administrator's save.
+            /// </summary>
+            internal static TimeSpan PointsSettingTimeout( bool? enabled, bool resend )
+            {
+                return TimeSpan.FromSeconds( enabled.HasValue || resend ? 10 : 3 );
+            }
+
+            /// <summary>
             /// Reads or sets the church's switch. A missing or malformed answer cannot confirm a save.
             /// </summary>
             public async Task<bool?> PointsSettingAsync( bool? enabled, CancellationToken cancellationToken, bool resend = false )
