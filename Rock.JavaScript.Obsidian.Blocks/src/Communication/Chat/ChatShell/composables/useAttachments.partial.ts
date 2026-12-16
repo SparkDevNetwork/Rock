@@ -33,7 +33,7 @@ import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
 import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
 import { quoteWords } from "../heldMessage.partial";
-import { AttachmentItem, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
+import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { AttachmentTypes, PlatformLimits } from "./useSession.partial";
 
@@ -517,6 +517,9 @@ export type Attachments = {
     /** Takes a place's files for its send, emptying the tray; null unless every one is up. */
     take: (placeKey: string) => AttachmentItem[] | null;
 
+    /** Return uploads without sending their bytes a second time. */
+    restore: (placeKey: string, items: AttachmentItem[]) => void;
+
     /** Uploads files again from the copies kept, under new uploads; null when any cannot be. */
     reupload: (channelId: string, items: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
@@ -536,6 +539,9 @@ export type Attachments = {
 
 /** What attachments reach outside themselves. */
 export type AttachmentDependencies = {
+    isPostingLocked?: (channelId: string) => boolean;
+    onPostingClosed?: (channelId: string, error: ChatError) => void;
+
     /** Calls a platform function, as every other call does. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
@@ -696,7 +702,7 @@ function signAnswerOf(data: unknown): { expiresInSeconds: number, links: SignedL
 }
 
 /** A file kept for the session once uploaded: its bytes, so it can be uploaded again. */
-type KeptFile = { blob: Blob, item: FileItem };
+type KeptFile = { blob: Blob, item: FileItem, file: TrayFile, channelId: string };
 
 /**
  * Creates the session's attachments.
@@ -746,6 +752,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
         // A begin that may have met the connection says the chip's own words, as an upload cut
         // short does; the whole chat's words are the strip's, and a chip has no room for them.
         if (!result.ok) {
+            if (result.error.code === "authz.leaders_only") {
+                dependencies.onPostingClosed?.(channelId, result.error);
+            }
             return { ok: false, failure: isConnectionCause(result.error) ? failedWords("Couldn't upload.") : failureWords(result.error) };
         }
 
@@ -910,6 +919,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 tray.notice = null;
             },
             add: (picked: File[]): void => {
+                if (dependencies.isPostingLocked?.(channelId)) {
+                    return;
+                }
                 // one or the other goes with a message, so a GIF waiting turns files away
                 if (tray.gif) {
                     tray.notice = gifAloneNotice;
@@ -954,7 +966,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             },
             retry: (localId: string): void => {
                 const file = tray.files.find(f => f.localId === localId);
-                if (file?.status === "failed" && file.failure?.canRetry) {
+                if (file?.status === "failed" && file.failure?.canRetry && !dependencies.isPostingLocked?.(channelId)) {
                     void send(tray, file);
                 }
             },
@@ -1262,7 +1274,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                     ...(held?.preview ? { preview: held.preview } : {})
                 };
                 if (held) {
-                    kept.set(item.id, { blob: held.blob, item });
+                    kept.set(item.id, { blob: held.blob, item, file, channelId: held.channelId });
                 }
                 if (file.localCopyUrl) {
                     localCopies.set(item.id, file.localCopyUrl);
@@ -1273,6 +1285,30 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             tray.files.splice(0);
 
             return items;
+        },
+
+        restore: (placeKey, items) => {
+            const tray = trays.get(placeKey);
+            if (!tray) {
+                return;
+            }
+
+            for (const item of items) {
+                if (item.kind === "gif") {
+                    tray.gif ??= item;
+                    continue;
+                }
+                const held = kept.get(item.id);
+                if (held) {
+                    kept.delete(item.id);
+                    localCopies.delete(item.id);
+                    const file = held.file;
+                    file.uploadId = item.id;
+                    file.key = item.key;
+                    pending.set(file.localId, { blob: held.blob, preview: item.preview ?? null, channelId: held.channelId, begunAt: now(), request: null });
+                    tray.files.push(file);
+                }
+            }
         },
 
         reupload: async (channelId: string, carried: AttachmentItem[]): Promise<AttachmentItem[] | null> => {
@@ -1298,7 +1334,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             // The files move to their new uploads; the old ones are never sent.
             renewed.forEach((item, index) => {
                 kept.delete(items[index].id);
-                kept.set(item.id, { blob: files[index].blob, item });
+                kept.set(item.id, { ...copies[index] as KeptFile, item });
                 const copy = localCopies.get(items[index].id);
                 if (copy) {
                     localCopies.delete(items[index].id);

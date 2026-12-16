@@ -86,6 +86,31 @@ async function sendFrom(isTextKeptOnSend: boolean): Promise<{ box: string, sent:
 }
 
 describe("the composer", () => {
+    test("the locked draft shows and copies mention names with the original line breaks", async () => {
+        const anna = "a0000002-0000-4000-8000-000000000000";
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+        try {
+            const wrapper = mountComposer({ props: {
+                isLocked: true, isLeadersOnly: true, text: `Hi <@${anna}>\n<@all>`,
+                mentions: [{ type: "mention", text: "@Anna Kim", person_alias_guid: anna }, { type: "mention", text: "@all", all: true }]
+            } });
+            const draft = wrapper.get("[data-testid='composer-draft']");
+            expect(draft.text()).toContain("Hi @Anna Kim\n@all");
+            await draft.get("button").trigger("click");
+            expect(writeText).toHaveBeenCalledWith("Hi @Anna Kim\n@all");
+        }
+        finally {
+            if (clipboard) {
+                Object.defineProperty(navigator, "clipboard", clipboard);
+            }
+            else {
+                Reflect.deleteProperty(navigator, "clipboard");
+            }
+        }
+    });
+
     test("an unrelated lock leaves a direct conversation's draft out of the locked box", async () => {
         const wrapper = mountComposer({ props: { isChannel: false } });
         await type(wrapper, "Private words");

@@ -6728,6 +6728,35 @@ describe("a send refused in a conversation", () => {
 
     const rowOf = (h: ReturnType<typeof build>): SidebarRow => h.shell.channels.rows.find(r => r.channel_id === channelA) as SidebarRow;
 
+    test("a leaders-only refusal returns the quote and file and keeps words typed during the send", async () => {
+        const h = await startedIn(memberFacts(channelA) as SidebarRow);
+        const tray = h.shell.trayOf(channelA);
+        tray.add([new File(["x"], "a.pdf", { type: "application/pdf" })]);
+        await settle();
+        h.uploads[0].respond(200);
+        await settle();
+        const place = quoteKey(channelA);
+        const quoted = page(10).messages[0];
+        h.shell.messageActions.startQuote(place, quoted);
+        h.sendRefusals.value = [refusal("authz.leaders_only", "Only leaders and chat admins can post here.")];
+
+        const sent = h.shell.send("First words");
+        h.shell.drafts.write(place, "New words");
+        await sent;
+        await settle();
+
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        expect(h.shell.drafts.of(place).text).toContain("First words");
+        expect(h.shell.drafts.of(place).text).toContain("New words");
+        expect(h.shell.messageActions.state.quotes[place]).toEqual(quoted);
+        expect(tray.files).toMatchObject([{ name: "a.pdf", status: "uploaded" }]);
+        expect(h.uploads).toHaveLength(1);
+        expect(rowOf(h).can_post_code).toBe("authz.leaders_only");
+        tray.add([new File(["y"], "later.pdf", { type: "application/pdf" })]);
+        await settle();
+        expect(h.begins).toHaveLength(1);
+    });
+
     test("is worded for a conversation by the sidebar row's kind, never channel", async () => {
         const h = await startedIn(dmRow());
         h.sendRefusals.value = [refusal("authz.not_member", "You're not a member of this channel.")];

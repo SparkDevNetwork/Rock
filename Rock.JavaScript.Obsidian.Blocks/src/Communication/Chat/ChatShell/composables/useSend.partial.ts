@@ -65,16 +65,18 @@ const badGifCode = "rpc.bad_gif";
 const expiredGifNotice = "That GIF expired. Pick it again to send it.";
 
 /**
- * What the tray says for a refused send whose text goes back to its box, or null where the row
- * stays: a GIF that expired, which only a new pick mends, so the words go back to go with the new
- * one. Every other refusal for good, a word chat does not allow among them, stays where it rose as
- * a failed row with the server's sentence, so nothing the person watched post vanishes.
+ * An expired GIF needs another pick. A late posting refusal needs a durable draft,
+ * since a locked box cannot retry and a failed row disappears on reload.
  *
  * @param error The refusal.
  *
  * @returns The tray's notice, or null.
  */
 function handBackNotice(error: ChatError): string | null {
+    if (error.code === "authz.leaders_only") {
+        return messageForError(error);
+    }
+
     return error.code === badGifCode ? expiredGifNotice : null;
 }
 
@@ -469,10 +471,7 @@ export type SenderDependencies = {
     onGifsOff?: () => void;
 
     /**
-     * A send's GIF expired, which only a new pick can mend. The shell puts the send's text back in
-     * the box it was written in, with its quote and also-send choice, says the notice in that box's
-     * tray and drops the row, since the same send under the same key can only be refused again. No
-     * failure is told for a row it dropped.
+     * Returns a refused send to the box that supplied it and drops its pending row.
      */
     onHandBack?: (row: PendingMessage, notice: string) => void;
 };
@@ -727,7 +726,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
             row.status = "failed";
             row.errorCode = result.error.code;
             // The hand-back drops the row, so no news may name it: it comes before the failure is told.
-            const notice = dependencies.onHandBack ? handBackNotice(result.error) : null;
+            if (finalRefusals.roomRefusals.includes(result.error.code)) {
+                dependencies.onRoomRefused?.(row.channelId, inRoomKind(result.error, dependencies.roomKind?.(row.channelId)));
+            }
+            // The forward dialog owns its note and keeps it on refusal.
+            const notice = dependencies.onHandBack && row.quoteKind !== "forward" ? handBackNotice(result.error) : null;
             if (notice !== null) {
                 dependencies.onHandBack?.(row, notice);
                 return false;
@@ -750,9 +753,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             // Told once its words are on the row, so a refusal, which draws no strip, is said in them.
             failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isFinal };
-            if (finalRefusals.roomRefusals.includes(error.code)) {
-                dependencies.onRoomRefused?.(row.channelId, error);
-            }
             return false;
         }
 

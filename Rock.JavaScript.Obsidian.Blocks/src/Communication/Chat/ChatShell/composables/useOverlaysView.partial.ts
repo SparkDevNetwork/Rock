@@ -403,7 +403,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             // A closed editor hands focus back to the composer it was opened beside, so typing
             // carries on there; a refused save keeps the editor and its focus.
             case "saveEdit":
-                void actions.saveEdit(request.body).then(isSaved => {
+                void actions.saveEdit(request.body, rootId, request.message.pieces).then(isSaved => {
                     if (isSaved) {
                         focusComposerIn(rootId);
                     }

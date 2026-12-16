@@ -58,7 +58,7 @@ import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
-import { ChannelFacts, ChatError, DirectoryPage, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
 import { createShellSession, MintActionResult, tokenPerson } from "./shellSession.partial";
@@ -889,7 +889,26 @@ export function createChatShell(options: ShellOptions): ChatShell {
         setPinned: (channelId, message, isPinned) => messageActions.setPinned(channelId, message, isPinned)
     });
 
+    function refusePosting(channelId: string, error: ChatError): void {
+        channels.applyPosting(channelId, {
+            can_post: false,
+            can_post_code: error.code,
+            can_post_reason: messageForError(error)
+        });
+    }
+
+    function returnWords(place: string, body: string, pieces?: DisplayPiece[]): void {
+        // The next draft may already be under way by the time the answer arrives.
+        drafts.append(place, body);
+        pieces?.filter(piece => piece.type === "mention").forEach(piece => drafts.addMention(place, piece));
+        drafts.flush();
+    }
+
     const messageActions = createMessageActions({
+        onPostingClosed: (channelId, place, body, pieces, error) => {
+            returnWords(place, body, pieces);
+            refusePosting(channelId, error);
+        },
         call,
         timelines,
         threads,
@@ -1160,6 +1179,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     const attachments = createAttachments({
+        isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
+        onPostingClosed: refusePosting,
         call,
         callFunction,
         projectUrl,
@@ -1237,24 +1258,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
         newLocalId,
         motion,
         roomKind: roomKindOf,
-        onRoomRefused: (channelId, error) => channels.applyPosting(channelId, {
-            can_post: false,
-            can_post_code: error.code,
-            can_post_reason: messageForError(error)
-        }),
+        onRoomRefused: refusePosting,
         onGifsOff: () => gifs.turnOff(),
         onHandBack: (row, notice) => {
-            // The text goes back where it was written, with the quote and the also-send choice the
-            // send used up, and the tray says to pick the GIF again, so nothing is retyped and no
-            // failed row waits for a Delete that mends nothing.
             const place = quoteKey(row.channelId, row.parentId);
-            drafts.append(place, row.body);
+            returnWords(place, row.body, row.mentions);
+            if (row.errorCode === "authz.leaders_only" && row.attachments) {
+                attachments.restore(place, row.attachments);
+            }
             drafts.setAlsoSent(place, row.isShownInChannel === true);
             const quote = takenQuotes.get(place);
             if (quote && quote.id === row.quotedMessageId) {
                 messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
-            attachments.trayFor(place, row.channelId).notice = notice;
+            if (row.errorCode !== "authz.leaders_only") {
+                attachments.trayFor(place, row.channelId).notice = notice;
+            }
             // A hand-back is a failed send, so it is said at once and assertively, as a failed row
             // is; the tray's notice is drawn, not spoken, and the box keeps focus.
             options.announce?.(notice, "assertive");

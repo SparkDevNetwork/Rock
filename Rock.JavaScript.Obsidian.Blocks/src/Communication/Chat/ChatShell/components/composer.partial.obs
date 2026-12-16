@@ -29,7 +29,7 @@
             <Icon name="pencil" size="sm" class="chat-composer-draft-mark" />
             <div class="chat-composer-draft-words">
                 <b>Unsent draft</b>
-                <div>{{ text }}</div>
+                <div>{{ lockedWords }}</div>
                 <span>{{ copyStatus }}</span>
             </div>
             <Button kind="line" size="sm" icon="copy" @click="copyDraft">Copy</Button>
@@ -632,6 +632,7 @@
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
+    import { draftWords } from "../composables/useDrafts.partial";
     import { copyWords } from "../composables/useQueuedEdit.partial";
     import { gifsKey } from "../composables/useGifs.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -1021,11 +1022,12 @@
         return quoteLine(quote);
     });
 
+    const lockedWords = computed(() => draftWords(props.text, props.mentions ?? []));
     const copyStatus = ref("");
     watch([() => props.text, () => props.lockedReason, () => props.conversationKey], () => copyStatus.value = "");
 
     async function copyDraft(): Promise<void> {
-        copyStatus.value = (await copyWords(props.text)).status;
+        copyStatus.value = (await copyWords(lockedWords.value)).status;
         announce(copyStatus.value);
     }
 
@@ -1245,7 +1247,7 @@
     /** Files chosen in the browser's picker go into the tray; the picker is cleared so the same file can be chosen again. */
     function onFilesPicked(): void {
         const input = fileInput.value;
-        if (props.tray && !props.later?.at && input?.files?.length) {
+        if (props.tray && !isClosed.value && !props.later?.at && input?.files?.length) {
             props.tray.add(Array.from(input.files));
         }
         if (input) {
@@ -1283,7 +1285,7 @@
     function onPaste(event: ClipboardEvent): void {
         const files = event.clipboardData?.files;
         const isOfficeCopy = Array.from(event.clipboardData?.types ?? []).includes("text/rtf");
-        if (!props.tray || !files?.length || isOfficeCopy) {
+        if (!props.tray || isClosed.value || !files?.length || isOfficeCopy) {
             return;
         }
 

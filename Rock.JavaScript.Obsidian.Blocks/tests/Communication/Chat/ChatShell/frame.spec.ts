@@ -5266,7 +5266,7 @@ describe("edit in place", () => {
         await settle();
 
         if (kind === "saveEdit") {
-            expect(actionsOf().saveEdit).toHaveBeenCalledWith("fixed");
+            expect(actionsOf().saveEdit).toHaveBeenCalledWith("fixed", null, target.pieces);
         }
         else {
             expect(actionsOf().cancelEdit).toHaveBeenCalledTimes(1);

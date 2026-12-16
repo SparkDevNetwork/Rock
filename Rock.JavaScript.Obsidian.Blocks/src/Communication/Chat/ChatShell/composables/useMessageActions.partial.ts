@@ -112,6 +112,9 @@ export type MessageActionsDependencies = {
      */
     roomKind?: (channelId: string) => RoomKind | null | undefined;
 
+    /** A save can be the first news that the room closed. Keep the edit in its own place. */
+    onPostingClosed?: (channelId: string, place: string, body: string, pieces: DisplayPiece[], error: ChatError) => void;
+
     /** Writes to the clipboard; absent where there is none. */
     writeText?: (text: string) => Promise<void>;
 
@@ -182,7 +185,7 @@ export type MessageActions = {
     cancelEdit: () => void;
 
     /** Saves the open editor's text; true once the platform took it. */
-    saveEdit: (body: string) => Promise<boolean>;
+    saveEdit: (body: string, rootId?: number | null, pieces?: DisplayPiece[] | null) => Promise<boolean>;
 
     /** Keeps what the open editor holds now, for its message alone; any other message's report is late and dropped. */
     keepEditText: (messageId: number, text: string) => void;
@@ -803,7 +806,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             state.editing = null;
         },
 
-        saveEdit: async (body: string): Promise<boolean> => {
+        saveEdit: async (body, rootId, pieces): Promise<boolean> => {
             const editing = state.editing;
             if (isStopped || !editing) {
                 return false;
@@ -815,6 +818,15 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
             const result = await dependencies.call("chat_edit_message", { p_message_id: editing.messageId, p_body: body });
             if (isStopped) {
+                return false;
+            }
+
+            if (!result.ok && result.error.code === "authz.leaders_only" && dependencies.onPostingClosed) {
+                dependencies.onPostingClosed(editing.channelId, quoteKey(editing.channelId, rootId), body, pieces ?? [], result.error);
+                if (turn === editTurn) {
+                    editTexts.delete(editing.messageId);
+                    state.editing = null;
+                }
                 return false;
             }
 

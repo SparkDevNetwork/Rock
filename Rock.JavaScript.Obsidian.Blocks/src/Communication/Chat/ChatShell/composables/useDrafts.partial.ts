@@ -147,6 +147,12 @@ const draftPrefix = "rock-chat:draft:";
 /** A mention token in any letter case, as the box writes it. */
 const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/gi;
 
+/** A locked box has no chip editor, so its display and clipboard share the draft's saved names. */
+export function draftWords(text: string, mentions: readonly DisplayPiece[]): string {
+    const names = new Map(mentions.map(piece => [mentionKey(piece), piece.text]));
+    return text.replace(tokenPattern, (token, id: string) => names.get(id.toLowerCase()) ?? token);
+}
+
 /**
  * Makes the drafts of one person in one church.
  *
