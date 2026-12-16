@@ -37,18 +37,19 @@ import { DisplayPiece } from "../types.partial";
 
 // #region Types
 
+/** Only a pending request locks the box and holds returned words for the next draft. */
+type DraftSchedule =
+    | { invalidAt: string, sendAt?: never, asked?: never, returned?: never }
+    | { invalidAt?: never, sendAt: string, asked?: never, returned?: never }
+    | { invalidAt?: never, sendAt: string, asked: { id: string, body: string }, returned?: string };
+
 /** What a box holds for one place. */
 export type ComposerDraft = {
     /** The wire text, a mention written as its token, <@guid> or <@all>. */
     text: string;
 
-    /** The pending schedule belongs to these words, including while its answer is unknown. */
-    later?: {
-        sendAt: string;
-        asked?: { id: string, body: string };
-        /** Words returned while the box is locked belong to the next draft. */
-        returned?: string;
-    };
+    /** The time chosen for these words, even if the clock skipped it. */
+    later?: DraftSchedule;
 
     /** A mention piece for each chip drawn in the box, which the box draws its token with. */
     mentions: DisplayPiece[];
@@ -220,6 +221,26 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         return { text: draft.text, mentions: draft.mentions, later: draft.later, isAlsoSent: false };
     }
 
+    function isDraftSchedule(later: DraftSchedule): boolean {
+        if (!later || typeof later !== "object") {
+            return false;
+        }
+        const { invalidAt, sendAt, asked, returned } = later;
+        if (invalidAt !== undefined) {
+            return typeof invalidAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(invalidAt)
+                && sendAt === undefined && asked === undefined && returned === undefined;
+        }
+        if (typeof sendAt !== "string" || !Number.isFinite(Date.parse(sendAt))) {
+            return false;
+        }
+        if (asked === undefined) {
+            return returned === undefined;
+        }
+        return !!asked && typeof asked.body === "string" && typeof asked.id === "string"
+            && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(asked.id)
+            && (returned === undefined || typeof returned === "string");
+    }
+
     /** A stored draft, or null for anything else under its key. */
     function parse(value: string): StoredDraft | null {
         try {
@@ -229,11 +250,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
 
             const later = draft.later;
-            const asked = later?.asked;
-            if (later && (typeof later.sendAt !== "string" || !Number.isFinite(Date.parse(later.sendAt))
-                || (later.returned !== undefined && typeof later.returned !== "string")
-                || (asked !== undefined && (!asked || typeof asked.body !== "string" || typeof asked.id !== "string"
-                    || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(asked.id))))) {
+            if (later !== undefined && !isDraftSchedule(later)) {
                 return null;
             }
             return { text: draft.text, later, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };

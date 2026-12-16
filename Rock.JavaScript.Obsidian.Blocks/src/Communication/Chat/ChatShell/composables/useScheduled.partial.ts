@@ -26,7 +26,8 @@ import type { ComposerDraft, Drafts } from "./useDrafts.partial";
 export type { ScheduledRow } from "../types.partial";
 
 type Receipt = Pick<ScheduledRow, "id" | "revision" | "send_at" | "pieces">;
-type Choice = { error?: string, savingId?: string, invalidAt?: string };
+type Choice = { error?: string, savingId?: string };
+const missingTime = "That time doesn't exist on this day. Choose another time.";
 
 function unanswered(result: Extract<CallResult, { ok: false }>): boolean {
     return !result.status || result.status >= 500 || isConnectionCause(result.error);
@@ -81,16 +82,15 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
 
     function choice(channel: string): {
         at: string | null, error: string | null, saving: boolean,
-        asked?: NonNullable<ComposerDraft["later"]>["asked"], invalidAt?: string
+        asked?: NonNullable<ComposerDraft["later"]>["asked"]
     } {
         const later = stopped ? undefined : drafts?.of(channel).later;
         const current = choices.get(channel);
         const asked = later?.asked;
         const saving = !!asked && current?.savingId === asked.id;
         return {
-            invalidAt: current?.invalidAt,
-            at: current?.invalidAt ?? (later ? wallTimeOf(new Date(later.sendAt)) : null),
-            error: asked && !saving ? unconfirmedMessage(current?.error) : current?.error ?? null,
+            at: later?.invalidAt ?? (later?.sendAt ? wallTimeOf(new Date(later.sendAt)) : null),
+            error: later?.invalidAt ? missingTime : asked && !saving ? unconfirmedMessage(current?.error) : current?.error ?? null,
             asked,
             saving
         };
@@ -103,7 +103,7 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         choices.delete(channel);
         const moment = at && deviceMomentOf(at);
         if (at && !moment) {
-            choices.set(channel, { invalidAt: at, error: "That time doesn't exist on this day. Choose another time." });
+            drafts.setLater(channel, { invalidAt: at });
             return;
         }
         drafts.setLater(channel, moment ? { sendAt: moment.toISOString() } : undefined);
@@ -118,10 +118,7 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
     }
 
     function edited(channel: string): void {
-        const current = choices.get(channel);
-        if (current && !current.invalidAt) {
-            choices.delete(channel);
-        }
+        choices.delete(channel);
     }
 
     function markSeen(): void {
@@ -182,7 +179,7 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         const draft = drafts?.of(channel);
         const later = draft?.later;
         const chosen = choice(channel);
-        if (stopped || !drafts || !draft || !later || chosen.saving || chosen.invalidAt || !draft.text.trim()) {
+        if (stopped || !drafts || !draft || !later?.sendAt || chosen.saving || !draft.text.trim()) {
             return;
         }
 
@@ -233,7 +230,7 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         }
         const { asked, post, finish } = save;
         if (at && !asked.at) {
-            finish({ code: "rpc.bad_request", severity: "failed", text: "That time doesn't exist on this day. Choose another time." });
+            finish({ code: "rpc.bad_request", severity: "failed", text: missingTime });
             return;
         }
 

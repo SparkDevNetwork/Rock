@@ -448,6 +448,26 @@ describe("without the device's storage", () => {
     });
 });
 
+test("a refused wall time replaces the previous choice even across reload", async () => {
+    const options = { storage: memoryStorage(), tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
+    const drafts = createDrafts(options);
+    const call = jest.fn();
+    const queue = createScheduled(call, drafts);
+    drafts.write(team, "Private words");
+    queue.choose(team, "2027-03-15T09:00");
+    // A wall time that cannot round trip in any test runner's zone.
+    const invalid = "2027-02-30T02:30";
+    queue.choose(team, invalid);
+    const restored = createScheduled(call, createDrafts(options));
+    expect(restored.choice(team)).toMatchObject({ at: invalid, error: expect.stringContaining("doesn't exist") });
+    await restored.schedule(team);
+    expect(call).not.toHaveBeenCalled();
+    restored.choose(team, "2027-03-15T10:00");
+    expect(restored.choice(team)).toMatchObject({ at: "2027-03-15T10:00", error: null });
+    restored.choose(team, null);
+    expect(createDrafts(options).of(team).later).toBeUndefined();
+});
+
 test("the room draft keeps its choice and words together only for this sign-in", () => {
     const storage = memoryStorage();
     const options = { storage, tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
@@ -579,4 +599,34 @@ test("a confirmation in the original tab keeps a caption returned in another tab
     other.stop();
     d.finishLater(team, asked.id, "accepted");
     expect(drafts(storage).of(team).text).toBe("Caption");
+});
+
+test("a refused time keeps a returned caption with the draft through reload and correction", async () => {
+    const storage = memoryStorage();
+    const first = drafts(storage);
+    const asked = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", body: "Original words" };
+    first.write(team, asked.body);
+    first.setLater(team, { sendAt: "2027-01-03T09:00:00.000Z", asked });
+    first.append(team, "Returned caption");
+    first.stop();
+
+    const second = drafts(storage);
+    expect(second.of(team).later?.returned).toBe("Returned caption");
+    second.finishLater(team, asked.id, "refused");
+    expect(second.of(team).text).toBe("Original words\n\nReturned caption");
+    const call = jest.fn();
+    const invalid = "2027-02-30T02:30";
+    createScheduled(call, second).choose(team, invalid);
+    second.stop();
+
+    const third = drafts(storage);
+    const queue = createScheduled(call, third);
+    expect(third.of(team).text).toBe("Original words\n\nReturned caption");
+    expect(queue.choice(team)).toMatchObject({ at: invalid, error: expect.stringContaining("doesn't exist") });
+    await queue.schedule(team);
+    expect(call).not.toHaveBeenCalled();
+    queue.choose(team, "2027-03-01T09:00");
+    expect(queue.choice(team)).toMatchObject({ at: "2027-03-01T09:00", error: null });
+    expect(drafts(storage).of(team).text).toBe("Original words\n\nReturned caption");
+    third.stop();
 });
