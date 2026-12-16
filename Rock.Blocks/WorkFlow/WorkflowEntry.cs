@@ -1571,13 +1571,24 @@ namespace Rock.Blocks.Workflow
         private static WorkflowFormPersonEntry GetLegacyMobilePersonEntryDetails( RockContext rockContext, WorkflowAction action, int? currentPersonId, IDictionary<string, object> mergeFields )
         {
             var form = action.ActionTypeCache.WorkflowForm;
+            var template = action.Activity.Workflow.WorkflowTypeCache?.FormBuilderTemplate;
 
-            if ( form == null || !form.AllowPersonEntry )
+            if ( form == null || !form.GetAllowPersonEntry( template ) )
             {
                 return null;
             }
 
-            if ( form.PersonEntryHideIfCurrentPersonKnown && currentPersonId.HasValue )
+            // Use the same effective settings that WorkflowPersonEntryProcessor
+            // uses when saving, so a Form Builder template's person entry settings
+            // decide which fields are shown as well as which values are saved.
+            var settings = form.GetFormPersonEntrySettings( template );
+
+            if ( settings == null )
+            {
+                return null;
+            }
+
+            if ( settings.HideIfCurrentPersonKnown && currentPersonId.HasValue )
             {
                 return null;
             }
@@ -1591,13 +1602,13 @@ namespace Rock.Blocks.Workflow
 
             // Get the default address if it is supposed to show.
             MobileAddress mobileAddress = null;
-            var promptForAddress = ( form.PersonEntryAddressEntryOption != WorkflowActionFormPersonEntryOption.Hidden ) && form.PersonEntryGroupLocationTypeValueId.HasValue;
+            var promptForAddress = ( settings.Address != WorkflowActionFormPersonEntryOption.Hidden ) && settings.AddressTypeValueId.HasValue;
             if ( promptForAddress && ( personEntryPerson?.PrimaryFamilyId ).HasValue )
             {
-                var personEntryGroupLocationTypeValueId = form.PersonEntryGroupLocationTypeValueId.Value;
+                var personEntryGroupLocationTypeValueId = settings.AddressTypeValueId.Value;
 
                 var familyLocation = new GroupLocationService( rockContext ).Queryable()
-                    .Where( a => a.GroupId == personEntryPerson.PrimaryFamilyId.Value && a.GroupLocationTypeValueId == form.PersonEntryGroupLocationTypeValueId )
+                    .Where( a => a.GroupId == personEntryPerson.PrimaryFamilyId.Value && a.GroupLocationTypeValueId == personEntryGroupLocationTypeValueId )
                     .Select( a => a.Location )
                     .FirstOrDefault();
 
@@ -1608,15 +1619,15 @@ namespace Rock.Blocks.Workflow
             {
                 PreHtml = form.PersonEntryPreHtml.ResolveMergeFields( mergeFields ),
                 PostHtml = form.PersonEntryPostHtml.ResolveMergeFields( mergeFields ),
-                CampusIsVisible = form.PersonEntryCampusIsVisible,
-                SpouseEntryOption = GetLegacyMobileVisibility( form.PersonEntrySpouseEntryOption ),
-                GenderEntryOption = GetLegacyMobileVisibility( form.PersonEntryGenderEntryOption ),
-                EmailEntryOption = GetLegacyMobileVisibility( form.PersonEntryEmailEntryOption ),
-                MobilePhoneEntryOption = GetLegacyMobileVisibility( form.PersonEntryMobilePhoneEntryOption ),
-                BirthdateEntryOption = GetLegacyMobileVisibility( form.PersonEntryBirthdateEntryOption ),
-                AddressEntryOption = form.PersonEntryGroupLocationTypeValueId.HasValue ? GetLegacyMobileVisibility( form.PersonEntryAddressEntryOption ) : VisibilityTriState.Hidden,
-                MaritalStatusEntryOption = GetLegacyMobileVisibility( form.PersonEntryMaritalStatusEntryOption ),
-                SpouseLabel = form.PersonEntrySpouseLabel,
+                CampusIsVisible = settings.ShowCampus,
+                SpouseEntryOption = GetLegacyMobileVisibility( settings.SpouseEntry ),
+                GenderEntryOption = GetLegacyMobileVisibility( settings.Gender ),
+                EmailEntryOption = GetLegacyMobileVisibility( settings.Email ),
+                MobilePhoneEntryOption = GetLegacyMobileVisibility( settings.MobilePhone ),
+                BirthdateEntryOption = GetLegacyMobileVisibility( settings.Birthdate ),
+                AddressEntryOption = settings.AddressTypeValueId.HasValue ? GetLegacyMobileVisibility( settings.Address ) : VisibilityTriState.Hidden,
+                MaritalStatusEntryOption = GetLegacyMobileVisibility( settings.MaritalStatus ),
+                SpouseLabel = settings.SpouseLabel,
                 Values = new WorkflowFormPersonEntryValues
                 {
                     Person = mobilePerson,
