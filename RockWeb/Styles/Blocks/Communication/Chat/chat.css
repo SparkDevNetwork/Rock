@@ -1773,10 +1773,6 @@ body:has(#cms-admin-footer) .chat-shell {
     color: var(--chat-brand-ink);
 }
 
-.chat-shell .chat-link-field {
-    flex: 1;
-}
-
 .chat-shell .chat-composer-quote-main {
     display: flex;
     flex: 1;

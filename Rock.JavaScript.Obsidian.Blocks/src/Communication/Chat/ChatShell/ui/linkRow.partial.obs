@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-composer-quote" data-testid="link-row">
+    <div class="chat-composer-quote" data-testid="link-row" @blur.capture="onBlur">
         <span class="chat-composer-quote-mark"><Icon name="link" size="sm" /></span>
         <Field v-model="address"
                class="chat-link-field"
@@ -12,11 +12,16 @@
                :invalid="invalid"
                :helper="invalid ? 'Use an address that starts with https://' : ''"
                @update:modelValue="invalid = false"
-               @keydown="onKeydown"
-               @blur="onBlur" />
+               @keydown="onKeydown" />
         <IconButton icon="x" icon-size="sm" label="Remove link" @pointerdown.prevent @click="write(null)" />
     </div>
 </template>
+
+<style scoped>
+.chat-link-field {
+    flex: 1;
+}
+</style>
 
 <script setup lang="ts">
     import { PropType, ref, watch } from "vue";
@@ -59,7 +64,9 @@
     }
 
     function onBlur(event: FocusEvent): void {
-        if (!leaving && !(event.relatedTarget instanceof Element && event.relatedTarget.closest(".chat-composer-quote"))) {
+        // Tab can pass through Remove link before leaving this row.
+        const row = event.currentTarget as HTMLElement;
+        if (!leaving && !(event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) {
             write(address.value);
         }
     }
