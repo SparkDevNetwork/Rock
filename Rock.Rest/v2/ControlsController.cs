@@ -4133,6 +4133,11 @@ namespace Rock.Rest.v2
                 return Unauthorized();
             }
 
+            if ( !definedType.IsAuthorized( Authorization.EDIT, RockRequestContext.CurrentPerson ) )
+            {
+                return Unauthorized();
+            }
+
             var definedValue = new DefinedValue
             {
                 Id = 0,
@@ -4207,6 +4212,12 @@ namespace Rock.Rest.v2
             using ( var rockContext = new RockContext() )
             {
                 var definedType = DefinedTypeCache.Get( options.DefinedTypeGuid );
+
+                if ( definedType == null || !definedType.IsAuthorized( Authorization.EDIT, RockRequestContext.CurrentPerson ) )
+                {
+                    return Unauthorized();
+                }
+
                 var definedValue = new DefinedValue
                 {
                     Id = 0,
