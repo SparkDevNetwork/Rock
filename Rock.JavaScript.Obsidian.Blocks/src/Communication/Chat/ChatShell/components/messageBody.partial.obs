@@ -191,7 +191,8 @@ button.chat-mn {
     import { avatarHue } from "../ui/brand.partial";
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import { isActionCall } from "../composables/useMessageActions.partial";
-    import { isRoomMention, plainAddress } from "../heldMessage.partial";
+    import { bareHost, labelHost } from "../formatGrammar.partial";
+    import { isRoomMention } from "../heldMessage.partial";
     import { useChatSession } from "../chatSession.partial";
     import { problemReportKey } from "../problemReport.partial";
     import Tip from "../ui/tip.partial.obs";
@@ -702,35 +703,6 @@ button.chat-mn {
      */
     function labelText(label: string): string {
         return label.replace(/[\s⠀ㅤﾠᅟᅠ][\s⠀ㅤﾠᅟᅠ‍͏︀-️]*[\s⠀ㅤﾠᅟᅠ]/g, " ");
-    }
-
-    /**
-     * The host a labelled link draws beside its label: the one the browser opens, or none where
-     * the label already reads as it ("cedarhill.church" opening https://www.cedarhill.church/camp).
-     *
-     * The label is only compared, never judged: any label that is not plainly this host or this
-     * address gets the host, so whatever a label looks like, the real place is on screen beside it.
-     * The address is compared as the browser reads it, so a user part before the host
-     * ("paypal.com@evil.org") never passes for it.
-     */
-    function labelHost(label: string, address: URL): string | undefined {
-        const host = plainAddress(address.hostname);
-        const words = plainAddress(label);
-
-        return words === host || words === plainAddress(`${address.host}${address.pathname}${address.search}${address.hash}`) ? undefined : host;
-    }
-
-    /**
-     * The host a bare link draws after its address: none where the host typed in the address is
-     * the host the browser opens, which is every ordinary link; else the one it opens, so a user
-     * part ("paypal.com@evil.org") or a look-alike letter the browser turns into punycode never
-     * reads as the place it goes. Only the host is compared: the browser re-encodes a path, and a
-     * path says nothing about where a link goes.
-     */
-    function bareHost(url: string, address: URL): string | undefined {
-        const typed = url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
-
-        return typed === address.host ? undefined : plainAddress(address.hostname);
     }
 
     /** The pieces to draw, or the text as one piece when the server sent none. */

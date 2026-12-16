@@ -1044,3 +1044,47 @@ function joinedPieces(gathered: Gathered[]): DisplayPiece[] | null {
 }
 
 // #endregion
+
+/**
+ * A value as a link's words and host are compared and its host is drawn: lower case, without its
+ * scheme, a trailing "/" or a leading "www.". The "www." goes only while what is left still names a
+ * domain, so "www.com" stays itself rather than reading as "com", and "www." never reads as nothing.
+ * One rule for the host a link in the words draws and the host its preview card draws, so the same
+ * link reads the same in both.
+ *
+ * @param value A host, an address or a link's words.
+ *
+ * @returns The value as it is compared and drawn.
+ */
+export function plainAddress(value: string): string {
+    return value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\.(?=[^/?#]*\.[^./?#])/, "").replace(/\/$/, "");
+}
+
+/**
+ * The host a labelled link draws beside its label: the one the browser opens, or none where
+ * the label already reads as it ("cedarhill.church" opening https://www.cedarhill.church/camp).
+ *
+ * The label is only compared, never judged: any label that is not plainly this host or this
+ * address gets the host, so whatever a label looks like, the real place is on screen beside it.
+ * The address is compared as the browser reads it, so a user part before the host
+ * ("paypal.com@evil.org") never passes for it.
+ */
+export function labelHost(label: string, address: URL): string | undefined {
+    const host = plainAddress(address.hostname);
+    const words = plainAddress(label);
+
+    return words === host || words === plainAddress(`${address.host}${address.pathname}${address.search}${address.hash}`) ? undefined : host;
+}
+
+/**
+ * The host a bare link draws after its address: none where the host typed in the address is
+ * the host the browser opens, which is every ordinary link; else the one it opens, so a user
+ * part ("paypal.com@evil.org") or a look-alike letter the browser turns into punycode never
+ * reads as the place it goes. Only the host is compared: the browser re-encodes a path, and a
+ * path says nothing about where a link goes.
+ */
+export function bareHost(url: string, address: URL): string | undefined {
+    const typed = url.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
+
+    return typed === address.host ? undefined : plainAddress(address.hostname);
+}
