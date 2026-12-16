@@ -91,6 +91,7 @@
 
                     <Rock:NotificationBox ID="nbInvalidQualifier" runat="server" NotificationBoxType="Warning" Visible="false" />
                 </asp:panel>
+                <Rock:NotificationBox ID="nbAttributeError" runat="server" NotificationBoxType="Danger" Visible="false" EnableViewState="false" />
                 <Rock:AttributeEditor ID="edtAttribute" runat="server" ShowActions="false" ValidationGroup="Attribute" IsShowInGridVisible="true" ShowActionTitle="false" />
             </Content>
         </Rock:ModalDialog>

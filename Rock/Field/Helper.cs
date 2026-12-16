@@ -20,9 +20,12 @@ using System.Data;
 using System.Linq;
 
 using Rock.Data;
+using Rock.Field.Types;
 using Rock.Model;
 using Rock.Net;
 using Rock.Security;
+using Rock.Web;
+using Rock.Web.Cache;
 
 namespace Rock.Field
 {
@@ -96,9 +99,14 @@ namespace Rock.Field
                 var options = new Lava.CommonMergeFieldsOptions();
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( null, null, options );
 
-                listSource = listSource.ResolveMergeFields( mergeFields );
+                // Configuration is not trusted to act on behalf of a person, so
+                // Lava in it can't create impersonation tokens.
+                using ( PersonTokenScope.RestrictTo( null ) )
+                {
+                    listSource = listSource.ResolveMergeFields( mergeFields );
+                }
 
-                if ( listSource.ToUpper().Contains( "SELECT" ) && listSource.ToUpper().Contains( "FROM" ) )
+                if ( IsSqlListSource( listSource ) )
                 {
                     var tableValues = new List<string>();
                     DataTable dataTable = Rock.Data.DbService.GetDataTable( listSource, CommandType.Text, null, null, rollbackTransaction: true );
@@ -151,6 +159,82 @@ namespace Rock.Field
         }
 
         /// <summary>
+        /// Determines whether the person may add or change list sources that
+        /// contain SQL or Lava. This is the only rule for that, so a person can
+        /// preview exactly what they can save.
+        /// </summary>
+        /// <param name="person">The person to check, or <c>null</c> if there isn't one.</param>
+        /// <returns><c>true</c> if the person is allowed; otherwise <c>false</c>.</returns>
+        internal static bool CanEditDynamicListSources( Person person )
+        {
+            return ErrorDetailsAccess.IsActiveAdministrator( person?.Guid );
+        }
+
+        /// <summary>
+        /// Determines whether the field type gets its options from a list source
+        /// setting, which may contain SQL or Lava.
+        /// </summary>
+        /// <param name="fieldType">The field type.</param>
+        /// <returns><c>true</c> if the field type uses a list source; otherwise <c>false</c>.</returns>
+        internal static bool IsListSourceFieldType( IFieldType fieldType )
+        {
+            // The Key Value List field type inherits from the Value List one.
+            return fieldType is SelectSingleFieldType
+                || fieldType is SelectMultiFieldType
+                || fieldType is ValueListFieldType;
+        }
+
+        /// <summary>
+        /// Determines whether the configuration key is one that holds a list
+        /// source. The Key Value List field type reads both of them, so they are
+        /// treated the same for every field type.
+        /// </summary>
+        /// <param name="key">The configuration key.</param>
+        /// <returns><c>true</c> if the key holds a list source; otherwise <c>false</c>.</returns>
+        internal static bool IsListSourceKey( string key )
+        {
+            return string.Equals( key, "values", StringComparison.OrdinalIgnoreCase )
+                || string.Equals( key, "customvalues", StringComparison.OrdinalIgnoreCase );
+        }
+
+        /// <summary>
+        /// Determines whether the list source contains SQL or Lava, instead of a
+        /// plain list of values.
+        /// </summary>
+        /// <param name="listSource">The list source to check.</param>
+        /// <returns><c>true</c> if the list source contains SQL or Lava; otherwise <c>false</c>.</returns>
+        internal static bool IsDynamicListSource( string listSource )
+        {
+            if ( listSource.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            if ( IsSqlListSource( listSource ) )
+            {
+                return true;
+            }
+
+            // Checking for Lava is slow compared to everything else, so only do
+            // it when there is a Lava tag or a Lava comment to find.
+            var mayContainLava = listSource.IndexOf( '{' ) >= 0
+                || listSource.IndexOf( "/-", StringComparison.Ordinal ) >= 0;
+
+            return mayContainLava && listSource.IsLavaTemplate();
+        }
+
+        /// <summary>
+        /// Determines whether the list source is run as SQL.
+        /// </summary>
+        /// <param name="listSource">The list source to check.</param>
+        /// <returns><c>true</c> if the list source is run as SQL; otherwise <c>false</c>.</returns>
+        private static bool IsSqlListSource( string listSource )
+        {
+            return listSource.IndexOf( "SELECT", StringComparison.OrdinalIgnoreCase ) >= 0
+                && listSource.IndexOf( "FROM", StringComparison.OrdinalIgnoreCase ) >= 0;
+        }
+
+        /// <summary>
         /// Returns a copy of the configuration values with list source values
         /// cleared when they cannot be used by the person. Use this on
         /// configuration values provided by the client.
@@ -160,7 +244,7 @@ namespace Rock.Field
         /// <returns>The configuration values that can be used.</returns>
         internal static Dictionary<string, string> RemoveDynamicListSources( Dictionary<string, string> configurationValues, Person person )
         {
-            if ( configurationValues == null || new GlobalDefault().IsAuthorized( Authorization.ADMINISTRATE, person ) )
+            if ( configurationValues == null || CanEditDynamicListSources( person ) )
             {
                 return configurationValues;
             }
@@ -168,18 +252,14 @@ namespace Rock.Field
             configurationValues = new Dictionary<string, string>( configurationValues, configurationValues.Comparer );
 
             var listSourceKeys = configurationValues.Keys
-                .Where( k => k.Equals( "values", StringComparison.OrdinalIgnoreCase )
-                    || k.Equals( "customvalues", StringComparison.OrdinalIgnoreCase ) )
+                .Where( IsListSourceKey )
                 .ToList();
 
             foreach ( var key in listSourceKeys )
             {
                 var listSource = configurationValues[key] ?? string.Empty;
 
-                var isDynamic = listSource.IsLavaTemplate()
-                    || ( listSource.ToUpper().Contains( "SELECT" ) && listSource.ToUpper().Contains( "FROM" ) );
-
-                if ( isDynamic && !IsSavedListSource( listSource ) )
+                if ( IsDynamicListSource( listSource ) && !IsSavedListSource( listSource ) )
                 {
                     configurationValues[key] = string.Empty;
                 }
@@ -188,22 +268,62 @@ namespace Rock.Field
             return configurationValues;
         }
 
+        /// <inheritdoc cref="RemoveDynamicListSources(Dictionary{string, string}, Person)"/>
+        internal static Dictionary<string, ConfigurationValue> RemoveDynamicListSources( Dictionary<string, ConfigurationValue> configurationValues, Person person )
+        {
+            if ( configurationValues == null || CanEditDynamicListSources( person ) )
+            {
+                return configurationValues;
+            }
+
+            var usableValues = RemoveDynamicListSources( configurationValues.ToDictionary( kvp => kvp.Key, kvp => kvp.Value?.Value ), person );
+
+            return configurationValues.ToDictionary(
+                kvp => kvp.Key,
+                kvp => usableValues[kvp.Key] == kvp.Value?.Value
+                    ? kvp.Value
+                    : new ConfigurationValue( kvp.Value.Name, kvp.Value.Description, usableValues[kvp.Key] ) );
+        }
+
         /// <summary>
-        /// Determines whether the list source exactly matches one that is
-        /// already saved on an attribute.
+        /// Determines whether the list source matches one that is already saved,
+        /// and used, on an attribute.
         /// </summary>
         /// <param name="listSource">The list source to check.</param>
         /// <returns><c>true</c> if the list source is already saved; otherwise <c>false</c>.</returns>
         private static bool IsSavedListSource( string listSource )
         {
+            // Match what IsSameListSource ignores, so that the saved text of an
+            // attribute is still recognized after a text box has changed it.
+            var searchText = listSource.Replace( "\r\n", "\n" ).Trim();
+
             using ( var rockContext = new RockContext() )
             {
+                // The setting is not checked when it is saved on any other field
+                // type, so only count the ones where it was.
                 return new AttributeQualifierService( rockContext ).Queryable()
-                    .Where( q => ( q.Key == "values" || q.Key == "customvalues" ) && q.Value == listSource )
-                    .Select( q => q.Value )
+                    .Where( q => ( q.Key == "values" || q.Key == "customvalues" ) && q.Value.Replace( "\r\n", "\n" ).Contains( searchText ) )
+                    .Select( q => new { q.AttributeId, q.Value } )
                     .ToList()
-                    .Any( v => v == listSource );
+                    .Where( q => IsSameListSource( q.Value, listSource ) )
+                    .Any( q => IsListSourceFieldType( AttributeCache.Get( q.AttributeId )?.FieldType?.Field ) );
             }
+        }
+
+        /// <summary>
+        /// Determines whether two list sources are the same apart from line
+        /// endings and surrounding whitespace, which text boxes may change
+        /// without the person editing anything.
+        /// </summary>
+        /// <param name="listSource">The list source to compare.</param>
+        /// <param name="otherListSource">The list source to compare it to.</param>
+        /// <returns><c>true</c> if they are the same; otherwise <c>false</c>.</returns>
+        internal static bool IsSameListSource( string listSource, string otherListSource )
+        {
+            return string.Equals(
+                listSource?.Replace( "\r\n", "\n" ).Trim(),
+                otherListSource?.Replace( "\r\n", "\n" ).Trim(),
+                StringComparison.Ordinal );
         }
     }
 }

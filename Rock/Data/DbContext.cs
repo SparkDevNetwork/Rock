@@ -160,6 +160,12 @@ namespace Rock.Data
         /// </summary>
         private readonly Dictionary<Type, object> _options = new Dictionary<Type, object>();
 
+        /// <summary>
+        /// The entities that system code vouches for. This is created when the
+        /// first entity is marked, because most contexts never need it.
+        /// </summary>
+        private Internal.TrustMarkCollection _trustMarks;
+
         #endregion
 
         /// <summary>
@@ -344,6 +350,10 @@ namespace Rock.Data
             // SaveChanges() method and return
             if ( args.DisablePrePostProcessing )
             {
+                // This is a security check, not pre-processing, so it must run
+                // on every save.
+                new Internal.ListSourceGuard( this ).CheckPendingChanges();
+
                 saveChangesResult.RecordsUpdated = SaveChangesInternal();
                 return saveChangesResult;
             }
@@ -363,6 +373,10 @@ namespace Rock.Data
             {
                 try
                 {
+                    // This is a security check, so it must run on every save. It
+                    // runs here so that it sees any changes made by save hooks.
+                    new Internal.ListSourceGuard( this ).CheckPendingChanges();
+
                     // Save the context changes
                     saveChangesResult.RecordsUpdated = SaveChangesInternal();
                 }
@@ -405,7 +419,11 @@ namespace Rock.Data
             try
             {
                 // Save the context changes
-                return base.SaveChanges();
+                var recordsUpdated = base.SaveChanges();
+
+                RemoveSavedTrustMarks();
+
+                return recordsUpdated;
             }
             catch ( System.Data.Entity.Validation.DbEntityValidationException ex )
             {
@@ -1187,6 +1205,143 @@ namespace Rock.Data
             _options.AddOrReplace( typeof( T ), options );
         }
 
+        #region Trust Marks
+
+        /// <summary>
+        /// Records that system code vouches for the entity, so that save guards
+        /// which accept the reason don't need the current person to have
+        /// permission to write it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        ///     <strong>This is an internal API</strong> that supports the Rock
+        ///     infrastructure and not subject to the same compatibility standards
+        ///     as public APIs. It may be changed or removed without notice in any
+        ///     release and should therefore not be directly used in any plug-ins.
+        /// </para>
+        /// <para>
+        ///     <strong>This is a security grant.</strong> The calling code is
+        ///     responsible for what it trusts. Guards only make the checks that
+        ///     are described on each <see cref="TrustReason"/>, and those catch
+        ///     mistakes rather than misuse. Never mark content that a person
+        ///     supplied, unless the reason has its own check for that case. Every
+        ///     new place that calls this method needs a security review.
+        /// </para>
+        /// <para>
+        ///     Mark every entity that was written, right before it is saved.
+        ///     There is no need to know what the guards check. The mark only
+        ///     covers this entity instance in this context. It stops counting if a
+        ///     value checked by a guard changes, and it is removed after the
+        ///     entity is saved. Marking an entity again replaces the earlier mark.
+        /// </para>
+        /// </remarks>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted. <see cref="TrustReason.VerbatimCopy"/> also needs the source entity, so use the other overload for it.</param>
+        [RockInternal( "17.14", true )]
+        public void MarkTrusted( IEntity entity, TrustReason reason )
+        {
+            if ( reason == TrustReason.VerbatimCopy )
+            {
+                throw new ArgumentException( "The identifier of the source entity is required for this reason.", nameof( reason ) );
+            }
+
+            AddTrustMark( entity, reason, null );
+        }
+
+        /// <summary>
+        /// Records that the entity is an exact copy of an entity that is already
+        /// saved, so that save guards which accept copies don't need the current
+        /// person to have permission to write it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        ///     <strong>This is an internal API</strong> that supports the Rock
+        ///     infrastructure and not subject to the same compatibility standards
+        ///     as public APIs. It may be changed or removed without notice in any
+        ///     release and should therefore not be directly used in any plug-ins.
+        /// </para>
+        /// <para>
+        ///     <strong>This is a security grant.</strong> See
+        ///     <see cref="MarkTrusted(IEntity, TrustReason)"/> for the rules that
+        ///     apply to the calling code.
+        /// </para>
+        /// </remarks>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted, which must be <see cref="TrustReason.VerbatimCopy"/>.</param>
+        /// <param name="sourceEntityId">The identifier of the saved entity, of the same type, that was copied.</param>
+        [RockInternal( "17.14", true )]
+        public void MarkTrusted( IEntity entity, TrustReason reason, int sourceEntityId )
+        {
+            if ( reason != TrustReason.VerbatimCopy )
+            {
+                throw new ArgumentException( "A source entity can only be used with a copy.", nameof( reason ) );
+            }
+
+            AddTrustMark( entity, reason, sourceEntityId );
+        }
+
+        /// <summary>
+        /// Moves the trust mark, if there is one, from an entity to the one that
+        /// will be saved in its place. The mark only counts if the other entity
+        /// has the same values.
+        /// </summary>
+        /// <param name="fromEntity">The entity that may have been marked.</param>
+        /// <param name="toEntity">The entity that will be saved.</param>
+        internal void MoveTrustMark( IEntity fromEntity, IEntity toEntity )
+        {
+            _trustMarks?.Move( fromEntity, toEntity );
+        }
+
+        /// <summary>
+        /// Gets the trust mark of an entity.
+        /// </summary>
+        /// <param name="entity">The entity.</param>
+        /// <returns>The trust mark or <c>null</c> if the entity was not marked.</returns>
+        internal Internal.TrustMark GetTrustMark( IEntity entity )
+        {
+            return _trustMarks?.Get( entity );
+        }
+
+        /// <summary>
+        /// Adds a trust mark to an entity.
+        /// </summary>
+        /// <param name="entity">The entity to trust.</param>
+        /// <param name="reason">The reason the entity is trusted.</param>
+        /// <param name="sourceEntityId">The identifier of the saved entity that was copied.</param>
+        private void AddTrustMark( IEntity entity, TrustReason reason, int? sourceEntityId )
+        {
+            if ( entity == null )
+            {
+                throw new ArgumentNullException( nameof( entity ) );
+            }
+
+            if ( _trustMarks == null )
+            {
+                _trustMarks = new Internal.TrustMarkCollection();
+            }
+
+            _trustMarks.Add( entity, reason, sourceEntityId );
+        }
+
+        /// <summary>
+        /// Removes the trust marks of the entities that were just saved. Marks
+        /// on entities that are not part of this context are kept, because they
+        /// may still be handed to an entity in a later save.
+        /// </summary>
+        private void RemoveSavedTrustMarks()
+        {
+            if ( _trustMarks == null )
+            {
+                return;
+            }
+
+            var stateManager = GetObjectContext().ObjectStateManager;
+
+            _trustMarks.RemoveWhere( e => stateManager.TryGetObjectStateEntry( e, out _ ) );
+        }
+
+        #endregion
+
         #region Bulk Operations
 
         /// <summary>
@@ -1198,6 +1353,12 @@ namespace Rock.Data
         /// <param name="canUseCache">if set to <c>true</c> [can use cache]. Set false for migrations.</param>
         public virtual void BulkInsertWithConditionalCacheUse<T>( IEnumerable<T> records, bool canUseCache ) where T : class
         {
+            // This is a security check, so it must run on every insert.
+            if ( records is IEnumerable<AttributeQualifier> qualifiers )
+            {
+                new Internal.ListSourceGuard( this ).CheckInsertedRecords( qualifiers );
+            }
+
             // This logic is normally handled in the SaveChanges method, but since the BulkInsert bypasses those
             // model hooks, achievements need to be updated here. Also, it is not necessary for this logic to complete before this
             // transaction can continue processing and exit.
@@ -1668,21 +1829,10 @@ namespace Rock.Data
         private static PropertyInfo _internalContextObjectContextProperty;
 
         /// <summary>
-        /// <para>
-        /// Detects the implied relationship changes in the context. A many-to-many
-        /// relationship without an associated model is implied. Because there is
-        /// no model, Entity Framework does not report it in the list of changed
-        /// models.
-        /// </para>
-        /// <para>
-        /// This allows us to detect when one of these many-to-many relationships
-        /// is added or removed. When detected it updates the related entity
-        /// entries to mark them as modified. This allows our save hooks and
-        /// related code to properly run when the entity is indirectly modified.
-        /// </para>
+        /// Gets the object context without initializing all the DbSet properties.
         /// </summary>
-        /// <param name="dbContext">The database context.</param>
-        private static void DetectImpliedRelationshipChanges( DbContext dbContext )
+        /// <returns>The object context.</returns>
+        internal ObjectContext GetObjectContext()
         {
             /*
                  1/30/2024 - DSH
@@ -1711,8 +1861,29 @@ namespace Rock.Data
                 _dbContextInternalContextProperty = typeof( DbContext ).GetProperty( "InternalContext", BindingFlags.NonPublic | BindingFlags.Instance );
                 _internalContextObjectContextProperty = _dbContextInternalContextProperty.PropertyType.GetProperty( "ObjectContext" );
             }
-            var internalContext = _dbContextInternalContextProperty.GetValue( dbContext, BindingFlags.Default, null, null, null );
-            var objectContext = ( ObjectContext ) _internalContextObjectContextProperty.GetValue( internalContext, BindingFlags.Default, null, null, null );
+            var internalContext = _dbContextInternalContextProperty.GetValue( this, BindingFlags.Default, null, null, null );
+
+            return ( ObjectContext ) _internalContextObjectContextProperty.GetValue( internalContext, BindingFlags.Default, null, null, null );
+        }
+
+        /// <summary>
+        /// <para>
+        /// Detects the implied relationship changes in the context. A many-to-many
+        /// relationship without an associated model is implied. Because there is
+        /// no model, Entity Framework does not report it in the list of changed
+        /// models.
+        /// </para>
+        /// <para>
+        /// This allows us to detect when one of these many-to-many relationships
+        /// is added or removed. When detected it updates the related entity
+        /// entries to mark them as modified. This allows our save hooks and
+        /// related code to properly run when the entity is indirectly modified.
+        /// </para>
+        /// </summary>
+        /// <param name="dbContext">The database context.</param>
+        private static void DetectImpliedRelationshipChanges( DbContext dbContext )
+        {
+            var objectContext = dbContext.GetObjectContext();
 
             var addedItems = objectContext.ObjectStateManager.GetObjectStateEntries( EntityState.Added )
                 .Where( e => e.IsRelationship );

@@ -987,7 +987,7 @@ The logged-in person's information will be used to complete the registrar inform
                             newQualifier.Id = 0;
                             newQualifier.Guid = Guid.NewGuid();
                             newQualifier.IsSystem = false;
-                            newAttribute.AttributeQualifiers.Add( qualifier );
+                            newAttribute.AttributeQualifiers.Add( newQualifier );
                         }
                     }
                 }
@@ -1625,6 +1625,12 @@ The logged-in person's information will be used to complete the registrar inform
                     }
                     nbValidationError.Visible = true;
                     nbValidationError.Text = $"<ul class='list-unstyled'><li>{validationErrors.AsDelimited( "</li><li>" )}</li></ul>";
+                }
+                catch ( PropertyValidationException ex )
+                {
+                    // Nothing was saved, so leave the edits on screen.
+                    nbValidationError.Visible = true;
+                    nbValidationError.Text = ex.Message.EncodeHtml();
                 }
             }
         }

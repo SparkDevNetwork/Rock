@@ -130,7 +130,12 @@ namespace Rock.Field.Types
 
                     mergeFields.Add( "value", safeValue );
 
-                    return template.ResolveMergeFields( mergeFields );
+                    // Configuration is not trusted to act on behalf of a person,
+                    // so Lava in it can't create impersonation tokens.
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        return template.ResolveMergeFields( mergeFields );
+                    }
                 }
 
                 return safeValue;
