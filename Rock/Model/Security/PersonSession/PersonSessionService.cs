@@ -1325,8 +1325,8 @@ public partial class PersonSessionService
     /// <list type="number">
     ///     <item>Invalid, expired, revoked, over-<c>UsageLimit</c>, or out-of-page-scope token: mark any current session inactive, expire the cookie, return redirect-required.</item>
     ///     <item>Current session is <see cref="PersonSessionCreationSource.UserToken"/> and references this same <c>PersonToken</c>: no session change, no <c>TimesUsed</c> increment, return redirect-required.</item>
-    ///     <item>Current session is a Component or upgraded Legacy sign-in for the token's target person: keep that session, increment <c>TimesUsed</c> and return redirect-required.</item>
-    ///     <item>All other cases (Anonymous, Impersonation, ApiKey, mismatched sign-in, mismatched UserToken): mark any current session inactive, create a new <see cref="PersonSessionCreationSource.UserToken"/> session for the token's target, write the new cookie, return redirect-required.</item>
+    ///     <item>Current session is <see cref="PersonSessionCreationSource.Component"/> for the token's target person: no session change, return redirect-required. <c>TimesUsed</c> still increments per the strict literal spec wording: Component sessions reference no token, so the incoming token "differs."</item>
+    ///     <item>All other cases (Anonymous, Impersonation, ApiKey, Legacy, mismatched Component, mismatched UserToken): mark any current session inactive, create a new <see cref="PersonSessionCreationSource.UserToken"/> session for the token's target, write the new cookie, return redirect-required.</item>
     /// </list>
     /// <para>
     /// Redirect-required is always <c>true</c> on return: anywhere this helper
@@ -1420,9 +1420,11 @@ public partial class PersonSessionService
         var tokenTargetPersonId = personToken.PersonAlias.PersonId;
         var targetPersonAliasId = personToken.PersonAliasId;
 
-        // Rule 3: keep an existing sign-in for the token's target, including
-        // a remembered login upgraded from a legacy cookie. The link grants
-        // no additional access and does not refresh the session.
+        // Rule 3 (matrix row "Component-for-X | Token for X"): the user is
+        // already logged in as the token's target person. Don't create a
+        // second session for the same identity, but DO increment TimesUsed
+        // (the current session references no PersonToken, so the incoming
+        // token "differs from the token referenced by the current session").
         // PersonId comparison is on the underlying Person, not the alias,
         // because the same person can have multiple aliases. The token
         // could legitimately target a different alias than the one the
@@ -1432,8 +1434,7 @@ public partial class PersonSessionService
             : null;
 
         if ( currentSession != null
-            && ( currentSession.CreationSource == PersonSessionCreationSource.Component
-                || currentSession.CreationSource == PersonSessionCreationSource.Legacy )
+            && currentSession.CreationSource == PersonSessionCreationSource.Component
             && currentSessionPersonId == tokenTargetPersonId )
         {
             rockContext.SaveChanges();
@@ -1446,7 +1447,9 @@ public partial class PersonSessionService
         }
 
         // Rule 4 (every other current-session shape): abandon the current
-        // session and start a UserToken session for the token's target person.
+        // session (Impersonation, mismatched Component, mismatched UserToken,
+        // ApiKey, Legacy) and start a new UserToken session for the token's
+        // target person.
         DeactivateCurrentSessionIfActive( requestContext );
 
         var newSession = StartUserTokenSession( requestContext, targetPersonAliasId, personToken );

@@ -3929,50 +3929,6 @@ public class PersonSessionServiceTests
     }
 
     /// <summary>
-    /// Only a link for the person already signed in can keep the upgraded
-    /// session. A link for someone else still starts a restricted session.
-    /// </summary>
-    [TestMethod]
-    [DataRow( true )]
-    [DataRow( false )]
-    public void BrowserSessionChange_EmailLinkAfterRememberedSignIn( bool samePerson )
-    {
-        using var scope = TestHelper.CreateScopedRockApp();
-        var rockContext = scope.App.CreateRockContext();
-        SeedSystemData( rockContext );
-        SeedUserLogin( rockContext, userLoginId: 7, userName: "ted", personId: 100, primaryAliasId: 200 );
-        var person = rockContext.Set<Person>().Single( p => p.Id == 100 );
-        rockContext.Set<PersonAlias>().Add( new PersonAlias { Id = 200, PersonId = 100, Person = person } );
-        SeedPerson( rockContext, personId: 101, personAliasId: 201 );
-        var link = SeedPersonToken( rockContext, samePerson ? 200 : 201, 8 );
-
-        var service = new PersonSessionService( rockContext );
-        var request = BuildRequestContext( new TrackingResponseContext() );
-        var ticket = BuildTicket( "ted", RockDateTime.Now.AddDays( -10 ), isImpersonated: false );
-#pragma warning disable CS0618 // Type or member is obsolete
-        var session = service.UpgradeLegacyTicket( ticket, request );
-#pragma warning restore CS0618 // Type or member is obsolete
-        request.SetPersonSession( session );
-
-        var result = service.ProcessImpersonationToken( link, request );
-
-        Assert.AreEqual( 1, rockContext.Set<PersonToken>().Single().TimesUsed );
-        Assert.AreEqual( samePerson, session.IsActive );
-        Assert.AreEqual( samePerson, ChatSessionHelper.MayUseChat( request ) );
-        if ( samePerson )
-        {
-            Assert.AreSame( session, result.Session );
-            Assert.AreSame( session, request.PersonSession );
-            Assert.AreEqual( 7, request.CurrentUser?.Id );
-        }
-        else
-        {
-            Assert.AreEqual( PersonSessionCreationSource.UserToken, result.Session.CreationSource );
-            Assert.IsNull( request.CurrentUser );
-        }
-    }
-
-    /// <summary>
     /// Presenting a legacy ticket again after its upgraded session was
     /// signed out does not sign the person back in: the helper returns null,
     /// no new row is created and the cookie is expired.
