@@ -43,3 +43,17 @@ test("moving to a different link resets the field and clears the error", async (
     expect(field.attributes("aria-invalid")).toBeUndefined();
     row.unmount();
 });
+
+test("tabbing through Remove link to a different row applies the address exactly once", async () => {
+    const row = mount(LinkRow, { attachTo: document.body, props: { link } });
+    const other = mount(LinkRow, { attachTo: document.body, props: { link } });
+    const field = row.get<HTMLInputElement>("input");
+    field.element.focus();
+    await field.setValue("https://elsewhere.net");
+    row.get<HTMLButtonElement>("button").element.focus();
+    expect(row.emitted("write")).toBeUndefined();
+    other.get<HTMLInputElement>("input").element.focus();
+    expect(row.emitted("write")).toEqual([["https://elsewhere.net"]]);
+    row.unmount();
+    other.unmount();
+});
