@@ -14,13 +14,42 @@
 // limitations under the License.
 // </copyright>
 //
-// The form's own markup is not mounted here. Mounting any component in this project
-// pulls the framework's field type registry, whose packages belong to a sibling
-// project that no build or pipeline step installs, so every mounting spec in this
-// repository fails to run today. What the form shows and what it sends back is this
-// module, and that is what is covered.
+import { shallowMount } from "@vue/test-utils";
+import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
+
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
 import { credentialUnreadableSentence, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+
+const mockConfig: Record<string, unknown> = { isChatConfigured: true };
+const mockInvoke = jest.fn();
+jest.mock("@Obsidian/Utility/block", () => ({
+    useConfigurationValues: () => mockConfig,
+    useInvokeBlockAction: () => mockInvoke
+}));
+
+describe("chat configuration access", () => {
+    it.each([false, undefined, true])("only enables changes with edit permission (%s)", async isEditable => {
+        mockConfig.isEditable = isEditable;
+        mockInvoke.mockResolvedValue({ isSuccess: true });
+        mockInvoke.mockClear();
+        const wrapper = shallowMount(ChatConfiguration, {
+            global: {
+                renderStubDefaultSlot: true,
+                stubs: {
+                    Panel: { template: "<div><slot /></div>" },
+                    RockForm: { template: "<form @submit.prevent='$emit(\"submit\")'><slot /></form>", emits: ["submit"] },
+                    RockButton: { template: "<button><slot /></button>" },
+                    CheckBox: { template: "<input type='checkbox'>" }
+                }
+            }
+        });
+        expect(wrapper.find("button[type=submit]").exists()).toBe(isEditable === true);
+        expect(wrapper.get("input").element.disabled).toBe(!isEditable);
+        await wrapper.get("form").trigger("submit");
+        expect(mockInvoke).toHaveBeenCalledTimes(isEditable ? 1 : 0);
+        wrapper.unmount();
+    });
+});
 
 function bag(): Record<string, unknown> {
     return {

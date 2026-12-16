@@ -30,6 +30,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsChatConfigured { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether the current person can edit the chat configuration.
+        /// </summary>
+        public bool IsEditable { get; set; }
+
+        /// <summary>
         /// Gets or sets whether this organization was enabled and this Rock server cannot
         /// read the chat credentials it was given. The screen then says so instead of
         /// pointing back at Connected Services, which has nothing to offer it.

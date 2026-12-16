@@ -22,29 +22,29 @@
                         <CheckBox v-model="form.areChatProfilesVisible"
                                   label="Chat Profiles Are Visible"
                                   help="Whether a person's public profile details show on their chat profile card by default: their email, mobile phone (unless marked unlisted), badges and the profile card template below. Anyone signed in to chat can read them, up to a limit of people a minute. A person who has set this for themselves keeps their own answer."
-                                  :disabled="isSaving" />
+                                  :disabled="isSaving || !isEditable" />
 
                         <CheckBox v-model="form.isOpenDirectMessagingAllowed"
                                   label="Open Direct Messaging Is Allowed"
                                   help="Whether a person may be direct messaged by anyone. A person who has set this for themselves keeps their own answer. With this off, a person can still be messaged inside a private channel you both belong to."
-                                  :disabled="isSaving" />
+                                  :disabled="isSaving || !isEditable" />
 
                         <CheckBox v-model="form.areGifsEnabled"
                                   label="GIFs Are Enabled"
                                   help="Whether people may search for GIFs from KLIPY, filtered to a general audience, and send them in chat. A change reaches each person within about five minutes, without a sync. GIFs already sent stay in the conversation when this is turned off."
-                                  :disabled="isSaving" />
+                                  :disabled="isSaving || !isEditable" />
 
                         <CheckBox v-model="form.areLinkPreviewsEnabled"
                                   label="Link Previews Are Enabled"
                                   help="Whether a message's first https link shows a card with the linked page's site, title and description, read once by the chat service and never by a reader's browser. Page titles and descriptions are not filtered, including in rooms with minors. The sender can remove their card. A change reaches each person within about five minutes, without a sync; cards already shown stay when this is turned off."
-                                  :disabled="isSaving" />
+                                  :disabled="isSaving || !isEditable" />
 
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
                                        label="Minimum Age"
                                        help="The youngest age that may use chat at all. Leave blank for no limit. Someone whose birthdate Rock does not know is asked for it once, and is kept out of chat until they give it."
                                        :minimumValue="0"
-                                       :disabled="isSaving" />
+                                       :disabled="isSaving || !isEditable" />
                         </div>
                     </div>
 
@@ -56,7 +56,7 @@
                                         :displayPersistedOnly="true"
                                         :multiple="false"
                                         :enhanceForLongLists="true"
-                                        :disabled="isSaving" />
+                                        :disabled="isSaving || !isEditable" />
 
                         <DataViewPicker v-model="form.chatBadgeDataViews"
                                         label="Badge Persisted Data Views"
@@ -65,7 +65,7 @@
                                         :displayPersistedOnly="true"
                                         :multiple="true"
                                         :enhanceForLongLists="true"
-                                        :disabled="isSaving" />
+                                        :disabled="isSaving || !isEditable" />
                     </div>
                 </div>
 
@@ -74,14 +74,14 @@
                             help="Shown on a person's chat profile card below their contact details, only when they show public profile details, to anyone signed in to chat. Merge fields: Person, the person on the card; CurrentPerson, who is looking. The card hides nothing the template prints, an unlisted phone included, so print only what everyone in chat may see, and pass a person's own fields through | Escape. Shown at most 160px tall, scrolling past that."
                             mode="lava"
                             :editorHeight="200"
-                            :disabled="isSaving" />
+                            :disabled="isSaving || !isEditable" />
 
                 <LavaCommandPicker v-model="form.profileCardEnabledLavaCommands"
                                    label="Enabled Lava Commands"
                                    help="The Lava commands the profile card template may run. The template runs each time a card opens, so keep it light."
                                    :enhanceForLongLists="false"
                                    multiple
-                                   :disabled="isSaving" />
+                                   :disabled="isSaving || !isEditable" />
 
                 <SectionHeader class="chat-configuration-missed-email margin-t-lg"
                                title="Missed Message Email"
@@ -92,14 +92,14 @@
                         <CheckBox v-model="form.isMissedEmailEnabled"
                                   label="Missed Message Emails Are Enabled"
                                   help="Each person can still turn their own off in Chat settings. When this is off, their switch shows greyed and nothing is sent. A change reaches each person within about five minutes."
-                                  :disabled="isSaving" />
+                                  :disabled="isSaving || !isEditable" />
                     </div>
 
                     <div class="col-md-6">
                         <PagePicker v-model="form.chatPage"
                                     label="Chat Page"
                                     help="The page that holds the chat block. Every link in a missed message email opens it, at the message or at Chat settings."
-                                    :disabled="isSaving" />
+                                    :disabled="isSaving || !isEditable" />
                     </div>
                 </div>
 
@@ -111,7 +111,7 @@
                 </NotificationBox>
 
                 <div class="actions">
-                    <RockButton :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
+                    <RockButton v-if="isEditable" :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
                     <RockButton :btnType="BtnType.Link" :disabled="isSaving" @click="onCancel">Cancel</RockButton>
                 </div>
             </RockForm>
@@ -138,7 +138,7 @@
                     Saved settings reach chat at the next scheduled Chat Platform Sync. Sync Now sends
                     them straight away.
                 </p>
-                <ChatSyncNowButton class="chat-configuration-sync-now"
+                <ChatSyncNowButton v-if="isEditable" class="chat-configuration-sync-now"
                                    :disabled="hasUnsavedEdits || isSaving"
                                    :disabledReason="hasUnsavedEdits ? 'Save your changes first. Sync Now sends what is saved.' : ''" />
 
@@ -206,6 +206,7 @@
      */
     const missedEmailStatus = ref<ChatMissedEmailStatusBag | null>(config.configuration?.missedEmailStatus ?? null);
 
+    const isEditable = config.isEditable ?? false;
     const isSaving = ref(false);
     const message = ref("");
     const messageAlertType = ref<string | undefined>(undefined);
@@ -226,7 +227,7 @@
      * is shown from the box and never travels back.
      */
     async function onSave(): Promise<void> {
-        if (isSaving.value) {
+        if (isSaving.value || !isEditable) {
             return;
         }
 

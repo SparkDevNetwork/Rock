@@ -69,6 +69,7 @@ namespace Rock.Blocks.Communication.Chat
             var box = new ChatConfigurationInitializationBox
             {
                 IsChatConfigured = configuration.IsConfigured,
+                IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 AdministratorReadsUrl = GetAdministratorReadsUrl(),

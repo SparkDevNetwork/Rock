@@ -36,6 +36,9 @@ export type ChatConfigurationInitializationBox = {
     /** Gets or sets whether chat has everything it needs to run. */
     isChatConfigured: boolean;
 
+    /** Gets or sets a value indicating whether the current person can edit the chat configuration. */
+    isEditable: boolean;
+
     /**
      * Gets or sets whether this organization was enabled and this Rock server cannot
      * read the chat credentials it was given.
