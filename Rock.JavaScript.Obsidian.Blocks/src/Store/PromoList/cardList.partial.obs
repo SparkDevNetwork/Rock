@@ -26,7 +26,7 @@
                                 </div>
                                 <div class="cost text-color text-sm">
                                     <template v-if="promo.packagePrice === 0">Free</template>
-                                    <template v-else-if="promo.packagePrice != null">${{ promo.packagePrice }}</template>
+                                    <template v-else-if="promo.packagePrice != null">{{ toCurrencyOrNull(promo.packagePrice) }}</template>
                                     <template v-else>Paid</template>
                                 </div>
                             </div>
@@ -41,6 +41,7 @@
 <script setup lang="ts">
     import { PromoBag } from "@Obsidian/ViewModels/Blocks/Store/PromoList/promoBag";
     import Panel from "@Obsidian/Controls/panel.obs";
+    import { toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
 
     defineProps<{
         promos: PromoBag[];

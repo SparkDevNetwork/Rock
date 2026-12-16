@@ -299,7 +299,7 @@ namespace Rock.Blocks.Store
         /// <param name="price">The package price.</param>
         /// <returns>The HTML message.</returns>
         private static string GetInstallPurchaseMessage( string name, decimal? price ) =>
-            $"Log in below with your Rock Store account to install the <em>{name.EncodeHtml()}</em> package. Your credit card on file will be charged ${price}.";
+            $"Log in below with your Rock Store account to install the <em>{name.EncodeHtml()}</em> package. Your credit card on file will be charged ${price:N2}.";
 
         /// <summary>
         /// Builds the login message shown for a free package.
