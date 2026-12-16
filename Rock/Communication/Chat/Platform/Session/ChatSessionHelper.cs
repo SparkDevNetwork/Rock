@@ -374,9 +374,17 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             // A passwordless sign-in can be persistent but end after just two hours.
             // Its browser mark must still disappear when the browser closes.
-            var minimum = TimeSpan.FromDays( 1 );
-            return IsChatSession( session ) && session.IsPersistent && cookieTimeout >= minimum
-                && ( !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value - session.IssuedDateTime >= minimum );
+            return cookieTimeout >= TimeSpan.FromDays( 1 ) && IsRememberedSession( session );
+        }
+
+        /// <summary>
+        /// A remembered session can retain the same person's existing chat state.
+        /// Issuing a new persistent draft mark also requires a long cookie lifetime.
+        /// </summary>
+        internal static bool IsRememberedSession( PersonSession session )
+        {
+            return IsChatSession( session ) && session.IsPersistent
+                && ( !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value - session.IssuedDateTime >= TimeSpan.FromDays( 1 ) );
         }
 
         /// <summary>

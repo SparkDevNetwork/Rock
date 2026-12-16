@@ -667,7 +667,7 @@ public partial class PersonSessionService
 
         if ( priorSession != null && priorSession.Guid != session.Guid )
         {
-            LeaveBrowserSession( requestContext, Get( priorSession.Guid ), endChain: true );
+            LeaveBrowserSession( requestContext, Get( priorSession.Guid ), endChain: true, replacement: session );
         }
 
         if ( session.Id == 0 )
@@ -2179,7 +2179,7 @@ public partial class PersonSessionService
     /// replacing the login ends the whole chain. Entering and leaving
     /// impersonation must keep the administrator's session available.
     /// </summary>
-    private void LeaveBrowserSession( RockRequestContext requestContext, PersonSession session, bool endChain )
+    private void LeaveBrowserSession( RockRequestContext requestContext, PersonSession session, bool endChain, PersonSession replacement = null )
     {
         // A browser in impersonation holds only the innermost cookie. End the
         // whole chain on logout and use only the original administrator for push.
@@ -2200,18 +2200,27 @@ public partial class PersonSessionService
             session = GetImpersonatorSession( session );
         }
 
+        // Reauthentication can replace a remembered session even for the
+        // same person. End the old chain above, but keep that person's drafts
+        // and device. Different aliases can identify the same person.
+        var canKeepChat = ( hasDevice || requestContext.GetCookieValue( ChatSessionHelper.SignedInCookieName ) != null )
+            && ChatSessionHelper.IsRememberedSession( replacement );
         int? personId = null;
-        if ( session != null && hasDevice )
+        if ( session != null && ( hasDevice || canKeepChat ) )
         {
             try
             {
                 // An email session or a deleted login has no UserLogin.
-                personId = new PersonAliasService( Context as RockContext )
-                    .GetSelect( session.PersonAliasId, a => ( int? ) a.PersonId );
+                var aliases = new PersonAliasService( Context as RockContext );
+                personId = aliases.GetSelect( session.PersonAliasId, a => ( int? ) a.PersonId );
+                if ( canKeepChat && personId > 0 && personId == aliases.GetSelect( replacement.PersonAliasId, a => ( int? ) a.PersonId ) )
+                {
+                    return;
+                }
             }
             catch ( Exception ex )
             {
-                // A failed push lookup must never stop sign-out.
+                // An unknown person must never inherit another person's chat state.
                 ExceptionLogService.LogException( ex );
             }
         }

@@ -3300,6 +3300,58 @@ public class PersonSessionServiceTests
     #region SignOut
 
     /// <summary>
+    /// Replacing a remembered sign-in with another one for the same person
+    /// must preserve drafts and notifications, even across different aliases.
+    /// </summary>
+    [TestMethod]
+    [DataRow( 42, true, true )]
+    [DataRow( 42, true, false )]
+    [DataRow( 42, false, true )]
+    [DataRow( 43, true, true )]
+    public void SignInWithSession_ReplacesLegacySessionButKeepsChatOnlyForSameRememberedPerson( int newPersonId, bool remember, bool hasPush )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedSystemData( rockContext );
+        SeedPerson( rockContext, personId: 42, personAliasId: 100 );
+        SeedPerson( rockContext, personId: 43, personAliasId: 200 );
+        var person = rockContext.Set<Person>().Single( p => p.Id == newPersonId );
+        rockContext.Set<PersonAlias>().Add( new PersonAlias { Id = 300, PersonId = person.Id, Person = person } );
+        rockContext.Set<UserLogin>().Add( new UserLogin { Id = 51, PersonId = person.Id, Person = person, IsConfirmed = true } );
+        var (prior, _, _, _) = SeedImpersonationChain( rockContext );
+        prior.CreationSource = PersonSessionCreationSource.Legacy;
+        prior.IsPersistent = true;
+        var response = new TrackingResponseContext();
+        var cookies = new Dictionary<string, string> { [ChatSessionHelper.SignedInCookieName] = "1" };
+        if ( hasPush )
+        {
+            cookies[ChatSessionHelper.PushCookieName] = "device";
+        }
+
+        var request = BuildRequestContext( cookies, response );
+        request.SetPersonSession( prior );
+        var started = new List<int>();
+        var service = new PersonSessionService( rockContext ) { StartPushUnregister = ( id, token ) => started.Add( id ) };
+        var next = service.StartComponentSession( request, 300, 51, 1, remember );
+
+        service.SignInWithSession( next, request );
+
+        Assert.IsFalse( prior.IsActive );
+        Assert.IsTrue( next.IsActive );
+        Assert.AreSame( next, request.PersonSession );
+        var keep = newPersonId == 42 && remember;
+        Assert.AreEqual( keep, request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) == "1" );
+        Assert.AreEqual( keep && hasPush, request.GetCookieValue( ChatSessionHelper.PushCookieName ) == "device" );
+        CollectionAssert.AreEqual( !keep && hasPush ? new[] { 42 } : Array.Empty<int>(), started );
+        Assert.AreEqual( !keep, response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ) );
+        Assert.AreEqual( !keep && hasPush, response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.PushCookieName ) );
+        if ( keep )
+        {
+            Assert.IsFalse( response.AddedCookies.Any( c => c.Name == "rock_chat_dismiss" ) );
+        }
+    }
+
+    /// <summary>
     /// The device belongs to the person who signed in, even when the
     /// current session has no login or belongs to an impersonated person.
     /// </summary>
