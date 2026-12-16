@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <fieldset>
+    <fieldset class="page-short-link-detail">
         <ValueDetailList :modelValue="topValues" />
 
         <ContentSectionContainer :sidebar="false">
@@ -23,11 +23,11 @@
                         </dl>
 
                         <div v-if="scheduledRedirects.length > 0">
-                            <label class="muted-label">Scheduled Redirects</label>
-                            <div class="scheduled-redirects">
-                                <div v-for="(sr, idx) in scheduledRedirects" :key="idx" class="scheduled-redirect">
-                                    <div class="scheduled-redirect-url">{{ sr.url }}</div>
-                                    <div class="scheduled-redirect-meta text-muted">
+                            <label class="page-short-link-label">Scheduled Redirects</label>
+                            <div class="page-short-link-scheduled-redirects">
+                                <div v-for="(sr, idx) in scheduledRedirects" :key="idx" class="page-short-link-scheduled-redirect">
+                                    <div class="page-short-link-scheduled-redirect-url">{{ sr.url }}</div>
+                                    <div class="page-short-link-scheduled-redirect-meta text-muted">
                                         <span><i class="ti ti-calendar-event mr-1"></i>{{ sr.scheduleText }}</span>
                                         <span><i class="ti ti-clock mr-1"></i>{{ sr.scheduleRangeText }}</span>
                                     </div>
@@ -37,10 +37,10 @@
                     </div>
 
                     <div class="col-md-6" v-if="props.modelValue?.qrCodeSVG">
-                        <div class="qr-code-container">
-                            <label class="muted-label">QR Code</label>
-                            <div v-html="props.modelValue.qrCodeSVG" class="qr-code"></div>
-                            <div class="qr-code-actions">
+                        <div class="page-short-link-qr-code">
+                            <label class="page-short-link-label">QR Code</label>
+                            <div v-html="props.modelValue.qrCodeSVG" class="page-short-link-qr-code-image"></div>
+                            <div class="page-short-link-qr-code-actions">
                                 <RockButton btnType="default" btnSize="sm" @click="$emit('downloadPNG')">
                                     <i class="ti ti-download mr-1"></i>PNG
                                 </RockButton>
@@ -66,64 +66,6 @@
         </ContentSectionContainer>
     </fieldset>
 </template>
-
-<style scoped>
-.muted-label {
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-regular);
-    color: var(--color-interface-medium)
-}
-
-.scheduled-redirects {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-medium);
-}
-
-.scheduled-redirect-url {
-    overflow-wrap: anywhere;
-    font-weight: var(--font-weight-semibold);
-}
-
-.scheduled-redirect-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--spacing-medium);
-    font-size: var(--font-size-small);
-    margin-top: var(--spacing-tiny);
-}
-
-/* Needed this to fire off chart js resize on ViewAnalytics */
-:deep(.contentsection-list) {
-    width: 100%;
-    min-width: 0;
-}
-
-.analytics-wrapper {
-    width: 100%;
-    min-width: 0;
-    overflow: hidden;
-}
-
-.qr-code-container {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-small);
-}
-
-.qr-code :deep(svg) {
-    width: 264px;
-    height: 264px;
-}
-
-.qr-code-actions {
-    display: flex;
-    justify-content: center;
-    align-self: stretch;
-    gap: var(--spacing-small);
-}
-</style>
 
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";

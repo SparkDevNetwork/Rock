@@ -19,6 +19,7 @@
 //  + Content Channel Item Metrics
 //  + Content Channel Item List
 //  + Universal Search
+//  + Page Short Link Detail
 // =============================================================
 
 
@@ -1274,3 +1275,85 @@ ul.activeusers {
   }
 }
 // ==================== END UNIVERSAL SEARCH ====================
+
+// ==================== PAGE SHORT LINK DETAIL ====================
+// Rules are nested under the block root so they keep the same weight the scoped styles had.
+.page-short-link-detail {
+
+  // From PageShortLinkDetail/viewPanel.partial.obs
+  .page-short-link-label {
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-regular);
+    color: var(--color-interface-medium);
+  }
+
+  .page-short-link-scheduled-redirects {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-medium);
+  }
+
+  .page-short-link-scheduled-redirect-url {
+    overflow-wrap: anywhere;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .page-short-link-scheduled-redirect-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-medium);
+    font-size: var(--font-size-small);
+    margin-top: var(--spacing-tiny);
+  }
+
+  // Lets the content sections shrink so the usage analytics chart can resize.
+  .contentsection-list {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .page-short-link-qr-code {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-small);
+  }
+
+  // The QR code markup is an SVG from the server, sized here to a fixed preview.
+  .page-short-link-qr-code-image svg {
+    width: 264px;
+    height: 264px;
+  }
+
+  .page-short-link-qr-code-actions {
+    display: flex;
+    justify-content: center;
+    align-self: stretch;
+    gap: var(--spacing-small);
+  }
+
+  // From PageShortLinkDetail/viewAnalytics.partial.obs
+  .page-short-link-usage-chart {
+    height: 240px;
+  }
+
+  .inherited-attributes {
+    .grid-column-header-container {
+      background-color: var(--color-interface-softer) !important;
+    }
+
+    .grid-row {
+      border-top: none;
+      border-left: none !important;
+      border-right: none !important;
+      border-bottom: 1px solid var(--color-interface-softer) !important;
+    }
+
+    .grid-footing {
+      display: none;
+    }
+  }
+
+}
+
+// ================== END PAGE SHORT LINK DETAIL ==================
