@@ -179,7 +179,7 @@ describe("a code block", () => {
     test("clipped, it clips nothing of its own, so a row's line clamp counts it", async () => {
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/codeBlock.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
         const clipped = /\.chat-code-block\.is-clipped\s*\{([^}]*)\}/.exec(source);
 
         expect(clipped).not.toBeNull();

@@ -612,7 +612,7 @@ describe("formatted lines", () => {
     test("a quote's bar is drawn in the quote bar token", async () => {
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
         expect(/\.chat-body-quote\s*\{[^}]*border-left:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
     });
@@ -1067,8 +1067,8 @@ describe("a labelled link's host", () => {
 
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
-        const block = /\n\.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
+        const block = /\n\.chat-shell \.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
         expect(block).toContain("unicode-bidi: isolate");
     });
 
@@ -1117,9 +1117,9 @@ describe("a labelled link's host", () => {
 
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
         for (const rule of ["\\.chat-lnk", "\\.chat-lnk-host"]) {
-            const block = new RegExp(`\\n${rule} \\{[^}]*\\}`).exec(source)?.[0] ?? "";
+            const block = new RegExp(`\\n\\.chat-shell ${rule} \\{[^}]*\\}`).exec(source)?.[0] ?? "";
             expect(block).toContain("unicode-bidi: isolate");
         }
     });
