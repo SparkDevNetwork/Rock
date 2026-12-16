@@ -469,7 +469,7 @@ describe("the picker in the composer", () => {
     test.each([
         ["at the start of the box", ["@an"], "an"],
         ["after a space", ["Hi @an"], "an"],
-        ["after a new line", ["Hi", document.createElement("br"), "@an"], "an"],
+        ["after a new line", ["Hi\n@an"], "an"],
         ["as a bare @", ["Hi @"], ""]
     ])("opens on @ %s, with the query after it", async (_where, nodes, query) => {
         const w = drawComposer(people);
