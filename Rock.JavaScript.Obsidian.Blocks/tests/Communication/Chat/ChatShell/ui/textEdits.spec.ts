@@ -294,3 +294,11 @@ test("the fence tool opens the whole parsed block from a middle line", () => {
     const text = "\x60\x60\x60js\na\nb\nc\n\x60\x60\x60";
     expect(fenced(text, 8, 8).text).toBe("a\nb\nc");
 });
+
+test.each(["*", "**", "_", "~"])("deleting the newline alone joins matching %s runs just like Backspace", mark => {
+    const before = edit(`${mark}ab${mark}|\n|${mark}cd${mark}`);
+    const doc = parseFormat(before.text);
+    const joined = editAtCaret(before, { insert: "" }, doc, null);
+    expect(joined.edit).toEqual(edit(`${mark}ab|cd${mark}`));
+    expect(joined).toEqual(editAtCaret(before, { erase: "backward" }, doc, null));
+});

@@ -1545,3 +1545,11 @@ test.each([
     typeKeys(w, "x");
     expect(textOf(w)).toBe(expected + "x");
 });
+
+test("a menu deletion of the line break between bold lines sends one bold run", async () => {
+    const w = draw("*ab*\n*cd*", null);
+    selectRange(w, 6);
+    const view = EditorView.findFromDOM(editor(w))!;
+    view.dispatch({ changes: { from: 4, to: 5 }, selection: { anchor: 4 }, userEvent: "delete.backward" });
+    expect(await sent(w)).toBe("*abcd*");
+});

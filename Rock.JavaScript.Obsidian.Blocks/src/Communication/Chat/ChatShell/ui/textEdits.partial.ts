@@ -591,10 +591,11 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
 
 /** All edits share the same boundary decisions, including the words an input method made. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null, read: Read = parseFormat): { edit: TextEdit, run: OpenRun | null } {
+    const isDeletion = "erase" in action || ("insert" in action && !action.insert && before.from !== before.to);
     // Joining two halves of the same mark is the inverse of splitting
     // it. The keyboard range may include either invisible edge.
-    if ("erase" in action && before.text.includes("\n")) {
-        const span = deleteSpan(before, action.erase, doc);
+    if (isDeletion && before.text.includes("\n")) {
+        const span = "erase" in action ? deleteSpan(before, action.erase, doc) : before;
         const lineBreak = before.text.indexOf("\n", span.from);
         if (lineBreak >= span.from && lineBreak < span.to) {
             const marks = markerPairs(before.text, doc);
@@ -618,7 +619,6 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
         doc = read(before.text);
     }
     const { text } = before;
-    const isDeletion = "erase" in action || ("insert" in action && !action.insert && before.from !== before.to);
     const pairs = markerPairs(text, doc);
     let { from, to } = "erase" in action ? deleteSpan(before, action.erase, doc, pairs) : before;
     // A keyboard editing its own copy may delete only part of a marker beside the
