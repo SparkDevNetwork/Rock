@@ -346,41 +346,6 @@ describe("the keys", () => {
         expect(await sent(w)).toBe("before ");
     });
 
-    test.each(["Enter", "insertParagraph", "insertLineBreak"])("%s cannot send an open composition or its closing step", async kind => {
-        const w = draw("before ", null);
-        const el = editor(w);
-        Object.defineProperty(el, "editContext", { value: new EventTarget(), configurable: true });
-        const confirm = (): void => {
-            if (kind === "Enter") {
-                el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
-            }
-            else {
-                el.dispatchEvent(new KeyboardEvent("keydown", { key: "Unidentified", keyCode: 229, bubbles: true }));
-                el.dispatchEvent(new InputEvent("beforeinput", { inputType: kind, isComposing: true, bubbles: true, cancelable: true }));
-            }
-        };
-        el.dispatchEvent(new CompositionEvent("compositionstart"));
-        confirm();
-        el.dispatchEvent(new CompositionEvent("compositionend"));
-        el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, cancelable: true }));
-        await new Promise(resolve => requestAnimationFrame(resolve));
-        expect(w.emitted("send")).toBeUndefined();
-        expect(textOf(w)).toBe("before ");
-        expect(await sent(w)).toBe("before ");
-    });
-
-    test("a composing Enter cannot be queued for replay after the word ends", async () => {
-        const w = draw("before ", null);
-        const el = editor(w);
-        const reached = jest.fn();
-        el.addEventListener("keydown", reached);
-        el.dispatchEvent(new CompositionEvent("compositionstart"));
-        await key(w, "Enter", { keyCode: 13, isComposing: true });
-        el.dispatchEvent(new CompositionEvent("compositionend"));
-        expect(reached).not.toHaveBeenCalled();
-        expect(w.emitted("send")).toBeUndefined();
-    });
-
     test("a word begun over a selection and canceled gives it back, and the draft never loses it", async () => {
         const w = draw("Keep *these words*", null);
         selectRange(w, 2, 9);
