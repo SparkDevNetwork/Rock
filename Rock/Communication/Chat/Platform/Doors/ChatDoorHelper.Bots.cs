@@ -1118,6 +1118,11 @@ WHERE av.[AttributeId] = @AttributeId
         public bool IsUnsure { get; private set; }
 
         /// <summary>
+        /// Whether it was refused only because what it names has changed since the person saw it.
+        /// </summary>
+        public bool IsChanged { get; private set; }
+
+        /// <summary>
         /// Whether the call was answered.
         /// </summary>
         public bool IsOk => Refusal == null;
@@ -1138,6 +1143,11 @@ WHERE av.[AttributeId] = @AttributeId
         public static BotAnswer<T> Unsure( string sentence ) => new BotAnswer<T> { Refusal = sentence, IsUnsure = true };
 
         /// <summary>
+        /// What was named has changed since the person saw it, in the page's words.
+        /// </summary>
+        public static BotAnswer<T> Changed( string sentence ) => new BotAnswer<T> { Refusal = sentence, IsChanged = true };
+
+        /// <summary>
         /// The bot is gone or not the person's to see.
         /// </summary>
         public static BotAnswer<T> NotFound() => new BotAnswer<T> { Refusal = ChatDoorHelper.BotNotFoundMessage, IsNotFound = true };
@@ -1150,6 +1160,6 @@ WHERE av.[AttributeId] = @AttributeId
         /// <summary>
         /// Another answer's refusal, carried over.
         /// </summary>
-        public static BotAnswer<T> From<TOther>( BotAnswer<TOther> other ) => new BotAnswer<T> { Refusal = other.Refusal, IsNotFound = other.IsNotFound, IsForbidden = other.IsForbidden, IsUnsure = other.IsUnsure };
+        public static BotAnswer<T> From<TOther>( BotAnswer<TOther> other ) => new BotAnswer<T> { Refusal = other.Refusal, IsNotFound = other.IsNotFound, IsForbidden = other.IsForbidden, IsUnsure = other.IsUnsure, IsChanged = other.IsChanged };
     }
 }

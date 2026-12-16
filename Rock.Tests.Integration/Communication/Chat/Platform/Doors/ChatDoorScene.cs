@@ -551,6 +551,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsBotAnswerLost { get; set; }
 
         /// <summary>
+        /// The code and sentence every bot call is refused with, as the data API reports a raise;
+        /// null where none is.
+        /// </summary>
+        public (string Code, string Sentence)? BotRefusal { get; set; }
+
+        /// <summary>
         /// How many posts Rock has made through the system post.
         /// </summary>
         public int Posts { get; private set; }
@@ -628,6 +634,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 if ( IsBotAnswerLost )
                 {
                     return new HttpResponseMessage( HttpStatusCode.GatewayTimeout );
+                }
+
+                if ( BotRefusal.HasValue )
+                {
+                    var refusal = new Newtonsoft.Json.Linq.JObject { ["code"] = "P0001", ["message"] = BotRefusal.Value.Code, ["hint"] = BotRefusal.Value.Sentence };
+
+                    return new HttpResponseMessage( HttpStatusCode.BadRequest ) { Content = new StringContent( refusal.ToString( Newtonsoft.Json.Formatting.None ), Encoding.UTF8, "application/json" ) };
                 }
 
                 return Answer( BotAnswer( path, call ) );

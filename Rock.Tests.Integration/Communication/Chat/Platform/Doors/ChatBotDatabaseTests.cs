@@ -24,10 +24,13 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Blocks;
+using Rock.Blocks.Communication.Chat;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -35,6 +38,8 @@ using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web;
 using Rock.Web.Cache;
 using Rock.Workflow.Action.Communications;
+
+using HttpStatusCode = System.Net.HttpStatusCode;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 {
@@ -502,6 +507,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// The page offers to save over a post changed elsewhere, so it is told of that by a status
+        /// of its own; the platform's other refusals, and a time Rock itself refuses, keep theirs.
+        /// </summary>
+        [TestMethod]
+        public void APostChangedSinceItWasSeenIsAConflictAndEveryOtherRefusalIsNot()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+
+                const string changed = "This message was changed since you opened it.";
+                scene.Doors.Platform.BotRefusal = ("rpc.message_changed", changed);
+
+                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words" ) ) );
+                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.CancelScheduledPost( bot.IdKey, ScheduledId, 4 ) ) );
+
+                const string tooSoon = "Pick a time at least two minutes from now.";
+                scene.Doors.Platform.BotRefusal = ("rpc.bad_request", tooSoon);
+
+                AssertRefused( HttpStatusCode.BadRequest, tooSoon, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "2027-01-13T09:00" ) ) );
+
+                var asked = scene.Doors.Platform.BotCalls.Count;
+                AssertRefused( HttpStatusCode.BadRequest, "Pick a date and a time.", scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "soon" ) ) );
+                Assert.AreEqual( asked, scene.Doors.Platform.BotCalls.Count, "a time that cannot be read asks nothing of the platform" );
+            }
+        }
+
+        private static void AssertRefused( HttpStatusCode status, string sentence, BlockActionResult result )
+        {
+            Assert.AreEqual( sentence, result.Error );
+            Assert.AreEqual( status, result.StatusCode );
+        }
+
         private static JObject QueuedRow( Guid id, Guid scheduledBy )
         {
             return new JObject
@@ -717,6 +758,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 {
                     var person = new PersonService( rockContext ).Get( personId );
                     return call( Load( bot.Id, rockContext ), person, Context( person, rockContext ), rockContext );
+                }
+            }
+
+            /// <summary>
+            /// An action of the Chat Bots page's own block for the signed-in person, as its request
+            /// makes it.
+            /// </summary>
+            public BlockActionResult OnPage( int personId, Func<ChatBots, BlockActionResult> action )
+            {
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( personId );
+
+                    return action( new ChatBots
+                    {
+                        RockContext = rockContext,
+                        RequestContext = new RockRequestContext { CurrentUser = new UserLogin { Id = 1, Person = person, PersonId = person.Id, IsConfirmed = true } }
+                    } );
                 }
             }
 

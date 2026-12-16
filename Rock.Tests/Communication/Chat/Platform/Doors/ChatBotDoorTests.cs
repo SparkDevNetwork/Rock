@@ -865,6 +865,24 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void OnlyAPostChangedSinceItWasSeenIsAnsweredAsChanged()
+        {
+            var changed = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Refused( "rpc.message_changed", "This message was changed since you opened it." ), "changed" );
+
+            Assert.IsFalse( changed.IsOk );
+            Assert.IsTrue( changed.IsChanged );
+            Assert.AreEqual( "This message was changed since you opened it.", changed.Refusal );
+            Assert.IsTrue( BotAnswer<string>.From( changed ).IsChanged, "carried over with the refusal" );
+
+            foreach ( var code in new[] { "rpc.bad_request", "rpc.message_not_found", "rpc.read_only", "authz.not_member" } )
+            {
+                Assert.IsFalse( ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Refused( code, "Why." ), "changed" ).IsChanged, code );
+            }
+
+            Assert.IsFalse( ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "timed out" ), "changed" ).IsChanged );
+        }
+
+        [TestMethod]
         public void AScheduleWhoseAnswerWasLostSaysSoAndIsNeverCalledARefusal()
         {
             var answer = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "the chat platform could not be reached: timed out" ), "scheduled" );

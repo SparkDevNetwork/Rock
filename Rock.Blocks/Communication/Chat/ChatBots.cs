@@ -149,6 +149,12 @@ namespace Rock.Blocks.Communication.Chat
                 return new BlockActionResult( HttpStatusCode.GatewayTimeout ) { Error = answer.Refusal };
             }
 
+            if ( answer.IsChanged )
+            {
+                // Its own status, so the page tells a post changed elsewhere from every other refusal.
+                return new BlockActionResult( HttpStatusCode.Conflict ) { Error = answer.Refusal };
+            }
+
             return answer.IsForbidden ? ActionForbidden( answer.Refusal ) : ActionBadRequest( answer.Refusal );
         }
 

@@ -325,8 +325,9 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             var what = $"The post could not be {done}";
+            var sentence = answer.Code != null ? ScheduleRefusalSentence( answer.Code, answer.Sentence ) ?? what + "." : SentenceFor( answer, what );
 
-            return BotAnswer<Guid>.Refused( answer.Code != null ? ScheduleRefusalSentence( answer.Code, answer.Sentence ) ?? what + "." : SentenceFor( answer, what ) );
+            return answer.Code == "rpc.message_changed" ? BotAnswer<Guid>.Changed( sentence ) : BotAnswer<Guid>.Refused( sentence );
         }
 
         /// <summary>
