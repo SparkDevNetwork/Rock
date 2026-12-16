@@ -227,7 +227,18 @@ namespace Rock.Lava.Blocks
             {
                 var currentPerson = GetCurrentPerson( context );
 
-                if ( !( entity is ISecured itemSecured ) || !itemSecured.IsAuthorized( Authorization.EDIT, currentPerson ) )
+                if ( entity is FlexibleDocument flexibleDocument )
+                {
+                    var flexibleDocumentErrorMessage = GetFlexibleDocumentAuthorizationErrorMessage( flexibleDocument, updateFields, currentPerson );
+
+                    if ( flexibleDocumentErrorMessage.IsNotNullOrWhiteSpace() )
+                    {
+                        _result.Success = false;
+                        _result.ErrorMessage = flexibleDocumentErrorMessage;
+                        return entity;
+                    }
+                }
+                else if ( !( entity is ISecured itemSecured ) || !itemSecured.IsAuthorized( Authorization.EDIT, currentPerson ) )
                 {
                     _result.Success = false;
                     _result.ErrorMessage = "You do not have rights to modify this entity.";
@@ -366,6 +377,119 @@ namespace Rock.Lava.Blocks
             }
 
             return entity;
+        }
+
+        /// <summary>
+        /// Checks that the person may save the flexible document with the
+        /// property values supplied to the command. A new document is authorized
+        /// against the model named by its supplied FlexibleDocumentModelId. An
+        /// existing document is authorized against its stored model and, when the
+        /// supplied FlexibleDocumentModelId moves it, against the new model too.
+        /// </summary>
+        /// <param name="document">The document being added or modified, before the supplied property values are applied.</param>
+        /// <param name="updateFields">The fields (properties and attributes) that will be applied to the document.</param>
+        /// <param name="currentPerson">The person to authorize.</param>
+        /// <returns>The message describing why the save is refused, or <c>null</c> if it is allowed.</returns>
+        private string GetFlexibleDocumentAuthorizationErrorMessage( FlexibleDocument document, Dictionary<string, object> updateFields, Person currentPerson )
+        {
+            /*
+                12/14/2026 - CLAUDE
+
+                A flexible document is secured only by its FlexibleDocumentModel,
+                through ParentAuthority. The generic check in ModifyOrAddEntity
+                runs before the [[ property ]] values are applied, so a new
+                document has no model yet and falls back to Global Default,
+                which means only administrators could create one. The supplied
+                FlexibleDocumentModelId is read first instead and the document
+                is authorized against that model. On an update the new model is
+                also checked when the model changes, so that moving a document
+                cannot place it under a model the person is not allowed to edit.
+                This mirrors IsAuthorizedForNewModel and the parent change check
+                in the v1 REST ApiController.
+
+                Reason: Authorize Lava creates and moves of a flexible document against its model.
+            */
+            var isAdd = document.Id == 0;
+
+            if ( !isAdd && !document.IsAuthorized( Authorization.EDIT, currentPerson ) )
+            {
+                return "You do not have rights to modify this entity.";
+            }
+
+            var suppliedModelIdValue = GetSuppliedPropertyValue( updateFields, nameof( FlexibleDocument.FlexibleDocumentModelId ) );
+
+            if ( !isAdd && suppliedModelIdValue == null )
+            {
+                return null;
+            }
+
+            var suppliedModelId = suppliedModelIdValue?.Trim().AsIntegerOrNull();
+
+            if ( isAdd && ( !suppliedModelId.HasValue || suppliedModelId.Value <= 0 ) )
+            {
+                return "A FlexibleDocumentModelId property is required to add a flexible document.";
+            }
+
+            // A value that is not an integer cannot be applied to the
+            // document, so it cannot move it to another model either.
+            if ( !isAdd && ( !suppliedModelId.HasValue || suppliedModelId.Value == document.FlexibleDocumentModelId ) )
+            {
+                return null;
+            }
+
+            if ( FlexibleDocumentModelCache.Get( suppliedModelId.Value ) == null )
+            {
+                return $"Could not find the flexible document model with the id of '{suppliedModelId.Value}'.";
+            }
+
+            // Authorize a stand-in document so the same ParentAuthority rules
+            // that will secure the saved document decide the outcome.
+            var documentUnderModel = new FlexibleDocument
+            {
+                FlexibleDocumentModelId = suppliedModelId.Value
+            };
+
+            if ( !documentUnderModel.IsAuthorized( Authorization.EDIT, currentPerson ) )
+            {
+                return "You do not have rights to modify this entity.";
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets the value the command will apply to the named entity property.
+        /// When the property is listed more than once the last value wins, the
+        /// same as when the values are applied.
+        /// </summary>
+        /// <param name="updateFields">The fields (properties and attributes) that will be applied to the entity.</param>
+        /// <param name="propertyName">The exact name of the entity property.</param>
+        /// <returns>The supplied value, or <c>null</c> if the property was not supplied.</returns>
+        private static string GetSuppliedPropertyValue( Dictionary<string, object> updateFields, string propertyName )
+        {
+            if ( !updateFields.ContainsKey( "properties" ) || !( updateFields["properties"] is List<object> properties ) )
+            {
+                return null;
+            }
+
+            string value = null;
+
+            foreach ( var property in properties )
+            {
+                if ( !( property is Dictionary<string, object> propertyInformation ) )
+                {
+                    continue;
+                }
+
+                var fieldConfiguration = ModifyEntityField.Property( propertyInformation );
+
+                if ( fieldConfiguration.Name == propertyName )
+                {
+                    value = fieldConfiguration.Value ?? string.Empty;
+                }
+            }
+
+            return value;
         }
 
         /// <summary>
