@@ -205,6 +205,7 @@ export type SidebarRow = {
      * Whether a send here would be taken, and if not its code and the server's sentence, as the
      * sidebar call reads them for each row; a row the client made itself carries none.
      */
+    is_read_only?: boolean;
     can_post?: boolean;
     can_post_code?: string | null;
     can_post_reason?: string | null;
@@ -251,6 +252,7 @@ export type ChannelFacts = {
     channel_type: string;
     is_member: boolean;
     can_post: boolean;
+    is_read_only?: boolean;
     can_post_code: string | null;
 
     /** The server's sentence for why the reader cannot post, or null when they can. */
@@ -292,6 +294,7 @@ export type DirectoryRow = {
     icon_url: string | null;
     campus_id: string | null;
     is_member: boolean;
+    is_read_only?: boolean;
     can_post_code: string | null;
     description: string | null;
     group_type_name: string | null;

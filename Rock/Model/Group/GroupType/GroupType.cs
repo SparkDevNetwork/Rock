@@ -863,6 +863,12 @@ namespace Rock.Model
         public bool IsChatChannelAlwaysShown { get; set; }
 
         /// <summary>
+        /// Gets or sets whether only leaders and chat administrators may post in channels of this type.
+        /// </summary>
+        [DataMember]
+        public bool IsChatChannelReadOnly { get; set; }
+
+        /// <summary>
         /// Gets or sets whether the members of chat channels of this type may see who else belongs to the channel.
         /// When this is <see langword="false"/>, only the channel's leaders may open the roster. This can be overridden
         /// by the value of <see cref="Group.CanViewMembersOverride"/>.

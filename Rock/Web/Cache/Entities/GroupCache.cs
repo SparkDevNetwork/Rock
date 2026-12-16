@@ -230,6 +230,11 @@ namespace Rock.Web.Cache
         [DataMember]
         public bool? IsChatChannelAlwaysShownOverride { get; private set; }
 
+        /// <summary>
+        /// Gets the channel posting setting.
+        /// </summary>
+        public bool? IsChatChannelReadOnlyOverride { get; private set; }
+
         /// <inheritdoc cref="Group.ChatPushNotificationModeOverride"/>
         [DataMember]
         public ChatNotificationMode? ChatPushNotificationModeOverride { get; private set; }
@@ -309,6 +314,14 @@ namespace Rock.Web.Cache
             }
 
             return this.GroupType?.IsChatChannelAlwaysShown ?? false;
+        }
+
+        /// <summary>
+        /// Gets whether the group limits posting to leaders and chat administrators.
+        /// </summary>
+        internal bool GetIsChatChannelReadOnly()
+        {
+            return IsChatChannelReadOnlyOverride ?? GroupType?.IsChatChannelReadOnly ?? false;
         }
 
         /// <summary>
@@ -555,6 +568,7 @@ namespace Rock.Web.Cache
             IsLeavingChatChannelAllowedOverride = group.IsLeavingChatChannelAllowedOverride;
             IsChatChannelPublicOverride = group.IsChatChannelPublicOverride;
             IsChatChannelAlwaysShownOverride = group.IsChatChannelAlwaysShownOverride;
+            IsChatChannelReadOnlyOverride = group.IsChatChannelReadOnlyOverride;
             ChatPushNotificationModeOverride = group.ChatPushNotificationModeOverride;
             ChatChannelKey = group.ChatChannelKey;
             GroupMemberRecordSourceValueId = group.GroupMemberRecordSourceValueId;

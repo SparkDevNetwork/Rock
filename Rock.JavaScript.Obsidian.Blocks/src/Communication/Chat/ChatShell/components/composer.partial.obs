@@ -25,6 +25,16 @@
             </div>
         </Transition>
 
+        <div v-if="isLeadersOnly && isClosed && text.trim()" class="chat-composer-draft" data-testid="composer-draft">
+            <Icon name="pencil" size="sm" class="chat-composer-draft-mark" />
+            <div class="chat-composer-draft-words">
+                <b>Unsent draft</b>
+                <div>{{ text }}</div>
+                <span>{{ copyStatus }}</span>
+            </div>
+            <Button kind="line" size="sm" icon="copy" @click="copyDraft">Copy</Button>
+        </div>
+
         <!-- A paused service, or a room the person cannot post in, in the server's own words. -->
         <div v-if="isClosed" ref="lockedElement" class="chat-composer-locked" tabindex="-1" data-testid="composer-locked" data-focus-stop="composer-locked">
             <span class="chat-composer-locked-mark"><Icon name="lock" /></span>
@@ -229,6 +239,7 @@
                     <Switch size="sm" :isOn="isAlsoSent" @click="setAlsoSent(!isAlsoSent)" />
                     <span class="chat-composer-also-text">Also send to <b v-if="alsoName">{{ alsoName }}</b><template v-else>the conversation</template></span>
                 </label>
+                <span v-else-if="isLeadersOnly" class="chat-composer-hint">Members can react but can’t reply.</span>
                 <!-- How Enter sends, unless the view gives its own words for it, as New message does. -->
                 <span v-else-if="!isPhone && !later?.retry" class="chat-composer-hint" data-testid="composer-hint"><template v-if="later?.at"><kbd>Enter</kbd> to schedule, <kbd>Shift + Enter</kbd> for a new line</template><slot v-else name="hint"><kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for a new line</slot></span>
                 <span class="chat-composer-count" data-testid="composer-count" :data-tone="count?.tone">{{ count?.text ?? "" }}</span>
@@ -564,6 +575,7 @@
     color: var(--chat-danger-ink);
 }
 
+.chat-composer-draft,
 .chat-composer-locked {
     display: flex;
     gap: 10px;
@@ -574,6 +586,29 @@
     background: var(--chat-sidebar);
     border: 1px solid var(--chat-line);
     border-radius: var(--chat-r-surface);
+}
+
+.chat-composer-draft {
+    padding: 8px 12px;
+    font-size: var(--chat-fs-small);
+}
+
+.chat-composer-draft-mark {
+    color: var(--chat-brand-ink);
+}
+
+.chat-composer-draft-words {
+    flex: 1;
+    min-width: 0;
+    max-height: 8em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.chat-composer-draft-words b {
+    color: var(--chat-text);
 }
 
 /* Focus lands here only from the strip's buttons, to say why the box is not there. */
@@ -597,6 +632,7 @@
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
+    import { copyWords } from "../composables/useQueuedEdit.partial";
     import { gifsKey } from "../composables/useGifs.partial";
     import { useChatSession } from "../chatSession.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
@@ -619,6 +655,7 @@
     import { useTooltip } from "../ui/tooltip.partial";
 
     const props = defineProps({
+        isLeadersOnly: Boolean,
         isDisabled: {
             type: Boolean,
             default: false
@@ -983,6 +1020,14 @@
 
         return quoteLine(quote);
     });
+
+    const copyStatus = ref("");
+    watch([() => props.text, () => props.lockedReason, () => props.conversationKey], () => copyStatus.value = "");
+
+    async function copyDraft(): Promise<void> {
+        copyStatus.value = (await copyWords(props.text)).status;
+        announce(copyStatus.value);
+    }
 
     /** Whether the locked bar stands in the box's place, so nothing can be sent from here. */
     const isClosed = computed((): boolean => props.isLocked || !!props.lockedReason);

@@ -16,7 +16,7 @@
             <QueuedRow v-for="{ row, queued, room } in rows" :key="row.id"
                        :queued="queued" :later="later" :face="me"
                        failedLead="Didn't send." cancelLabel="Cancel message"
-                       :isCancelOnly="!room" :isReadOnly="queue.cancels.has(row.id)"
+                       :isCancelOnly="!canEdit(row)" :isReadOnly="queue.cancels.has(row.id)"
                        :draft="queuedEdit?.draft" :canRetry="!!queuedEdit?.asked && !queuedEdit.isSaving"
                        :isEditing="queuedEdit?.post.id === row.id" :editError="queuedEdit?.error"
                        :isGone="queuedEdit?.post.id === row.id && queuedEdit.isGone"
@@ -103,6 +103,7 @@
     import QueuedRow from "./queuedRow.partial.obs";
 
     const props = defineProps({
+        isPostingLocked: Function as PropType<(id: string) => boolean>,
         now: { type: Function as PropType<() => string>, required: true },
         queue: { type: Object as PropType<Scheduled>, required: true },
         roomTitles: { type: Object as PropType<Record<string, string>>, required: true },
@@ -131,10 +132,14 @@
     const canceling = ref<ScheduledRow | null>(null);
     const selected = ref<ScheduledRow | null>(null);
     const actions = ref<InstanceType<typeof Menu>>();
+    function canEdit(row: ScheduledRow | null): boolean {
+        return !!row?.channel && !props.isPostingLocked?.(row.channel.channel_id);
+    }
+
     const items = computed((): MenuItem[] => [
         { key: "edit", label: "Edit", icon: "pencil" },
         { key: "cancel", label: "Cancel message", icon: "x", isDanger: true }
-    ].filter(item => item.key !== "edit" || !!selected.value?.channel));
+    ].filter(item => item.key !== "edit" || canEdit(selected.value)));
 
     function reason(row: ScheduledRow): string | null {
         switch (row.not_posted_reason) {

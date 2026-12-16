@@ -86,6 +86,27 @@ async function sendFrom(isTextKeptOnSend: boolean): Promise<{ box: string, sent:
 }
 
 describe("the composer", () => {
+    test("an unrelated lock leaves a direct conversation's draft out of the locked box", async () => {
+        const wrapper = mountComposer({ props: { isChannel: false } });
+        await type(wrapper, "Private words");
+        await wrapper.setProps({ lockedReason: "Chat is paused." });
+        expect(wrapper.find("[data-testid='composer-draft']").exists()).toBe(false);
+        await wrapper.setProps({ lockedReason: null });
+        expect(boxText(wrapper)).toBe("Private words");
+    });
+
+    test.each([false, true])("keeps a draft through a posting change (thread %s)", async isThread => {
+        const wrapper = mountComposer({ props: { isThread } });
+        await type(wrapper, "I can meet the shuttle");
+        await wrapper.setProps({ isLeadersOnly: true, lockedReason: "Only leaders and chat admins can post here." });
+        expect(wrapper.get("[data-testid='composer-draft']").text()).toContain("I can meet the shuttle");
+        expect(wrapper.get("[data-testid='composer-draft']").text()).toContain("Copy");
+        expect(wrapper.find("[data-testid='composer-input']").exists()).toBe(false);
+        await wrapper.setProps({ lockedReason: null });
+        expect(boxText(wrapper)).toBe("I can meet the shuttle");
+        expect(wrapper.emitted("send")).toBeUndefined();
+    });
+
     test("keeps the text in its box when the shell keeps it, as a draft's first message does", async () => {
         const { box, sent } = await sendFrom(true);
 

@@ -190,6 +190,7 @@ namespace Rock.Model
             target.IsActive = source.IsActive;
             target.IsArchived = source.IsArchived;
             target.IsChatChannelAlwaysShownOverride = source.IsChatChannelAlwaysShownOverride;
+            target.IsChatChannelReadOnlyOverride = source.IsChatChannelReadOnlyOverride;
             target.IsChatChannelPublicOverride = source.IsChatChannelPublicOverride;
             target.IsChatEnabledOverride = source.IsChatEnabledOverride;
             target.IsLeavingChatChannelAllowedOverride = source.IsLeavingChatChannelAllowedOverride;

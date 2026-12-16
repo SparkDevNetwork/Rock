@@ -102,6 +102,9 @@ export type Drafts = {
     /** A read can confirm a request even when its conversation is closed. */
     confirmLater(ids: Set<string>): void;
 
+    /** Persist pending words before a live permission change removes the editor. */
+    flush: () => void;
+
     /** The box's text changed: kept at once, written to the device once typing pauses. */
     write: (place: string, text: string) => void;
 
@@ -458,6 +461,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     return {
         checkOwner,
         of: draftOf,
+        flush: writeWaiting,
         finishLater,
         confirmLater: ids => {
             confirmed = ids;

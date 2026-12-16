@@ -345,7 +345,7 @@ export type Rooms = {
  *
  * @returns The row.
  */
-function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url" | "is_member"> & Partial<Pick<ChannelFacts, "channel_type" | "is_public" | "description">>): SidebarRow {
+function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url" | "is_member"> & Partial<Pick<ChannelFacts, "channel_type" | "is_public" | "description" | "is_read_only">>): SidebarRow {
     return {
         channel_id: source.channel_id,
         name: source.name,
@@ -355,6 +355,7 @@ function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url
         is_public: source.is_public ?? true,
         always_shown: false,
         is_member: source.is_member,
+        is_read_only: source.is_read_only,
         is_favorite: false,
         notify_mode: null,
         is_leader: false,
@@ -404,7 +405,7 @@ function startedRow(channelId: string, people: ChatPerson[], facts?: ChannelFact
         // the people in a direct message are each other's to name
         can_mention: true,
         // until its facts are read, nothing is known that would refuse a send
-        ...(facts ? { can_post: facts.can_post, can_post_code: facts.can_post_code, can_post_reason: facts.can_post_reason, max_length: facts.max_length } : {}),
+        ...(facts ? { is_read_only: facts.is_read_only, can_post: facts.can_post, can_post_code: facts.can_post_code, can_post_reason: facts.can_post_reason, max_length: facts.max_length } : {}),
         dm_people: people.map(person => ({ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url })),
         dm_other_count: people.length,
         room_kind: people.length === 1 ? "person" : "group",

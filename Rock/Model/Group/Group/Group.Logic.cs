@@ -926,6 +926,15 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Gets whether the group limits posting to leaders and chat administrators.
+        /// </summary>
+        [RockInternal( "20.0", true )]
+        public bool GetIsChatChannelReadOnly()
+        {
+            return IsChatChannelReadOnlyOverride ?? GroupTypeCache.Get( GroupTypeId )?.IsChatChannelReadOnly ?? false;
+        }
+
+        /// <summary>
         /// Gets the <see cref="ChatNotificationMode"/> to control how push notifications are sent for this chat channel.
         /// If <see cref="ChatPushNotificationModeOverride"/> set to <see langword="null"/>, then the value of
         /// <see cref="GroupType.ChatPushNotificationMode"/> will be used.

@@ -213,6 +213,7 @@
                              ref="joinBar"
                              :name="activeTitle"
                              :state="shell.rooms.joinOf(activeChannelId)"
+                             :isReadOnly="activeRow?.is_read_only || activeFacts?.is_read_only"
                              :isPrivate="isActiveAdminRead"
                              @join="onJoin"
                              @browse="openMainView('directory')" />
@@ -222,6 +223,7 @@
                               :title="activeKind ? activeTitle : null"
                               :isChannel="activeKind === 'channel'"
                               :isLocked="!shell.state.isComposerOpen"
+                              :isLeadersOnly="activeRow?.is_read_only || isPostingLocked(false)"
                               :lockedReason="lockedReason(activeRow, shell.state.service)"
                               :maxLength="activeRow?.max_length ?? 0"
                               :text="conversationDraft?.text ?? ''"
@@ -455,6 +457,7 @@
                         </MentionsPanel>
 
                         <ScheduledPanel v-else-if="shownList === 'scheduled'"
+                                        :isPostingLocked="id => shell.channels.rowOf(id)?.can_post_code === 'authz.leaders_only'"
                                         :queue="shell.scheduled" :now="scheduleNow" :roomTitles="roomTitles" :publicRooms="publicRooms"
                                         @open="onSelect" @close="closePanel">
                             <template #top>
@@ -554,6 +557,7 @@
                                           :title="roomTitles[drawnThread.channelId] ?? ''"
                                           :isChannel="threadKind === 'channel'"
                                           :isLocked="!shell.state.isComposerOpen"
+                                          :isLeadersOnly="isPostingLocked(true)"
                                           :lockedReason="lockedReason(threadRow, shell.state.service)"
                                           :maxLength="threadRow?.max_length ?? 0"
                                           :text="threadDraft?.text ?? ''"
@@ -1551,11 +1555,23 @@
         cleanup(() => cancelAnimationFrame(frameId));
     }, { immediate: true });
 
+    function isPostingLocked(isInThread: boolean): boolean {
+        return (isInThread ? threadRow : activeRow).value?.can_post_code === "authz.leaders_only";
+    }
+
+    // Either box can close independently while a storage write is still waiting.
+    watch([() => isPostingLocked(false), () => isPostingLocked(true)], ([channel, thread]) => {
+        if (channel || thread) {
+            shell.value.drafts.flush();
+        }
+    });
+
     provideChatSession({
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
         openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
+        isPostingLocked,
         isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,
         // the header's fold into More, a tablet's width or narrower

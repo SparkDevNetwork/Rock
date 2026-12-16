@@ -408,6 +408,11 @@ namespace Rock.ViewModels.Blocks.Group.GroupDetail
         public bool? IsChatChannelAlwaysShownOverride { get; set; }
 
         /// <summary>
+        /// Gets or sets whether only leaders and chat administrators may post in this channel. Null inherits the group type setting.
+        /// </summary>
+        public bool? IsChatChannelReadOnlyOverride { get; set; }
+
+        /// <summary>
         /// Gets or sets the chat push-notification-mode override (null
         /// = inherit).
         /// </summary>

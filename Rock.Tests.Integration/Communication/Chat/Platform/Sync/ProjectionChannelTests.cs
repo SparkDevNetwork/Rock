@@ -47,6 +47,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
     [TestClass]
     public class ProjectionChannelTests : DatabaseTestsBase
     {
+        [TestMethod]
+        public void PostingRuleInheritsTheGroupTypeUnlessTheChannelOverridesIt()
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var inherited = fixture.AddChannel( fixture.SharedGroupTypeId, "Inherited", group => { } );
+                var closed = fixture.AddChannel( fixture.SharedGroupTypeId, "Closed", group => group.IsChatChannelReadOnlyOverride = true );
+                var open = fixture.AddChannel( fixture.SharedGroupTypeId, "Open", group => group.IsChatChannelReadOnlyOverride = false );
+                var payload = fixture.Project();
+                Assert.AreEqual( false, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", inherited ), "is_read_only" ) );
+                Assert.AreEqual( true, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", closed ), "is_read_only" ) );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var groupType = new GroupTypeService( rockContext ).Get( fixture.SharedGroupTypeId );
+                    groupType.IsChatChannelReadOnly = true;
+                    rockContext.SaveChanges();
+                }
+
+                payload = fixture.Project();
+                Assert.AreEqual( true, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", inherited ), "is_read_only" ) );
+                Assert.AreEqual( false, ( bool ) payload.Value( "channels", payload.Row( "channels", "channel_id", open ), "is_read_only" ) );
+            }
+        }
+
         #region Direct message invariants
 
         [TestMethod]
@@ -60,6 +85,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     group.IsChatChannelPublicOverride = true;
                     group.IsChatChannelAlwaysShownOverride = true;
+                    group.IsChatChannelReadOnlyOverride = true;
                     group.IsChatSearchIndexedOverride = true;
                     group.CampusId = campusId;
                     group.CanViewMembersOverride = false;
@@ -69,6 +95,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var row = payload.Row( "channels", "channel_id", channelGuid );
 
                 Assert.IsNotNull( row, "the direct message was not projected at all" );
+                Assert.AreEqual( false, ( bool ) payload.Value( "channels", row, "is_read_only" ) );
                 Assert.AreEqual( "dm", ( string ) payload.Value( "channels", row, "channel_type" ) );
                 Assert.AreEqual( false, ( bool ) payload.Value( "channels", row, "is_public" ) );
                 Assert.AreEqual( false, ( bool ) payload.Value( "channels", row, "always_shown" ) );

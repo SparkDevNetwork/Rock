@@ -272,6 +272,7 @@
                      place="preview"
                      :name="previewRow.name"
                      :state="previewRow.join"
+                     :isReadOnly="previewRow.isReadOnly"
                      :isMember="previewRow.isMember"
                      :isPrivate="previewRow.isPrivate && !previewRow.isMember"
                      :isRead="previewRow.isRead"
@@ -848,6 +849,7 @@
         iconUrl: string | null;
         meta: string[];
         isMember: boolean;
+        isReadOnly: boolean;
         join: JoinState;
         label: string;
 
@@ -1055,6 +1057,7 @@
                 iconUrl: row.icon_url,
                 meta,
                 isMember,
+                isReadOnly: !!row.is_read_only,
                 join,
                 label: `${name}${isMember ? ", joined" : ""}, ${meta.join(", ")}. Preview channel`,
                 isPrivate,

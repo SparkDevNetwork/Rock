@@ -642,6 +642,12 @@ namespace Rock.Model
         public bool? IsChatChannelAlwaysShownOverride { get; set; }
 
         /// <summary>
+        /// Gets or sets whether only leaders and chat administrators may post in this channel. Null inherits the group type setting.
+        /// </summary>
+        [DataMember]
+        public bool? IsChatChannelReadOnlyOverride { get; set; }
+
+        /// <summary>
         /// Gets or sets whether the members of this chat channel may see who else belongs to it. When this is
         /// <see langword="false"/>, only the channel's leaders may open the roster. If set to <see langword="null"/>,
         /// then the value of <see cref="GroupType.CanViewMembers"/> will be used. Direct messages ignore both and

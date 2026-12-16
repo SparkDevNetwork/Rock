@@ -481,7 +481,7 @@ namespace Rock.Tests.Communication.Chat.Platform
             }
 
             CollectionAssert.IsSubsetOf( new[] { "door.bad_request", "door.not_allowed", "door.not_found", "door.not_member", "door.self", "door.target_not_eligible", "rpc.bad_gif", "rpc.gifs_off" }, final );
-            CollectionAssert.AreEqual( new[] { "authz.dm_blocked", "authz.dm_unavailable" }, room );
+            CollectionAssert.AreEqual( new[] { "authz.dm_blocked", "authz.dm_unavailable", "authz.leaders_only" }, room );
             CollectionAssert.DoesNotContain( listed, "authz.no_announcement_right" );
             CollectionAssert.DoesNotContain( final, "authz.no_announcement_right" );
         }

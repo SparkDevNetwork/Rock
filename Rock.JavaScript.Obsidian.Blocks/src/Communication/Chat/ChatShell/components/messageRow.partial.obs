@@ -818,6 +818,7 @@ img.chat-sheet-glyph {
         isOwn: props.isOwn,
         isInThread: props.isInThread,
         isJoined: true,
+        isPostingLocked: session.isPostingLocked?.(props.isInThread),
         canPin: canPin.value,
         isModerator: isModerator.value,
         canDirectMessage: session.canDirectMessage?.value ?? false,
@@ -902,11 +903,12 @@ img.chat-sheet-glyph {
             list.push({ key: "savePhoto", label: "Save photo", icon: "download" });
         }
 
-        if (!props.isInThread) {
-            list.push({ key: "reply", label: "Reply in thread", icon: "thread" });
+        if (!menuContext.value.isPostingLocked) {
+            if (!props.isInThread) {
+                list.push({ key: "reply", label: "Reply in thread", icon: "thread" });
+            }
+            list.push({ key: "quote", label: "Quote", icon: "quote", isDisabled: !props.isInThread && session.isScheduling?.value });
         }
-
-        list.push({ key: "quote", label: "Quote", icon: "quote", isDisabled: !props.isInThread && session.isScheduling?.value });
 
         const entries = messageMenu(message, menuContext.value);
         entries.forEach((entry, index) => {

@@ -284,6 +284,7 @@ namespace Rock.Model
             target.CanViewMembersOverride = source.CanViewMembersOverride;
             target.ChatChannelFirstEnabledDateTime = source.ChatChannelFirstEnabledDateTime;
             target.IsChatChannelAlwaysShownOverride = source.IsChatChannelAlwaysShownOverride;
+            target.IsChatChannelReadOnlyOverride = source.IsChatChannelReadOnlyOverride;
             target.IsChatSearchIndexedOverride = source.IsChatSearchIndexedOverride;
             target.IsChatChannelPublicOverride = source.IsChatChannelPublicOverride;
             target.IsChatEnabledOverride = source.IsChatEnabledOverride;

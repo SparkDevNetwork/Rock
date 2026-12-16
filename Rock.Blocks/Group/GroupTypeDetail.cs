@@ -386,6 +386,7 @@ namespace Rock.Blocks.Group
                 IsCapacityRequired = entity.IsCapacityRequired,
                 IsChatAllowed = entity.IsChatAllowed,
                 IsChatChannelAlwaysShown = entity.IsChatChannelAlwaysShown,
+                IsChatChannelReadOnly = entity.IsChatChannelReadOnly,
                 IsChatChannelPublic = entity.IsChatChannelPublic,
                 IsChatEnabledForAllGroups = entity.IsChatEnabledForAllGroups,
                 IsIndexEnabled = entity.IsIndexEnabled,
@@ -708,6 +709,8 @@ namespace Rock.Blocks.Group
 
                 box.IfValidProperty( nameof( box.Bag.IsChatChannelAlwaysShown ),
                     () => entity.IsChatChannelAlwaysShown = box.Bag.IsChatChannelAlwaysShown );
+                box.IfValidProperty( nameof( box.Bag.IsChatChannelReadOnly ),
+                    () => entity.IsChatChannelReadOnly = box.Bag.IsChatChannelReadOnly );
 
                 box.IfValidProperty( nameof( box.Bag.ChatPushNotificationMode ),
                     () => entity.ChatPushNotificationMode = box.Bag.ChatPushNotificationMode );

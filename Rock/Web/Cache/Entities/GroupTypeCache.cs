@@ -907,6 +907,11 @@ namespace Rock.Web.Cache
         [DataMember]
         public bool IsChatChannelAlwaysShown { get; private set; }
 
+        /// <summary>
+        /// Gets the channel posting setting.
+        /// </summary>
+        public bool IsChatChannelReadOnly { get; private set; }
+
         /// <inheritdoc cref="GroupType.ChatPushNotificationMode"/>
         [DataMember]
         public ChatNotificationMode ChatPushNotificationMode { get; private set; }
@@ -1298,6 +1303,7 @@ namespace Rock.Web.Cache
             IsLeavingChatChannelAllowed = groupType.IsLeavingChatChannelAllowed;
             IsChatChannelPublic = groupType.IsChatChannelPublic;
             IsChatChannelAlwaysShown = groupType.IsChatChannelAlwaysShown;
+            IsChatChannelReadOnly = groupType.IsChatChannelReadOnly;
             ChatPushNotificationMode = groupType.ChatPushNotificationMode;
             GroupMemberRecordSourceValueId = groupType.GroupMemberRecordSourceValueId;
             AllowGroupSpecificRecordSource = groupType.AllowGroupSpecificRecordSource;

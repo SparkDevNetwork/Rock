@@ -48,7 +48,7 @@
       unit tests can read what ships without a database. A migration that alters the procedure moves
       this link to its own file.
     -->
-    <EmbeddedResource Include="..\Rock.Data.Migrations\Migrations\Version 20.0\20261214150000-spChat_SyncProjection.sql" LogicalName="spChat_SyncProjection.sql" />
+    <EmbeddedResource Include="..\Rock.Data.Migrations\Migrations\Version 21.0\20261216190000-spChat_SyncProjection.sql" LogicalName="spChat_SyncProjection.sql" />
     <EmbeddedResource Include="Lava\Tags\StylesheetLessCompilerTests.less" />
   </ItemGroup>
 

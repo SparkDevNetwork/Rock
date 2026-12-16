@@ -191,6 +191,7 @@ export const finalRefusals = {
         "authz.cannot_pin",
         "authz.dm_blocked",
         "authz.dm_unavailable",
+        "authz.leaders_only",
         "authz.no_mention_all_right",
         "authz.no_roster_right",
         "authz.not_administrator",
@@ -237,7 +238,7 @@ export const finalRefusals = {
         "door.target_not_eligible"
     ],
     passable: ["authz.join_required"],
-    roomRefusals: ["authz.dm_blocked", "authz.dm_unavailable"]
+    roomRefusals: ["authz.dm_blocked", "authz.dm_unavailable", "authz.leaders_only"]
 };
 
 /**

@@ -596,6 +596,12 @@
                                             :disabled="isSystem" />
                         </div>
 
+                        <div class="form-group">
+                            <InlineCheckBox label="Only Leaders Can Post" v-model="isChatChannelReadOnly"
+                                            help="Only channel leaders and Chat Administrators can post. Members can still read and react."
+                                            :disabled="isSystem" />
+                        </div>
+
                         <RadioButtonList label="Default Channel Notification Setting"
                                          v-model="chatPushNotificationModeValue"
                                          :items="enumToListItemBag(ChatNotificationModeDescription)"
@@ -826,6 +832,7 @@
     const isLeavingChatChannelAllowed = propertyRef(props.modelValue.bag?.isLeavingChatChannelAllowed ?? false, "IsLeavingChatChannelAllowed");
     const isChatChannelPublic = propertyRef(props.modelValue.bag?.isChatChannelPublic ?? false, "IsChatChannelPublic");
     const isChatChannelAlwaysShown = propertyRef(props.modelValue.bag?.isChatChannelAlwaysShown ?? false, "IsChatChannelAlwaysShown");
+    const isChatChannelReadOnly = propertyRef(props.modelValue.bag?.isChatChannelReadOnly ?? false, "IsChatChannelReadOnly");
     const chatPushNotificationMode = propertyRef(props.modelValue.bag?.chatPushNotificationMode ?? ChatNotificationMode.AllMessages, "ChatPushNotificationMode");
 
     // GROUP REQUIREMENTS
@@ -847,7 +854,7 @@
         relationshipStrength, relationshipGrowthEnabled, leaderToLeaderRelationshipMultiplier, leaderToNonLeaderRelationshipMultiplier, nonLeaderToLeaderRelationshipMultiplier, nonLeaderToNonLeaderRelationshipMultiplier,
         takesAttendance, allowedScheduleTypes, scheduleExclusions, attendanceCountsAsWeekendService, groupAttendanceRequiresLocation, groupAttendanceRequiresSchedule, sendAttendanceReminder,
         attendanceReminderSystemCommunication, attendanceReminderSendStartOffsetMinutes, attendanceReminderFollowupDays, enableRSVP, rsvpReminderSystemCommunication, rsvpReminderOffsetDays,
-        isChatAllowed, isChatEnabledForAllGroups, isLeavingChatChannelAllowed, isChatChannelPublic, isChatChannelAlwaysShown, chatPushNotificationMode, groupRequirements, groupMemberWorkflowTriggers];
+        isChatAllowed, isChatEnabledForAllGroups, isLeavingChatChannelAllowed, isChatChannelPublic, isChatChannelAlwaysShown, isChatChannelReadOnly, chatPushNotificationMode, groupRequirements, groupMemberWorkflowTriggers];
 
     // #endregion Values
 
@@ -1512,6 +1519,7 @@
         updateRefValue(isLeavingChatChannelAllowed, props.modelValue.bag?.isLeavingChatChannelAllowed ?? false);
         updateRefValue(isChatChannelPublic, props.modelValue.bag?.isChatChannelPublic ?? false);
         updateRefValue(isChatChannelAlwaysShown, props.modelValue.bag?.isChatChannelAlwaysShown ?? false);
+        updateRefValue(isChatChannelReadOnly, props.modelValue.bag?.isChatChannelReadOnly ?? false);
         updateRefValue(chatPushNotificationMode, props.modelValue.bag?.chatPushNotificationMode ?? ChatNotificationMode.AllMessages);
 
         // GROUP REQUIREMENTS
@@ -1624,6 +1632,7 @@
         setPropertiesBoxValue(newValue, "isLeavingChatChannelAllowed", isLeavingChatChannelAllowed.value);
         setPropertiesBoxValue(newValue, "isChatChannelPublic", isChatChannelPublic.value);
         setPropertiesBoxValue(newValue, "isChatChannelAlwaysShown", isChatChannelAlwaysShown.value);
+        setPropertiesBoxValue(newValue, "isChatChannelReadOnly", isChatChannelReadOnly.value);
         setPropertiesBoxValue(newValue, "chatPushNotificationMode", chatPushNotificationMode.value);
 
         // GROUP REQUIREMENTS

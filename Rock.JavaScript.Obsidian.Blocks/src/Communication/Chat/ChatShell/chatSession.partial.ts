@@ -37,6 +37,7 @@ export type SessionContext = {
     pointImage?: ChatShellInitializationBox["pointImage"];
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
+    isPostingLocked?: (isInThread: boolean) => boolean;
     isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;
 

@@ -215,6 +215,9 @@ export type GroupBag = {
     /** Gets or sets the always-show override (null = inherit). */
     isChatChannelAlwaysShownOverride?: boolean | null;
 
+    /** Gets or sets whether only leaders and chat administrators may post in this channel. Null inherits the group type setting. */
+    isChatChannelReadOnlyOverride?: boolean | null;
+
     /** Gets or sets the public-channel override (null = inherit). */
     isChatChannelPublicOverride?: boolean | null;
 

@@ -213,6 +213,9 @@ export type GroupTypeBag = {
      */
     isChatChannelAlwaysShown: boolean;
 
+    /** Gets or sets whether only leaders and chat administrators may post in channels of this type. */
+    isChatChannelReadOnly: boolean;
+
     /**
      * Gets or sets whether chat channels of this type are public. A public channel is visible to everyone when
      * performing a search. This also implies that the channel may be joined by any person via the chat application.

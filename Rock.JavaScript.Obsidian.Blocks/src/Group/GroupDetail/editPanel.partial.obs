@@ -515,6 +515,12 @@
                                  :items="triStateOverrideItems"
                                  :disabled="isSystem" />
 
+                <RadioButtonList v-model="isChatChannelReadOnlyOverrideValue"
+                                 label="Only Leaders Can Post"
+                                 help="Only channel leaders and Chat Administrators can post. Members can still read and react."
+                                 :items="triStateOverrideItems"
+                                 :disabled="isSystem" />
+
                 <RadioButtonList v-model="chatPushNotificationModeOverrideValue"
                                  label="Push Notification Mode"
                                  help="Controls how push notifications are sent for this channel."
@@ -749,6 +755,7 @@
     const isLeavingChatChannelAllowedOverride = propertyRef<boolean | null>(props.modelValue.bag?.isLeavingChatChannelAllowedOverride ?? null, "IsLeavingChatChannelAllowedOverride");
     const isChatChannelPublicOverride = propertyRef<boolean | null>(props.modelValue.bag?.isChatChannelPublicOverride ?? null, "IsChatChannelPublicOverride");
     const isChatChannelAlwaysShownOverride = propertyRef<boolean | null>(props.modelValue.bag?.isChatChannelAlwaysShownOverride ?? null, "IsChatChannelAlwaysShownOverride");
+    const isChatChannelReadOnlyOverride = propertyRef<boolean | null>(props.modelValue.bag?.isChatChannelReadOnlyOverride ?? null, "IsChatChannelReadOnlyOverride");
     const chatPushNotificationModeOverride = propertyRef<ChatNotificationMode | null>(props.modelValue.bag?.chatPushNotificationModeOverride ?? null, "ChatPushNotificationModeOverride");
     const chatChannelAvatarBinaryFile = propertyRef<ListItemBag | null>(props.modelValue.bag?.chatChannelAvatarBinaryFile ?? null, "ChatChannelAvatarBinaryFile");
     const groupSyncs = propertyRef<GroupSyncBag[]>(props.modelValue.bag?.groupSyncs ?? [], "GroupSyncs");
@@ -767,7 +774,7 @@
         scheduleConfirmationLogic, scheduleCoordinatorPerson, hasCoordinatorNotificationOverride,
         scheduleCoordinatorNotificationTypes, attendanceRecordRequiredForCheckIn, groupMemberAttributes,
         groupRequirements, isChatEnabledOverride, isLeavingChatChannelAllowedOverride, isChatChannelPublicOverride,
-        isChatChannelAlwaysShownOverride, chatPushNotificationModeOverride, chatChannelAvatarBinaryFile, groupSyncs, groupMemberWorkflowTriggers
+        isChatChannelAlwaysShownOverride, isChatChannelReadOnlyOverride, chatPushNotificationModeOverride, chatChannelAvatarBinaryFile, groupSyncs, groupMemberWorkflowTriggers
     ];
 
     // #endregion
@@ -1220,6 +1227,15 @@
         }
     });
 
+    const isChatChannelReadOnlyOverrideValue = computed<string>({
+        get(): string {
+            return inheritOverrideToRadioValue(isChatChannelReadOnlyOverride.value);
+        },
+        set(newValue: string) {
+            isChatChannelReadOnlyOverride.value = radioValueToInheritOverride(newValue);
+        }
+    });
+
     /**
      * String-typed proxy of `chatPushNotificationModeOverride` for the
      * Push Notification Mode dropdown.
@@ -1335,6 +1351,7 @@
         updateRefValue(isLeavingChatChannelAllowedOverride, props.modelValue.bag?.isLeavingChatChannelAllowedOverride ?? null);
         updateRefValue(isChatChannelPublicOverride, props.modelValue.bag?.isChatChannelPublicOverride ?? null);
         updateRefValue(isChatChannelAlwaysShownOverride, props.modelValue.bag?.isChatChannelAlwaysShownOverride ?? null);
+        updateRefValue(isChatChannelReadOnlyOverride, props.modelValue.bag?.isChatChannelReadOnlyOverride ?? null);
         updateRefValue(chatPushNotificationModeOverride, props.modelValue.bag?.chatPushNotificationModeOverride ?? null);
         updateRefValue(chatChannelAvatarBinaryFile, props.modelValue.bag?.chatChannelAvatarBinaryFile ?? null);
         updateRefValue(groupSyncs, props.modelValue.bag?.groupSyncs ?? []);
@@ -1401,6 +1418,7 @@
         setPropertiesBoxValue(newValue, "isLeavingChatChannelAllowedOverride", isLeavingChatChannelAllowedOverride.value);
         setPropertiesBoxValue(newValue, "isChatChannelPublicOverride", isChatChannelPublicOverride.value);
         setPropertiesBoxValue(newValue, "isChatChannelAlwaysShownOverride", isChatChannelAlwaysShownOverride.value);
+        setPropertiesBoxValue(newValue, "isChatChannelReadOnlyOverride", isChatChannelReadOnlyOverride.value);
         setPropertiesBoxValue(newValue, "chatPushNotificationModeOverride", chatPushNotificationModeOverride.value);
         setPropertiesBoxValue(newValue, "chatChannelAvatarBinaryFile", chatChannelAvatarBinaryFile.value);
         setPropertiesBoxValue(newValue, "groupSyncs", groupSyncs.value);

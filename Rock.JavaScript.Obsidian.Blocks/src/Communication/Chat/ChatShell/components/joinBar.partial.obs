@@ -104,6 +104,7 @@
                     <b data-testid="join-bar-title">{{ title }}</b>
                     <span v-if="drawn === 'pending'" data-testid="join-bar-text"><span class="chat-spinner"></span>Setting up, a few seconds</span>
                     <span v-else-if="drawn === 'adminReading'" data-testid="join-bar-text">{{ adminReadingText }}</span>
+                    <span v-else-if="isReadOnly" data-testid="join-bar-text">{{ postingRule }}</span>
                     <span v-else data-testid="join-bar-text">Join this channel to post and get notifications.</span>
                 </span>
 
@@ -288,6 +289,8 @@
             default: "composer"
         },
 
+        isReadOnly: Boolean,
+
         /** Whether the person is in the channel, which the footer offers to open or leave. */
         isMember: {
             type: Boolean,
@@ -465,6 +468,8 @@
         }
     });
 
+    const postingRule = "Only leaders and chat admins can post here.";
+
     const footerText = computed((): string => {
         switch (footer.value) {
             case "joining":
@@ -486,7 +491,7 @@
                 return adminReadingText.value;
 
             default:
-                return "Join to post and get notifications";
+                return props.isReadOnly ? postingRule : "Join to post and get notifications";
         }
     });
 

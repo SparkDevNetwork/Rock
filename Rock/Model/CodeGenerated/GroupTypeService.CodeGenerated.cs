@@ -240,6 +240,7 @@ namespace Rock.Model
             target.IsChatAllowed = source.IsChatAllowed;
             target.CanViewMembers = source.CanViewMembers;
             target.IsChatChannelAlwaysShown = source.IsChatChannelAlwaysShown;
+            target.IsChatChannelReadOnly = source.IsChatChannelReadOnly;
             target.IsChatSearchIndexed = source.IsChatSearchIndexed;
             target.IsChatChannelPublic = source.IsChatChannelPublic;
             target.IsChatEnabledForAllGroups = source.IsChatEnabledForAllGroups;

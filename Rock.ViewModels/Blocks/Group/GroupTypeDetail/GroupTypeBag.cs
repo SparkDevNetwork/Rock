@@ -268,6 +268,11 @@ namespace Rock.ViewModels.Blocks.Group.GroupTypeDetail
         public bool IsChatChannelAlwaysShown { get; set; }
 
         /// <summary>
+        /// Gets or sets whether only leaders and chat administrators may post in channels of this type.
+        /// </summary>
+        public bool IsChatChannelReadOnly { get; set; }
+
+        /// <summary>
         /// Gets or sets whether chat channels of this type are public. A public channel is visible to everyone when
         /// performing a search. This also implies that the channel may be joined by any person via the chat application.
         /// This can be overridden by the value of Rock.Model.Group.IsChatChannelPublicOverride.

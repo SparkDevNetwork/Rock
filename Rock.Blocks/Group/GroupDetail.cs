@@ -803,6 +803,7 @@ namespace Rock.Blocks.Group
             bag.IsLeavingChatChannelAllowedOverride = entity.IsLeavingChatChannelAllowedOverride;
             bag.IsChatChannelPublicOverride = entity.IsChatChannelPublicOverride;
             bag.IsChatChannelAlwaysShownOverride = entity.IsChatChannelAlwaysShownOverride;
+            bag.IsChatChannelReadOnlyOverride = entity.IsChatChannelReadOnlyOverride;
             bag.ChatPushNotificationModeOverride = entity.ChatPushNotificationModeOverride;
             bag.ChatChannelAvatarBinaryFile = BuildBinaryFileRef( entity.ChatChannelAvatarBinaryFile, entity.ChatChannelAvatarBinaryFileId );
 
@@ -1112,6 +1113,7 @@ namespace Rock.Blocks.Group
                     entity.IsLeavingChatChannelAllowedOverride = box.Bag.IsLeavingChatChannelAllowedOverride;
                     entity.IsChatChannelPublicOverride = box.Bag.IsChatChannelPublicOverride;
                     entity.IsChatChannelAlwaysShownOverride = box.Bag.IsChatChannelAlwaysShownOverride;
+                    entity.IsChatChannelReadOnlyOverride = box.Bag.IsChatChannelReadOnlyOverride;
                     entity.ChatPushNotificationModeOverride = box.Bag.ChatPushNotificationModeOverride;
                 }
             } );

@@ -447,6 +447,7 @@ export type MessageMenuContext = {
 
     /** The reader is in the room; a room only previewed offers nothing. */
     isJoined: boolean;
+    isPostingLocked?: boolean;
 
     /** The reader may pin in the room, by canPinIn. */
     canPin: boolean;
@@ -514,7 +515,7 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
         return entries;
     }
 
-    if (context.isOwn && isEditableMessage(message)) {
+    if (!context.isPostingLocked && context.isOwn && isEditableMessage(message)) {
         entries.push({ key: "edit", label: "Edit message", icon: "pencil", group: "message", hint: "Up" });
     }
 
