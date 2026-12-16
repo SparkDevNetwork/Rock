@@ -210,7 +210,7 @@
                         :disabled="!canSend"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
-                        @pointerdown="sendTip.onPointerDown"
+                        @pointerdown.prevent
                         @focus="sendTip.onFocus"
                         @blur="sendTip.onBlur"
                         @click="sendTip.hideTip">
