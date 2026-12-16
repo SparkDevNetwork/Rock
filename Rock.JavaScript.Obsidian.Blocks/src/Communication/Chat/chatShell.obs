@@ -671,6 +671,7 @@
                            :note="shell.forwards.state.note"
                            :noteLimit="shell.forwards.noteLimit()"
                            :isSending="shell.forwards.state.isSending"
+                           :sentNames="shell.forwards.state.sentNames"
                            :refusal="shell.forwards.state.refusal"
                            :stopped="shell.forwards.state.stopped"
                            :max="forwardMax"

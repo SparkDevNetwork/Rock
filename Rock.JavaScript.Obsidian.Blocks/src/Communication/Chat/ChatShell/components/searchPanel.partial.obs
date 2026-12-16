@@ -80,6 +80,8 @@
                                       :query="fromQuery"
                                       :results="fromSearch.results"
                                       :isSearching="fromSearch.busy"
+                                      :searchError="fromSearch.error ? peopleSearchFailed.besideRetry : null"
+                                      :retry="retryFrom"
                                       :max="1"
                                       isInline
                                       isAutofocus
@@ -432,7 +434,7 @@
     import MessageBody from "./messageBody.partial.obs";
     import PhotoViewer from "./photoViewer.partial.obs";
     import SearchField from "./searchField.partial.obs";
-    import { placeSentence } from "../errors.partial";
+    import { peopleSearchFailed, placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { timeLabel } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
@@ -755,6 +757,10 @@
         else {
             emit("widen");
         }
+    }
+
+    function retryFrom(): void {
+        fromSearch.set(fromQuery.value.trim(), { isAtOnce: true });
     }
 
     function onFromInput(text: string): void {

@@ -180,6 +180,7 @@ describe("Forward", () => {
 
     test("says Forwarding while the forwards are out, and asks nothing more", async () => {
         const w = draw({ chosen: [peggy], isSending: true });
+        expect(w.get("[data-testid=fw-message]").attributes("disabled")).toBeDefined();
 
         expect(plain(w.get("[data-testid='fw-confirm']").text())).toBe("Forwarding");
         await w.get("[data-testid='fw-confirm']").trigger("click");
@@ -399,6 +400,7 @@ describe("messages landing while a name is typed", () => {
         const rows = shallowRef(first);
         const asks: ((people: PersonRow[]) => void)[] = [];
         const forwards = createForwards({
+            groupPeople: async () => [],
             searchPeople: () => new Promise(resolve => asks.push(people => resolve({ ok: true, people }))),
             rooms: () => rows.value,
             reach: async () => ({ ok: true, channelId: staff.channel_id }),
@@ -527,4 +529,12 @@ describe("messages landing while a name is typed", () => {
 
         expect(forwards.state.chosenRooms.map(one => one.name)).toEqual(["Cindy Decker"]);
     });
+});
+
+test("the hint names all three choices until the first chip, with results clear of the actions", async () => {
+    const w = draw();
+    expect(w.get("[data-testid=fw-input]").attributes("placeholder")).toBe("Search channels, people and groups");
+    expect(w.get(".chat-pk").classes()).toContain("is-list-above");
+    await w.setProps({ chosenRooms: [deckers] });
+    expect(w.get("[data-testid=fw-input]").attributes("placeholder")).toBe("");
 });

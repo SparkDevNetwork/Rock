@@ -90,6 +90,7 @@ describe("the card", () => {
         expect(mark.attributes("aria-hidden")).toBe("true");
         expect(mark.findAll("svg path").length).toBeGreaterThan(0);
         expect(plain(w.get("[data-testid='forward-card-site']").text())).toBe("Forwarded from Prayer Requests · Dec 7");
+        expect(w.get(".chat-fwd-date").text()).toContain("Dec 7");
         expect(plain(w.get("[data-testid='forward-card-author']").text())).toBe("Linda Hayes");
         expect(plain(w.get("[data-testid='forward-card-body']").text())).toBe("Bob has a hearing appointment Monday and is convinced he does not need one.");
     });

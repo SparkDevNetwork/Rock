@@ -1494,6 +1494,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const forwards = createForwards({
         searchPeople,
+        groupPeople: async channelId => {
+            const result = await getChannel(channelId);
+            if (!result.ok) {
+                throw result.error;
+            }
+            return result.facts.people;
+        },
         rooms: () => channels.rows,
         reach: person => directMessages.reach(person),
         // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry;

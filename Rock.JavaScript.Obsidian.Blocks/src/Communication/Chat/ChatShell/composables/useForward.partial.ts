@@ -28,7 +28,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { computed, reactive, shallowRef } from "vue";
 import { isConnectionCause, messageForError } from "../errors.partial";
-import { ChatError, PersonRow, QuoteKind, RoomKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
+import { ChatError, ChatPerson, PersonRow, QuoteKind, RoomKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { rowPeople } from "../ui/face.partial";
 import { Reached } from "./useDirectMessage.partial";
 import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
@@ -48,6 +48,9 @@ export type ForwardState = {
 
     /** The room it was forwarded from. */
     sourceChannelId: string | null;
+
+    /** Confirmed destinations stay visible and cannot be picked again until the dialog closes. */
+    sentNames: string[];
 
     chosen: PersonRow[];
 
@@ -88,6 +91,9 @@ export type ForwardDependencies = {
 
     /** The sidebar's rows: the channels the reader is in are offered, and the original's room is named from them. */
     rooms: () => readonly SidebarRow[];
+
+    /** A group's listed people when its sidebar row holds only the first four. */
+    groupPeople: (channelId: string) => Promise<ChatPerson[]>;
 
     /** The reader's one direct message with a person, found or started. */
     reach: (person: PersonRow) => Promise<Reached>;
@@ -182,6 +188,30 @@ type Target = { name: string, channelId: () => Promise<Reached>, room?: RoomPick
 type Refused = { name: string, reason: string, error?: ChatError };
 
 /**
+ * Whether a chosen conversation is a group the platform titles by its people's names, which it
+ * sends as the group's list of names only then; a group with a name of its own keeps that name
+ * and an empty list.
+ *
+ * @param room The conversation chosen.
+ *
+ * @returns True for a group titled by its people.
+ */
+export function isTitledByPeople(room: RoomPick): boolean {
+    return room.room_kind === "group" && (room.dm_names?.length ?? 0) > 0;
+}
+
+/**
+ * Distinguish one group from several recipients, especially when a member is also a destination.
+ *
+ * @param room The chosen conversation.
+ *
+ * @returns The name used in both the confirmation and its outcome.
+ */
+export function destinationName(room: RoomPick): string {
+    return isTitledByPeople(room) ? `your group message with ${room.name}` : room.name;
+}
+
+/**
  * Names joined as a sentence reads them: "A", "A and B", "A, B and C".
  *
  * @param names The names, in order.
@@ -223,7 +253,7 @@ function refusalOf(refused: readonly Refused[]): string {
  *
  * @returns Their nick name and last name.
  */
-function nameOf(person: PersonRow): string {
+function nameOf(person: ChatPerson): string {
     return [person.nick_name, person.last_name].filter(part => !!part).join(" ");
 }
 
@@ -274,7 +304,7 @@ function pickOf(row: SidebarRow): RoomPick {
  *
  * @returns The other person's alias, lower case.
  */
-function dmPersonOf(row: SidebarRow): string | null {
+function dmPersonOf(row: SidebarRow | RoomPick): string | null {
     return row.room_kind === "person" ? rowPeople(row)[0]?.person_alias_guid.toLowerCase() || null : null;
 }
 
@@ -286,7 +316,10 @@ function dmPersonOf(row: SidebarRow): string | null {
  * @returns The forward.
  */
 export function createForwards(dependencies: ForwardDependencies): Forwards {
-    const state = reactive<ForwardState>({ message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
+    const state = reactive<ForwardState>({
+        message: null, sourceChannelId: null, sentNames: [], chosen: [], chosenRooms: [],
+        query: "", note: "", isSending: false, refusal: null, stopped: null
+    });
 
     let isStopped = false;
 
@@ -300,29 +333,65 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
     // once and the sends keep their order.
     let forwarding: Promise<void> = Promise.resolve();
 
-    // A send the connection failed may have been stored with its answer lost, so its row waits in
-    // its room under its key, and Forward again sends that row under the same key, never a second.
-    // The key stands for the note it first went with, held beside it. By room, while the dialog
-    // stays open.
+    // Resolve by room, and keep the other person's alias so a DM is also excluded by name.
+    const delivered = new Map<string, { name: string, alias: string | null }>();
+
+    // Every failure that left a row belongs to that row until the words change. Reusing its key
+    // also covers a stored send whose confirmation never arrived.
     const waiting = new Map<string, { key: string, note: string }>();
+
+    // A group can have more people than the sidebar names. Share the read across keystrokes in
+    // this dialog only, including a second search started before the first one answers.
+    const groupReads = new Map<string, Promise<ChatPerson[]>>();
+
+    function groupPeople(id: string): Promise<ChatPerson[]> {
+        const prior = groupReads.get(id);
+        if (prior) {
+            return prior;
+        }
+        const read = dependencies.groupPeople(id).catch(error => {
+            if (groupReads.get(id) === read) {
+                groupReads.delete(id);
+            }
+            throw error;
+        });
+        groupReads.set(id, read);
+        return read;
+    }
+
+    // A person can acquire a direct message while the dialog is open, including on a failed send.
+    function isTaken(id: string | null, alias: string | null): boolean {
+        if (id && (delivered.has(id) || state.chosenRooms.some(room => room.channel_id === id))) {
+            return true;
+        }
+        return !!alias && (state.chosen.some(person => person.person_alias_guid.toLowerCase() === alias)
+            || state.chosenRooms.some(room => dmPersonOf(room) === alias)
+            || Array.from(delivered.values()).some(room => room.alias === alias));
+    }
 
     // What To offers, worked out as the name typed changes and as its search answers, and held
     // between. The sidebar's rows change with every message anywhere, and a list that followed them
     // would be a new answer each time: the mark would move, and a waiting Enter would pick from it.
     const offered = shallowRef<{ rooms: RoomPick[], people: PersonRow[] | null }>({ rooms: [], people: null });
 
-    const offeredRooms = computed((): RoomPick[] => {
-        const chosen = new Set(state.chosenRooms.map(room => room.channel_id));
-        return offered.value.rooms.filter(room => !chosen.has(room.channel_id));
-    });
+    const offeredRooms = computed(() => offered.value.rooms.filter(room => !isTaken(room.channel_id, dmPersonOf(room))));
 
-    const search = useLatestSearch<PersonRow[]>(async query => {
-        const answer = await dependencies.searchPeople(query);
+    const search = useLatestSearch(async query => {
+        const incomplete = dependencies.rooms().filter(row => row.is_member && row.can_post !== false
+            && row.room_kind === "group" && (row.dm_other_count ?? 0) > rowPeople(row).length);
+        const [answer, groups] = await Promise.all([
+            dependencies.searchPeople(query),
+            Promise.all(incomplete.map(async row => [row.channel_id, await groupPeople(row.channel_id)] as const))
+        ]);
         if (!answer.ok) {
             throw answer.error;
         }
-        return answer.people;
-    }, { pause: dependencies.searchPause ?? defaultSearchPause, isSearchable: query => query.trim() !== "", onAnswer: offer });
+        return { people: answer.people, groups: new Map(groups) };
+    }, {
+        pause: dependencies.searchPause ?? defaultSearchPause,
+        isSearchable: query => query.trim() !== "",
+        onAnswer: answer => offer(answer.people, answer.groups)
+    });
 
     const count = (): number => state.chosen.length + state.chosenRooms.length;
 
@@ -334,8 +403,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
      *
      * @param people The people search's answer for the name, or null before one: the people of the
      * last answer stay listed until then, but find no conversation for a name they do not answer.
+     * @param groups The full lists of people for larger groups.
      */
-    function offer(people: PersonRow[] | null): void {
+    function offer(people: PersonRow[] | null, groups?: Map<string, ChatPerson[]>): void {
         const typed = state.query.trim().toLowerCase();
         if (!typed) {
             offered.value = { rooms: [], people: null };
@@ -344,11 +414,22 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
         const found = new Set(people?.map(person => person.person_alias_guid.toLowerCase()));
         const rows = dependencies.rooms().filter(row => row.is_member);
-        const matched = rows.filter(row => row.title.toLowerCase().includes(typed) || found.has(dmPersonOf(row) ?? ""));
+        const matched = rows.filter(row => {
+            if (row.can_post === false) {
+                return false;
+            }
+            if (row.title.toLowerCase().includes(typed) || found.has(dmPersonOf(row) ?? "")) {
+                return true;
+            }
+            const members = groups?.get(row.channel_id) ?? rowPeople(row);
+            return row.room_kind === "group" && members.some(person => nameOf(person).toLowerCase().includes(typed));
+        });
+        // Even an unwritable direct message owns its person's result.
         const withDm = new Set(rows.map(dmPersonOf));
         offered.value = {
             rooms: kindOrder.flatMap(kind => matched.filter(row => row.room_kind === kind)).map(pickOf),
-            people: people?.filter(person => !withDm.has(person.person_alias_guid.toLowerCase())) ?? offered.value.people
+            people: people?.filter(person => !withDm.has(person.person_alias_guid.toLowerCase())
+                && !isTaken(null, person.person_alias_guid.toLowerCase())) ?? offered.value.people
         };
     }
 
@@ -368,9 +449,11 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
 
     function clear(): void {
         opening++;
+        delivered.clear();
+        groupReads.clear();
         waiting.clear();
         clearQuery();
-        Object.assign(state, { message: null, sourceChannelId: null, chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
+        Object.assign(state, { message: null, sourceChannelId: null, sentNames: [], chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
     }
 
     /** What the dialog says of the last forward goes as its choices change or Forward is pressed again. */
@@ -402,7 +485,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             }
         }
 
-        const sent = new Set<Target>();
+        const attempted = new Set<string>();
+        const remaining = new Set(targets);
+        let forwarded = 0;
         const refused: Refused[] = [];
         const unsent: Refused[] = [];
         let isDropped = false;
@@ -419,18 +504,32 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             if (!isStillAsked()) {
                 break;
             }
+            // The resolved room is authoritative even when a newly created DM has yet to reach
+            // the sidebar. Keep only its first choice, including when that send fails.
+            if (reached.ok) {
+                if (delivered.has(reached.channelId) || attempted.has(reached.channelId)) {
+                    remaining.delete(target);
+                    continue;
+                }
+                attempted.add(reached.channelId);
+            }
             const key = reached.ok ? waiting.get(reached.channelId)?.key : undefined;
             const answer = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing, key) : reached;
             if (isStopped) {
                 return;
             }
             if (answer.ok) {
-                // sent, so a later choice of the same room is a new forward under a new key
-                if (reached.ok) {
+                if (reached.ok && isStillAsked()) {
                     waiting.delete(reached.channelId);
+                    const alias = target.room ? dmPersonOf(target.room) : target.person?.person_alias_guid.toLowerCase() ?? null;
+                    delivered.set(reached.channelId, { name: target.name, alias });
                 }
-                sent.add(target);
+                remaining.delete(target);
+                forwarded++;
                 continue;
+            }
+            if (reached.ok && "key" in answer && answer.key && isStillAsked()) {
+                waiting.set(reached.channelId, { key: answer.key, note });
             }
             const failure: Refused = { name: target.name, reason: answer.text ?? messageForError(answer.error ?? { code: "rpc.transport", severity: "failed" }), error: answer.error };
             if (!answer.error || !isConnectionCause(answer.error)) {
@@ -438,9 +537,6 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 continue;
             }
             // The connection failed it, so the forward stops here, as at a drop met between sends.
-            if (reached.ok && "key" in answer && answer.key && isStillAsked()) {
-                waiting.set(reached.channelId, { key: answer.key, note });
-            }
             unsent.push(failure);
             isDropped = isStillAsked();
             break;
@@ -451,7 +547,6 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             return;
         }
 
-        const forwarded = sent.size;
         if (forwarded > 0) {
             dependencies.notify({ code: "forwarded", text: `Forwarded to ${forwarded} ${forwarded === 1 ? "conversation" : "conversations"}`, icon: "forward" });
         }
@@ -461,8 +556,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         // chat is back. The open dialog is the record of who did not get it and says why inside it,
         // since a notice sits under the dialog's scrim.
         if (isDropped || (forwarded === 0 && refused.length > 0 && isStillAsked())) {
-            state.chosenRooms = targets.filter(target => target.room && !sent.has(target)).map(target => target.room as RoomPick);
-            state.chosen = targets.filter(target => target.person && !sent.has(target)).map(target => target.person as PersonRow);
+            state.sentNames = Array.from(delivered.values(), room => room.name);
+            state.chosenRooms = [...remaining].flatMap(target => target.room ?? []);
+            state.chosen = [...remaining].flatMap(target => target.person ?? []);
             state.isSending = false;
             state.refusal = refused.length > 0 ? refusalOf(refused) : null;
             // none when the connection's state showed before the next send, which says why itself
@@ -513,7 +609,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         setQuery,
 
         choose: (person: PersonRow): void => {
-            if (count() < forwardMax && !state.chosen.some(p => p.person_alias_guid === person.person_alias_guid)) {
+            if (!state.isSending && count() < forwardMax && !isTaken(null, person.person_alias_guid.toLowerCase())) {
                 state.chosen.push(person);
                 clearFailure();
                 clearQuery();
@@ -526,7 +622,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         },
 
         chooseRoom: (room: RoomPick): void => {
-            if (count() < forwardMax && !state.chosenRooms.some(r => r.channel_id === room.channel_id)) {
+            if (!state.isSending && count() < forwardMax && !isTaken(room.channel_id, dmPersonOf(room))) {
                 state.chosenRooms.push(room);
                 clearFailure();
                 clearQuery();
@@ -546,12 +642,13 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             }
 
             state.isSending = true;
+            clearQuery();
             clearFailure();
             const asked = opening;
             const note = state.note;
             const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);
             const targets: Target[] = [
-                ...state.chosenRooms.map(room => ({ name: room.name, room, channelId: async (): Promise<Reached> => ({ ok: true, channelId: room.channel_id }) })),
+                ...state.chosenRooms.map(room => ({ name: destinationName(room), room, channelId: async (): Promise<Reached> => ({ ok: true, channelId: room.channel_id }) })),
                 ...state.chosen.map(person => ({ name: nameOf(person), person, channelId: () => dependencies.reach(person) }))
             ];
 

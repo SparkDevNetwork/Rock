@@ -5,8 +5,15 @@
             <span class="chat-source-card-mark" data-testid="forward-card-mark" aria-hidden="true"><Icon name="forward" /></span>
             <div class="chat-source-card-words">
                 <div class="chat-source-card-site" data-testid="forward-card-site">
-                    <a v-if="href" class="chat-source-card-cover chat-fwd-from" :href="href" :aria-label="openLabel" data-testid="forward-card-link">{{ siteWords }}</a>
-                    <template v-else>{{ siteWords }}</template>
+                    <component :is="href ? 'a' : 'span'"
+                               class="chat-fwd-from"
+                               :class="{ 'chat-source-card-cover': href }"
+                               :href="href ?? undefined"
+                               :aria-label="href ? openLabel : undefined"
+                               :data-testid="href ? 'forward-card-link' : undefined">
+                        <span class="chat-fwd-room">{{ quoted.room_name ? `Forwarded from ${quoted.room_name}` : "Forwarded" }}</span>
+                        <span v-if="date" class="chat-fwd-date"> · {{ date }}</span>
+                    </component>
                 </div>
                 <div v-if="authorName" class="chat-fwd-author">
                     <Avatar :people="[{ name: authorName, photoUrl: quoted.sender_avatar_url ?? null }]" :size="16" />
@@ -31,11 +38,23 @@
     and name as a reply line draws them, then the words whole at a message's size and its files.
 */
 .chat-fwd-from {
+    display: flex;
+    white-space: nowrap;
     color: inherit;
     text-decoration: none;
 }
 
-.chat-fwd-card:hover .chat-fwd-from {
+.chat-fwd-room {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-fwd-date {
+    flex: none;
+    white-space: pre;
+}
+
+.chat-fwd-card:hover a.chat-fwd-from {
     text-decoration: underline;
 }
 
@@ -123,14 +142,11 @@
     const files = computed((): AttachmentItem[] => props.quoted.attachments ?? []);
 
     /**
-     * Where it came from and when. A room is named only as the platform names it: to a reader in
-     * it, and to anyone else only for a public channel, since a private group's name would tell a
-     * reader outside it that the group exists.
+     * Keep the date whole when a long source name has to be shortened on a phone.
      */
-    const siteWords = computed((): string => {
-        const from = props.quoted.room_name ? `Forwarded from ${props.quoted.room_name}` : "Forwarded";
+    const date = computed((): string => {
         const at = props.quoted.created_at ? new Date(props.quoted.created_at) : null;
-        return at && !Number.isNaN(at.getTime()) ? `${from} · ${shortDate(at, new Date())}` : from;
+        return at && !Number.isNaN(at.getTime()) ? shortDate(at, new Date()) : "";
     });
 
     /**

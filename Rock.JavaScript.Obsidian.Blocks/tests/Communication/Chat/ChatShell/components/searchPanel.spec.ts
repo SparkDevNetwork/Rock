@@ -841,3 +841,29 @@ function styleRule(file: string, selector: string): Record<string, string> {
     }
     return declarations;
 }
+
+test("From shows a failed search and releases Enter before the next answer", async () => {
+    const w = draw(state(), { searchPeople: jest.fn().mockRejectedValueOnce(new Error("failed")).mockResolvedValue([{
+        person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null
+    }]) });
+    await w.get("[data-testid='search-from']").trigger("click");
+    await flush();
+    const input = document.querySelector<HTMLInputElement>("[data-testid='search-from-input']")!;
+    jest.useFakeTimers();
+    try {
+        input.value = "A";
+        input.dispatchEvent(new Event("input"));
+        await nextTick();
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        await jest.runOnlyPendingTimersAsync();
+        expect(document.querySelector("[data-testid='search-from-search-retry']")).not.toBeNull();
+        input.value = "An";
+        input.dispatchEvent(new Event("input"));
+        await jest.runOnlyPendingTimersAsync();
+        expect(document.querySelector("[data-testid='search-from-option']")?.textContent).toContain("Anna");
+        expect(w.emitted("from")).toBeUndefined();
+    }
+    finally {
+        jest.useRealTimers();
+    }
+});

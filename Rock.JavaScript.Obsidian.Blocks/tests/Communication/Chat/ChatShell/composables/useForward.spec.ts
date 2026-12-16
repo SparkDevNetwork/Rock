@@ -87,6 +87,7 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
     const notices: ActionNotice[] = [];
     const calls: string[] = [];
     const forwards = createForwards({
+        groupPeople: async () => [],
         searchPeople: async query => {
             calls.push(`search ${query}`);
             return { ok: true, people: [peggy, ted] };
@@ -918,4 +919,102 @@ describe("Cancel while Forwarding", () => {
         expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 1 conversation"]);
         expect(forwards.state.message).toBeNull();
     });
+});
+
+describe("one forward per destination", () => {
+    test("a refusal and a drop keep their rows, while a delivered room stays out of the next try", async () => {
+        const attempts: [string, string | undefined][] = [];
+        const { forwards } = setup({
+            send: async (room, _note, _original, _crossing, key) => {
+                attempts.push([room, key]);
+                if (attempts.length === 1) {
+                    return { ok: false, text: "Wait", error: { code: "rpc.rate_limited", severity: "failed" }, key: "wait" };
+                }
+                if (attempts.length === 3) {
+                    return { ok: false, text: null, error: { code: "rpc.transport", severity: "failed" }, key: "lost" };
+                }
+                return { ok: true };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        forwards.chooseRoom(pick(deckerDm));
+        forwards.chooseRoom(pick(facilities));
+        await forwards.confirm();
+
+        expect(forwards.state.sentNames).toEqual(["Ted Decker"]);
+        forwards.setQuery("Ted");
+        await settle();
+        expect(forwards.roomResults().map(room => room.channel_id)).not.toContain(deckerDm);
+        forwards.choose(ted);
+        forwards.chooseRoom(pick(deckerDm));
+        await forwards.confirm();
+        expect(attempts.slice(3)).toEqual([[elders, "wait"], [facilities, "lost"]]);
+    });
+
+    test("a read-only refusal retries its row and retires that row for changed words", async () => {
+        const keys: (string | undefined)[] = [];
+        const { forwards, discarded } = setup({
+            send: async (_room, _note, _original, _crossing, key) => {
+                keys.push(key);
+                return { ok: false, text: "Read only", error: { code: "rpc.read_only", severity: "failed" }, key: "refused" };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        await forwards.confirm();
+        await forwards.confirm();
+        forwards.state.note = "New words";
+        await forwards.confirm();
+        expect(keys).toEqual([undefined, "refused", undefined]);
+        expect(discarded).toEqual(["refused"]);
+    });
+
+    test("a new direct message shares its person's choice and unpostable rooms have no route through people", async () => {
+        const sidebar = rows.map(room => ({ ...room, can_post: false }));
+        const { forwards, sent } = setup({ rooms: () => sidebar });
+        forwards.ask(prayer, source);
+        forwards.setQuery("e");
+        await settle();
+        expect(forwards.roomResults()).toEqual([]);
+        expect(forwards.results()).toEqual([peggy]);
+        forwards.choose(peggy);
+        const dm = { ...row(peggyDm, "Peggy Carter", { room_kind: "person", dm_people: [peggy] }), can_post: true };
+        sidebar.push(dm);
+        forwards.setQuery("Peggy");
+        await settle();
+        expect(forwards.roomResults()).toEqual([]);
+        forwards.chooseRoom({ ...pick(deckerDm), channel_id: peggyDm, dm_people: [peggy] });
+        expect(forwards.state.chosenRooms).toEqual([]);
+        await forwards.confirm();
+        expect(sent.map(one => one.channelId)).toEqual([peggyDm]);
+    });
+
+    test("a named group matches full names, including people beyond its four faces", async () => {
+        const group = row(petesGroup, "Hospitality", { room_kind: "group", dm_other_count: 5, dm_people: [ted, pete, peggy, person("Ann", "Li", 5)] });
+        const groupPeople = jest.fn(async () => [...group.dm_people!, person("Cal", "Reed", 6)]);
+        const { forwards } = setup({ rooms: () => [group], groupPeople });
+        forwards.ask(prayer, source);
+        for (const query of ["Foster", "Cal Reed", "Reed"]) {
+            forwards.setQuery(query);
+            await settle();
+            expect(forwards.roomResults().map(room => room.name)).toEqual(["Hospitality"]);
+        }
+        expect(groupPeople).toHaveBeenCalledTimes(1);
+    });
+});
+
+test("a receipt distinguishes a group from a failed direct message to one of its members", async () => {
+    const { forwards } = setup({
+        send: async channelId => channelId === petesGroup
+            ? { ok: true }
+            : { ok: false, text: null, error: { code: "rpc.transport", severity: "failed" } }
+    });
+    forwards.ask(prayer, source);
+    forwards.chooseRoom({ ...pick(petesGroup), name: "Pete and Ted", dm_names: ["Pete", "Ted"] });
+    forwards.chooseRoom(pick(deckerDm));
+    await forwards.confirm();
+
+    expect(forwards.state.sentNames).toEqual(["your group message with Pete and Ted"]);
+    expect(forwards.state.stopped?.text).toContain("Couldn't forward to Ted Decker");
 });

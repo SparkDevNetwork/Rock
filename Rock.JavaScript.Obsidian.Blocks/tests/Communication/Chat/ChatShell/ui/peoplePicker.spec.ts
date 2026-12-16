@@ -746,3 +746,18 @@ describe("channels beside people", () => {
         expect(w.emitted("unchooseRoom")).toEqual([[deckers]]);
     });
 });
+
+test("taking a row before the answer consumes a waiting Enter, even when the results were null", async () => {
+    const w = draw({ isInline: true, query: "a", isSearching: true, roomResults: [{ channel_id: "room", name: "Art", is_public: true, icon_url: null }] });
+    await press(w, "Enter");
+    await w.get("[data-testid='pp-option']").trigger("mousedown");
+    expect(w.emitted("chooseRoom")).toHaveLength(1);
+    await w.setProps({ query: "", roomResults: [], isSearching: false });
+    await answer(w, "an", [andre]);
+    expect(w.emitted("choose")).toBeUndefined();
+});
+
+test("group initials keep a visible circle against the chip tint", () => {
+    expect(styleRules(pickerFile, /^\.chat-pk-chip$/).join(";")).toContain("--chat-gf-outline:");
+    expect(styleRules(join(shellFolder, "ui/groupFace.partial.obs"), /^\.chat-gf-bubble$/).join(";")).toContain("var(--chat-gf-outline");
+});

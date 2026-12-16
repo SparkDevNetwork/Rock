@@ -26,7 +26,8 @@
                           :max="max"
                           :isDisabled="isSending"
                           label="To:"
-                          placeholder="Add a channel or a person"
+                          placeholder="Search channels, people and groups"
+                          isListAbove
                           isAutofocus
                           :noneText="noneText"
                           :campusNames="campusNames"
@@ -46,9 +47,12 @@
                    aria-label="Message to send with it"
                    autocomplete="off"
                    :maxlength="noteLimit"
+                   :disabled="isSending"
                    data-testid="fw-message"
                    :modelValue="note"
                    @update:modelValue="emit('update:note', $event)" />
+
+            <p v-if="sentLine" class="chat-fw-sent" data-testid="fw-sent">{{ sentLine }}</p>
 
             <div v-if="refusedLine" class="chat-refusal chat-fw-err" data-testid="fw-refused">
                 <Icon name="alert" size="xs" />
@@ -89,8 +93,17 @@
     -webkit-line-clamp: 3;
 }
 
+/* Leave the note and both actions reachable, even on a sheet that clips its contents. */
 .chat-fw-to {
+    --chat-pk-list-height: 150px;
     margin-bottom: 12px;
+}
+
+.chat-fw-sent {
+    margin: 0 0 16px;
+    font-weight: 600;
+    color: var(--chat-text);
+    overflow-wrap: anywhere;
 }
 
 .chat-fw-message {
@@ -113,7 +126,7 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useChatSession } from "../chatSession.partial";
     import { quoteLine } from "../composables/useAttachments.partial";
-    import { joinedNames } from "../composables/useForward.partial";
+    import { destinationName, isTitledByPeople, joinedNames } from "../composables/useForward.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
     import { ChatError, PersonRow, RoomPick, TimelineMessage } from "../types.partial";
@@ -185,7 +198,12 @@
             required: true
         },
 
-        /** The forwards are out; Forward is busy and nothing can be chosen or taken out. */
+        /** The confirmed destinations of this forward, across attempts. */
+        sentNames: {
+            type: Array as PropType<string[]>,
+            default: () => []
+        },
+
         isSending: {
             type: Boolean,
             default: false
@@ -284,7 +302,7 @@
             ...props.chosenRooms.filter(room => room.room_kind === "person").map(room => room.name),
             ...props.chosen.map(person => [person.nick_name, person.last_name].filter(part => !!part).join(" "))
         ];
-        const groups = props.chosenRooms.filter(isTitledByPeople).map(room => `your group message with ${room.name}`);
+        const groups = props.chosenRooms.filter(isTitledByPeople).map(destinationName);
         if (rooms.length + people.length + groups.length === 0) {
             return `Choose up to ${props.max} conversations. Everyone in them will see this message and that ${author} wrote it.`;
         }
@@ -302,21 +320,10 @@
         return `${who.charAt(0).toUpperCase()}${who.slice(1)} will see this message and that ${author} wrote it.`;
     });
 
-    /**
-     * Whether a chosen conversation is a group the platform titles by its people's names, which it
-     * sends as the group's list of names only then; a group with a name of its own keeps that name
-     * and an empty list.
-     *
-     * @param room The conversation chosen.
-     *
-     * @returns True for a group titled by its people.
-     */
-    function isTitledByPeople(room: RoomPick): boolean {
-        return room.room_kind === "group" && (room.dm_names?.length ?? 0) > 0;
-    }
-
     /** Whether the failure that stopped the forward is the connection state's to explain, which shows. */
     const isStoppedHeld = computed((): boolean => isHeldByConnection(props.stopped?.error, connection?.value));
+
+    const sentLine = computed((): string => props.sentNames.length ? `Forwarded to ${joinedNames(props.sentNames)}.` : "");
 
     /** Why not everyone chosen got it: the conversations that refused it, then what stopped it. */
     const refusedLine = computed((): string => [props.refusal, isStoppedHeld.value ? null : props.stopped?.text].filter(part => !!part).join(" "));
@@ -367,6 +374,12 @@
     watch(() => connection?.value.cause, (cause, was) => {
         if (cause === "ok" && was !== "ok" && props.searchFailure && isConnectionCause(props.searchFailure)) {
             props.retry?.();
+        }
+    });
+
+    watch(sentLine, text => {
+        if (text) {
+            announcer.announce(text);
         }
     });
 

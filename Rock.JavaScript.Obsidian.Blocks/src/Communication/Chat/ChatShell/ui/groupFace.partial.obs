@@ -35,6 +35,8 @@
 
 .chat-gf-bubble {
     position: absolute;
+    outline: var(--chat-gf-outline, none);
+    border-radius: var(--chat-r-full);
     display: flex;
 }
 
