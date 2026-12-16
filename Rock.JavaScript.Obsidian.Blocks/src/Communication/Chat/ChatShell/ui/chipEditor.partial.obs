@@ -15,6 +15,8 @@
          autocapitalize="sentences"
          data-testid="chip-editor"
          @keydown="onKeydown"
+         @compositionstart="composing = true"
+         @compositionend="onCompositionEnd"
          @input="onInput"
          @paste="onPaste"
          @copy="onCopy($event, false)"
@@ -88,6 +90,64 @@
 .chat-ed :deep(.chat-mn.is-selected) {
     box-shadow: 0 0 0 2px var(--chat-brand-ring);
 }
+
+.chat-ed :deep([data-marker]:not(br)),
+.chat-ed :deep([data-line=fence]) {
+    display: none;
+}
+
+.chat-ed :deep([data-line=quote]) {
+    padding-left: 10px;
+    color: var(--chat-text-2);
+    border-left: 3px solid var(--chat-quote-bar);
+}
+
+.chat-ed :deep([data-line=bullet]),
+.chat-ed :deep([data-line=ordered]) {
+    display: list-item;
+    margin-left: 22px;
+    list-style-type: disc;
+}
+
+.chat-ed :deep([data-number]::marker) {
+    content: attr(data-number) ". ";
+}
+
+.chat-ed :deep(.chat-code),
+.chat-ed :deep(.chat-ed-block),
+.chat-ed :deep([data-line=code]) {
+    padding: 1px 4px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    color: inherit;
+    white-space: pre-wrap;
+    background: var(--chat-code-fill);
+    border-radius: var(--chat-r-inline);
+}
+
+.chat-ed :deep(.chat-ed-block) {
+    display: block;
+}
+
+.chat-ed :deep(.chat-lnk-pair) {
+    unicode-bidi: isolate;
+}
+
+.chat-ed :deep(.chat-lnk) {
+    color: var(--chat-brand-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    unicode-bidi: isolate;
+}
+
+.chat-ed :deep([data-host]::after) {
+    margin-inline-start: 0.25em;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+    content: "(" attr(data-host) ")";
+}
 </style>
 
 <script setup lang="ts">
@@ -96,7 +156,8 @@
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
-    import { fenced, FormatEdit, linePatterns, prefixed, wrapped } from "./textEdits.partial";
+    import { bareHost, FormatDoc, FormatRange, labelHost, parseFormat } from "../formatGrammar.partial";
+    import { TextEdit, fenced, FormatEdit, linePatterns, prefixed, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -187,6 +248,10 @@
     // #region Values
 
     const editorElement = ref<HTMLElement>();
+    let composing = false;
+    let drawing: FormatDoc = parseFormat("");
+    let wire = "";
+
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
@@ -195,8 +260,6 @@
      */
     const { isPhone } = useChatSession();
 
-    /** A mention token in any letter case, as the server reads it. */
-    const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/i;
 
     /**
      * The last caret inside the box. A click on a picker moves focus away, and what it inserts
@@ -260,15 +323,21 @@
         }
     }
 
+    function onCompositionEnd(): void {
+        composing = false;
+        onInput(new Event("input"));
+    }
+
     function onInput(event: Event): void {
-        const element = editorElement.value;
-        // A browser leaves a stray line break when everything is deleted, which hides the placeholder.
-        if (element && !(event as InputEvent).isComposing && element.firstChild && getText() === "") {
-            element.textContent = "";
+        if (composing || (event as InputEvent).isComposing) {
+            return;
         }
 
-        emit("update:text", getText());
-        emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
+        const edit = readEdit();
+        if (edit.text !== wire || !edit.text) {
+            draw(edit, mentionNames());
+        }
+        changed();
     }
 
     /**
@@ -307,6 +376,12 @@
 
         const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
         if (range && element.contains(range.startContainer)) {
+            const marker = range.startContainer instanceof HTMLElement && range.startContainer.dataset.marker;
+            if (marker && range.collapsed) {
+                const at = offsetOf(element, range.startContainer, 0, false);
+                selectEdit({ text: wire, from: at + marker.length, to: at + marker.length });
+                return;
+            }
             lastRange = range.cloneRange();
         }
 
@@ -341,7 +416,7 @@
         const caret = isFocused ? caretRange(element) : null;
         const heldAt = caret ? offsetOf(element, caret.startContainer, caret.startOffset, false) : 0;
 
-        element.replaceChildren(...nodesFor(text));
+        paint(text, mentionNames());
         lastRange = null;
         if (isFocused) {
             const at = held !== "" && text.startsWith(held) ? Math.min(heldAt, text.length) : text.length;
@@ -382,24 +457,9 @@
             return;
         }
 
-        const range = caretRange(element);
-        range.deleteContents();
-        const fragment = document.createDocumentFragment();
-        normalized.split("\n").forEach((line, index) => {
-            if (index > 0) {
-                fragment.append(document.createElement("br"));
-            }
-            if (line) {
-                fragment.append(...(names ? lineNodes(line, names) : [line]));
-            }
-        });
-
-        const last = fragment.lastChild;
-        range.insertNode(fragment);
-        if (last) {
-            padTrailingBreak(element, last);
-            placeCaretAfter(element, last);
-        }
+        const current = readEdit();
+        const at = current.from + normalized.length;
+        draw({ text: current.text.slice(0, current.from) + normalized + current.text.slice(current.to), from: at, to: at }, names ?? mentionNames());
         changed();
     }
 
@@ -435,7 +495,7 @@
             return;
         }
 
-        element.replaceChildren(...nodesFor(edit.text, pasteNames()));
+        paint(edit.text, pasteNames());
         const selected = document.createRange();
         selected.setStart(...pointAt(element, edit.start));
         selected.setEnd(...pointAt(element, edit.end));
@@ -468,7 +528,7 @@
     function offsetOf(element: HTMLElement, node: Node, offset: number, isEnd: boolean): number {
         const range = document.createRange();
         range.setStart(element, 0);
-        const chip = (node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>("[data-token]");
+        const chip = (node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>("[data-token],[data-marker]");
         if (chip && element.contains(chip)) {
             if (isEnd) {
                 range.setEndAfter(chip);
@@ -484,28 +544,48 @@
         return serialize(range.cloneContents(), false).length;
     }
 
-    /** The point in the box, as drawn from a wire text, at an offset in that text. */
-    function pointAt(element: HTMLElement, offset: number): [Node, number] {
-        let left = offset;
-        const nodes = Array.from(element.childNodes);
-        for (let index = 0; index < nodes.length; index++) {
-            const node = nodes[index];
-            if (node.nodeType === Node.TEXT_NODE) {
-                const length = (node as Text).data.length;
-                if (left <= length) {
-                    return [node, left];
-                }
-                left -= length;
-            }
-            else {
-                if (left === 0) {
-                    return [element, index];
-                }
-                left -= node.nodeName === "BR" ? 1 : ((node as HTMLElement).dataset.token ?? "").length;
-            }
-        }
+    function readEdit(): TextEdit {
+        const root = editorElement.value!;
+        const range = caretRange(root);
+        const text = serialize(root, true);
+        const from = Math.min(text.length, offsetOf(root, range.startContainer, range.startOffset, false));
+        const to = range.collapsed ? from : Math.min(text.length, offsetOf(root, range.endContainer, range.endOffset, true));
+        return { text, from, to };
+    }
 
-        return [element, nodes.length];
+    /** A boundary outside a hidden span is also where the next visible text can start. */
+    function pointAt(element: HTMLElement, offset: number): [Node, number] {
+        let boundary: [Node, number] = [element, 0];
+        let left = offset;
+        for (const node of Array.from(leaves(element))) {
+            const size = valueOfLeaf(node).length;
+            if (node instanceof Text && left <= size) {
+                return [node, left];
+            }
+            const parent = node.parentNode!;
+            const index = Array.prototype.indexOf.call(parent.childNodes, node);
+            if (left < size || (left === 0 && node.nodeName === "BR")) {
+                return [parent, index];
+            }
+            left -= size;
+            boundary = [parent, index + 1];
+        }
+        return boundary;
+    }
+
+    function selectEdit(edit: TextEdit): void {
+        const root = editorElement.value!;
+        const range = document.createRange();
+        range.setStart(...pointAt(root, edit.from));
+        if (edit.to !== edit.from) {
+            range.setEnd(...pointAt(root, edit.to));
+        }
+        placeCaret(root, range);
+    }
+
+    function draw(edit: TextEdit, names: Map<string, string>): void {
+        paint(edit.text, names);
+        selectEdit(edit);
     }
 
     /**
@@ -644,20 +724,6 @@
         lastRange = range.cloneRange();
     }
 
-    /** A line break with nothing after it draws no line, so it is given a partner. */
-    function padTrailingBreak(element: HTMLElement, node: Node): void {
-        if (node.nodeName !== "BR") {
-            return;
-        }
-
-        const after = document.createRange();
-        after.setStartAfter(node);
-        after.setEnd(element, element.childNodes.length);
-        if (serialize(after.cloneContents(), false) === "") {
-            element.append(document.createElement("br"));
-        }
-    }
-
     /**
      * Backspace beside a chip, or Delete before one, removes the chip whole; the browser would
      * otherwise step into it or leave half of it.
@@ -718,115 +784,155 @@
         emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
     }
 
-    /**
-     * The box, or a piece of it, as wire text: a chip its token, a line break a new line. A
-     * trailing break is the browser's placeholder for the last line, so it is dropped when the
-     * whole box is read.
-     */
-    function serialize(root: Node, isTailTrimmed: boolean): string {
+    /** Only leaves contribute wire text. A hidden span holds the exact spelling
+     * of a marker or line break, never a second copy in selectable text. */
+    function* leaves(root: Node): Generator<Text | HTMLElement> {
+        for (const node of Array.from(root.childNodes)) {
+            if (node instanceof Text) {
+                yield node;
+            }
+            else if (node instanceof HTMLElement) {
+                if (node.dataset.marker !== undefined || node.dataset.token || node.nodeName === "BR") {
+                    yield node;
+                }
+                else {
+                    yield* leaves(node);
+                }
+            }
+        }
+    }
+
+    function valueOfLeaf(node: Text | HTMLElement): string {
+        return node instanceof Text ? node.data : node.dataset.marker ?? node.dataset.token ?? "\n";
+    }
+
+    function serialize(root: Node, trim: boolean): string {
         let text = "";
-        let isLastBreak = false;
-
-        const walk = (parent: Node): void => {
-            for (const node of Array.from(parent.childNodes)) {
-                if (node.nodeType === Node.TEXT_NODE) {
-                    const data = (node as Text).data;
-                    if (data) {
-                        text += data;
-                        isLastBreak = false;
-                    }
-                }
-                else if (node instanceof HTMLElement) {
-                    if (node.dataset.token) {
-                        text += node.dataset.token;
-                        isLastBreak = false;
-                    }
-                    else if (node.nodeName === "BR") {
-                        text += "\n";
-                        isLastBreak = true;
-                    }
-                    else {
-                        // A block only comes from a browser's editing quirk; each starts a line.
-                        if (/^(DIV|P|LI)$/.test(node.nodeName) && text && !text.endsWith("\n")) {
-                            text += "\n";
-                        }
-                        walk(node);
-                    }
-                }
-            }
-        };
-        walk(root);
-
-        if (isTailTrimmed && isLastBreak) {
-            text = text.slice(0, -1);
+        let lastBreak = false;
+        for (const node of Array.from(leaves(root))) {
+            text += valueOfLeaf(node);
+            lastBreak = node.nodeName === "BR" && !(node instanceof Text) && node.dataset.marker === undefined;
         }
 
-        // Some browsers type a no-break space where a space would collapse.
-        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+        return (trim && lastBreak ? text.slice(0, -1) : text).replace(/\u00a0/g, " ").replace(/\u200b/g, "");
     }
 
-    /** A wire text as the box's nodes: text, line breaks, and a chip for each named token. */
-    function nodesFor(text: string, names: Map<string, string> = mentionNames()): Node[] {
+    function hidden(marker: string): HTMLElement {
+        const span = document.createElement("span");
+        span.dataset.marker = marker;
+        span.hidden = true;
+        span.contentEditable = "false";
+        return span;
+    }
+
+    function drawnRange(range: FormatRange, names: Map<string, string>): Node {
+        const words = wire.slice(range.from, range.to);
+        if (range.role === "marker" || range.role === "address") {
+            return hidden(words);
+        }
+        if (range.role === "token") {
+            const name = names.get(words.slice(2, -1).toLowerCase());
+            if (name !== undefined) {
+                return chipFor(words, name);
+            }
+        }
+
+        let node: Node = document.createTextNode(words);
+        if (range.role === "link" && range.url) {
+            try {
+                const address = new URL(range.url);
+                const host = words === range.url ? bareHost(words, address) : labelHost(words, address);
+                const pair = document.createElement("span");
+                pair.className = "chat-lnk-pair";
+                const link = document.createElement("span");
+                link.className = "chat-lnk";
+                link.append(node);
+                pair.append(link);
+                if (host) {
+                    pair.dataset.host = host;
+                }
+                node = pair;
+            }
+            catch {
+                // As in a stored message, an unreadable address has no link treatment.
+            }
+        }
+        for (const mark of range.marks) {
+            const wrap = document.createElement(mark === "bold" ? "strong" : mark === "italic" ? "em" : mark === "strike" ? "s" : "code");
+            if (mark === "block" || mark === "code") {
+                wrap.className = mark === "block" ? "chat-ed-block" : "chat-code";
+            }
+            wrap.append(node);
+            node = wrap;
+        }
+        return node;
+    }
+
+    /** Keep the browser's text node, including its autocorrect range, whenever
+     * the line still has the same structure. Offsets are never part of the DOM. */
+    function reconcile(root: Node, nodes: Node[]): void {
+        nodes.forEach((next, i) => {
+            const old = root.childNodes[i];
+            if (!old) {
+                root.appendChild(next);
+            }
+            else if (old instanceof Text && next instanceof Text) {
+                if (old.data !== next.data) {
+                    old.data = next.data;
+                }
+            }
+            else if (old instanceof HTMLElement && next instanceof HTMLElement && old.nodeName === next.nodeName
+                && old.attributes.length === next.attributes.length && !old.dataset.token
+                && Array.from(next.attributes).every(attr => old.getAttribute(attr.name) === attr.value)) {
+                reconcile(old, Array.from(next.childNodes));
+            }
+            else if (!old.isEqualNode(next)) {
+                root.replaceChild(next, old);
+            }
+        });
+        while (root.childNodes.length > nodes.length) {
+            root.removeChild(root.lastChild!);
+        }
+    }
+
+    function paint(text: string, names: Map<string, string>): void {
+        wire = text;
+        drawing = parseFormat(text);
         const nodes: Node[] = [];
-        const pushText = (part: string): void => {
-            part.split("\n").forEach((line, index) => {
-                if (index > 0) {
-                    nodes.push(document.createElement("br"));
-                }
-                if (line) {
-                    nodes.push(document.createTextNode(line));
-                }
-            });
-        };
-
-        let last = 0;
-        const pattern = new RegExp(tokenPattern.source, "gi");
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(text)) !== null) {
-            const name = names.get(match[1].toLowerCase());
-            if (name === undefined) {
-                continue;
+        let i = 0;
+        drawing.lines.forEach((line, index) => {
+            const children: Node[] = [];
+            if (index) {
+                children.push(hidden("\n"));
+            }
+            if (line.markerTo !== undefined) {
+                children.push(hidden(text.slice(line.from, line.markerTo)));
+            }
+            while (i < drawing.ranges.length && drawing.ranges[i].from < line.to) {
+                children.push(drawnRange(drawing.ranges[i++], names));
+            }
+            if (drawing.lines.length === 1 && line.kind === "plain") {
+                nodes.push(...children);
+                return;
             }
 
-            pushText(text.slice(last, match.index));
-            // The token is kept as written, so the text comes back exactly as it was loaded.
-            nodes.push(chipFor(match[0], name));
-            last = match.index + match[0].length;
-        }
-        pushText(text.slice(last));
-
-        // A trailing break draws no line on its own; a second one shows the empty last line.
-        if (text.endsWith("\n")) {
-            nodes.push(document.createElement("br"));
-        }
-
-        return nodes;
-    }
-
-    /** One line of text as its text and a chip for each token named. */
-    function lineNodes(line: string, names: Map<string, string>): Array<Node | string> {
-        const nodes: Array<Node | string> = [];
-        let last = 0;
-        const pattern = new RegExp(tokenPattern.source, "gi");
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(line)) !== null) {
-            const name = names.get(match[1].toLowerCase());
-            if (name === undefined) {
-                continue;
+            const row = document.createElement("div");
+            row.dataset.line = line.kind;
+            if (line.kind === "fence") {
+                row.hidden = true;
             }
-
-            if (match.index > last) {
-                nodes.push(line.slice(last, match.index));
+            if (line.number !== undefined) {
+                row.dataset.number = String(line.number);
             }
-            nodes.push(chipFor(match[0], name));
-            last = match.index + match[0].length;
-        }
-
-        if (last < line.length) {
-            nodes.push(line.slice(last));
-        }
-
-        return nodes;
+            if (line.to === (line.markerTo ?? line.from)) {
+                const pad = document.createElement("br");
+                pad.dataset.marker = "";
+                children.push(pad);
+            }
+            row.append(...children);
+            nodes.push(row);
+        });
+        reconcile(editorElement.value!, nodes);
     }
 
     /** The names a pasted token may be drawn with: the message's pieces, this editor's chips, then the picker's people. */

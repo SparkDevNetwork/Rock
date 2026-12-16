@@ -479,7 +479,7 @@ describe("a chip's face", () => {
 // #region Formatting
 
 // A format is an edit the editor makes to its own plain text: markers typed around a selection or
-// at a line's start, as the server reads them. Nothing is styled in the box, and the edit is made
+// at a line's start, as the server reads them. The edit is made
 // with the editor's own text, never the browser's rich-text commands.
 
 /** What the box holds, as a send would hand it over. */
@@ -491,21 +491,24 @@ function textOf(w: VueWrapper): string {
 function pointAt(w: VueWrapper, offset: number): [Node, number] {
     const root = editor(w);
     let left = offset;
-    const nodes = Array.from(root.childNodes);
-    for (let index = 0; index < nodes.length; index++) {
-        const node = nodes[index];
-        const length = node.nodeType === Node.TEXT_NODE
-            ? (node as Text).data.length
-            : node.nodeName === "BR" ? 1 : ((node as HTMLElement).dataset.token ?? "").length;
-        if (node.nodeType === Node.TEXT_NODE && left <= length) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement?.closest("[data-token]")) {
+            continue;
+        }
+        if (node instanceof Text && left <= node.length) {
             return [node, left];
         }
-        if (left === 0) {
-            return [root, index];
+        const words = node instanceof Text ? node.data : (node as HTMLElement).dataset.marker ?? (node as HTMLElement).dataset.token;
+        if (words === undefined) {
+            continue;
         }
-        left -= length;
+        if (left === 0) {
+            return [node.parentNode!, Array.from<Node>(node.parentNode!.childNodes).indexOf(node)];
+        }
+        left -= words.length;
     }
-    return [root, nodes.length];
+    return [root, root.childNodes.length];
 }
 
 /** Selects the wire text from one offset to another, or puts the caret at one. */
@@ -526,10 +529,14 @@ function selectedText(w: VueWrapper): string {
     before.setStart(editor(w), 0);
     before.setEnd(range.startContainer, range.startOffset);
     const all = textOf(w);
-    const holder = document.createElement("div");
-    holder.append(before.cloneContents());
-    const start = (holder.textContent ?? "").length + holder.querySelectorAll("br").length;
-    return all.slice(start, start + range.toString().length + range.cloneContents().querySelectorAll("br").length);
+    const length = (fragment: DocumentFragment): number => {
+        fragment.querySelectorAll<HTMLElement>("[data-marker],[data-token]").forEach(node => {
+            node.textContent = node.dataset.marker ?? node.dataset.token ?? "";
+        });
+        return fragment.textContent!.length;
+    };
+    const start = length(before.cloneContents());
+    return all.slice(start, start + length(range.cloneContents()));
 }
 
 const ctrl = (code: string, key: string, extra: KeyboardEventInit = {}): KeyboardEventInit & { key: string } => ({ key, code, ctrlKey: true, ...extra });
