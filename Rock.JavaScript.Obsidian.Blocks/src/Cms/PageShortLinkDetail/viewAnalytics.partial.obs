@@ -276,7 +276,7 @@
             const oldValue = partitionTotals[row.partition] ?? 0;
             partitionTotals[row.partition] = oldValue + row.count;
 
-            totalClicks = row.count;
+            totalClicks += row.count;
         }
 
         const rows: Record<string, unknown>[] = Object.keys(partitionTotals).map(partitionKey => {
