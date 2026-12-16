@@ -1439,7 +1439,10 @@
         if (room !== previous) {
             drawnNames.clear();
             drawnPhotos.clear();
+            // Queue the new room before blurring. The old keyboard's final
+            // event must never publish its words into the next draft.
             setText(text);
+            finishComposition();
         }
         else if (text !== getText()) {
             setText(text);

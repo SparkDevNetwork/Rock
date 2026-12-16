@@ -1529,3 +1529,19 @@ test("committing a repeated letter preserves the original insertion point", asyn
     expect(await sent(w)).toBe("aaXaa");
     w.unmount();
 });
+
+test("a room switch hands off a composing draft and immediately shows the next room", async () => {
+    const w = draw("old", null);
+    const root = editor(w);
+    caretAtEnd(w);
+    root.dispatchEvent(new CompositionEvent("compositionstart"));
+    (root.firstChild as Text).appendData("字");
+    root.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    expect(w.emitted("update:text")).toEqual([["old字"]]);
+    await w.setProps({ conversationKey: "next", text: "new" });
+    expect(root.textContent).toBe("new");
+    root.dispatchEvent(new CompositionEvent("compositionend"));
+    expect(w.emitted("update:text")).toEqual([["old字"]]);
+    expect(await sent(w)).toBe("new");
+    w.unmount();
+});
