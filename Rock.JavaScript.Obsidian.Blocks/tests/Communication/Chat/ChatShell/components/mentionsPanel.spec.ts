@@ -112,7 +112,7 @@ let wrapper: VueWrapper | null = null;
 
 function draw(given: Record<string, unknown> = {}): VueWrapper {
     // the reader and the phone flag are the session's, which the panel reads for itself
-    const { personAliasGuid = me, isPhone = false, connection = "ok", ...props } = given;
+    const { points = false, personAliasGuid = me, isPhone = false, connection = "ok", ...props } = given;
     wrapper = mount(MentionsPanel, {
         props: {
             rows: [row(50)],
@@ -129,7 +129,7 @@ function draw(given: Record<string, unknown> = {}): VueWrapper {
             publicRooms: { [channel]: true, [worship]: false },
             ...props
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string }, connection: connection as "ok" | "offline" | "ourSide" }) },
+        global: { provide: providedSession({ points: !!points, isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -501,4 +501,12 @@ describe("a day heading", () => {
         expect(rules).not.toMatch(/backdrop-filter/);
         expect(rules).not.toMatch(/color-mix/);
     });
+});
+
+test("Activity keeps a leading point to the reader and speaks its amount once", () => {
+    const pieces = [{ type: "mention", text: "@Jordan Ellis", person_alias_guid: me, point: 1 }, { type: "text", text: " ++. Thanks!" }];
+    const panel = draw({ points: true, rows: [row(2, { pieces })] });
+    expect(panel.get(".chat-ls-text .chat-point").text()).toBe("+1");
+    expect(labelOf(panel)).toContain("@Jordan Ellis plus one point. Thanks!");
+    expect(labelOf(panel)).not.toContain("++");
 });

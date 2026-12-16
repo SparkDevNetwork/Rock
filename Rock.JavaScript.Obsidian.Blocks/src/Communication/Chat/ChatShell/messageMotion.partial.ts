@@ -24,6 +24,7 @@
 // way, by place: where someone starts being drawn typing, and where the last typist stops and why.
 import { computed, inject, InjectionKey, onBeforeUnmount, provide, reactive, Ref, ref, toRaw, watch } from "vue";
 import { rowKey, sendKey } from "./heldMessage.partial";
+import { isMotionReduced } from "./ui/viewport.partial";
 import { TimelineMessage } from "./types.partial";
 import type { MessageChangeEvent } from "./heldMessage.partial";
 
@@ -448,7 +449,7 @@ export function claimPoint(message: TimelineMessage, recipient: string, isOwn: b
     }
     rolled.add(recipient);
     rolledPoints.set(arrival, rolled);
-    return !document.hidden && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    return !document.hidden && !isMotionReduced();
 }
 
 /**

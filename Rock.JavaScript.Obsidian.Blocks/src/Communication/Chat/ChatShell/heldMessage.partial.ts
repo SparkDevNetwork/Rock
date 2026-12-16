@@ -20,6 +20,15 @@ import { reactive, toRaw } from "vue";
 import { formatPieces, parseFormat } from "./formatGrammar.partial";
 import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
 
+/** Only a matching sign in the next piece can give way to the server's mark. */
+export function pointSuffix(point: 1 | -1, text: string): { words: string, length: number } | null {
+    const suffix = /^[^\S\r\n]*(\+\+|--)(?=$|[\s.,!?;:)\]}"'”’…])/.exec(text);
+    if (!suffix || suffix[1] !== (point === 1 ? "++" : "--")) {
+        return null;
+    }
+    return { words: point === 1 ? " plus one point" : " minus one point", length: suffix[0].length };
+}
+
 /** The thread facts carried together by a root and its updates, in every holder. */
 export type ThreadCounts = Pick<ThreadUpdatedEvent, "reply_count" | "last_reply_at" | "participant_count" | "repliers" | "helped_by">;
 

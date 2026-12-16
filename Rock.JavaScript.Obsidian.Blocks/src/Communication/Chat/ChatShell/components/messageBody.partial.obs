@@ -79,7 +79,7 @@
     gap: 3px;
     margin-left: 6px;
     overflow: hidden;
-    font-size: 13px;
+    font-size: var(--chat-fs-ui);
     font-weight: 750;
     font-variant-numeric: tabular-nums;
 }
@@ -152,7 +152,7 @@ button.chat-mn {
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import { isActionCall } from "../composables/useMessageActions.partial";
     import { bareHost, labelHost } from "../formatGrammar.partial";
-    import { isRoomMention } from "../heldMessage.partial";
+    import { isRoomMention, pointSuffix } from "../heldMessage.partial";
     import { useChatSession } from "../chatSession.partial";
     import { problemReportKey } from "../problemReport.partial";
     import Tip from "../ui/tip.partial.obs";
@@ -816,12 +816,10 @@ button.chat-mn {
             const piece = pieces[index];
             if (piece.point) {
                 const next = pieces[index + 1];
-                const suffix = next?.kind === "text" && !next.isCode
-                    ? /^[^\S\r\n]*(\+\+|--)(?=$|[\s.,!?;:)\]}"'”’…])/.exec(next.text)
-                    : null;
-                if (suffix && suffix[1] === (piece.point > 0 ? "++" : "--")) {
-                    piece.label = (piece.label ?? piece.text) + (piece.point > 0 ? " plus one point" : " minus one point");
-                    next.text = next.text.slice(suffix[0].length);
+                const amount = next?.kind === "text" && !next.isCode ? pointSuffix(piece.point, next.text) : null;
+                if (amount) {
+                    piece.label = (piece.label ?? piece.text) + amount.words;
+                    next.text = next.text.slice(amount.length);
                     if (!next.text) {
                         index++;
                     }

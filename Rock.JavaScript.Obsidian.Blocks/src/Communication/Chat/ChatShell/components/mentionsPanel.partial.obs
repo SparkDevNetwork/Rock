@@ -164,7 +164,7 @@
     import { placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { dayLabel, timeLabel } from "../feedLayout.partial";
-    import { messageDisplay } from "../heldMessage.partial";
+    import { messageDisplay, pointSuffix } from "../heldMessage.partial";
     import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind, TimelineMessage } from "../types.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
@@ -302,7 +302,7 @@
     const olderFailed = "Couldn't load more.";
 
     // The reader, whose mention leading a row's words is left off; on a phone the list's own spacing.
-    const { isPhone, me, connection } = useChatSession();
+    const { isPhone, me, connection, pointsEnabled } = useChatSession();
 
     /** An older page failed in a way the list says itself: one the whole chat's connection state speaks for is not. */
     const isOlderFailed = computed((): boolean => !!props.olderError && !isHeldByConnection(props.olderError, connection?.value));
@@ -402,7 +402,13 @@
         const display = messageDisplay(message);
         let text = display.text ?? "";
         if ((display.kind === "message" || display.kind === "system") && Array.isArray(message.pieces) && message.pieces.length > 0) {
-            text = message.pieces.map(p => p.text).join("");
+            text = message.pieces.map((piece, index, pieces) => {
+                const previous = pieces[index - 1];
+                const amount = previous?.point && previous.type === "mention" && piece.type === "text" && pointsEnabled?.value
+                    ? pointSuffix(previous.point, piece.text)
+                    : null;
+                return amount ? amount.words + piece.text.slice(amount.length) : piece.text;
+            }).join("");
         }
 
         text = text.replace(/\s+/g, " ").trim();
@@ -418,7 +424,7 @@
         const first = pieces?.[0];
         const reader = me.value.personAliasGuid.toLowerCase();
         const isReader = first?.type === "mention" && typeof first.person_alias_guid === "string" && !!reader && first.person_alias_guid.toLowerCase() === reader;
-        if (!pieces || !isReader) {
+        if (!pieces || !isReader || (first?.point && pointsEnabled?.value)) {
             return pieces;
         }
 

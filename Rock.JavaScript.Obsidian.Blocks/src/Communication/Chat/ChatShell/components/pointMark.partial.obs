@@ -7,7 +7,7 @@
 <style scoped>
 .chat-point-image {
     flex: none;
-    height: calc(var(--chat-point-pill, 1lh) * 2 / 3);
+    height: var(--chat-point-height, calc(var(--chat-point-pill, 1lh) * 2 / 3));
     width: auto;
     aspect-ratio: 9 / 10;
     object-fit: contain;

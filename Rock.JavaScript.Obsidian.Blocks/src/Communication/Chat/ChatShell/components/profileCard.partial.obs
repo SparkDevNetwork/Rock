@@ -129,23 +129,21 @@
 }
 
 .chat-pc-points {
+    --chat-point-height: 20px;
     display: flex;
     align-items: center;
     gap: 4px;
     margin-top: 6px;
     color: var(--chat-text-2);
-    font-size: 13px;
+    font-size: var(--chat-fs-ui);
     font-weight: 500;
 }
 
 .chat-pc-points b {
-    font-size: 15px;
+    font-size: var(--chat-fs-body);
     color: var(--chat-text);
 }
 
-.chat-pc-points :deep(.chat-point-image) {
-    height: 20px;
-}
 
 .chat-pc-who {
     flex: 1;
