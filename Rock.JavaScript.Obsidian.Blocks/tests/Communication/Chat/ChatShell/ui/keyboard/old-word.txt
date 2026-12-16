@@ -1,0 +1,14 @@
+1. +0 ms  keydown  "Unidentified", keyCode 229
+      text "I·sund·my·keys·today"  caret 7
+2. +6 ms  beforeinput  deleteContentBackward, no data, over "sund·"
+      text "I·sund·my·keys·today"  caret 2 to 7
+3. +25 ms  input  deleteContentBackward, no data
+      text "I·my·keys·today"  caret 2
+4. +28 ms  keydown  "Unidentified", keyCode 229
+      text "I·my·keys·today"  caret 2
+5. +31 ms  beforeinput  insertText, "Sunday·"
+      text "I·my·keys·today"  caret 2
+6. +39 ms  input  insertText, "Sunday·"
+      text "I·Sunday·my·keys·today"  caret 9
+SENT []
+BOX "I Sunday my keys today" published "I Sunday my keys today"

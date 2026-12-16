@@ -1,0 +1,38 @@
+1. +0 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·early·today"  caret 5
+2. +9 ms  beforeinput  insertText, "s"
+      text "Well·come·early·today"  caret 5
+3. +18 ms  input  insertText, "s"
+      text "Well·scome·early·today"  caret 6
+4. +247 ms  keydown  "Unidentified", keyCode 229
+      text "Well·scome·early·today"  caret 6
+5. +255 ms  beforeinput  insertText, "u"
+      text "Well·scome·early·today"  caret 6
+6. +267 ms  input  insertText, "u"
+      text "Well·sucome·early·today"  caret 7
+7. +496 ms  keydown  "Unidentified", keyCode 229
+      text "Well·sucome·early·today"  caret 7
+8. +498 ms  beforeinput  insertText, "n"
+      text "Well·sucome·early·today"  caret 7
+9. +518 ms  input  insertText, "n"
+      text "Well·suncome·early·today"  caret 8
+10. +759 ms  keydown  "Unidentified", keyCode 229
+      text "Well·suncome·early·today"  caret 8
+11. +767 ms  beforeinput  insertText, "d"
+      text "Well·suncome·early·today"  caret 8
+12. +782 ms  input  insertText, "d"
+      text "Well·sundcome·early·today"  caret 9
+13. +2214 ms  keydown  "Unidentified", keyCode 229
+      text "Well·sundcome·early·today"  caret 9
+14. +2228 ms  beforeinput  deleteContentBackward, no data, over "und"
+      text "Well·sundcome·early·today"  caret 6 to 9
+15. +2235 ms  input  deleteContentBackward, no data
+      text "Well·scome·early·today"  caret 6
+16. +2245 ms  keydown  "Unidentified", keyCode 229
+      text "Well·scome·early·today"  caret 6
+17. +2284 ms  beforeinput  insertText, "ound·"
+      text "Well·scome·early·today"  caret 6
+18. +2293 ms  input  insertText, "ound·"
+      text "Well·sound·come·early·today"  caret 11
+SENT []
+BOX "Well sound come early today" published "Well sound come early today"
