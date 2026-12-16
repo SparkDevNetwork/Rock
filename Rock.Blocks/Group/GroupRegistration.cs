@@ -24,6 +24,7 @@ using System.Linq;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Group.GroupRegistration;
 using Rock.ViewModels.Controls;
 using Rock.Web;
@@ -704,7 +705,7 @@ namespace Rock.Blocks.Group
                 if ( person == null )
                 {
                     var personQuery = new PersonService.PersonMatchQuery( groupRegistrationBag.FirstName.Trim(), groupRegistrationBag.LastName.Trim(), groupRegistrationBag.Email.Trim(), groupRegistrationBag.MobilePhone.Trim() );
-                    person = personService.FindPerson( personQuery, true );
+                    person = personService.FindPerson( personQuery, false );
                 }
 
                 // Check to see if this is a new person
@@ -727,8 +728,15 @@ namespace Rock.Blocks.Group
                 }
                 else
                 {
-                    // updating current existing person
-                    person.Email = groupRegistrationBag.Email;
+                    // Updating current existing person. Only overwrite the email
+                    // when a value was actually provided. The email field can be
+                    // optional, so a blank submission must not wipe out an email
+                    // address that is already on record for the matched person.
+                    var email = groupRegistrationBag.Email?.Trim();
+                    if ( email.IsNotNullOrWhiteSpace() )
+                    {
+                        person.Email = email;
+                    }
 
                     // Get the current person's families
                     var families = person.GetFamilies( rockContext );
@@ -843,14 +851,33 @@ namespace Rock.Blocks.Group
                             person.MaritalStatusValueId = married.Id;
                         }
 
-                        spouse.Email = groupRegistrationBag.SpouseEmail;
+                        /*
+                            12/16/26 - JMH
 
-                        if ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.HomePhone ) )
+                            A spouse who is already on file is still added to the group,
+                            but their contact information is only updated when their
+                            account protection profile allows it.
+
+                            Reason: Respect account protection profiles when updating a spouse.
+                        */
+                        var protectedProfiles = new SecuritySettingsService().SecuritySettings.AccountProtectionProfilesForDuplicateDetectionToIgnore;
+                        var canUpdateSpouse = !isSpouseMatch || !protectedProfiles.Contains( spouse.AccountProtectionProfile );
+
+                        // Only overwrite the spouse email when a value was
+                        // provided so a blank submission does not wipe out the
+                        // email address of an existing matched spouse.
+                        var spouseEmail = groupRegistrationBag.SpouseEmail?.Trim();
+                        if ( canUpdateSpouse && spouseEmail.IsNotNullOrWhiteSpace() )
+                        {
+                            spouse.Email = spouseEmail;
+                        }
+
+                        if ( canUpdateSpouse && ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.HomePhone ) ) )
                         {
                             SetPhoneNumber( rockContext, spouse, groupRegistrationBag.HomePhone, false, Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_HOME.AsGuid() );
                         }
 
-                        if ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.SpouseMobilePhone ) )
+                        if ( canUpdateSpouse && ( !isSpouseMatch || !string.IsNullOrWhiteSpace( groupRegistrationBag.SpouseMobilePhone ) ) )
                         {
                         
                             SetPhoneNumber( rockContext, spouse, groupRegistrationBag.SpouseMobilePhone, groupRegistrationBag.SpouseIsMessagingEnabled, Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid() );
