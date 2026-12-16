@@ -982,7 +982,7 @@ describe("formats at the caret", () => {
         const w = draw(`7. *${link}* https://x.org`, null);
         selectRange(w, 6);
         document.dispatchEvent(new Event("selectionchange"));
-        const last = () => w.emitted("formats")?.slice(-1)[0];
+        const last = (): unknown[] | undefined => w.emitted("formats")?.slice(-1)[0];
         expect(last()?.[0]).toEqual(expect.arrayContaining(["bold", "numbered"]));
         expect(last()?.[1]).toEqual({ from: 4, to: 4 + link.length, url: "https://x.org" });
         selectRange(w, textOf(w).length - 2);
@@ -1039,5 +1039,62 @@ describe("formats at the caret", () => {
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs"), "utf8");
         expect(source).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|execCommand|v-html|DOMParser|createContextualFragment/);
     });
+});
+
+
+describe("typing a catalog code", () => {
+    function withCatalog(text = ""): VueWrapper {
+        wrapper = mount(ChipEditor, {
+            props: { text },
+            attachTo: document.body,
+            global: { provide: providedSession({ emoji: [
+                { code: "wave", label: "Wave", emoji: "👋", image_url: null },
+                { code: "church", label: "Church", emoji: null, image_url: "https://example.org/church.png" }
+            ] }) }
+        });
+        return wrapper;
+    }
+
+    test("the closing colon inserts the picker character. Undo restores the code", () => {
+        const w = withCatalog();
+        typeKeys(w, "hi :wave");
+        expect(textOf(w)).toBe("hi :wave");
+        typeKeys(w, ":");
+        expect(textOf(w)).toBe("hi 👋");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("hi :wave:");
+        inputType(w, "historyRedo");
+        expect(textOf(w)).toBe("hi 👋");
+    });
+
+    test("image codes and pasted codes stay as entered", () => {
+        const w = withCatalog();
+        typeKeys(w, ":church: ");
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": ":wave:" }));
+        expect(textOf(w)).toBe(":church: :wave:");
+    });
+
+    test.each([["`x`", 2], ["```\nx\n```", 5]])("no swap inside %s", (text, at) => {
+        const w = withCatalog(text);
+        selectRange(w, at);
+        typeKeys(w, ":wave:");
+        expect(textOf(w)).toBe(text.slice(0, at) + ":wave:" + text.slice(at));
+    });
+});
+
+test("a typical keystroke in a long body keeps its text node within the editing budget", () => {
+    const text = "word ".repeat(999) + "test";
+    const w = draw(text, null);
+    selectRange(w, 2500);
+    const node = editor(w).firstChild;
+    const samples: number[] = [];
+    for (let i = 0; i < 15; i++) {
+        const start = performance.now();
+        editor(w).dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "x", cancelable: true }));
+        samples.push(performance.now() - start);
+    }
+    expect(textOf(w)).toBe(text.slice(0, 2500) + "x".repeat(15) + text.slice(2500));
+    expect(editor(w).firstChild).toBe(node);
+    expect(samples.sort((a, b) => a - b)[7]).toBeLessThan(4);
 });
 
