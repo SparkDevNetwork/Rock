@@ -52,6 +52,10 @@ export type ShellPush = {
     /** Registers push once the first channel is on screen; a browser with none starts nothing. */
     start: () => Promise<void>;
 
+    /** Delivers only events for the current registration. */
+    alert: (payload: unknown) => void;
+    listen: (listener: ((payload: unknown, active: () => boolean) => void) | null) => void;
+
     /** Counts a send toward offering notifications, which waits for the person's first send. */
     noteSend: () => void;
 
@@ -85,6 +89,16 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
     const { state, options, tenantId, personAliasGuid, report } = dependencies;
 
     let push: PushRegistration | null = null;
+    let listener: Parameters<ShellPush["listen"]>[0] = null;
+
+    function alert(payload: unknown): void {
+        const id = (payload as { device_id?: unknown } | null)?.device_id;
+        const registration = push;
+        const active = (): boolean => registration === push && registration?.acceptsDesktop(id) === true && state.phase === "ready";
+        if (active()) {
+            listener?.(payload, active);
+        }
+    }
 
     // The page's player for the two chimes, kept for the page whatever push does, so a press made
     // before push starts still lets the page play.
@@ -166,6 +180,8 @@ export function createShellPush(dependencies: ShellPushDependencies): ShellPush 
     }
 
     return {
+        alert,
+        listen: handler => { listener = handler; },
         start,
         noteSend,
         turnOn,

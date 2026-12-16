@@ -44,6 +44,13 @@
         }
     })();
 
+    // The desktop page loads this same file for the presentation rules. Only the
+    // service worker owns browser push and the search across open tabs.
+    if (self.document) {
+        self.chatPushPresentation = presentation;
+        return;
+    }
+
     self.addEventListener("install", function () {
         self.skipWaiting();
     });
@@ -137,7 +144,7 @@
      * Whether the message is already on screen in a window the person is looking at: a root or a
      * reply shown in the channel when its channel is, and any reply when its thread's drawer is.
      */
-    async function isOnScreen(windows, data) {
+    async function isOnScreen(windows, data, ask) {
         var focused = windows.filter(function (w) {
             return w.focused;
         });
@@ -154,11 +161,11 @@
 
         focused.forEach(function (w) {
             if (isInChannel) {
-                asks.push(askIsOpen(w, data.channel_id));
+                asks.push(ask(w, data.channel_id));
             }
 
             if (isReply) {
-                asks.push(askIsOpen(w, data.channel_id, data.parent_id));
+                asks.push(ask(w, data.channel_id, data.parent_id));
             }
         });
 
@@ -179,7 +186,6 @@
             payload = {};
         }
 
-        var notification = payload.notification || {};
         var data = payload.data || {};
 
         // Only a mention push carries the count, and it is the person's whole unread mention count,
@@ -194,10 +200,21 @@
         }
 
         var windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        var banner = await presentation(payload, windows, function (sound) {
+            return playInChatWindow(windows, sound);
+        });
 
-        // On screen, the person is already reading it: no banner and no sound.
-        if (await isOnScreen(windows, data)) {
-            return;
+        if (banner) {
+            await self.registration.showNotification(banner.title, banner.options);
+        }
+    }
+
+    async function presentation(payload, windows, play, ask) {
+        var notification = payload.notification || {};
+        var data = payload.data || {};
+
+        if (await isOnScreen(windows, data, ask || askIsOpen)) {
+            return null;
         }
 
         var options = {
@@ -213,7 +230,7 @@
         // the system's own; with no page able to play, the system sound stands in. A push with no
         // sound comes from a platform that predates the choice, so it is left exactly as before.
         if (data.sound) {
-            var played = data.sound !== "none" && await playInChatWindow(windows, data.sound);
+            var played = data.sound !== "none" && await play(data.sound);
             options.silent = data.sound === "none" || played;
         }
 
@@ -226,7 +243,7 @@
             options.icon = data.face;
         }
 
-        await self.registration.showNotification(notification.title || "", options);
+        return { title: notification.title || "", options: options };
     }
 
     async function onClick(event) {

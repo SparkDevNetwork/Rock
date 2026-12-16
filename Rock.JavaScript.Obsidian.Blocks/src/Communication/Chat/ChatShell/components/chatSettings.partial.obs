@@ -71,7 +71,7 @@
 
         <SettingGroup ref="notificationsGroup" label="Notifications" data-testid="settings-notifications">
             <SettingRow icon="monitor"
-                        title="This browser"
+                         :title="deviceTitle"
                         :sub="pushRow.sub"
                         :data-state="push"
                         data-testid="push-row">
@@ -80,12 +80,12 @@
                         kind="brand"
                         size="sm"
                         :busy="isPushTurningOn"
-                        aria-label="Turn on notifications for this browser"
+                        :aria-label="`Turn on notifications for ${deviceTitle.toLowerCase()}`"
                         data-autofocus
                         @click="emit('pushOn')">Turn on</Button>
                 <Button v-else-if="push === 'on'"
                         size="sm"
-                        aria-label="Turn off notifications for this browser"
+                        :aria-label="`Turn off notifications for ${deviceTitle.toLowerCase()}`"
                         @click="emit('pushOff')">Turn off</Button>
             </SettingRow>
             <SettingRow icon="speaker"
@@ -140,7 +140,7 @@
                         <Button kind="brand"
                                 size="sm"
                                 :busy="isPushTurningOn"
-                                aria-label="Turn on notifications for this browser"
+                                :aria-label="`Turn on notifications for ${deviceTitle.toLowerCase()}`"
                                 @click="emit('pushOn')">Turn on</Button>
                     </template>
                 </InlineNotice>
@@ -559,7 +559,8 @@
      * Leads the Sounds page while this browser's push is not on, since the page plays a sound
      * only when push hands it one, with Turn on where the browser can still be asked.
      */
-    const soundsNeedPush: Note = { kind: "info", text: "Sounds play when this browser's notifications are on." };
+    const deviceTitle = window.rockChatDesktop ? "This computer" : "This browser";
+    const soundsNeedPush: Note = { kind: "info", text: `Sounds play when ${deviceTitle.toLowerCase()}'s notifications are on.` };
 
     /** The two sounds, each with its switch, and while it is on, its volume and Play on a row under it. */
     const sounds = [
@@ -652,7 +653,7 @@
                 return { status: "On", sub: null };
 
             case "blocked":
-                return { status: "Blocked", sub: "Allow it in browser settings, then reload" };
+                return { status: "Blocked", sub: window.rockChatDesktop ? "Allow it in this computer’s settings, then reload" : "Allow it in browser settings, then reload" };
 
             // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
             case "not_kept":

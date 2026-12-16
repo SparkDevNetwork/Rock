@@ -192,7 +192,8 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
 
     /** This browser's web push, or undefined where it has none. */
     function browserPush(): ShellOptions["push"] {
-        if (!("serviceWorker" in navigator) || !("Notification" in window) || !("PushManager" in window)) {
+        const desktop = window.rockChatDesktop;
+        if (!("Notification" in window) || (!desktop && (!("serviceWorker" in navigator) || !("PushManager" in window)))) {
             return undefined;
         }
 
@@ -200,6 +201,14 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             // a sign-in that ends with the browser session never registers, since closing the
             // browser is no sign-out Rock sees
             isSignInKept: options.isSignInPersisted,
+            desktopDevice: desktop ? async () => {
+                const key = "rock-chat:desktop-device";
+                const token = localStorage.getItem(key) ?? crypto.randomUUID();
+                localStorage.setItem(key, token);
+                const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+                const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+                return { token, id };
+            } : undefined,
             pagePath: window.location.pathname,
             permission: () => Notification.permission,
             requestPermission: () => Notification.requestPermission(),

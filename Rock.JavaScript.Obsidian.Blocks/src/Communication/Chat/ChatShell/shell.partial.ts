@@ -430,6 +430,9 @@ export type ChatShell = {
     /** The person turned on notifications for this browser. */
     turnOnPush: () => Promise<void>;
 
+    /** Attached while the chat page owns desktop notifications. */
+    listenForAlerts?: import("./shellPush.partial").ShellPush["listen"];
+
     /** The person turned off notifications for this browser. */
     turnOffPush: () => Promise<void>;
 
@@ -530,6 +533,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     /** A signal on the person's own topic, from the live connection or another of her tabs. */
     function onPersonalEvent(event: string, payload: unknown): void {
+        if (event === "push.alert") {
+            shellPush.alert(payload);
+            return;
+        }
         live.handlers.onPersonalEvent(event, payload);
     }
 
@@ -1716,6 +1723,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             await opener.open(reached.channelId);
         },
 
+        listenForAlerts: shellPush.listen,
         turnOnPush: shellPush.turnOn,
 
         notePress: shellPush.notePress,

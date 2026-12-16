@@ -281,7 +281,8 @@
       "values": [
         "ios",
         "android",
-        "web"
+        "web",
+        "desktop"
       ]
     },
     {

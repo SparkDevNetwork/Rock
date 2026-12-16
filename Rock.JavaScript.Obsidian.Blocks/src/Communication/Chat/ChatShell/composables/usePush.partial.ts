@@ -54,6 +54,9 @@ export type PushDependencies = {
     /** Whether the person's sign-in outlasts the browser session; one that does not never registers. */
     isSignInKept: boolean;
 
+    /** The installation token and its public digest, only in the desktop app. */
+    desktopDevice?: () => Promise<{ token: string, id: string }>;
+
     /** The path of the page the Chat block is on, which a tap on a notification opens. */
     pagePath: string;
 
@@ -127,6 +130,9 @@ export type PushRegistration = {
     /** This browser's push as Chat settings draws it. */
     state: () => PushState;
 
+    /** Whether this installation is still listening for that device. */
+    acceptsDesktop: (id: unknown) => boolean;
+
     /** Stops: nothing on its way registers, and nothing new starts. */
     stop: () => void;
 };
@@ -156,6 +162,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
     /** The token this browser registered under on this load, which Turn off takes out. */
     let registeredToken: string | null = null;
+    let desktopId: string | null = null;
 
     /** The load's letting go of the browser's token while it is on its way, which a Turn on waits for. */
     let releasing: Promise<void> = Promise.resolve();
@@ -183,7 +190,8 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
      * Whether a load registers: only on this person's own yes here, under a sign-in that outlasts
      * the browser session, while the browser still allows notifications.
      */
-    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept && readChoice() === "on" && dependencies.permission() === "granted";
+    const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept && dependencies.permission() === "granted"
+        && (dependencies.desktopDevice ? readChoice() !== "off" : readChoice() === "on");
 
     const readCookie = (): string | null => {
         try {
@@ -195,7 +203,8 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     };
 
     /** Whether the platform sent the Firebase values push needs. */
-    const isAvailable = (): boolean => dependencies.settings().web !== null && dependencies.settings().vapid_key !== null;
+    const isAvailable = (): boolean => !!dependencies.desktopDevice
+        || (dependencies.settings().web !== null && dependencies.settings().vapid_key !== null);
 
     /**
      * Registers the worker, gets the token and gives it to the platform. Every await is checked
@@ -209,26 +218,33 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         const failed = (text?: string | null): ChatError => ({
             code: "push.register_failed",
             severity: "failed",
-            text: text ?? failedWords("Couldn't turn on notifications for this browser.").alone
+            text: text ?? failedWords(dependencies.desktopDevice ? "Couldn't turn on notifications for this computer." : "Couldn't turn on notifications for this browser.").alone
         });
 
         try {
-            const registration = await dependencies.registerWorker(dependencies.pagePath);
+            const device = dependencies.desktopDevice ? await dependencies.desktopDevice() : null;
+            let token: string;
+            if (device) {
+                token = device.token;
+            }
+            else {
+                const registration = await dependencies.registerWorker(dependencies.pagePath);
+                if (!isCurrent()) {
+                    return null;
+                }
+
+                await whenActive(registration);
+                if (!isCurrent()) {
+                    return null;
+                }
+
+                token = await dependencies.getToken(push.web as Record<string, unknown>, push.vapid_key as string, registration);
+            }
             if (!isCurrent()) {
                 return null;
             }
 
-            await whenActive(registration);
-            if (!isCurrent()) {
-                return null;
-            }
-
-            const token = await dependencies.getToken(push.web as Record<string, unknown>, push.vapid_key as string, registration);
-            if (!isCurrent()) {
-                return null;
-            }
-
-            const pending = { token, result: dependencies.call("chat_register_device", { p_token: token, p_platform: "web" }) };
+            const pending = { token, result: dependencies.call("chat_register_device", { p_token: token, p_platform: device ? "desktop" : "web" }) };
             registering.add(pending);
             try {
                 const result = await pending.result;
@@ -241,6 +257,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
                 }
 
                 registeredToken = token;
+                desktopId = device?.id ?? null;
                 dependencies.writeCookie(token);
                 return null;
             }
@@ -262,7 +279,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
      */
     async function heldToken(): Promise<string | null> {
         const kept = registeredToken ?? readCookie();
-        if (kept || !isAvailable() || dependencies.permission() !== "granted") {
+        if (kept || dependencies.desktopDevice || !isAvailable() || dependencies.permission() !== "granted") {
             return kept;
         }
 
@@ -392,7 +409,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         // browser can still ask or already allows, and not from a Turn on's click or once this
         // load registered.
         isOffered: (): boolean => {
-            if (isStopped || !isAvailable() || !dependencies.isSignInKept || dependencies.permission() === "denied"
+            if (dependencies.desktopDevice || isStopped || !isAvailable() || !dependencies.isSignInKept || dependencies.permission() === "denied"
                 || readChoice() !== null || registeredToken !== null || isTurningOn) {
                 return false;
             }
@@ -448,6 +465,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
             }
 
             operationGeneration++;
+            desktopId = null;
             writeChoice("off");
             const pending = [...registering];
             let failure = await unregister();
@@ -458,6 +476,8 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
             }
             return failure;
         },
+
+        acceptsDesktop: id => !isStopped && desktopId !== null && desktopId === id && mayRegisterOnLoad(),
 
         state: (): PushState => {
             if (!isAvailable()) {

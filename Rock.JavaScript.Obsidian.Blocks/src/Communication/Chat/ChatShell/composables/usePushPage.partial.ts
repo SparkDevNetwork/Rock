@@ -25,6 +25,34 @@ import type { Frame } from "./useFrameView.partial";
 
 // #region Types
 
+type Banner = { title: string, options: NotificationOptions };
+type Presentation = (payload: unknown, windows: { focused: boolean }[], play: (sound: string) => boolean,
+    ask: (client: unknown, channelId: string, rootId?: string) => boolean) => Promise<Banner | null>;
+
+declare global {
+    interface Window {
+        rockChatDesktop?: { show: () => void, badge: (count: number) => void };
+        chatPushPresentation?: Presentation;
+    }
+}
+
+let loading: Promise<Presentation> | null = null;
+
+/** The same script is served by Rock to the web worker and the desktop page. */
+function presentation(): Promise<Presentation> {
+    if (window.chatPushPresentation) {
+        return Promise.resolve(window.chatPushPresentation);
+    }
+    loading ??= new Promise<Presentation>((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/Scripts/Rock/Chat/chatPushWorker.js";
+        script.onload = () => window.chatPushPresentation ? resolve(window.chatPushPresentation) : reject();
+        script.onerror = () => reject();
+        document.head.appendChild(script);
+    });
+    return loading;
+}
+
 /** What the push worker posts to a window of the site, in the worker's own names. */
 /* eslint-disable-next-line @typescript-eslint/naming-convention */
 type WorkerMessage = { type?: string, channel_id?: string, root_id?: string, message_id?: string, sound?: string };
@@ -75,12 +103,8 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
      */
     function onWorkerMessage(event: MessageEvent): void {
         const message = (event.data ?? {}) as WorkerMessage;
-        const rootId = messageIdOf(message.root_id);
-
         if (message.type === "chat.push.is-open") {
-            const isOpen = rootId !== null
-                ? shell.value.isThreadOnScreen(rootId)
-                : !!message.channel_id && shell.value.isChannelOnScreen(message.channel_id);
+            const isOpen = onScreen(message.channel_id, message.root_id);
             event.ports[0]?.postMessage({ open: isOpen });
         }
         // The worker hands one chat window the sound of a push not on screen; the answer says
@@ -89,8 +113,79 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
             event.ports[0]?.postMessage({ played: shell.value.playPushSound(message.sound) });
         }
         else if (message.type === "chat.push.open" && message.channel_id) {
-            openPlace(message.channel_id.toLowerCase(), rootId, messageIdOf(message.message_id));
+            open(message.channel_id, message.root_id, message.message_id);
         }
+    }
+
+    function onScreen(channelId?: string, root?: string): boolean {
+        const rootId = messageIdOf(root);
+        return rootId !== null ? shell.value.isThreadOnScreen(rootId) : !!channelId && shell.value.isChannelOnScreen(channelId);
+    }
+
+    function open(channelId: string, root?: string, message?: string): void {
+        openPlace(channelId.toLowerCase(), messageIdOf(root), messageIdOf(message));
+    }
+
+    const notifications = new Set<Notification>();
+
+    async function alert(payload: unknown, active: () => boolean): Promise<void> {
+        const desktop = window.rockChatDesktop;
+        if (!desktop) {
+            return;
+        }
+        try {
+            const present = await presentation();
+            if (!active()) {
+                return;
+            }
+            const banner = await present(payload, [{ focused: document.hasFocus() }],
+                sound => active() && shell.value.playPushSound(sound), (_client, channel, root) => onScreen(channel, root));
+            if (!banner || !active()) {
+                return;
+            }
+
+            const notification = new Notification(banner.title, banner.options);
+            notifications.add(notification);
+            notification.onclose = () => notifications.delete(notification);
+            notification.onerror = () => {
+                notifications.delete(notification);
+                if (active()) {
+                    shell.value.state.push = "blocked";
+                }
+            };
+            notification.onclick = () => {
+                notification.close();
+                const data = banner.options.data as { channel_id: string, parent_id?: string, message_id: string };
+                if (active() && data.channel_id) {
+                    desktop.show();
+                    open(data.channel_id, data.parent_id, data.message_id);
+                }
+            };
+        }
+        catch {
+            loading = null;
+            if (active()) {
+                shell.value.state.push = "blocked";
+            }
+        }
+    }
+
+    function closeAlerts(): void {
+        notifications.forEach(notification => notification.close());
+        notifications.clear();
+    }
+
+    if (window.rockChatDesktop) {
+        watch(shell, (current, previous) => {
+            previous?.listenForAlerts?.(null);
+            closeAlerts();
+            current.listenForAlerts?.(alert);
+        }, { immediate: true });
+        watch(() => shell.value.state.push, state => {
+            if (state !== "on") {
+                closeAlerts();
+            }
+        });
     }
 
     /** A message id the worker posted as a string, or null when it is not one. */
@@ -103,6 +198,11 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     // left behind is cleared once the person has read it.
     watch([appBadge, (): string => shell.value.state.phase], ([count, phase]) => {
         if (phase !== "ready") {
+            return;
+        }
+
+        if (window.rockChatDesktop) {
+            window.rockChatDesktop.badge(count);
             return;
         }
 
@@ -122,6 +222,8 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     }
 
     function detach(): void {
+        shell.value.listenForAlerts?.(null);
+        closeAlerts();
         navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
         window.removeEventListener("pointerdown", onPress, true);
         window.removeEventListener("pointerup", onPress, true);
