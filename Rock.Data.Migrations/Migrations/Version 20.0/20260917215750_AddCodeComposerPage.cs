@@ -138,11 +138,13 @@ internal class AddCodeComposerPage : Migration
     /// </summary>
     private void AttachCoreAdministrationSkillUp()
     {
-        RockMigrationHelper.AddOrUpdateEntityType(
+        RockMigrationHelper.UpdateEntityType(
             "Rock.AI.Agent.Skills.CoreAdministrationSkill",
-            CoreAdministrationSkillEntityTypeGuid,
+            "Core Administration Skill",
+            "Rock.AI.Agent.Skills.CoreAdministrationSkill, Rock.AI.Agent, Version=20.0.12.0, Culture=neutral, PublicKeyToken=null",
             false,
-            false );
+            false,
+            CoreAdministrationSkillEntityTypeGuid );
 
         AddOrUpdateCodeAISkill(
             "Core Administration Skill",

@@ -320,23 +320,29 @@ Your client may have its own file, browser, or shell tools. When it provides a b
             false,
             BlockEntityTypeGuid );
 
-        RockMigrationHelper.AddOrUpdateEntityType(
+        RockMigrationHelper.UpdateEntityType(
             "Rock.AI.Agent.Skills.ForgeContentBuilderSkill",
-            ForgeContentBuilderSkillEntityTypeGuid,
+            "Forge Content Builder Skill",
+            "Rock.AI.Agent.Skills.ForgeContentBuilderSkill, Rock.AI.Agent, Version=20.0.5.0, Culture=neutral, PublicKeyToken=null",
             false,
-            false );
+            false,
+            ForgeContentBuilderSkillEntityTypeGuid );
 
-        RockMigrationHelper.AddOrUpdateEntityType(
+        RockMigrationHelper.UpdateEntityType(
             "Rock.AI.Agent.Skills.LavaApplicationBuilderSkill",
-            LavaApplicationBuilderSkillEntityTypeGuid,
+            "Lava Application Builder Skill",
+            "Rock.AI.Agent.Skills.LavaApplicationBuilderSkill, Rock.AI.Agent, Version=20.0.5.0, Culture=neutral, PublicKeyToken=null",
             false,
-            false );
+            false,
+            LavaApplicationBuilderSkillEntityTypeGuid );
 
-        RockMigrationHelper.AddOrUpdateEntityType(
+        RockMigrationHelper.UpdateEntityType(
             "Rock.AI.Agent.Skills.CommunityKnowledgeBaseSkill",
-            CommunityKnowledgeBaseEntityTypeGuid,
+            "Community Knowledge Base Skill",
+            "Rock.AI.Agent.Skills.CommunityKnowledgeBaseSkill, Rock.AI.Agent, Version=20.0.5.0, Culture=neutral, PublicKeyToken=null",
             false,
-            false );
+            false,
+            CommunityKnowledgeBaseEntityTypeGuid );
     }
 
     /// <summary>
