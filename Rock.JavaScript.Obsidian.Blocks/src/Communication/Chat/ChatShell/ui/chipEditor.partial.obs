@@ -991,10 +991,23 @@
     /** Keep the browser's text node, including its autocorrect range, whenever
      * the line still has the same structure. Offsets are never part of the DOM. */
     function reconcile(root: Node, nodes: Node[]): void {
-        nodes.forEach((next, i) => {
+        // Inserting a row or closing a mark shifts the remaining siblings.
+        // Keep their live nodes to preserve the browser's ranges in them.
+        let end = nodes.length;
+        let tail: ChildNode | null = null;
+        if (root.childNodes.length !== end) {
+            let last = root.lastChild;
+            while (last && end && last.isEqualNode(nodes[end - 1])) {
+                tail = last;
+                last = last.previousSibling;
+                end--;
+            }
+        }
+        for (let i = 0; i < end; i++) {
+            const next = nodes[i];
             const old = root.childNodes[i];
-            if (!old) {
-                root.appendChild(next);
+            if (!old || old === tail) {
+                root.insertBefore(next, tail);
             }
             else if (old instanceof Text && next instanceof Text) {
                 if (old.data !== next.data) {
@@ -1009,9 +1022,9 @@
             else if (!old.isEqualNode(next)) {
                 root.replaceChild(next, old);
             }
-        });
+        }
         while (root.childNodes.length > nodes.length) {
-            root.removeChild(root.lastChild!);
+            root.removeChild(root.childNodes[end]);
         }
     }
 
@@ -1068,7 +1081,7 @@
         const nodes: Node[] = [];
         let i = 0;
         let styled = styledLength(names);
-        const plain = drawing.lines.every(line => line.kind === "plain");
+        const single = drawing.lines.length === 1 && drawing.lines[0].kind === "plain";
         drawing.lines.forEach((line, index) => {
             const children: Node[] = [];
             if (index) {
@@ -1076,14 +1089,7 @@
                 if (!(previous === "fence" && line.kind === "code") && !(line.kind === "fence" && previous === "code")) {
                     styled--;
                 }
-                if (plain) {
-                    const br = document.createElement("br");
-                    br.dataset.marker = "\n";
-                    children.push(br);
-                }
-                else {
-                    children.push(hidden("\n"));
-                }
+                children.push(hidden("\n"));
             }
             const overflow = styled <= 0;
             if (line.markerTo !== undefined) {
@@ -1101,12 +1107,7 @@
                     styled -= range.to - range.from;
                 }
             }
-            if (plain) {
-                if (index && line.from === text.length) {
-                    const pad = document.createElement("br");
-                    pad.dataset.marker = "";
-                    children.push(pad);
-                }
+            if (single) {
                 nodes.push(...children);
                 return;
             }
@@ -1137,7 +1138,15 @@
                 nodes.push(row);
             }
         });
-        reconcile(editorElement.value!, nodes);
+        if (single) {
+            reconcile(editorElement.value!, nodes);
+        }
+        else {
+            const lines = document.createElement("div");
+            lines.className = "chat-ed-lines";
+            lines.append(...nodes);
+            reconcile(editorElement.value!, [lines]);
+        }
     }
 
     /** The names a pasted token may be drawn with: the message's pieces, this editor's chips, then the picker's people. */
@@ -1341,25 +1350,17 @@
 
     // #region Watchers
 
-    // A host that binds the text back gets its own change here; the box is reloaded only for a
-    // text it does not already hold, so typing never loses the caret.
-    watch(() => props.text, text => {
-        if (text !== getText()) {
+    // Clear the previous room's chip names before loading the new pieces,
+    // even if the two drafts have identical text. Ignore our own typing echo.
+    watch([() => props.conversationKey, () => props.text], ([room, text], [previous]) => {
+        if (room !== previous) {
+            drawnNames.clear();
+            drawnPhotos.clear();
             setText(text);
         }
-    });
-
-    // A name drawn in one conversation is not one its next may draw: that person may not be in it.
-    watch(() => props.conversationKey, () => {
-        placedAt = -1;
-        if (composing) {
-            deferredLoad = props.text;
+        else if (text !== getText()) {
+            setText(text);
         }
-        drawnNames.clear();
-        drawnPhotos.clear();
-        history.clear();
-        typingAt = -1;
-        heldRun = null;
     });
 
     // #endregion Watchers

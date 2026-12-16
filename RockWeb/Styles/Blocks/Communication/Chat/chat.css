@@ -1649,6 +1649,12 @@ body:has(#cms-admin-footer) .chat-shell {
     display: none;
 }
 
+/* Keep the code fill as wide as the lines beside it, as in the sent message. */
+.chat-shell .chat-ed .chat-ed-lines {
+    width: fit-content;
+    max-width: 100%;
+}
+
 .chat-shell .chat-ed [data-line=quote] {
     padding-left: 10px;
     color: var(--chat-text-2);
