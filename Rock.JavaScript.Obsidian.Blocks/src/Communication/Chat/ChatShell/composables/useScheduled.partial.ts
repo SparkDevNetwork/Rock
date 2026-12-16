@@ -15,16 +15,22 @@
 // </copyright>
 import { reactive } from "vue";
 import { isConnectionCause, messageForError } from "../errors.partial";
-import { deviceMomentOf, laterTime, laterWords, wallTimeOf } from "../sendLater.partial";
+import { deviceMomentOf, laterTime, laterWords, unconfirmedMessage, wallTimeOf } from "../sendLater.partial";
+import type { CallResult } from "../platformCall.partial";
 import type { ShellCall } from "../shellCall.partial";
 import type { ChatError, ScheduledRow } from "../types.partial";
+import { cancelUnconfirmed, useQueuedEdit } from "./useQueuedEdit.partial";
 import { newLocalId } from "./useSend.partial";
-import type { Drafts } from "./useDrafts.partial";
+import type { ComposerDraft, Drafts } from "./useDrafts.partial";
 
 export type { ScheduledRow } from "../types.partial";
 
 type Receipt = Pick<ScheduledRow, "id" | "revision" | "send_at" | "pieces">;
-type Choice = { error: string | null, saving: boolean, invalidAt?: string };
+type Choice = { error?: string, savingId?: string, invalidAt?: string };
+
+function unanswered(result: Extract<CallResult, { ok: false }>): boolean {
+    return !result.status || result.status >= 500 || isConnectionCause(result.error);
+}
 
 export function scheduleBlock(file: boolean, gif: boolean, quote: boolean): string | undefined {
     const item = file ? "file" : gif ? "GIF" : quote ? "quote" : null;
@@ -61,48 +67,60 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         loading: false,
         error: null as ChatError | null,
         hasDot: false,
+        problem: "",
         notice: ""
     });
+    const { comingUp, queuedEdit, edit, closeEdit, beginSave, beginCancel, cancels } = useQueuedEdit(
+        () => state.rows, row => row.not_posted_reason ? null : row.send_at,
+        (row, post, save) => !row.not_posted_reason && row.body === save.body && Date.parse(row.send_at) === Date.parse(save.at ?? post.send_at), refresh);
     const choices = reactive(new Map<string, Choice>());
     const seen = new Set<string>();
     let stopped = false;
     let generation = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    function choice(channel: string): Choice & { at: string | null } {
-        const later = !stopped && drafts?.of(channel).later;
+    function choice(channel: string): {
+        at: string | null, error: string | null, saving: boolean,
+        asked?: NonNullable<ComposerDraft["later"]>["asked"], invalidAt?: string
+    } {
+        const later = stopped ? undefined : drafts?.of(channel).later;
         const current = choices.get(channel);
+        const asked = later?.asked;
+        const saving = !!asked && current?.savingId === asked.id;
         return {
+            invalidAt: current?.invalidAt,
             at: current?.invalidAt ?? (later ? wallTimeOf(new Date(later.sendAt)) : null),
-            error: current?.error ?? null,
-            saving: current?.saving ?? false
+            error: asked && !saving ? unconfirmedMessage(current?.error) : current?.error ?? null,
+            asked,
+            saving
         };
     }
 
     function choose(channel: string, at: string | null): void {
-        if (stopped || !drafts || choice(channel).saving) {
+        if (stopped || !drafts || choice(channel).asked) {
             return;
         }
         choices.delete(channel);
-        if (!at) {
-            drafts.setLater(channel, undefined);
+        const moment = at && deviceMomentOf(at);
+        if (at && !moment) {
+            choices.set(channel, { invalidAt: at, error: "That time doesn't exist on this day. Choose another time." });
             return;
         }
-        const id = drafts.of(channel).later?.id ?? newLocalId();
-        const moment = deviceMomentOf(at);
-        if (!id || !moment) {
-            choices.set(channel, { saving: false, invalidAt: at, error: id
-                ? "That time doesn't exist on this day. Choose another time."
-                : "This browser can't schedule messages." });
-            return;
+        drafts.setLater(channel, moment ? { sendAt: moment.toISOString() } : undefined);
+    }
+
+    function stopChecking(channel: string): void {
+        const { asked, saving } = choice(channel);
+        if (asked && !saving) {
+            drafts?.finishLater(channel, asked.id, "stop");
+            choices.set(channel, { error: "This message may still be scheduled. Look under Activity before sending it again." });
         }
-        drafts.setLater(channel, { id, sendAt: moment.toISOString() });
     }
 
     function edited(channel: string): void {
         const current = choices.get(channel);
         if (current && !current.invalidAt) {
-            current.error = null;
+            choices.delete(channel);
         }
     }
 
@@ -147,131 +165,148 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         }
         state.error = null;
         state.rows = rows;
+        const confirmed = new Set(rows.map(row => row.id));
+        for (const channel of choices.keys()) {
+            const asked = drafts?.of(channel).later?.asked;
+            if (asked && confirmed.has(asked.id)) {
+                choices.delete(channel);
+            }
+        }
+        drafts?.confirmLater(confirmed);
         state.hasDot = rows.some(row => row.not_posted_reason && !seen.has(row.id));
         wake();
         return true;
     }
 
-    async function schedule(channel: string, body: string, at: string): Promise<void> {
+    async function schedule(channel: string): Promise<void> {
         const draft = drafts?.of(channel);
         const later = draft?.later;
         const chosen = choice(channel);
-        if (stopped || !drafts || !draft || !later || chosen.saving || chosen.invalidAt || chosen.at !== at || !body.trim()) {
+        if (stopped || !drafts || !draft || !later || chosen.saving || chosen.invalidAt || !draft.text.trim()) {
             return;
         }
 
-        const current = reactive<Choice>({ saving: true, error: null });
-        choices.set(channel, current);
-        // Flush even the last keystroke before the server can accept the message.
-        drafts.setLater(channel, later);
+        const isRepeat = !!later.asked;
+        const asked = later.asked ?? { id: newLocalId(), body: draft.text };
+        if (!asked.id) {
+            choices.set(channel, { error: "This browser can't schedule messages." });
+            return;
+        }
+        const id = asked.id;
+        choices.set(channel, { savingId: id });
+        if (!isRepeat) {
+            drafts.setLater(channel, { sendAt: later.sendAt, asked: { id, body: asked.body } });
+        }
         const result = await call("chat_schedule_message", {
-            p_id: later.id, p_channel_id: channel, p_body: body, p_send_at: later.sendAt
+            p_id: id, p_channel_id: channel, p_body: asked.body, p_send_at: later.sendAt
+        });
+        if (stopped || draft.later?.asked?.id !== id) {
+            return;
+        }
+
+        choices.delete(channel);
+        if (!result.ok && !unanswered(result)) {
+            choices.set(channel, { error: messageForError(result.error) });
+            if (!isRepeat) {
+                drafts.finishLater(channel, id, "refused");
+                return;
+            }
+        }
+
+        const accepted = result.ok && (result.data as Receipt | null)?.id === id;
+        if (accepted) {
+            drafts.finishLater(channel, id, "accepted");
+        }
+        if (await refresh() && !stopped && accepted && !draft.later && !draft.text && !state.rows.some(row => row.id === id)) {
+            choices.set(channel, { error: "This message was already sent or canceled." });
+        }
+    }
+
+    async function saveEdit(row: ScheduledRow, body: string, at?: string): Promise<void> {
+        if (stopped) {
+            return;
+        }
+        const sendAt = at ? deviceMomentOf(at)?.toISOString() : undefined;
+        const save = beginSave(row.id, body, sendAt);
+        if (!save) {
+            return;
+        }
+        const { asked, post, finish } = save;
+        if (at && !asked.at) {
+            finish({ code: "rpc.bad_request", severity: "failed", text: "That time doesn't exist on this day. Choose another time." });
+            return;
+        }
+
+        const result = await call("chat_scheduled_edit", {
+            p_id: post.id, p_revision: post.revision, p_body: asked.body, ...(asked.at && { p_send_at: asked.at })
         });
         if (stopped) {
             return;
         }
-        const answer = result.ok ? result.data as Receipt | null : null;
-        const accepted = answer?.id === later.id;
-        if (!result.ok && result.status && result.status < 500 && !isConnectionCause(result.error)) {
-            current.saving = false;
-            current.error = messageForError(result.error);
+        if (!result.ok) {
+            if (result.error.code === "rpc.message_changed") {
+                if (await refresh()) {
+                    finish(result.error, state.rows.find(item => item.id === post.id));
+                }
+                else {
+                    finish({ code: "rpc.bad_request", severity: "failed", text: "Couldn't read the changed message. Try again." });
+                }
+            }
+            else if (result.error.code === "rpc.message_not_found") {
+                remove(post.id);
+                finish(result.error);
+                await refresh();
+            }
+            else {
+                finish(result.error, undefined, unanswered(result));
+            }
             return;
         }
 
-        // A replay returns the original receipt even if the row has changed or gone.
-        const check = !accepted || answer.pieces === null;
-        if (check) {
-            const read = await refresh();
-            if (stopped) {
-                return;
-            }
-            const row = read && state.rows.find(item => item.id === later.id);
-            if (!row) {
-                current.saving = false;
-                current.error = read && accepted ? "This message was already sent or canceled."
-                    : "Couldn't confirm this message. Press Schedule to check again.";
-                return;
-            }
-            // Compare with the original receipt so another tab's time change survives a words-only retry.
-            const moved = accepted && Date.parse(answer.send_at) !== Date.parse(later.sendAt)
-                && Date.parse(row.send_at) !== Date.parse(later.sendAt);
-            if (row.body !== body || moved) {
-                const error = await change(row, body, moved ? at : undefined);
-                if (stopped) {
-                    return;
-                }
-                if (error) {
-                    current.saving = false;
-                    current.error = messageForError(error);
-                    return;
-                }
-            }
-        }
-
-        choices.delete(channel);
-        if (draft.later?.id === later.id && draft.later.sendAt === later.sendAt) {
-            if (draft.text === body) {
-                drafts.write(channel, "");
-                drafts.setLater(channel, undefined);
-            }
-            else {
-                // New words typed while the answer was in flight start a different message.
-                const id = newLocalId();
-                drafts.setLater(channel, id ? { ...later, id } : undefined);
-            }
-        }
-        if (!check) {
-            await refresh();
-        }
+        finish(null);
+        seen.delete(post.id);
+        const saved = result.data as Receipt;
+        state.rows = state.rows.map(item => item.id === post.id && item.revision <= saved.revision
+            ? { ...item, revision: saved.revision, body: asked.body, pieces: saved.pieces, send_at: saved.send_at, not_posted_reason: null }
+            : item);
+        state.hasDot = state.rows.some(item => item.not_posted_reason && !seen.has(item.id));
+        await refresh();
     }
 
-    async function change(row: ScheduledRow, body?: string, at?: string): Promise<ChatError | null> {
-        const sendAt = at ? deviceMomentOf(at)?.toISOString() : undefined;
-        if (at && !sendAt) {
-            return { code: "rpc.bad_request", severity: "failed", text: "That time doesn't exist on this day. Choose another time." };
+    function remove(id: string): void {
+        seen.delete(id);
+        state.rows = state.rows.filter(item => item.id !== id);
+        state.hasDot = state.rows.some(item => item.not_posted_reason && !seen.has(item.id));
+    }
+
+    async function cancel(row: ScheduledRow): Promise<void> {
+        if (stopped || !beginCancel(row.id)) {
+            return;
         }
-        const target = { p_id: row.id, p_revision: row.revision };
-        const result = body === undefined
-            ? await call("chat_scheduled_cancel", target)
-            : await call("chat_scheduled_edit", { ...target, p_body: body, ...(sendAt && { p_send_at: sendAt }) });
+        state.problem = "";
+        const result = await call("chat_scheduled_cancel", { p_id: row.id, p_revision: row.revision });
         if (stopped) {
-            return null;
+            return;
         }
-        if (!result.ok && result.error.code === "rpc.message_changed") {
-            const read = await refresh();
-            const fresh = read && state.rows.find(item => item.id === row.id);
-            if (fresh && fresh.body === body && Date.parse(fresh.send_at) === Date.parse(sendAt ?? row.send_at)) {
-                return null;
-            }
-            return result.error;
-        }
-        if (!result.ok && result.error.code !== "rpc.message_not_found") {
-            return result.error;
-        }
-        state.notice = result.ok || body !== undefined ? "" : "This message was already sent or canceled.";
-        seen.delete(row.id);
-        if (result.ok && body !== undefined) {
-            const saved = result.data as Receipt;
-            const edited = state.rows.find(item => item.id === row.id);
-            if (edited && edited.revision <= saved.revision) {
-                edited.revision = saved.revision;
-                edited.body = body;
-                edited.pieces = saved.pieces;
-                edited.send_at = saved.send_at;
-                edited.not_posted_reason = null;
-            }
-            state.hasDot = state.rows.some(item => item.not_posted_reason && !seen.has(item.id));
+        cancels.delete(row.id);
+        if (result.ok || result.error.code === "rpc.message_not_found") {
+            remove(row.id);
+            state.notice = result.ok ? "" : "This message was already sent or canceled.";
         }
         else {
-            state.rows = state.rows.filter(item => item.id !== row.id);
+            state.problem = unanswered(result)
+                ? cancelUnconfirmed : messageForError(result.error);
         }
         await refresh();
-        return result.ok || body === undefined ? null : result.error;
     }
 
     function stop(): void {
         stopped = true;
         clearTimeout(timer);
+        closeEdit();
+        cancels.clear();
+        state.problem = "";
+        drafts?.confirmLater(new Set());
         choices.clear();
         seen.clear();
         state.rows = [];
@@ -280,5 +315,5 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
         state.error = null;
     }
 
-    return { state, choice, choose, edited, schedule, change, markSeen, refresh, stop };
+    return { state, choice, choose, edited, schedule, stopChecking, comingUp, queuedEdit, edit, closeEdit, saveEdit, cancel, cancels, markSeen, refresh, stop };
 }

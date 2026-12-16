@@ -296,6 +296,17 @@ describe("a box locked while it has focus", () => {
         expect(w.emitted("update:text")).toBeUndefined();
     });
 
+    test("the box stays focusable as editing turns off and on", async () => {
+        const w = draw(body);
+        expect(editor(w).getAttribute("tabindex")).toBe("0");
+        editor(w).focus();
+        await w.setProps({ isDisabled: true });
+        expect(editor(w).getAttribute("tabindex")).toBe("-1");
+        await w.setProps({ isDisabled: false });
+        expect(editor(w).getAttribute("tabindex")).toBe("0");
+        expect(document.activeElement).toBe(editor(w));
+    });
+
     test("takes typing again once it is unlocked", async () => {
         const w = await locked();
         await key(w, "Enter", { shiftKey: true });

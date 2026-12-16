@@ -21,6 +21,7 @@
 // Drafts older than 30 days are dropped, and past 50 the oldest go. Rock's sign-out takes away a
 // mark the block sets, and a block that finds the mark gone forgets every draft on the device
 // before reading any. Storage that is missing, blocked or full keeps drafts for the page only.
+import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts, DraftStorage } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 
 const tenant = "T0000001-0000-4000-8000-000000000000";
@@ -456,7 +457,7 @@ test("the room draft keeps its choice and words together only for this sign-in",
     expect(storage.items.size).toBe(1);
     const drafts = createDrafts(options);
     expect(drafts.of(team).text).toBe("private words");
-    const later = { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", sendAt: "2027-01-03T09:00:00.000Z" };
+    const later = { sendAt: "2027-01-03T09:00:00.000Z" };
     drafts.setLater(team, later);
     drafts.write(team, "changed private words");
     drafts.stop();
@@ -464,4 +465,60 @@ test("the room draft keeps its choice and words together only for this sign-in",
     expect(createDrafts(options).of(team)).toMatchObject({ text: "changed private words", later });
     expect(createDrafts({ ...options, signInMark: mark(false) }).of(team).later).toBeUndefined();
     expect(storage.items.size).toBe(0);
+});
+
+test.each([true, false])("a reload locks the unanswered draft and a matching list settles it, list first %s", async first => {
+    const options = { storage: memoryStorage(), tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
+    const drafts = createDrafts(options);
+    drafts.write(team, "Private words");
+    const lost = createScheduled(async () => ({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null }), drafts);
+    lost.choose(team, "2027-01-03T09:00");
+    const pending = lost.schedule(team);
+    const restored = createDrafts(options);
+    const later = restored.of(team).later!;
+    expect(later.asked?.body).toBe("Private words");
+    lost.stop();
+    await pending;
+    const next = createDrafts(options);
+    const queue = createScheduled(async () => ({ ok: true, data: { messages: [{ id: later.asked!.id, send_at: later.sendAt, not_posted_reason: "late" }] } }), next);
+    if (!first) {
+        expect(queue.choice(team)).toMatchObject({ saving: false, error: "Couldn't confirm this message." });
+        queue.choose(team, null);
+        expect(next.of(team).later).toEqual(later);
+    }
+    await queue.refresh();
+    expect(queue.choice(team).at).toBeNull();
+    expect(next.of(team).text).toBe("");
+    expect(queue.state.hasDot).toBe(true);
+    queue.stop();
+});
+
+test("an answer leaves another tab's stored words alone", async () => {
+    const options = { storage: memoryStorage(), tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
+    const drafts = createDrafts(options);
+    drafts.write(team, "Mine");
+    const queue = createScheduled(async (_name, args) => ({ ok: true, data: { id: args.p_id, messages: [] } }), drafts);
+    queue.choose(team, "2027-01-03T09:00");
+    const pending = queue.schedule(team);
+    const other = createDrafts(options);
+    other.write(team, "Other");
+    other.setLater(team, undefined);
+    await pending;
+    expect(createDrafts(options).of(team).text).toBe("Other");
+    queue.stop();
+});
+
+test("a late answer cannot clear a different request with identical words", async () => {
+    const options = { storage: memoryStorage(), tenantId: tenant, personAliasGuid: jordan, signInMark: mark() };
+    const drafts = createDrafts(options);
+    drafts.write(team, "Same");
+    const queue = createScheduled(async (_name, args) => ({ ok: true, data: { id: args.p_id, messages: [] } }), drafts);
+    queue.choose(team, "2027-01-03T09:00");
+    const pending = queue.schedule(team);
+    const other = createDrafts(options);
+    const later = { sendAt: "2027-01-03T09:00:00.000Z", asked: { id: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", body: "Same" } };
+    other.setLater(team, later);
+    await pending;
+    expect(createDrafts(options).of(team)).toMatchObject({ text: "Same", later });
+    queue.stop();
 });

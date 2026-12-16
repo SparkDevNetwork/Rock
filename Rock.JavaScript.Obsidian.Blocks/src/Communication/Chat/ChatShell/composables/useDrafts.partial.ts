@@ -43,7 +43,7 @@ export type ComposerDraft = {
     text: string;
 
     /** The pending schedule belongs to these words, including while its answer is unknown. */
-    later?: { id: string, sendAt: string };
+    later?: { sendAt: string, asked?: { id: string, body: string } };
 
     /** A mention piece for each chip drawn in the box, which the box draws its token with. */
     mentions: DisplayPiece[];
@@ -91,6 +91,12 @@ export type Drafts = {
 
     /** Keep the choice with the draft before a request can leave the page. */
     setLater: (place: string, later: ComposerDraft["later"]) => void;
+
+    /** Resolve only the request still held here and on this device. */
+    finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void;
+
+    /** A read can confirm a request even when its conversation is closed. */
+    confirmLater(ids: Set<string>): void;
 
     /** The box's text changed: kept at once, written to the device once typing pauses. */
     write: (place: string, text: string) => void;
@@ -150,6 +156,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** Each place's draft, once asked for or written; each one reactive, so its box follows it. */
     const drafts = new Map<string, ComposerDraft>();
+    let confirmed = new Set<string>();
 
     /** The places changed since the last write to the device. */
     const waiting = new Set<string>();
@@ -178,6 +185,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         if (!draft) {
             draft = reactive(read(place));
             drafts.set(place, draft);
+            confirm(place, draft);
         }
 
         return draft;
@@ -216,8 +224,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
 
             const later = draft.later;
-            if (later && (typeof later.id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(later.id)
-                || typeof later.sendAt !== "string" || !Number.isFinite(Date.parse(later.sendAt)))) {
+            const asked = later?.asked;
+            if (later && (typeof later.sendAt !== "string" || !Number.isFinite(Date.parse(later.sendAt))
+                || (asked !== undefined && (!asked || typeof asked.body !== "string" || typeof asked.id !== "string"
+                    || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(asked.id))))) {
                 return null;
             }
             return { text: draft.text, later, mentions: Array.isArray(draft.mentions) ? draft.mentions : [], at: draft.at };
@@ -336,6 +346,37 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draft.text = fresh?.text ?? "";
             draft.mentions = fresh?.mentions ?? [];
             draft.later = fresh?.later;
+            confirm(place, draft);
+        }
+    }
+
+    function confirm(place: string, draft: ComposerDraft): void {
+        const asked = draft.later?.asked;
+        if (asked && confirmed.has(asked.id)) {
+            finishLater(place, asked.id, "accepted");
+        }
+    }
+
+    function finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void {
+        const draft = drafts.get(place);
+        const later = draft?.later;
+        if (!draft || !later?.asked || later.asked.id !== id) {
+            return;
+        }
+        if (outcome === "accepted" && draft.text === later.asked.body) {
+            draft.text = "";
+            draft.mentions = [];
+        }
+        draft.later = outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
+
+        // A focused box can still hold this request after another tab replaced the stored draft.
+        if (storage) {
+            const stored = read(place);
+            if (stored.later?.asked?.id !== id || stored.text !== later.asked.body) {
+                return;
+            }
+            scheduleWrite(place);
+            writeWaiting();
         }
     }
 
@@ -369,6 +410,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     return {
         of: draftOf,
+        finishLater,
+        confirmLater: ids => {
+            confirmed = ids;
+            drafts.forEach((draft, place) => confirm(place, draft));
+        },
 
         setLater: (place, later) => {
             draftOf(place).later = later;

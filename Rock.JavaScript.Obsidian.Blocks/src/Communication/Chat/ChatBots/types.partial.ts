@@ -155,12 +155,8 @@ export type Refusal = { lead: string | null, reason: string };
 /** A post as it was asked to be scheduled. */
 export type PlannedPost = { channelId: string, body: string, at: WallTime };
 
-/**
- * The one post the box's words are meant as, from when it is first asked for until the server says
- * what became of it: its id, under which the server never makes it twice, and what was asked for
- * under that id and never answered.
- */
-export type ScheduleAttempt = { id: string, unanswered: PlannedPost[] };
+/** The request to repeat unchanged when its answer is lost. */
+export type ScheduleAttempt = { id: string, planned: PlannedPost };
 
 /** A row the feed brings into view: a post, or a scheduled one. */
 export type FeedReveal = { kind: "post", id: number } | { kind: "queued", id: string };
@@ -214,4 +210,4 @@ export type BotsPageConfig = {
  * own words, which the page shows as given. A write whose answer was lost is unsure: it may have
  * been done, so the page reads again and never calls it refused.
  */
-export type BotAnswer<T> = { isOk: true, value: T } | { isOk: false, reason: string, isUnsure?: true };
+export type BotAnswer<T> = { isOk: true, value: T } | { isOk: false, reason: string, isUnsure?: true, isChanged?: true };

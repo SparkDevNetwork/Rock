@@ -19,7 +19,7 @@
 // out at its minute; and how a new reading of the bot is laid over the one on screen.
 
 import { WallTime, wallTimeOf } from "../ChatShell/sendLater.partial";
-import { BotDetail, BotPost, PlannedPost, QueuedPost } from "./types.partial";
+import { BotDetail, BotPost, QueuedPost } from "./types.partial";
 
 /** The church's wall clock: its time now as the page's parts read it, and as a number times are counted in. */
 export type ChurchClock = {
@@ -85,11 +85,6 @@ export function notPostedWords(post: QueuedPost, botName: string): string | null
  */
 export function isWaitingWith(post: QueuedPost, body: string, at: WallTime): boolean {
     return !post.notPostedReason && post.body.trim() === body.trim() && post.at === at;
-}
-
-/** Whether two posts asked for are the same one. */
-export function isSamePlan(one: PlannedPost, other: PlannedPost): boolean {
-    return one.channelId === other.channelId && one.body === other.body && one.at === other.at;
 }
 
 /** How often a post past its time is looked for: closely at first, then each minute, as the platform posts. */

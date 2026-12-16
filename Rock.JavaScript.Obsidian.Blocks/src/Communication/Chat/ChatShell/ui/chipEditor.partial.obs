@@ -8,7 +8,7 @@
          aria-multiline="true"
          :aria-label="placeholder || undefined"
          :aria-disabled="isDisabled || undefined"
-         :tabindex="isDisabled ? -1 : undefined"
+         :tabindex="isDisabled ? -1 : 0"
          :data-placeholder="placeholder"
          spellcheck="true"
          enterkeyhint="send"
@@ -152,7 +152,8 @@
 
         /**
          * Whether the box takes no typing. It can still be focused, marked unavailable, so focus
-         * sent to it while it waits is not lost to the page.
+         * sent to it while it waits is not lost to the page. Keeping a tabindex in both states
+         * preserves focus and the caret when the browser turns off editing.
          */
         isDisabled: {
             type: Boolean,

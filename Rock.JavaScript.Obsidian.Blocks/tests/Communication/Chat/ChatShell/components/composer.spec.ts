@@ -2330,6 +2330,18 @@ describe("scheduling from the composer", () => {
         expect(wrapper.get("[data-testid='composer-send']").attributes("aria-label")).toBe("Schedule");
     });
 
+    test("a locked schedule offers only Try again and Stop without a typing hint", async () => {
+        const retry = { again: jest.fn(), stop: jest.fn() };
+        const wrapper = mountComposer({ props: { isDisabled: true, later: later({ at: tomorrow, error: "Couldn't confirm this message.", retry }) } });
+        const actions = wrapper.get("[data-testid='composer-later']").findAll("button");
+        expect(actions.map(button => button.text())).toEqual(["Try again", "Stop"]);
+        await actions[0].trigger("click");
+        await actions[1].trigger("click");
+        expect(retry.again).toHaveBeenCalledTimes(1);
+        expect(retry.stop).toHaveBeenCalledTimes(1);
+        expect(wrapper.find("[data-testid='composer-hint']").exists()).toBe(false);
+    });
+
     test("marks the notice with a clock", () => {
         const wrapper = mountComposer({ props: { later: later({ at: tomorrow }) } });
 

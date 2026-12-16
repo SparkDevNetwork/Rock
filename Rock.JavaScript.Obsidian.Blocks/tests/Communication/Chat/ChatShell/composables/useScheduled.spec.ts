@@ -46,9 +46,18 @@ test("a late answer cannot put a prior session's private words back", async () =
 });
 
 test("a refusal keeps the chosen time in that room and the next edit clears the reason", async () => {
-    const queue = createScheduled(async () => ({ ok: false, status: 400, error: { code: "rpc.bad_request", text: "Too soon.", severity: "failed" }, retryAfterSeconds: null }), roomDrafts());
+    const drafts = roomDrafts();
+    drafts.write("room", "hello");
+    const ids: unknown[] = [];
+    const queue = createScheduled(async (_name, args) => {
+        ids.push(args.p_id);
+        return { ok: false, status: 400, error: { code: "rpc.bad_request", text: "Too soon.", severity: "failed" }, retryAfterSeconds: null };
+    }, drafts);
     queue.choose("room", at);
-    await queue.schedule("room", "hello", at);
+    await queue.schedule("room");
+    expect(drafts.of("room").later?.asked).toBeUndefined();
+    await queue.schedule("room");
+    expect(new Set(ids).size).toBe(2);
     expect(queue.choice("room")).toMatchObject({ at, error: "Too soon." });
     expect(queue.choice("other").at).toBeNull();
     queue.edited("room");
@@ -56,7 +65,7 @@ test("a refusal keeps the chosen time in that room and the next edit clears the 
     queue.stop();
 });
 
-test("a lost answer and list retry only the same id, then correct its words at the listed revision", async () => {
+test("a lost answer repeats only the frozen create and keeps a correction from another tab", async () => {
     const drafts = roomDrafts();
     const calls: unknown[] = [];
     let id: unknown;
@@ -67,23 +76,24 @@ test("a lost answer and list retry only the same id, then correct its words at t
             return { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
         }
         return { ok: true, data: name === "chat_scheduled_list"
-            ? { messages: [{ ...row, body: "Correction" }, { ...row, id, revision: 3 }] }
+            ? { messages: [{ ...row, id, body: "Correction", revision: 3 }] }
             : { id, revision: 1, send_at: row.send_at, pieces: null } };
     }, drafts);
     drafts.write("room", row.body);
     queue.choose("room", at);
-    await queue.schedule("room", row.body, at);
-    expect(queue.choice("room").error).toContain("check again");
-    drafts.write("room", "Correction");
-    await queue.schedule("room", "Correction", at);
+    await queue.schedule("room");
+    expect(queue.choice("room").error).toContain("Couldn't confirm");
+    queue.choose("room", null);
+    queue.choose("room", now);
+    expect(drafts.of("room").later?.asked).toEqual({ id, body: row.body });
+    await queue.schedule("room");
+    expect(queue.state.rows.map(item => item.body)).toEqual(["Correction"]);
     expect(id).toEqual(expect.any(String));
     const args = { p_channel_id: "room", p_id: id, p_send_at: row.send_at };
     expect(calls).toEqual([
         ["chat_schedule_message", { ...args, p_body: row.body }],
         ["chat_scheduled_list", {}],
-        ["chat_schedule_message", { ...args, p_body: "Correction" }],
-        ["chat_scheduled_list", {}],
-        ["chat_scheduled_edit", { p_id: id, p_revision: 3, p_body: "Correction" }],
+        ["chat_schedule_message", { ...args, p_body: row.body }],
         ["chat_scheduled_list", {}]
     ]);
     expect(drafts.of("room").text).toBe("");
@@ -98,7 +108,7 @@ test("another message with identical words and time cannot confirm a lost answer
         ? { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null }
         : { ok: true, data: { messages: [row] } }, drafts);
     queue.choose("room", at);
-    await queue.schedule("room", row.body, at);
+    await queue.schedule("room");
     expect(drafts.of("room").text).toBe(row.body);
     expect(queue.choice("room").error).toBeTruthy();
     queue.stop();
@@ -110,7 +120,11 @@ test.each([true, false])("a stale save closes only when both words and instant m
     const queue = createScheduled(async name => name === "chat_scheduled_list"
         ? { ok: true, data: { messages: [fresh] } }
         : { ok: false, status: 409, error: changed, retryAfterSeconds: null });
-    expect(await queue.change(row, fresh.body)).toEqual(same ? null : changed);
+    queue.state.rows = [row];
+    queue.edit(row);
+    await queue.saveEdit(row, fresh.body);
+    expect(queue.queuedEdit.value?.error ?? null).toEqual(same ? null : changed);
+    expect(queue.queuedEdit.value === null).toBe(same);
     expect(queue.state.rows).toEqual([fresh]);
     queue.stop();
 });
@@ -145,7 +159,8 @@ test("a confirmed edit stays visible when the following read fails", async () =>
         ? { ok: true, data: { ...row, revision: 2 } }
         : { ok: false, status: 500, error: { code: "rpc.server_error", severity: "failed" }, retryAfterSeconds: null });
     queue.state.rows = [{ ...row, not_posted_reason: "late" }];
-    await queue.change(row, "New words", at);
+    queue.edit(row);
+    await queue.saveEdit(row, "New words", at);
     expect(queue.state.rows).toEqual([{ ...row, revision: 2, body: "New words" }]);
     queue.stop();
 });
@@ -155,30 +170,126 @@ test("a successful answer only clears the draft it sent", async () => {
     drafts.write("room", "Sent");
     const queue = createScheduled(async (_name, args) => ({ ok: true, data: { id: args.p_id, revision: 1, messages: [] } }), drafts);
     queue.choose("room", at);
-    const sent = drafts.of("room").later?.id;
-    const answer = queue.schedule("room", "Sent", at);
+    const answer = queue.schedule("room");
+    const sent = drafts.of("room").later?.asked?.id;
+    expect(sent).toBeTruthy();
     drafts.write("room", "Other words");
     await answer;
     expect(drafts.of("room").text).toBe("Other words");
-    expect(drafts.of("room").later?.id).not.toBe(sent);
+    expect(drafts.of("room").later?.asked?.id).not.toBe(sent);
     expect(queue.choice("room")).toMatchObject({ at, saving: false });
     queue.stop();
 });
 
-test("retrying new words leaves a later change to the time alone", async () => {
+test("a repeated create leaves a later change to the time and words alone", async () => {
     const drafts = roomDrafts();
     drafts.write("room", "Correction");
-    drafts.setLater("room", { id: row.id, sendAt: row.send_at });
-    const edits: unknown[] = [];
+    drafts.setLater("room", { asked: { id: row.id, body: "Correction" }, sendAt: row.send_at });
+    const fresh = { ...row, revision: 2, send_at: "2027-01-04T09:00:00Z" };
+    const call = jest.fn(async (name: string) => ({ ok: true as const, data: name === "chat_scheduled_list" ? { messages: [fresh] } : row }));
+    const queue = createScheduled(call, drafts);
+    await queue.schedule("room");
+    expect(call.mock.calls.map(([name]) => name)).toEqual(["chat_schedule_message", "chat_scheduled_list"]);
+    expect(queue.state.rows).toEqual([fresh]);
+    queue.stop();
+});
+
+test("Stop leaves ordinary words, a warning and a new id next time", async () => {
+    const drafts = roomDrafts();
+    drafts.write("room", "Keep");
+    const queue = createScheduled(async () => ({ ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null }), drafts);
+    queue.choose("room", at);
+    await queue.schedule("room");
+    const first = drafts.of("room").later?.asked?.id;
+    expect(first).toBeTruthy();
+    queue.stopChecking("room");
+    expect(drafts.of("room")).toMatchObject({ text: "Keep", later: undefined });
+    expect(queue.choice("room").error).toContain("Look under Activity");
+    queue.choose("room", at);
+    await queue.schedule("room");
+    expect(drafts.of("room").later?.asked?.id).not.toBe(first);
+    queue.stop();
+});
+
+test("a change in device zone does not change the instant sent", async () => {
+    const drafts = roomDrafts();
+    drafts.write("room", "Keep");
+    const call = jest.fn(async () => ({ ok: true as const, data: { messages: [] } }));
+    const queue = createScheduled(call, drafts);
+    queue.choose("room", at);
+    const hour = jest.spyOn(Date.prototype, "getHours").mockReturnValue(6);
+    try {
+        await queue.schedule("room");
+        expect(call).toHaveBeenCalledWith("chat_schedule_message", expect.objectContaining({ p_send_at: row.send_at }));
+    }
+    finally {
+        hour.mockRestore();
+        queue.stop();
+    }
+});
+
+test("a conflict without a fresh read never borrows a background revision", async () => {
+    const revisions: unknown[] = [];
     const queue = createScheduled(async (name, args) => {
-        if (name === "chat_scheduled_edit") {
-            edits.push(args);
+        if (name === "chat_scheduled_list") {
+            return { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
         }
-        return { ok: true, data: name === "chat_scheduled_list"
-            ? { messages: [{ ...row, revision: 2, send_at: "2027-01-04T09:00:00Z" }] }
-            : row };
+        revisions.push(args.p_revision);
+        return { ok: false, status: 409, error: { code: "rpc.message_changed", severity: "failed" }, retryAfterSeconds: null };
+    });
+    queue.state.rows = [row];
+    queue.edit(row);
+    queue.state.rows = [{ ...row, revision: 2, body: "Unseen" }];
+    await queue.saveEdit(row, "My words");
+    expect(queue.queuedEdit.value?.error?.text).toContain("Try again");
+    await queue.saveEdit(row, "My words");
+    expect(revisions).toEqual([1, 1]);
+    queue.stop();
+});
+
+test("a lost time change repeats its UTC instant even after changing zone", async () => {
+    const calls: unknown[] = [];
+    const queue = createScheduled(async (_name, args) => {
+        calls.push(args);
+        return { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
+    });
+    queue.state.rows = [row];
+    queue.edit(row);
+    await queue.saveEdit(row, "My words", at);
+    const hour = jest.spyOn(Date.prototype, "getHours").mockReturnValue(6);
+    try {
+        await queue.saveEdit(row, "Different words");
+        expect(calls).toEqual([calls[0], calls[0]]);
+        expect(calls[0]).toMatchObject({ p_revision: 1, p_body: "My words", p_send_at: row.send_at });
+    }
+    finally {
+        hour.mockRestore();
+        queue.stop();
+    }
+});
+
+test("a refused repeat keeps the original request locked with its reason", async () => {
+    const drafts = roomDrafts();
+    drafts.write("room", row.body);
+    const calls: unknown[] = [];
+    const queue = createScheduled(async (name, args) => {
+        if (name === "chat_scheduled_list") {
+            return { ok: true, data: { messages: [] } };
+        }
+        calls.push(args);
+        return calls.length === 1
+            ? { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null }
+            : { ok: false, status: 400, error: { code: "rpc.bad_request", text: "Too soon.", severity: "failed" }, retryAfterSeconds: null };
     }, drafts);
-    await queue.schedule("room", "Correction", at);
-    expect(edits).toEqual([{ p_id: row.id, p_revision: 2, p_body: "Correction" }]);
+    queue.choose("room", at);
+    await queue.schedule("room");
+    await queue.schedule("room");
+    queue.choose("room", null);
+    expect(queue.choice("room").error).toContain("Too soon.");
+    expect(queue.choice("room").asked?.body).toBe(row.body);
+    await queue.schedule("room");
+    expect(calls).toEqual([calls[0], calls[0], calls[0]]);
+    queue.stopChecking("room");
+    expect(drafts.of("room")).toMatchObject({ text: row.body, later: undefined });
     queue.stop();
 });

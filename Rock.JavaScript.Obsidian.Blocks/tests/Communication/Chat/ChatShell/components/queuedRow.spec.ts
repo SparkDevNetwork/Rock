@@ -338,4 +338,132 @@ describe("the scheduled list", () => {
             queue.stop();
         }
     });
+
+    const lost = { ok: false as const, status: 0, error: { code: "rpc.transport", severity: "failed" as const }, retryAfterSeconds: null };
+    const changed = { ...lost, status: 409, error: { ...lost.error, code: "rpc.message_changed" } };
+
+    test.each([true, false])("a lost edit repeats the exact save, already saved %s", async same => {
+        const fresh = { ...row, body: same ? "Doors at 7" : "Doors at 8", revision: 5 };
+        const saves: unknown[] = [];
+        const queue = createScheduled(async (name, args) => {
+            if (name === "chat_scheduled_list") {
+                return { ok: true, data: { messages: [fresh] } };
+            }
+            saves.push(args);
+            return saves.length === 1 ? lost : changed;
+        });
+        queue.state.rows = [row];
+        const w = panel(queue);
+        await w.get("[aria-label='Edit']").trigger("click");
+        await typeOver(w, "Doors at 7");
+        await w.get("[data-testid='edit-save']").trigger("click");
+        await settle();
+        expect(w.get("[data-testid='edit-input']").attributes("contenteditable")).not.toBe("true");
+        expect(w.get("[data-testid='edit-copy']").text()).toBe("Copy text");
+        await w.get("[data-testid='edit-retry']").trigger("click");
+        await settle();
+        expect(saves).toEqual([saves[0], saves[0]]);
+        expect(saves[0]).toEqual({ p_id: row.id, p_revision: 4, p_body: "Doors at 7" });
+        if (same) {
+            expect(w.find("[data-testid='message-editor']").exists()).toBe(false);
+        }
+        else {
+            expect(words(w, "edit-error")).toContain("Doors at 8");
+            expect(words(w, "edit-input")).toBe("Doors at 7");
+            await typeOver(w, row.body);
+            await w.get("[data-testid='edit-save']").trigger("click");
+            expect(saves[2]).toEqual({ p_id: row.id, p_revision: 5, p_body: row.body });
+        }
+        queue.stop();
+    });
+
+    test("leaving the panel while saving keeps the words and refusal", async () => {
+        const queue = createScheduled(async () => ({ ...lost, status: 400, error: { ...lost.error, code: "rpc.bad_request", text: "Too soon." } }));
+        queue.state.rows = [row];
+        const w = panel(queue);
+        await w.get("[aria-label='Edit']").trigger("click");
+        await typeOver(w, "Doors at 7");
+        const click = w.get("[data-testid='edit-save']").trigger("click");
+        w.unmount();
+        await click;
+        await settle();
+        const back = panel(queue);
+        expect(words(back, "edit-input")).toBe("Doors at 7");
+        expect(words(back, "edit-error")).toContain("Too soon.");
+        queue.stop();
+    });
+
+    test("cancel holds just its row and its lost answer outlives the panel and row", async () => {
+        let release = (): void => {};
+        const other = { ...row, id: "other" };
+        const queue = createScheduled(async name => {
+            if (name === "chat_scheduled_list") {
+                return { ok: true, data: { messages: [other] } };
+            }
+            await new Promise<void>(resolve => release = resolve);
+            return lost;
+        });
+        queue.state.rows = [row, other];
+        const w = panel(queue);
+        await w.get("[aria-label='Cancel message']").trigger("click");
+        await settle();
+        document.querySelector<HTMLElement>("[role='dialog'] button:last-child")?.click();
+        await settle();
+        expect(w.findAll("[data-testid='queued-tools']")).toHaveLength(1);
+        await w.get("[aria-label='Edit']").trigger("click");
+        await typeOver(w, "Keep me");
+        w.unmount();
+        release();
+        await settle();
+        await queue.refresh();
+        const back = panel(queue);
+        expect(back.text()).toContain("Couldn't confirm. This message may still be sent.");
+        expect(words(back, "edit-input")).toBe("Keep me");
+        await settle();
+        expect(back.text()).not.toContain("Couldn't confirm. This message may still be sent.");
+        queue.stop();
+    });
+
+    test("a repeat refused before reaching the queue stays locked until Close reads it", async () => {
+        const saves: unknown[] = [];
+        const queue = createScheduled(async (name, args) => {
+            if (name === "chat_scheduled_list") {
+                return { ok: true, data: { messages: [{ ...row, body: "Doors at 7", revision: 5 }] } };
+            }
+            saves.push(args);
+            return saves.length === 1 ? lost : { ...lost, status: 400, error: { ...lost.error, code: "rpc.bad_request", text: "Chat is closed." } };
+        });
+        queue.state.rows = [row];
+        const w = panel(queue);
+        await w.get("[aria-label='Edit']").trigger("click");
+        await typeOver(w, "Doors at 7");
+        await w.get("[data-testid='edit-save']").trigger("click");
+        await settle();
+        await w.get("[data-testid='edit-retry']").trigger("click");
+        await settle();
+        expect(words(w, "edit-error")).toContain("Chat is closed.");
+        expect(w.get("[data-testid='edit-input']").attributes("contenteditable")).toBe("false");
+        expect(words(w, "edit-retry")).toBe("Try again");
+        expect(saves).toEqual([saves[0], saves[0]]);
+        await w.get("[data-testid='edit-close']").trigger("click");
+        await settle();
+        expect(words(w, "queued-words")).toBe("Doors at 7");
+        queue.stop();
+    });
+
+    test("a conflict uses the newer row's mention names", async () => {
+        const id = "ab000000-0000-4000-8000-000000000000";
+        const fresh = { ...row, body: "Hi <@" + id + ">", revision: 5,
+            pieces: [{ type: "text", text: "Hi " }, { type: "mention", text: "@Lee Leader", person_alias_guid: id }] };
+        const queue = createScheduled(async name => name === "chat_scheduled_list" ? { ok: true, data: { messages: [fresh] } } : changed);
+        queue.state.rows = [row];
+        const w = panel(queue);
+        await w.get("[aria-label='Edit']").trigger("click");
+        await typeOver(w, "Hi");
+        await w.get("[data-testid='edit-save']").trigger("click");
+        await settle();
+        expect(words(w, "edit-error")).toContain("Hi @Lee Leader");
+        expect(words(w, "edit-error")).not.toContain(id);
+        queue.stop();
+    });
 });

@@ -16,15 +16,16 @@
             <QueuedRow v-for="{ row, queued, room } in rows" :key="row.id"
                        :queued="queued" :later="later" :face="me"
                        failedLead="Didn't send." cancelLabel="Cancel message"
-                       :isCancelOnly="!room"
+                       :isCancelOnly="!room" :isReadOnly="queue.cancels.has(row.id)"
+                       :draft="queuedEdit?.draft" :canRetry="!!queuedEdit?.asked && !queuedEdit.isSaving"
                        :isEditing="queuedEdit?.post.id === row.id" :editError="queuedEdit?.error"
                        :isGone="queuedEdit?.post.id === row.id && queuedEdit.isGone"
                        :isEditSaving="!!queuedEdit?.isSaving"
                        :tabindex="queuedEdit?.post.id === row.id ? undefined : 0"
                        @click="openActions($event, row)"
-                       @keydown.enter.self="openActions($event, row)"
+                       @keydown.enter.self.prevent="openActions($event, row)"
                        @edit="edit(row)" @cancel="canceling = row" @cancelEdit="closeEdit"
-                       @saveEdit="(body, at) => change(row, body, at)">
+                       @saveEdit="(body, at) => queue.saveEdit(row, body, at)">
                 <template v-if="room" #foot>
                     <button type="button" class="chat-scheduled-room" @click.stop="emit('open', room.channel_id)">
                         <ChannelPill v-if="room.name" :room="{ ...room, name: room.name, is_public: publicRooms[room.channel_id] }" />
@@ -43,9 +44,12 @@
             </Menu>
             <Teleport :to="dialogHost ?? 'body'" :disabled="!dialogHost">
                 <Dialog :isOpen="!!canceling" title="Cancel this message?" body="It won't be sent." isDestructive @close="canceling = null">
+                    <template v-if="canceling" #preview>
+                        <MessageBody :text="canceling.body" :pieces="canceling.pieces" />
+                    </template>
                     <template #actions>
-                        <Button kind="line" size="lg" @click="canceling = null">Keep</Button>
-                        <Button kind="danger" size="lg" :disabled="saving" @click="canceling && change(canceling)">Cancel message</Button>
+                        <Button kind="line" size="lg" data-autofocus @click="canceling = null">Keep it</Button>
+                        <Button kind="danger" size="lg" @click="confirmCancel">Cancel message</Button>
                     </template>
                 </Dialog>
             </Teleport>
@@ -84,9 +88,8 @@
     import { computed, onMounted, PropType, ref, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { Scheduled, ScheduledRow } from "../composables/useScheduled.partial";
-    import { messageForError } from "../errors.partial";
     import { wallTimeOf } from "../sendLater.partial";
-    import { copyWords, useQueuedEdit } from "../composables/useQueuedEdit.partial";
+    import { cancelUnconfirmed, copyWords } from "../composables/useQueuedEdit.partial";
     import { overlayHostOf } from "../ui/tooltip.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
@@ -96,6 +99,7 @@
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import ListPanel from "../ui/listPanel.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import MessageBody from "./messageBody.partial.obs";
     import QueuedRow from "./queuedRow.partial.obs";
 
     const props = defineProps({
@@ -109,13 +113,15 @@
     const later = { label: "Send later", at: null, now: props.now };
     const rootElement = ref<HTMLElement>();
     const dialogHost = ref<HTMLElement | null>(null);
-    onMounted(() => {
+    onMounted(async () => {
         dialogHost.value = overlayHostOf(rootElement.value);
+        const { state, refresh } = props.queue;
+        if (state.problem === cancelUnconfirmed && await refresh() && state.problem === cancelUnconfirmed) {
+            state.problem = "";
+        }
     });
-    const { comingUp, queuedEdit, edit: openEdit, closeEdit, beginSave } = useQueuedEdit(
-        () => props.queue.state.rows, row => row.not_posted_reason ? null : row.send_at);
-    const saving = ref(false);
-    const problem = ref("");
+    const { comingUp, queuedEdit, edit: openEdit, closeEdit } = props.queue;
+    const problem = computed(() => props.queue.state.problem);
     const { announce } = useAnnouncer();
     watch(() => problem.value || props.queue.state.notice, text => {
         if (text) {
@@ -151,14 +157,14 @@
     const hasContent = computed(() => !!(rows.value.length || canceling.value || problem.value || props.queue.state.notice));
 
     function openActions(event: Event, row: ScheduledRow): void {
-        if (isPhone.value && !reason(row) && queuedEdit.value?.post.id !== row.id && !(event.target as HTMLElement).closest("button, a")) {
+        if (isPhone.value && !props.queue.cancels.has(row.id) && !reason(row) && queuedEdit.value?.post.id !== row.id && !(event.target as HTMLElement).closest("button, a")) {
             selected.value = row;
             void actions.value?.open();
         }
     }
 
     function onAction(key: string): void {
-        if (selected.value) {
+        if (selected.value && !props.queue.cancels.has(selected.value.id)) {
             if (key === "edit") {
                 edit(selected.value);
             }
@@ -173,30 +179,13 @@
             return;
         }
         openEdit(row);
-        problem.value = "";
         props.queue.state.notice = "";
     }
 
-    async function change(row: ScheduledRow, body?: string, at?: string): Promise<void> {
-        if (saving.value) {
-            return;
-        }
-        problem.value = "";
-        if (body !== undefined) {
-            const original = queuedEdit.value?.post;
-            const finish = beginSave(row.id);
-            if (finish && original) {
-                finish(await props.queue.change(original, body, at));
-            }
-            return;
-        }
-
-        saving.value = true;
-        const error = await props.queue.change(row);
-        saving.value = false;
-        canceling.value = null;
-        if (error) {
-            problem.value = messageForError(error);
+    function confirmCancel(): void {
+        if (canceling.value) {
+            void props.queue.cancel(canceling.value);
+            canceling.value = null;
         }
     }
 
@@ -206,7 +195,7 @@
             props.queue.state.notice = status;
         }
         else {
-            problem.value = status;
+            props.queue.state.problem = status;
         }
     }
 </script>

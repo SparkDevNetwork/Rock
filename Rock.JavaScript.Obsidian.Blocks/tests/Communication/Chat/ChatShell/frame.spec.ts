@@ -991,6 +991,15 @@ describe("the frame on a wide block", () => {
             await nextTick();
             const label = (): string => w.get("[data-testid='composer-later-words']").text();
             expect(label()).toContain("tomorrow");
+            const hour = jest.spyOn(Date.prototype, "getHours").mockReturnValue(6);
+            try {
+                document.dispatchEvent(new Event("visibilitychange"));
+                await nextTick();
+                expect(label()).toContain("6:00 AM");
+            }
+            finally {
+                hour.mockRestore();
+            }
             await jest.advanceTimersByTimeAsync(1100);
             expect(label()).toContain("today");
             jest.setSystemTime(new Date(2027, 0, 4));

@@ -27,7 +27,7 @@
             <InlineNotice v-if="isChannelAsked && !channel" class="chat-bots-box-asked" :note="channelNote" data-testid="bot-to-needed" />
         </div>
 
-        <InlineNotice v-if="isOpen && refusal" class="chat-bots-box-refusal" :note="refusalNote" data-testid="bot-refusal">
+        <InlineNotice v-if="isOpen && refusal && !retry" class="chat-bots-box-refusal" :note="refusalNote" data-testid="bot-refusal">
             <b v-if="lead">{{ lead }}</b> {{ refusal }} Your message is still here.
         </InlineNotice>
 
@@ -67,8 +67,12 @@
     flex-direction: column;
 }
 
+.chat-bots[data-phone="true"] .chat-bots-box {
+    --bot-box-inset: 10px;
+}
+
 .chat-bots-box-to {
-    padding: 0 20px 8px;
+    padding: 0 var(--bot-box-inset, 20px) 8px;
 }
 
 /* The bot's face leads the box's line, centred on it, the box's own gap after it. */
@@ -80,7 +84,7 @@
 }
 
 .chat-bots-box-refusal {
-    margin: 0 20px 8px;
+    margin: 0 var(--bot-box-inset, 20px) 8px;
 }
 
 .chat-bots-box-asked {
@@ -94,7 +98,7 @@
     import Composer from "../ChatShell/components/composer.partial.obs";
     import type { PickerSource } from "../ChatShell/components/emojiPicker.partial.obs";
     import type { MentionPickerSource } from "../ChatShell/components/mentionPicker.partial.obs";
-    import { ComposerLater, WallTime } from "../ChatShell/sendLater.partial";
+    import { ComposerLater, unconfirmedMessage, WallTime } from "../ChatShell/sendLater.partial";
     import { DisplayPiece, RoomPick } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
     import Avatar from "../ChatShell/ui/avatar.partial.obs";
@@ -118,6 +122,8 @@
             type: Object as PropType<RoomPick | null>,
             default: null
         },
+
+        retry: Object as PropType<ComposerLater["retry"]>,
 
         /** Whether a post from this box is out, which locks the box until its answer: it keeps its words until then, so what is cleared is only ever what was sent. */
         isPosting: {
@@ -244,6 +250,7 @@
         now: props.now,
         zoneNote: props.zoneNote || undefined,
         lead: "Posts",
+        ...(props.retry && { retry: props.retry, error: unconfirmedMessage(props.refusal) }),
         tail: props.channel ? `in ${props.channel.name}` : undefined
     }));
 
