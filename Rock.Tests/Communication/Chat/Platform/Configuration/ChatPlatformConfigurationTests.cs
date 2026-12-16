@@ -16,9 +16,13 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
 using Rock.Model;
@@ -212,46 +216,113 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void Points_StoreANewDestinationBeforeResendAndRetryOnlyAnUnconfirmedRequest()
+        public void Points_OnlyAnActiveWholeNumberAttributeForAllPeopleGetsAWriter()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var context = RockApp.Current.CreateRockContext();
+                context.Set<EntityType>().Add( new EntityType { Id = 11, Name = typeof( Person ).FullName, AssemblyName = typeof( Person ).AssemblyQualifiedName } );
+                context.Set<FieldType>().Add( new FieldType { Id = 13, Guid = Rock.SystemGuid.FieldType.INTEGER.AsGuid() } );
+                var options = new Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.DeliveryOptions();
+                Guid Add( int id, int fieldType, int entityType, bool active, string qualifier = "" )
+                {
+                    var attribute = new Rock.Model.Attribute
+                    {
+                        Id = id,
+                        Guid = Guid.NewGuid(),
+                        Key = "Total" + id,
+                        Name = "Points",
+                        FieldTypeId = fieldType,
+                        EntityTypeId = entityType,
+                        EntityTypeQualifierColumn = qualifier,
+                        IsActive = active,
+                        Categories = new List<Category>(),
+                        AttributeQualifiers = new List<AttributeQualifier>()
+                    };
+                    context.Set<Rock.Model.Attribute>().Add( attribute );
+                    return attribute.Guid;
+                }
+
+                var valid = Add( 1, 13, 11, true );
+                var wrongType = Add( 2, 14, 11, true );
+                var wrongEntity = Add( 3, 13, 12, true );
+                var inactive = Add( 4, 13, 11, false );
+                var restricted = Add( 5, 13, 11, true, "Id" );
+                Assert.IsNotNull( options.ResolvePointsWriter( valid ) );
+                Assert.IsNull( options.ResolvePointsWriter( wrongType ) );
+                Assert.IsNull( options.ResolvePointsWriter( wrongEntity ) );
+                Assert.IsNull( options.ResolvePointsWriter( inactive ) );
+                Assert.IsNull( options.ResolvePointsWriter( restricted ) );
+                Assert.IsNull( options.ResolvePointsWriter( Guid.NewGuid() ) );
+            }
+        }
+
+        [TestMethod]
+        public void Points_SimultaneousEnablesCreateOneProtectedAttributeAndAReplacementNeedsNewTotals()
+        {
+            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton<IDistributedLockProvider>( new NoOpDistributedLockProvider() ) ) )
+            {
+                PrimeSettingKey();
+                var context = RockApp.Current.CreateRockContext();
+                var guid = Rock.SystemGuid.Attribute.PERSON_CHAT_POINTS.AsGuid();
+                context.Set<EntityType>().Add( new EntityType { Id = 11, Name = typeof( Person ).FullName, AssemblyName = typeof( Person ).AssemblyQualifiedName } );
+                context.Set<EntityType>().Add( new EntityType { Id = 12, Name = typeof( Rock.Model.Attribute ).FullName, AssemblyName = typeof( Rock.Model.Attribute ).AssemblyQualifiedName } );
+                context.Set<FieldType>().Add( new FieldType { Id = 13, Guid = Rock.SystemGuid.FieldType.INTEGER.AsGuid() } );
+                var attributes = context.Set<Rock.Model.Attribute>();
+
+                ChatConfigurationSaveResult Save()
+                {
+                    return ChatPlatformConfigurationService.SaveConfiguration( new ChatConfigurationBag { ArePointsEnabled = true }, true, _ => true, enabled => enabled );
+                }
+
+                Parallel.Invoke( () => Assert.IsTrue( Save().IsSaved ), () => Assert.IsTrue( Save().IsSaved ) );
+                var attribute = attributes.Single( a => a.Guid == guid );
+                Assert.AreEqual( "ChatPoints", attribute.Key );
+                Assert.AreEqual( "Chat Points", attribute.Name );
+                Assert.AreEqual( 11, attribute.EntityTypeId );
+                Assert.AreEqual( 13, attribute.FieldTypeId );
+                Assert.IsTrue( attribute.IsSystem && attribute.IsActive );
+                Assert.IsFalse( attribute.ShowOnBulk || attribute.IsPublic || attribute.Categories?.Any() == true );
+                var rule = context.Set<Auth>().Single( a => a.EntityTypeId == 12 && a.EntityId == attribute.Id );
+                Assert.AreEqual( Rock.Security.Authorization.EDIT, rule.Action );
+                Assert.AreEqual( "D", rule.AllowOrDeny );
+                Assert.AreEqual( SpecialRole.AllUsers, rule.SpecialRole );
+
+                ChatPlatformConfigurationService.RememberPointsResend( guid );
+                // The mock omits Rock's cache invalidation on system setting writes.
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsTrue( Save().IsSaved );
+                Assert.AreEqual( guid, ChatPlatformConfigurationService.Read().LastResentPointsAttributeGuid );
+                attributes.Remove( attribute );
+                Assert.IsTrue( Save().IsSaved );
+                Assert.AreNotSame( attribute, attributes.Single( a => a.Guid == guid ) );
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsNull( ChatPlatformConfigurationService.Read().LastResentPointsAttributeGuid );
+
+                attributes.Remove( attributes.Single( a => a.Guid == guid ) );
+                attributes.Add( new Rock.Model.Attribute { EntityTypeId = 11, Key = "ChatPoints", Guid = Guid.NewGuid() } );
+                StringAssert.Contains( Save().ErrorMessage, "ChatPoints" );
+                Assert.IsFalse( attributes.Any( a => a.Guid == guid ) );
+            }
+        }
+
+        [TestMethod]
+        public void Points_JobRemembersTheConfirmedDestinationAcrossSettingsSaves()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
-                var bag = new ChatConfigurationBag { ArePointsEnabled = true, PointsAttributeGuid = Guid.NewGuid().ToString() };
-                var requests = 0;
+                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 13 } );
+                var destination = Guid.NewGuid();
+                ChatPlatformConfigurationService.RememberPointsResend( destination );
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( 13, ChatPlatformConfigurationService.Read().MinimumAge );
 
-                bool? Resend()
-                {
-                    // The mock context does not run Rock's cache invalidation hook.
-                    RockCache.ClearAllCachedItems( false );
-                    Assert.AreEqual( bag.PointsAttributeGuid, ChatPlatformConfigurationService.Read().PointsAttributeGuid?.ToString() );
-                    requests++;
-                    return requests == 1 ? ( bool? ) null : true;
-                }
-
-                string Save()
-                {
-                    var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, id => true, id => true, enabled => enabled );
-                    var error = ChatPlatformConfigurationService.StoreConfiguration( result, Resend );
-                    RockCache.ClearAllCachedItems( false );
-                    return error;
-                }
-
-                StringAssert.Contains( Save(), "Save again" );
-                Assert.AreEqual( bag.PointsAttributeGuid, ChatPlatformConfigurationService.Read().PointsAttributeGuid?.ToString() );
-                bag.IsPointsResendRetry = true;
-                Assert.IsNull( Save() );
-                Assert.AreEqual( 2, requests );
-                bag.IsPointsResendRetry = false;
-                Assert.IsNull( Save() );
-                Assert.AreEqual( 2, requests );
-                bag.PointsAttributeGuid = Guid.NewGuid().ToString();
-                Assert.IsNull( Save() );
-                Assert.AreEqual( 3, requests );
-                bag.PointsAttributeGuid = null;
-                bag.IsPointsResendRetry = true;
-                Assert.IsNull( Save() );
-                Assert.AreEqual( 3, requests );
+                SaveChurchSettings( new ChatPlatformConfiguration { MinimumAge = 14 } );
+                var stored = ChatPlatformConfigurationService.Read();
+                Assert.AreEqual( destination, stored.LastResentPointsAttributeGuid );
+                Assert.AreEqual( 14, stored.MinimumAge );
+                Assert.IsFalse( ChatPlatformConfigurationService.ToConfigurationBag( stored ).ToJson().Contains( destination.ToString() ) );
             }
         }
 

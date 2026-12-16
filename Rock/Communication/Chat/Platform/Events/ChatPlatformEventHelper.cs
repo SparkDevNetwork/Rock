@@ -131,9 +131,19 @@ namespace Rock.Communication.Chat.Platform.Events
         internal sealed class DeliveryOptions
         {
             /// <summary>
-            /// Where this church wants totals written, or null to drain them without writing.
+            /// A plugin can supply a different destination from the one chat creates.
             /// </summary>
-            public Func<Guid?> ReadPointsAttributeGuid { get; set; } = ChatPlatformConfigurationService.ReadPointsAttributeGuid;
+            public Guid? PointsAttributeGuid { get; set; } = ChatPointsExtension.PersonAttributeGuid;
+
+            /// <summary>
+            /// The destination for which the platform last confirmed a resend.
+            /// </summary>
+            public Guid? LastResentPointsAttributeGuid { get; set; }
+
+            /// <summary>
+            /// Keeps the next run from requesting the same totals again.
+            /// </summary>
+            public Action<Guid?> RememberPointsResend { get; set; } = ChatPlatformConfigurationService.RememberPointsResend;
 
             /// <summary>
             /// Resolves the current attribute or returns null if it no longer accepts totals.
@@ -218,7 +228,7 @@ namespace Rock.Communication.Chat.Platform.Events
             public int Sent { get; set; }
 
             /// <summary>
-            /// Points events handled, including those with no chosen attribute.
+            /// Points events handled, including those with no destination.
             /// </summary>
             public int PointsHandled { get; set; }
 
@@ -721,6 +731,7 @@ namespace Rock.Communication.Chat.Platform.Events
             var caseTemplateGuid = Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid();
             var caseTemplate = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == caseTemplateGuid );
 
+            var receivePoints = PreparePoints( rockContext, client, options, report );
             var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
             var seenThisRun = new HashSet<Guid>();
 
@@ -776,7 +787,9 @@ namespace Rock.Communication.Chat.Platform.Events
                         continue;
                     }
 
-                    var outcome = Handle( rockContext, client, platformEvent, template, chatPageUrl, caseTemplate, report, options );
+                    var outcome = platformEvent.Kind == PointsKind
+                        ? receivePoints( platformEvent )
+                        : Handle( rockContext, client, platformEvent, template, chatPageUrl, caseTemplate, report, options );
 
                     switch ( outcome )
                     {
@@ -880,23 +893,99 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// Request existing totals before the first claim, even when the queue is empty.
+        /// A missing destination must never keep the same rows ahead of other kinds.
+        /// </summary>
+        private static Func<PlatformEvent, EventOutcome> PreparePoints( RockContext rockContext, PlatformClient client, DeliveryOptions options, RunReport report )
+        {
+            var destination = options.PointsAttributeGuid ?? Rock.SystemGuid.Attribute.PERSON_CHAT_POINTS.AsGuid();
+            Action<int, int> write;
+            try
+            {
+                write = options.ResolvePointsWriter( destination );
+            }
+            catch ( Exception exception )
+            {
+                options.Logger.LogWarning( "Could not look up the Chat Points attribute ({ExceptionType}).", exception.GetType().Name );
+                report.AddProblem( "Rock could not look up the Chat Points Person attribute and will try again." );
+                report.IsFailure = true;
+                return row => EventOutcome.Failed;
+            }
+
+            if ( write == null )
+            {
+                if ( options.PointsAttributeGuid.HasValue )
+                {
+                    report.AddProblem( "The Chat Points Person attribute registered by the plugin is missing or no longer a whole number." );
+                }
+
+                // The same Guid can return after a deletion. Its old confirmation
+                // no longer covers the totals we drain while it is unavailable.
+                if ( destination == options.LastResentPointsAttributeGuid )
+                {
+                    UpdatePointsResend( client, options, report, null );
+                }
+
+                return row => EventOutcome.PointsHandled;
+            }
+
+            if ( destination != options.LastResentPointsAttributeGuid )
+            {
+                UpdatePointsResend( client, options, report, destination );
+            }
+
+            return row =>
+            {
+                try
+                {
+                    return ReceivePoints( rockContext, row, options, write );
+                }
+                catch ( Exception exception )
+                {
+                    options.Logger.LogWarning( "A Chat Points event failed and will be retried: {EventId} ({ExceptionType}).", row.EventId, exception.GetType().Name );
+                    return EventOutcome.Failed;
+                }
+            };
+        }
+
+        /// <summary>
+        /// Record a destination only after the platform accepts the request.
+        /// A failed request or settings write leaves the next run free to retry.
+        /// </summary>
+        private static void UpdatePointsResend( PlatformClient client, DeliveryOptions options, RunReport report, Guid? destination )
+        {
+            try
+            {
+                if ( !destination.HasValue )
+                {
+                    options.RememberPointsResend( null );
+                    return;
+                }
+
+                using ( var timeout = new CancellationTokenSource( PlatformClient.PointsSettingTimeout( null, true ) ) )
+                {
+                    // The boolean says whether points are on. Either value confirms the resend.
+                    if ( client.PointsSettingAsync( null, timeout.Token, resend: true ).GetAwaiter().GetResult().HasValue )
+                    {
+                        options.RememberPointsResend( destination );
+                        return;
+                    }
+                }
+            }
+            catch ( Exception exception )
+            {
+                options.Logger.LogWarning( "Could not request or record the Chat Points resend ({ExceptionType}).", exception.GetType().Name );
+            }
+
+            report.AddProblem( "Rock could not confirm the resend of Chat Points totals and will try again." );
+            report.IsFailure = true;
+        }
+
+        /// <summary>
         /// Hands one event to what handles its kind.
         /// </summary>
         private static EventOutcome Handle( RockContext rockContext, PlatformClient client, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, SystemCommunication caseTemplate, RunReport report, DeliveryOptions options )
         {
-            if ( platformEvent.Kind == PointsKind )
-            {
-                try
-                {
-                    return ReceivePoints( rockContext, platformEvent, options, report );
-                }
-                catch ( Exception exception )
-                {
-                    options.Logger.LogWarning( "A Chat Points event failed and will be retried: {EventId} ({ExceptionType}).", platformEvent.EventId, exception.GetType().Name );
-                    return EventOutcome.Failed;
-                }
-            }
-
             if ( platformEvent.Kind == ReportedKind )
             {
                 return SendCaseAlert( rockContext, client, platformEvent, caseTemplate, report, options );
@@ -925,30 +1014,8 @@ namespace Rock.Communication.Chat.Platform.Events
         /// The platform reads the person's current total on every claim. A smaller total is just
         /// as authoritative as a larger one, including zero after a withdrawal.
         /// </summary>
-        private static EventOutcome ReceivePoints( RockContext rockContext, PlatformEvent platformEvent, DeliveryOptions options, RunReport report )
+        private static EventOutcome ReceivePoints( RockContext rockContext, PlatformEvent platformEvent, DeliveryOptions options, Action<int, int> write )
         {
-            // A job already running when the administrator saves can claim the requested
-            // resend. Resolve its destination after the claim.
-            var destination = options.ReadPointsAttributeGuid();
-            if ( !destination.HasValue )
-            {
-                return EventOutcome.PointsHandled;
-            }
-
-            var write = options.ResolvePointsWriter( destination.Value );
-            if ( write == null )
-            {
-                const string reason = "The Chat Points Person attribute is missing or no longer a whole number. Choose another or clear it in Chat Configuration.";
-                if ( report.Problem?.Contains( reason ) != true )
-                {
-                    report.AddProblem( reason );
-                }
-
-                // A replacement attribute requests all current totals. Leasing these rows
-                // repeatedly in the meantime would crowd out unrelated events.
-                return EventOutcome.PointsHandled;
-            }
-
             var alias = ReadGuid( platformEvent.Payload?["person_alias_guid"] );
             var total = platformEvent.Payload?["total"];
             if ( !alias.HasValue || alias.Value == Guid.Empty || total?.Type != JTokenType.Integer
@@ -976,7 +1043,10 @@ namespace Rock.Communication.Chat.Platform.Events
         private static Action<int, int> PointsWriter( Guid attributeGuid )
         {
             var attribute = AttributeCache.Get( attributeGuid );
-            if ( !ChatPlatformConfigurationService.IsPointsAttribute( attribute ) )
+            if ( attribute == null || !attribute.IsActive
+                || attribute.EntityTypeId != EntityTypeCache.GetId<Person>()
+                || !attribute.EntityTypeQualifierColumn.IsNullOrWhiteSpace()
+                || attribute.FieldTypeId != FieldTypeCache.GetId( Rock.SystemGuid.FieldType.INTEGER.AsGuid() ) )
             {
                 return null;
             }

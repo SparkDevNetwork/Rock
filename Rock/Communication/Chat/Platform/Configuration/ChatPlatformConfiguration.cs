@@ -76,9 +76,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool AreGifsEnabled { get; set; }
 
         /// <summary>
-        /// The optional integer Person attribute that receives the person's total from chat.
+        /// The destination for which the platform last confirmed a resend of current totals.
         /// </summary>
-        public Guid? PointsAttributeGuid { get; set; }
+        public Guid? LastResentPointsAttributeGuid { get; set; }
 
         /// <summary>
         /// Whether a person away from chat is emailed the mentions and direct messages they missed.

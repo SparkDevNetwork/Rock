@@ -1149,22 +1149,48 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void Points_AResendClaimedByAnAlreadyRunningJobUsesTheNewDestination()
+        public void Points_WithoutAPluginTheCoreAttributeReceivesTheResendAndCurrentTotal()
+        {
+            var writes = new List<Guid>();
+            var world = new World { ResolvePointsWriter = guid => ( personId, total ) => writes.Add( guid ) };
+            var core = Rock.SystemGuid.Attribute.PERSON_CHAT_POINTS.AsGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ), Claim( Points( Guid.NewGuid(), Cindy, 8 ) ) );
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( core, world.LastResentPointsAttributeGuid );
+            world.PointsAttributeGuid = Guid.NewGuid();
+            Assert.IsFalse( world.Run().IsFailure );
+            CollectionAssert.AreEqual( new[] { core, world.PointsAttributeGuid.Value }, writes );
+            Assert.AreEqual( 2, world.Platform.Resends );
+        }
+
+        [TestMethod]
+        public void Points_TheJobAsksOncePerRegisteredDestinationAndRetriesAfterALostAnswer()
         {
             var destination = Guid.NewGuid();
-            Guid? written = null;
-            var world = new World { ResolvePointsWriter = guid => ( personId, total ) => written = guid };
-
-            // The job started with no destination. A save and resend can happen before a claim.
-            world.ReadChatPageUrl = () =>
-            {
-                world.PointsAttributeGuid = destination;
-                return null;
-            };
-            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 17 ) ) );
-
+            var world = new World();
             Assert.IsFalse( world.Run().IsFailure );
-            Assert.AreEqual( destination, written );
+            Assert.AreEqual( 0, world.Platform.Resends );
+
+            world.PointsAttributeGuid = destination;
+            world.ResolvePointsWriter = guid => ( personId, total ) => { };
+            world.Platform.ResendFails = true;
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( 1 ) ) ) ) );
+            Assert.IsTrue( world.Run().IsFailure );
+            Assert.AreEqual( 1, world.Sent.Count );
+            Assert.IsNull( world.LastResentPointsAttributeGuid );
+            Assert.AreEqual( 1, world.Platform.Resends );
+
+            world.Platform.ResendFails = false;
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( destination, world.LastResentPointsAttributeGuid );
+            Assert.AreEqual( 2, world.Platform.Resends );
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( 2, world.Platform.Resends );
+
+            world.PointsAttributeGuid = Guid.NewGuid();
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( world.PointsAttributeGuid, world.LastResentPointsAttributeGuid );
+            Assert.AreEqual( 3, world.Platform.Resends );
         }
 
         [TestMethod]
@@ -1180,10 +1206,38 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.PointsAttributeGuid = Guid.NewGuid();
             var report = world.Run();
             StringAssert.Contains( report.Describe(), "Chat Points Person attribute" );
+            StringAssert.Contains( report.Describe(), "plugin" );
             Assert.IsFalse( report.IsFailure );
+            Assert.AreEqual( 0, world.Platform.Resends );
             Assert.AreEqual( 1, report.PointsHandled );
             Assert.AreEqual( 1, world.Sent.Count );
             CollectionAssert.AreEqual( new[] { id.ToString(), deleted.ToString(), mail.ToString() }, world.Platform.AckedIds() );
+        }
+
+        [TestMethod]
+        public void Points_RestoringTheSamePluginAttributeRecoversTotalsDrainedWhileItWasMissing()
+        {
+            var destination = Guid.NewGuid();
+            var world = new World { PointsAttributeGuid = destination, LastResentPointsAttributeGuid = destination };
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+            Assert.AreEqual( 1, world.Run().PointsHandled );
+            world.ResolvePointsWriter = guid => ( personId, total ) => { };
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( 1, world.Platform.Resends );
+            Assert.AreEqual( destination, world.LastResentPointsAttributeGuid );
+        }
+
+        [TestMethod]
+        public void Points_AnAttributeLookupExceptionRetriesOnlyPoints()
+        {
+            var world = new World { ResolvePointsWriter = guid => throw new InvalidOperationException() };
+            var mail = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ), Event( mail, Payload( Pair( 1 ) ) ) ) );
+            var report = world.Run();
+            Assert.IsTrue( report.IsFailure );
+            Assert.AreEqual( 1, report.Failed );
+            Assert.AreEqual( 1, world.Sent.Count );
+            CollectionAssert.AreEqual( new[] { mail.ToString() }, world.Platform.AckedIds() );
         }
 
         [TestMethod]
@@ -1387,7 +1441,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public Guid? PointsAttributeGuid { get; set; }
 
-            public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; }
+            public Guid? LastResentPointsAttributeGuid { get; set; }
+
+            public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; } = guid => null;
 
             public FakePlatform Platform { get; }
 
@@ -1429,7 +1485,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 {
                     return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
                     {
-                        ReadPointsAttributeGuid = () => PointsAttributeGuid,
+                        PointsAttributeGuid = PointsAttributeGuid,
+                        LastResentPointsAttributeGuid = LastResentPointsAttributeGuid,
+                        RememberPointsResend = guid => LastResentPointsAttributeGuid = guid,
                         ResolvePointsWriter = ResolvePointsWriter,
                         ReadChatPageUrl = ReadChatPageUrl,
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
@@ -1510,6 +1568,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public bool AckFails { get; set; }
 
+            public bool ResendFails { get; set; }
+
+            public int Resends { get; private set; }
+
             public void ClaimsInTurn( params string[] answers )
             {
                 foreach ( var answer in answers )
@@ -1530,6 +1592,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             {
                 var body = request.Content?.ReadAsStringAsync().Result;
                 var path = request.RequestUri.AbsolutePath;
+
+                if ( path.EndsWith( "/rpc/chat_rock_points_setting" ) && body == "{\"p_resend\":true}" )
+                {
+                    Resends++;
+                    return Task.FromResult( ResendFails ? Answer( HttpStatusCode.BadGateway, "{}" ) : Answer( HttpStatusCode.OK, "{\"enabled\":true}" ) );
+                }
 
                 if ( path.EndsWith( "/rpc/chat_rock_events_claim" ) )
                 {

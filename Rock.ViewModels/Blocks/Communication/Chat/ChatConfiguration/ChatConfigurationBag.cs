@@ -35,24 +35,14 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool AreChatProfilesVisible { get; set; }
 
         /// <summary>
-        /// Gets or sets the platform's switch, absent when unavailable or unchanged on save.
+        /// Gets or sets the platform's switch, omitted when unavailable or still off on save.
         /// </summary>
         public bool? ArePointsEnabled { get; set; }
 
         /// <summary>
-        /// Gets or sets the optional Person attribute that receives the total.
+        /// Gets or sets the reason the editor cannot change Chat Points.
         /// </summary>
-        public string PointsAttributeGuid { get; set; }
-
-        /// <summary>
-        /// Gets or sets whether this save retries an unconfirmed request for existing totals.
-        /// </summary>
-        public bool IsPointsResendRetry { get; set; }
-
-        /// <summary>
-        /// Gets or sets the integer Person attributes the editor may choose.
-        /// </summary>
-        public List<ListItemBag> PointsAttributes { get; set; }
+        public string PointsUnavailableReason { get; set; }
 
         /// <summary>
         /// Gets or sets whether anyone may start a direct message by default.

@@ -26,7 +26,6 @@ using Rock.Communication.Chat.Platform.Sync;
 using Rock.Model;
 using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
-using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Communication.Chat
@@ -91,12 +90,10 @@ namespace Rock.Blocks.Communication.Chat
                 if ( BlockCache.IsAuthorized( Authorization.EDIT, person ) )
                 {
                     bag.ArePointsEnabled = PointsSetting( configuration, null );
-                    bag.PointsAttributes = AttributeCache.GetPersonAttributes()
-                        .Where( attribute => MayUsePointsAttribute( attribute, person ) )
-                        .OrderBy( attribute => attribute.Name )
-                        .Select( attribute => new ListItemBag { Text = attribute.Name, Value = attribute.Guid.ToString() } )
-                        .ToList();
-                    bag.PointsAttributeGuid = configuration.PointsAttributeGuid?.ToString();
+                }
+                else
+                {
+                    bag.PointsUnavailableReason = "You need permission to edit chat settings.";
                 }
 
                 box.Configuration = bag;
@@ -127,7 +124,6 @@ namespace Rock.Blocks.Communication.Chat
             var person = RequestContext.CurrentPerson;
             var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, person );
             var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit, IsPersonDataView,
-                guid => MayUsePointsAttribute( AttributeCache.Get( guid ), person ),
                 enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ) );
 
             if ( result.ErrorMessage != null )
@@ -140,12 +136,7 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            var error = ChatPlatformConfigurationService.StoreConfiguration( result,
-                () => PointsSetting( ChatPlatformConfigurationService.Read(), null, resend: true ) );
-            if ( error != null )
-            {
-                return ActionBadRequest( error );
-            }
+            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
 
             // The line depends on what was just saved (the switch, the chat page), so the screen is
             // given it fresh, read back from storage as the next opening of the screen would read it.
@@ -153,29 +144,19 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// Checks the same permissions on a posted identifier as on a choice in the list.
-        /// </summary>
-        private static bool MayUsePointsAttribute( AttributeCache attribute, Person person )
-        {
-            return ChatPlatformConfigurationService.IsPointsAttribute( attribute )
-                && attribute.IsAuthorized( Authorization.VIEW, person )
-                && attribute.IsAuthorized( Authorization.EDIT, person );
-        }
-
-        /// <summary>
         /// Reads or changes the switch under the church's sync credential.
         /// </summary>
-        private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled, bool resend = false )
+        private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled )
         {
             if ( !configuration.IsConfigured )
             {
                 return null;
             }
 
-            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.PlatformClient.PointsSettingTimeout( enabled, resend ) ) )
+            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.PlatformClient.PointsSettingTimeout( enabled, false ) ) )
             {
                 return ChatPlatformSyncHelper.TransportFor( configuration )
-                    .PointsSettingAsync( enabled, timeout.Token, resend ).GetAwaiter().GetResult();
+                    .PointsSettingAsync( enabled, timeout.Token ).GetAwaiter().GetResult();
             }
         }
 

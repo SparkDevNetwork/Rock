@@ -76,6 +76,11 @@ namespace Rock.SystemGuid
         public const string GLOBAL_LAVA_ENGINE_LIQUID_FRAMEWORK = "9CBDD352-A4F5-47D6-9EFE-6115774B2DFE";
 
         /// <summary>
+        /// The total awarded to a person in chat.
+        /// </summary>
+        public const string PERSON_CHAT_POINTS = "1F458CE6-124D-4FE8-8F1A-FA2E726BA4E5";
+
+        /// <summary>
         /// The Facebook link attribute
         /// </summary>
         public const string PERSON_FACEBOOK = "2B8A03D3-B7DC-4DA3-A31E-826D655435D5";

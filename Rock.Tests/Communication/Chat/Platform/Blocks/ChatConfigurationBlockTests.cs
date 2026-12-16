@@ -20,6 +20,7 @@ using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
@@ -81,10 +82,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         #endregion What the browser is sent
 
         [TestMethod]
-        public void Points_OnlyAnEditorWithAValidAttributeMayAskForAChange()
+        public void Points_OnlyAnEditorMayChangeTheSwitch()
         {
-            var guid = Guid.NewGuid();
-            var bag = new ChatConfigurationBag { ArePointsEnabled = true, PointsAttributeGuid = guid.ToString() };
             var calls = 0;
             bool? Confirm( bool enabled )
             {
@@ -92,17 +91,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 return enabled;
             }
 
-            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( bag, false, EveryDataViewIsOfPeople, id => true, Confirm ).IsSaved );
-            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, id => false, Confirm ).IsSaved );
-            bag.PointsAttributeGuid = "invalid";
-            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, id => true, Confirm ).IsSaved );
+            var bag = new ChatConfigurationBag { ArePointsEnabled = true };
+            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( bag, false, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 0, calls );
+            // A plugin destination needs no database setup, even on the first save.
+            try
+            {
+                ChatPointsExtension.Register( null, null, Guid.NewGuid() );
+                Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            }
+            finally
+            {
+                ChatPointsExtension.Register( null, null );
+            }
 
-            bag.PointsAttributeGuid = guid.ToString();
-            var saved = ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, id => id == guid, Confirm );
-            Assert.IsTrue( saved.IsSaved );
-            Assert.AreEqual( guid, saved.Configuration.PointsAttributeGuid );
             Assert.AreEqual( 1, calls );
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( new ChatConfigurationBag(), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.AreEqual( 1, calls );
+            bag.ArePointsEnabled = false;
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.AreEqual( 2, calls );
         }
 
         [TestMethod]
@@ -111,23 +119,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 16 };
             foreach ( var answer in new bool?[] { null, false } )
             {
-                var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, id => true, enabled => answer );
+                var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, enabled => answer );
                 Assert.IsFalse( result.IsSaved );
                 Assert.IsNull( result.Configuration );
                 Assert.IsFalse( string.IsNullOrWhiteSpace( result.ErrorMessage ) );
             }
-        }
-
-        [TestMethod]
-        public void Points_AnOlderFormKeepsTheMappingAndAnEditorMayClearIt()
-        {
-            var bag = new ChatConfigurationBag();
-            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople ).IsPointsAttributeKept );
-            bag.ArePointsEnabled = true;
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, id => false, enabled => enabled );
-            Assert.IsTrue( result.IsSaved );
-            Assert.IsFalse( result.IsPointsAttributeKept );
-            Assert.IsNull( result.Configuration.PointsAttributeGuid );
         }
 
         #region What the browser may send back

@@ -71,6 +71,7 @@ namespace Rock.Jobs
                     ChatPlatformSyncHelper.TransportFor( configuration ),
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
+                        LastResentPointsAttributeGuid = configuration.LastResentPointsAttributeGuid,
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );

@@ -19,7 +19,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
+using Microsoft.Extensions.DependencyInjection;
+
+using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Configuration;
 using Rock.Model;
 using Rock.Security;
 using Rock.SystemKey;
@@ -43,10 +47,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         Two things write here and they write different fields. An administrator
+    ///         Each writer owns different fields. An administrator
     ///         at the settings screen owns the church half; enabling chat owns the
     ///         credentials the platform issued and the signing key that came with them.
-    ///         Neither writes the whole value: each re-reads what is stored inside the
+    ///         The jobs own the backoff and last points resend. Each writer reads inside the
     ///         lock and overwrites only the fields it owns, so a save made from a
     ///         reading taken minutes ago cannot carry back a stale copy of the other
     ///         half.
@@ -92,9 +96,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
         /// <param name="isMissedEmailKept">Whether the stored missed message email switch and chat page are kept rather than taken from <paramref name="configuration"/>.</param>
-        /// <param name="isPointsAttributeKept">Whether the stored points attribute stays as it is.</param>
-        /// <returns>Whether a new points destination needs the totals already earned.</returns>
-        public static bool SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false, bool isPointsAttributeKept = true )
+        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false )
         {
             var source = configuration ?? new ChatPlatformConfiguration();
 
@@ -112,14 +114,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 stored.AreGifsEnabled = source.AreGifsEnabled;
                 stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
 
-                var needsTotals = !isPointsAttributeKept && source.PointsAttributeGuid.HasValue
-                    && stored.PointsAttributeGuid != source.PointsAttributeGuid;
-
-                if ( !isPointsAttributeKept )
-                {
-                    stored.PointsAttributeGuid = source.PointsAttributeGuid;
-                }
-
                 // The switch and the chat page arrived on the screen together, so a screen without
                 // the one has neither; both stay as stored, or its save would stop every email.
                 if ( !isMissedEmailKept )
@@ -129,23 +123,20 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 }
 
                 Write( stored );
-                return needsTotals;
             }
         }
 
         /// <summary>
-        /// Request existing totals only after the new destination is visible to the events job.
-        /// A failed request leaves the destination saved, so the next press can safely retry.
+        /// Records a confirmed resend without overwriting settings changed during the request.
         /// </summary>
-        internal static string StoreConfiguration( ChatConfigurationSaveResult result, Func<bool?> resend )
+        internal static void RememberPointsResend( Guid? destination )
         {
-            var needsTotals = SaveChurchSettings( result.Configuration, result.IsMissedEmailKept, result.IsPointsAttributeKept );
-            if ( ( needsTotals || result.IsPointsResendRetry ) && resend() != true )
+            lock ( _saveLock )
             {
-                return "Rock stored the attribute, but the chat platform did not confirm that delivery of existing totals started. Save again to retry.";
+                var stored = ReadStored();
+                stored.LastResentPointsAttributeGuid = destination;
+                Write( stored );
             }
-
-            return null;
         }
 
         /// <summary>
@@ -247,11 +238,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <param name="bag">What the screen sent back.</param>
         /// <param name="isAuthorizedToEdit">Whether the caller may change this block's settings.</param>
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
-        /// <param name="mayUsePointsAttribute">Whether the editor may target this integer Person attribute.</param>
         /// <param name="setPoints">Sets the platform switch and returns its confirmed state.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
         public static ChatConfigurationSaveResult SaveConfiguration( ChatConfigurationBag bag, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
-            Func<Guid, bool> mayUsePointsAttribute = null, Func<bool, bool?> setPoints = null )
+            Func<bool, bool?> setPoints = null )
         {
             if ( !isAuthorizedToEdit )
             {
@@ -260,25 +250,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             var sent = bag ?? new ChatConfigurationBag();
 
-            Guid? pointsAttributeGuid = null;
-            if ( sent.ArePointsEnabled == true && sent.PointsAttributeGuid.IsNotNullOrWhiteSpace() )
-            {
-                pointsAttributeGuid = sent.PointsAttributeGuid.AsGuidOrNull();
-                if ( !pointsAttributeGuid.HasValue || mayUsePointsAttribute?.Invoke( pointsAttributeGuid.Value ) != true )
-                {
-                    return new ChatConfigurationSaveResult { ErrorMessage = "Choose an available whole number Person attribute or leave it blank." };
-                }
-            }
-
             var result = new ChatConfigurationSaveResult
             {
                 IsSaved = true,
-                IsPointsAttributeKept = sent.ArePointsEnabled != true,
-                IsPointsResendRetry = pointsAttributeGuid.HasValue && sent.IsPointsResendRetry,
                 IsMissedEmailKept = !sent.IsMissedEmailEnabled.HasValue,
                 Configuration = new ChatPlatformConfiguration
                 {
-                    PointsAttributeGuid = pointsAttributeGuid,
                     AreChatProfilesVisible = sent.AreChatProfilesVisible,
                     IsOpenDirectMessagingAllowed = sent.IsOpenDirectMessagingAllowed,
                     MinimumAge = sent.MinimumAge,
@@ -315,18 +292,94 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 };
             }
 
+            if ( sent.ArePointsEnabled == true && !ChatPointsExtension.PersonAttributeGuid.HasValue && !EnsurePointsAttribute() )
+            {
+                return new ChatConfigurationSaveResult
+                {
+                    ErrorMessage = "Chat Points is on, but Rock could not prepare the Person attribute for reports. Check for an existing ChatPoints key and save again."
+                };
+            }
+
             return result;
         }
 
         /// <summary>
-        /// Both the picker and delivery require a whole number attribute that applies to people.
+        /// Creates the reporting attribute only after the platform confirms points are on.
+        /// Serialize the lookup and creation across requests and Rock nodes.
         /// </summary>
-        internal static bool IsPointsAttribute( AttributeCache attribute )
+        private static bool EnsurePointsAttribute()
         {
-            return attribute != null && attribute.IsActive
-                && attribute.EntityTypeId == EntityTypeCache.GetId<Person>()
-                && attribute.EntityTypeQualifierColumn.IsNullOrWhiteSpace()
-                && attribute.FieldType?.Guid == Rock.SystemGuid.FieldType.INTEGER.AsGuid();
+            const string key = "ChatPoints";
+            var guid = Rock.SystemGuid.Attribute.PERSON_CHAT_POINTS.AsGuid();
+            var locks = RockApp.Current.GetRequiredService<IDistributedLockProvider>();
+
+            using ( var handle = locks.TryAcquire( typeof( ChatPlatformConfigurationService ), key, TimeSpan.FromSeconds( 10 ) ) )
+            {
+                if ( !handle.IsAcquired )
+                {
+                    return false;
+                }
+
+                // Keep the local guarantee when distributed locking is disabled.
+                lock ( _saveLock )
+                using ( var context = RockApp.Current.CreateRockContext() )
+                {
+                    var personTypeId = EntityTypeCache.GetId<Person>();
+                    var integerTypeId = FieldTypeCache.GetId( Rock.SystemGuid.FieldType.INTEGER.AsGuid() );
+                    var attributes = new AttributeService( context );
+                    var existing = attributes.Queryable().FirstOrDefault( a => a.Guid == guid );
+
+                    if ( existing != null )
+                    {
+                        return existing.IsActive && existing.Key == key && existing.EntityTypeId == personTypeId
+                            && existing.EntityTypeQualifierColumn.IsNullOrWhiteSpace() && existing.FieldTypeId == integerTypeId;
+                    }
+
+                    // A church may already use this key for unrelated data. Never take it over.
+                    if ( !personTypeId.HasValue || !integerTypeId.HasValue
+                        || attributes.GetByEntityTypeId( personTypeId ).Any( a => a.Key == key ) )
+                    {
+                        return false;
+                    }
+
+                    // A deleted attribute loses all its values even though its replacement has the same Guid.
+                    if ( ReadStored().LastResentPointsAttributeGuid == guid )
+                    {
+                        RememberPointsResend( null );
+                    }
+
+                    context.WrapTransaction( () =>
+                    {
+                        var attribute = new Rock.Model.Attribute
+                        {
+                            Guid = guid,
+                            EntityTypeId = personTypeId,
+                            FieldTypeId = integerTypeId.Value,
+                            IsSystem = true,
+                            Name = "Chat Points",
+                            Key = key,
+                            Description = "Each person's total is written by chat. Never edit this value by hand.",
+                            DefaultValue = "0"
+                        };
+                        attributes.Add( attribute );
+                        context.SaveChanges();
+
+                        var rule = new Auth
+                        {
+                            EntityTypeId = EntityTypeCache.GetId<Rock.Model.Attribute>().Value,
+                            EntityId = attribute.Id,
+                            Action = Authorization.EDIT,
+                            AllowOrDeny = "D",
+                            SpecialRole = SpecialRole.AllUsers
+                        };
+                        new AuthService( context ).Add( rule );
+                        context.SaveChanges();
+                        Authorization.RefreshAction( rule.EntityTypeId, attribute.Id, rule.Action, context );
+                    } );
+
+                    return true;
+                }
+            }
         }
 
         /// <summary>
@@ -426,14 +479,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public static bool MayEnable( ChatPlatformConfiguration stored )
         {
             return !( stored ?? new ChatPlatformConfiguration() ).HasBeenEnabled;
-        }
-
-        /// <summary>
-        /// Reads the current points destination without decrypting the church's signing key.
-        /// </summary>
-        internal static Guid? ReadPointsAttributeGuid()
-        {
-            return ReadStored().PointsAttributeGuid;
         }
 
         /// <summary>
