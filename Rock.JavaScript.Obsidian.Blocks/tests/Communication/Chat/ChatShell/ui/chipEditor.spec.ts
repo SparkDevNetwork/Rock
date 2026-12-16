@@ -850,3 +850,128 @@ describe("drawing the wire text", () => {
     });
 });
 
+
+function inputType(w: VueWrapper, inputType: string, data: string | null = null): void {
+    const event = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+    editor(w).dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+}
+
+function typeKeys(w: VueWrapper, text: string): void {
+    for (const letter of Array.from(text)) {
+        inputType(w, "insertText", letter);
+    }
+}
+
+describe("plain text input actions", () => {
+    test.each([
+        ["deleteContentBackward", "*x*", 2, ""],
+        ["deleteContentForward", "_ab_", 1, "_b_"],
+        ["deleteWordBackward", "*Sun day*", 8, "*Sun* "],
+        ["deleteWordForward", "one two", 4, "one "],
+        ["deleteSoftLineBackward", "one\ntwo *end*", 10, "one\nnd"]
+    ] as const)("%s edits the wire, even on a keyboard with no keydown", (kind, before, at, after) => {
+        const w = draw(before, null);
+        selectRange(w, at);
+        inputType(w, kind);
+        expect(textOf(w)).toBe(after);
+    });
+
+    test("bold stays drawn while typing a phrase. Stepping out leaves only the words bold", async () => {
+        const w = draw("", null);
+        caretAtEnd(w);
+        await key(w, "b", { ctrlKey: true });
+        for (const letter of "Sunday night".split("")) {
+            inputType(w, "insertText", letter);
+            expect(editor(w).textContent).not.toContain("*");
+            expect(editor(w).querySelector("strong")?.textContent).toContain(letter);
+            if (letter === " ") {
+                expect(textOf(w)).toBe("*Sunday* ");
+                expect(w.emitted("update:text")?.slice(-1)).toEqual([["*Sunday* "]]);
+            }
+        }
+        await key(w, "b", { ctrlKey: true });
+        typeKeys(w, " at 7");
+        expect(editor(w).querySelector("strong")?.textContent).toBe("Sunday night");
+        expect(textOf(w)).toBe("*Sunday night* at 7");
+    });
+
+    test("the phone's bold command opens a run, underline is refused and Enter drops an empty pair", () => {
+        const w = draw("see ", null);
+        caretAtEnd(w);
+        inputType(w, "formatBold");
+        expect(editor(w).textContent).toBe("see ");
+        inputType(w, "formatUnderline");
+        inputType(w, "insertParagraph");
+        expect(w.emitted("send")).toEqual([["see "]]);
+    });
+
+    test("a tool at the middle of a run takes the mark off, leaving the caret on the words", () => {
+        const w = draw("*Sunday*", null);
+        selectRange(w, 4);
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe("Sunday");
+        expect(window.getSelection()!.anchorOffset).toBe(3);
+    });
+
+    test("a closing mark typed by hand leaves the caret outside", () => {
+        const w = draw("", null);
+        typeKeys(w, "*yes* ");
+        expect(textOf(w)).toBe("*yes* ");
+        expect(editor(w).textContent).toBe("yes ");
+    });
+
+    test("Shift and Enter continues a list, leaves an empty item, opens and leaves code", async () => {
+        const w = draw("7. one", null);
+        caretAtEnd(w);
+        await key(w, "Enter", { shiftKey: true });
+        expect(textOf(w)).toBe("7. one\n8. ");
+        inputType(w, "insertLineBreak");
+        expect(textOf(w)).toBe("7. one\n");
+        typeKeys(w, "```");
+        inputType(w, "insertLineBreak");
+        typeKeys(w, "x");
+        inputType(w, "insertLineBreak");
+        inputType(w, "insertLineBreak");
+        expect(textOf(w)).toBe("7. one\n```\nx\n```\n");
+    });
+
+    test("a partial copy carries the run, cutting across an edge takes its other marker", () => {
+        const w = draw("a *Sunday* night", null);
+        selectRange(w, 4, 7);
+        const copy = clipboardEvent("copy");
+        editor(w).dispatchEvent(copy);
+        expect(copy.store["text/plain"]).toBe("*und*");
+        selectRange(w, 6, 12);
+        const cut = clipboardEvent("cut");
+        editor(w).dispatchEvent(cut);
+        expect(cut.store["text/plain"]).toBe("*day* n");
+        expect(textOf(w)).toBe("a Sunight");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("a *Sunday* night");
+    });
+
+    test("undo and redo group typing and clear on every host load, conversation and send", async () => {
+        const w = draw("a", null);
+        caretAtEnd(w);
+        typeKeys(w, "bc");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("a");
+        inputType(w, "historyRedo");
+        expect(textOf(w)).toBe("abc");
+        box(w).setText("loaded");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("loaded");
+        typeKeys(w, "!");
+        await w.setProps({ conversationKey: "next" });
+        const next = textOf(w);
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe(next);
+        typeKeys(w, "x");
+        inputType(w, "insertParagraph");
+        const sentText = textOf(w);
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe(sentText);
+    });
+});
+
