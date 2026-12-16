@@ -100,7 +100,7 @@
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, formatPieces, FormatRange, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
-    import { Change, deleted, deleteSpan, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
+    import { addressLabels, Change, deleted, deleteSpan, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
 
@@ -455,7 +455,8 @@
         if (composing || (event as InputEvent).isComposing) {
             if (deferredLoad === null) {
                 const { edit, run } = editAtCaret(before, action, drawing, heldRun);
-                published = resolved(edit, run).text;
+                const preview = addressLabels(before, edit, run);
+                published = resolved(preview.edit, preview.run).text;
                 emit("update:text", published);
                 emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
             }
@@ -673,6 +674,7 @@
     }
 
     function commit(before: TextEdit, after: TextEdit, burst = false, run: OpenRun | null = null, names = drawnNames, focusAfter = true): void {
+        ({ edit: after, run } = addressLabels(before, after, run));
         const now = performance.now();
         if (!burst || before.from !== typingAt || before.to !== typingAt || now - typedAt > 1000) {
             history.push(resolved(before, heldRun), false);

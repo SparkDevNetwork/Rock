@@ -496,6 +496,56 @@ export function deleted(edit: TextEdit, kind: DeleteKind): TextEdit {
 export type OpenRun = Span & { marker: string };
 export type Change = { insert: string } | { erase: DeleteKind } | { line: true };
 
+/** A newly edited address must open itself. Leave loaded links outside
+ * the change alone, even if their original label named another site. */
+export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
+    const { text } = edit;
+    if (!/\[\s*https?:\/\//i.test(text) || text === before.text) {
+        return { edit, run };
+    }
+    let start = 0;
+    let end = text.length;
+    let prior = before.text.length;
+    while (start < before.from && text[start] === before.text[start]) {
+        start++;
+    }
+    while (prior > before.to && end > start && text[end - 1] === before.text[prior - 1]) {
+        prior--;
+        end--;
+    }
+
+    let units: string[] | undefined;
+    for (const { open, close } of markerPairs(text, parseFormat(text))) {
+        if (text[open.from] !== "[" || close.to <= start || open.from >= end) {
+            continue;
+        }
+        const label = text.slice(open.to, close.from).trim();
+        if (!/^https?:\/\/\S+$/i.test(label)) {
+            continue;
+        }
+        const destination = text.slice(close.from + 2, close.to - 1);
+        try {
+            if (new URL(label).href === new URL(destination).href) {
+                continue;
+            }
+        }
+        catch {
+            continue;
+        }
+        units ??= text.split("");
+        units.fill("", open.from, open.to);
+        units.fill("", close.from, close.to);
+    }
+    if (!units) {
+        return { edit, run };
+    }
+    const offset = (at: number): number => units.slice(0, at).join("").length;
+    return {
+        edit: { text: units.join(""), from: offset(edit.from), to: offset(edit.to) },
+        run: run && { ...run, from: offset(run.from), to: offset(run.to) }
+    };
+}
+
 /** All edits share the same boundary decisions, including edits already
  * performed in a browser text node during composition. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
