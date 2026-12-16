@@ -68,6 +68,10 @@ namespace Rock.Communication.Chat.Platform.Doors
         // Said for any call that failed, so nothing but a refusal's own sentence reaches the screen.
         internal const string BotUnreachableMessage = "Chat could not be reached. Try again in a few minutes.";
 
+        // Said where a post or an edit went out and its answer never came back: told only to try
+        // again, a person would post it twice.
+        internal const string BotPostLostMessage = "We could not tell whether that went through. Look at the posts above before trying again.";
+
         internal const string BotOffMessageFormat = "{0} is turned off. Turn it on to post.";
 
         internal const string SenderAndBotMessage = "Choose a sender or a bot, not both.";
@@ -371,7 +375,10 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             var configured = rights.CanEdit ? ConfiguredWorkflowTypeIds( bot.Guid, rockContext ) : new List<int>();
 
-            return BotAnswer<ChatBotDetailBag>.Ok( ShapeDetail( rights, ToBotBag( bot, rights ), timeline, PosterNames( bot.Id, rockContext ), configured, rockContext ) );
+            var detail = ShapeDetail( rights, ToBotBag( bot, rights ), timeline, PosterNames( bot.Id, rockContext ), configured, rockContext );
+            AddComingUp( detail, rights, timeline.ComingUp, viewer, rockContext );
+
+            return BotAnswer<ChatBotDetailBag>.Ok( detail );
         }
 
         /// <summary>
@@ -846,6 +853,11 @@ WHERE av.[AttributeId] = @AttributeId
         /// <returns>The post, or the refusal.</returns>
         private static BotAnswer<ChatBotPostBag> ToPostAnswer( ChatBot bot, Person viewer, ChatSessionContext context, ChatPlatformSyncHelper.BotCall<long> answer, string what )
         {
+            if ( answer.IsLost )
+            {
+                return LostAnswer<ChatBotPostBag>( answer.Failure, BotPostLostMessage );
+            }
+
             if ( !answer.IsOk )
             {
                 return BotAnswer<ChatBotPostBag>.Refused( SentenceFor( answer, what ) );
@@ -881,6 +893,16 @@ WHERE av.[AttributeId] = @AttributeId
             var names = new Dictionary<Guid, string> { [viewer.PrimaryAliasGuid.Value] = viewer.FullName };
 
             return BotAnswer<ChatBotPostBag>.Ok( ToPostBag( post, true, names ) );
+        }
+
+        /// <summary>
+        /// The answer to a write whose own answer was lost: logged, and said as unsure in the words given.
+        /// </summary>
+        private static BotAnswer<T> LostAnswer<T>( string failure, string sentence )
+        {
+            ExceptionLogService.LogException( new InvalidOperationException( "The answer to a chat bot's call was lost: " + failure ) );
+
+            return BotAnswer<T>.Unsure( sentence );
         }
 
         /// <summary>
@@ -1090,6 +1112,12 @@ WHERE av.[AttributeId] = @AttributeId
         public bool IsForbidden { get; private set; }
 
         /// <summary>
+        /// Whether what was asked may have been done all the same, since its answer was lost: the
+        /// page reads again and never calls it refused.
+        /// </summary>
+        public bool IsUnsure { get; private set; }
+
+        /// <summary>
         /// Whether the call was answered.
         /// </summary>
         public bool IsOk => Refusal == null;
@@ -1105,6 +1133,11 @@ WHERE av.[AttributeId] = @AttributeId
         public static BotAnswer<T> Refused( string sentence ) => new BotAnswer<T> { Refusal = sentence };
 
         /// <summary>
+        /// The answer was lost, so it may have been done, in the page's words.
+        /// </summary>
+        public static BotAnswer<T> Unsure( string sentence ) => new BotAnswer<T> { Refusal = sentence, IsUnsure = true };
+
+        /// <summary>
         /// The bot is gone or not the person's to see.
         /// </summary>
         public static BotAnswer<T> NotFound() => new BotAnswer<T> { Refusal = ChatDoorHelper.BotNotFoundMessage, IsNotFound = true };
@@ -1117,6 +1150,6 @@ WHERE av.[AttributeId] = @AttributeId
         /// <summary>
         /// Another answer's refusal, carried over.
         /// </summary>
-        public static BotAnswer<T> From<TOther>( BotAnswer<TOther> other ) => new BotAnswer<T> { Refusal = other.Refusal, IsNotFound = other.IsNotFound, IsForbidden = other.IsForbidden };
+        public static BotAnswer<T> From<TOther>( BotAnswer<TOther> other ) => new BotAnswer<T> { Refusal = other.Refusal, IsNotFound = other.IsNotFound, IsForbidden = other.IsForbidden, IsUnsure = other.IsUnsure };
     }
 }

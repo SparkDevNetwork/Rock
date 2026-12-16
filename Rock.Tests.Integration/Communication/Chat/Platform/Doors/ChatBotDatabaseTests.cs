@@ -22,6 +22,8 @@ using System.Web.Routing;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Newtonsoft.Json.Linq;
+
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
@@ -292,6 +294,231 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        #region Posting later
+
+        private static readonly Guid ScheduledId = new Guid( "c0000001-0000-4000-8000-000000000001" );
+
+        private static readonly Guid OtherScheduledId = new Guid( "c0000002-0000-4000-8000-000000000002" );
+
+        [TestMethod]
+        public void SchedulingAsksInUtcAsTheSignedInPersonAndEnrolsThemAtTheirFirst()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                scene.Doors.Fixture.EnsureChatPeopleGroup();
+                var poster = scene.Doors.Fixture.AddPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+                var nineOnTheChurchsClock = DateTime.SpecifyKind( new DateTime( 2027, 1, 13, 9, 0, 0 ), DateTimeKind.Unspecified );
+
+                var scheduled = scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.ScheduleBotPost( loaded, person, ScheduledId, channel, "hello", "2027-01-13T09:00", context, rockContext ) );
+
+                Assert.IsTrue( scheduled.IsOk, scheduled.Refusal );
+                Assert.AreEqual( ScheduledId, scheduled.Value );
+                Assert.IsTrue( scene.IsEnrolled( poster ), "the first schedule enrols the person, as a first post does" );
+
+                var call = scene.Doors.Platform.BotCalls.Single( c => c.Name == "chat_bot_schedule" ).Body;
+                Assert.AreEqual( ScheduledId, ( Guid ) call["p_scheduled_id"], "the page's own id, so a second press is told from a second post" );
+                Assert.AreEqual( scene.Doors.Alias( bot.PersonId ), ( Guid ) call["p_bot_alias"] );
+                Assert.AreEqual( scene.Doors.Alias( poster ), ( Guid ) call["p_actor_alias"], "the poster is the signed-in person" );
+                Assert.AreEqual( channel, ( Guid ) call["p_channel"] );
+                Assert.AreEqual( "hello", ( string ) call["p_body"] );
+                Assert.AreEqual( TimeZoneInfo.ConvertTimeToUtc( nineOnTheChurchsClock, RockDateTime.OrgTimeZoneInfo ), ( ( DateTimeOffset ) call["p_send_at"] ).UtcDateTime );
+            }
+        }
+
+        [TestMethod]
+        public void EditingAsksForTheRowAsTheOneEditing()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+
+                var edited = scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditScheduledBotPost( loaded, person, ScheduledId, 4, "new words", "2027-01-13T09:00", context, rockContext ) );
+
+                Assert.IsTrue( edited.IsOk, edited.Refusal );
+                var call = scene.Doors.Platform.BotCalls.Single( c => c.Name == "chat_bot_schedule_edit" ).Body;
+                Assert.AreEqual( ScheduledId, ( Guid ) call["p_scheduled_id"] );
+                Assert.AreEqual( 4, ( int ) call["p_revision"], "the revision the person saw" );
+                Assert.AreEqual( "2027-01-13T09:00", ChatDoorHelper.ToChurchTime( ( DateTimeOffset ) call["p_send_at"], RockDateTime.OrgTimeZoneInfo ) );
+                Assert.AreEqual( "new words", ( string ) call["p_body"] );
+                Assert.AreEqual( scene.Doors.Alias( poster ), ( Guid ) call["p_actor_alias"] );
+                Assert.AreEqual( scene.Doors.Alias( bot.PersonId ), ( Guid ) call["p_bot_alias"] );
+            }
+        }
+
+        /// <summary>
+        /// A change of the words alone names no time, so the platform keeps the exact moment, the
+        /// second time round of an hour the clocks repeat among them; a time that cannot be read
+        /// is never taken for none.
+        /// </summary>
+        [TestMethod]
+        public void EditingTheWordsAloneAsksForNoTime()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+
+                Assert.IsFalse( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditScheduledBotPost( loaded, person, ScheduledId, 4, "new words", "soon", context, rockContext ) ).IsOk );
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditScheduledBotPost( loaded, person, ScheduledId, 4, "new words", null, context, rockContext ) ).IsOk );
+
+                var call = scene.Doors.Platform.BotCalls.Single( c => c.Name == "chat_bot_schedule_edit" ).Body;
+                Assert.IsFalse( call.ContainsKey( "p_send_at" ) );
+                Assert.AreEqual( "new words", ( string ) call["p_body"] );
+            }
+        }
+
+        [TestMethod]
+        public void SomeoneWhoMayOnlyViewNeitherSchedulesNorEdits()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                var viewer = scene.Doors.AddChatPerson( "Viewer" );
+
+                Assert.IsTrue( scene.AsPerson( viewer, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.ScheduleBotPost( loaded, person, ScheduledId, channel, "hello", "2027-01-13T09:00", context, rockContext ) ).IsForbidden );
+                Assert.IsTrue( scene.AsPerson( viewer, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditScheduledBotPost( loaded, person, ScheduledId, 4, "hello", "2027-01-13T09:00", context, rockContext ) ).IsForbidden );
+                Assert.AreEqual( 0, scene.Doors.Platform.BotCalls.Count, "nothing was asked of the platform" );
+            }
+        }
+
+        /// <summary>
+        /// Rock says who may post as the bot and the platform, with the row locked, whose it is: a
+        /// cancel by anyone else is asked as one of their own alone, so a row a poster took over in
+        /// between is refused there.
+        /// </summary>
+        [TestMethod]
+        public void OnlyAPostersCancelReachesBeyondTheirOwn()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var viewer = scene.Doors.AddChatPerson( "Viewer" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+
+                Assert.IsTrue( scene.AsPerson( viewer, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.CancelScheduledBotPost( loaded, person, ScheduledId, 4, context, rockContext ) ).IsOk );
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.CancelScheduledBotPost( loaded, person, OtherScheduledId, 2, context, rockContext ) ).IsOk );
+
+                var calls = scene.Doors.Platform.BotCalls;
+                CollectionAssert.AreEqual( new[] { "chat_bot_schedule_cancel", "chat_bot_schedule_cancel" }, calls.Select( c => c.Name ).ToList(), "nothing is read beforehand" );
+                Assert.AreEqual( scene.Doors.Alias( viewer ), ( Guid ) calls[0].Body["p_actor_alias"] );
+                Assert.AreEqual( ScheduledId, ( Guid ) calls[0].Body["p_scheduled_id"] );
+                Assert.AreEqual( 4, ( int ) calls[0].Body["p_revision"] );
+                Assert.AreEqual( OtherScheduledId, ( Guid ) calls[1].Body["p_scheduled_id"] );
+                Assert.AreEqual( 2, ( int ) calls[1].Body["p_revision"] );
+                Assert.IsTrue( ( bool ) calls[0].Body["p_own_only"], "the viewer's own alone" );
+                Assert.IsFalse( ( bool ) calls[1].Body["p_own_only"], "a poster's, any they can read" );
+            }
+        }
+
+        [TestMethod]
+        public void AnOffBotsQueueIsStillCanceledButTakesNoMore()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    new ChatBotService( rockContext ).Get( bot.Id ).IsActive = false;
+                    rockContext.SaveChanges();
+                }
+
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.CancelScheduledBotPost( loaded, person, ScheduledId, 4, context, rockContext ) ).IsOk );
+                Assert.IsFalse( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.ScheduleBotPost( loaded, person, ScheduledId, channel, "hello", "2027-01-13T09:00", context, rockContext ) ).IsOk );
+                Assert.IsFalse( scene.Doors.Platform.BotCalls.Any( c => c.Name == "chat_bot_schedule" ) );
+            }
+        }
+
+        /// <summary>
+        /// Someone who may only view is sent their own rows alone, one left under an alias a merge
+        /// gave them among them, while a poster is sent the queue with who scheduled each.
+        /// </summary>
+        [TestMethod]
+        public void AViewerIsSentOnlyWhatTheyScheduled()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var viewer = scene.Doors.AddChatPerson( "Viewer" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+                var merged = scene.Doors.Fixture.AddExtraAlias( viewer );
+
+                var posters = Guid.NewGuid();
+                var viewers = Guid.NewGuid();
+                var mergedOnes = Guid.NewGuid();
+                scene.Doors.Platform.ComingUp = new JArray( QueuedRow( posters, scene.Doors.Alias( poster ) ), QueuedRow( viewers, scene.Doors.Alias( viewer ) ), QueuedRow( mergedOnes, merged ) );
+
+                var seen = scene.AsPerson( viewer, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.OpenBot( loaded, person, null, context, rockContext ) );
+                CollectionAssert.AreEqual( new[] { viewers, mergedOnes }, seen.Value.ComingUp.Select( row => row.Id ).ToList() );
+                Assert.IsTrue( seen.Value.ComingUp.All( row => !row.CanEdit ) );
+
+                var queue = scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.OpenBot( loaded, person, null, context, rockContext ) );
+                CollectionAssert.AreEqual( new[] { posters, viewers, mergedOnes }, queue.Value.ComingUp.Select( row => row.Id ).ToList() );
+                Assert.IsTrue( queue.Value.ComingUp.All( row => row.CanEdit ) );
+                Assert.IsTrue( queue.Value.ComingUp.All( row => row.Revision == 3 ), "a change or a cancel names the revision the person was sent" );
+                StringAssert.EndsWith( queue.Value.ChurchZoneNote, ", the church's time zone" );
+            }
+        }
+
+        /// <summary>
+        /// A post made twice goes out twice, so a write whose answer was lost is asked once, and
+        /// said as unsure rather than refused, for a post made now and an edit as for one scheduled.
+        /// </summary>
+        [TestMethod]
+        public void AWriteWhoseAnswerWasLostIsAskedOnceAndSaidAsUnsure()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                var poster = scene.Doors.AddChatPerson( "Poster" );
+                scene.AllowPost( bot, poster );
+                scene.Doors.Platform.IsBotAnswerLost = true;
+
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.ScheduleBotPost( loaded, person, ScheduledId, channel, "hello", "2027-01-13T09:00", context, rockContext ) ).IsUnsure );
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditScheduledBotPost( loaded, person, ScheduledId, 4, "hello", "2027-01-13T09:00", context, rockContext ) ).IsUnsure );
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.CancelScheduledBotPost( loaded, person, ScheduledId, 4, context, rockContext ) ).IsUnsure );
+
+                var posted = scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.PostAsBot( loaded, person, channel, "hello", context, rockContext ) );
+                Assert.IsTrue( posted.IsUnsure );
+                Assert.AreEqual( ChatDoorHelper.BotPostLostMessage, posted.Refusal );
+                Assert.IsTrue( scene.AsPerson( poster, bot, ( loaded, person, context, rockContext ) => ChatDoorHelper.EditBotPost( loaded, person, 5, "hello", context, rockContext ) ).IsUnsure );
+
+                CollectionAssert.AreEqual(
+                    new[] { "chat_bot_schedule", "chat_bot_schedule_edit", "chat_bot_schedule_cancel", "chat_bot_post", "chat_bot_post_edit" },
+                    scene.Doors.Platform.BotCalls.Select( c => c.Name ).ToList() );
+            }
+        }
+
+        private static JObject QueuedRow( Guid id, Guid scheduledBy )
+        {
+            return new JObject
+            {
+                ["id"] = id.ToString(),
+                ["revision"] = 3,
+                ["channel"] = new JObject { ["channel_id"] = Guid.NewGuid().ToString(), ["name"] = "General", ["icon_url"] = null },
+                ["body"] = "hello",
+                ["pieces"] = null,
+                ["send_at"] = "2027-01-13T16:00:00+00:00",
+                ["scheduled_by_alias"] = scheduledBy.ToString(),
+                ["not_posted_reason"] = null
+            };
+        }
+
+        #endregion Posting later
+
         [TestMethod]
         public void OnlyAPosterIsOfferedPeopleToMentionAndAsThemselves()
         {
@@ -476,6 +703,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     rockContext.SaveChanges();
 
                     return bot;
+                }
+            }
+
+            /// <summary>
+            /// A door's call on a bot as the block makes it for the signed-in person, in a request
+            /// and a context of its own.
+            /// </summary>
+            public T AsPerson<T>( int personId, ChatBot bot, Func<ChatBot, Person, ChatSessionContext, RockContext, T> call )
+            {
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( personId );
+                    return call( Load( bot.Id, rockContext ), person, Context( person, rockContext ), rockContext );
                 }
             }
 

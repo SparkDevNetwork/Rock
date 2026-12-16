@@ -541,6 +541,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public TimeSpan PushDelay { get; set; } = TimeSpan.Zero;
 
         /// <summary>
+        /// What the bot's timeline carries as coming up, as the platform writes it; null for none.
+        /// </summary>
+        public Newtonsoft.Json.Linq.JArray ComingUp { get; set; }
+
+        /// <summary>
+        /// Whether a bot call is taken and its answer then lost, as by a gateway that stopped waiting.
+        /// </summary>
+        public bool IsBotAnswerLost { get; set; }
+
+        /// <summary>
         /// How many posts Rock has made through the system post.
         /// </summary>
         public int Posts { get; private set; }
@@ -615,6 +625,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     _botCalls.Add( (path.Substring( "/rest/v1/rpc/".Length ), call) );
                 }
 
+                if ( IsBotAnswerLost )
+                {
+                    return new HttpResponseMessage( HttpStatusCode.GatewayTimeout );
+                }
+
                 return Answer( BotAnswer( path, call ) );
             }
 
@@ -663,7 +678,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 {
                     var posts = new Newtonsoft.Json.Linq.JArray( _botPosts.AsEnumerable().Reverse() );
 
-                    return new Newtonsoft.Json.Linq.JObject { ["posts"] = posts, ["next_cursor"] = null, ["workflows"] = new Newtonsoft.Json.Linq.JArray() }.ToString( Newtonsoft.Json.Formatting.None );
+                    return new Newtonsoft.Json.Linq.JObject { ["posts"] = posts, ["next_cursor"] = null, ["workflows"] = new Newtonsoft.Json.Linq.JArray(), ["coming_up"] = ComingUp }.ToString( Newtonsoft.Json.Formatting.None );
                 }
             }
 
@@ -684,6 +699,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                     return "{\"id\":" + id + ",\"created_at\":\"2026-12-14T09:00:00.000000+00:00\"}";
                 }
+            }
+
+            if ( path.EndsWith( "/chat_bot_schedule" ) )
+            {
+                return "{\"id\":\"" + call["p_scheduled_id"] + "\",\"revision\":1,\"send_at\":\"2026-12-16T16:00:00+00:00\",\"pieces\":null}";
+            }
+
+            if ( path.EndsWith( "/chat_bot_schedule_edit" ) || path.EndsWith( "/chat_bot_schedule_cancel" ) )
+            {
+                return "{\"id\":\"" + call["p_scheduled_id"] + "\"}";
             }
 
             if ( path.EndsWith( "/chat_bot_mentionable" ) )

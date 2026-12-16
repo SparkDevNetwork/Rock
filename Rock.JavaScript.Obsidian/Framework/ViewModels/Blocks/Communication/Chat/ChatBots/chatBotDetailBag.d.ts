@@ -23,12 +23,26 @@
 
 import { ChatBotBag } from "./chatBotBag";
 import { ChatBotPostBag } from "./chatBotPostBag";
+import { ChatBotQueuedPostBag } from "./chatBotQueuedPostBag";
 import { ChatBotWorkflowBag } from "./chatBotWorkflowBag";
 
 /** Everything the Chat Bots page shows for one bot once it is opened, in one answer. */
 export type ChatBotDetailBag = {
     /** Gets or sets the bot. */
     bot?: ChatBotBag | null;
+
+    /** Gets or sets the time now on the church's wall clock, to the second, as "2026-12-16T09:00:00". */
+    churchNow?: string | null;
+
+    /** Gets or sets the line that names the church's time zone. */
+    churchZoneNote?: string | null;
+
+    /**
+     * Gets or sets what is scheduled as it, what did not post first and then in time order: the
+     * whole queue in the channels the reader can read for someone who may post as it, and only
+     * what they scheduled themselves for anyone else. Null on an older page of posts.
+     */
+    comingUp?: ChatBotQueuedPostBag[] | null;
 
     /** Gets or sets the cursor the next older page of posts is read from; null where these are the oldest. */
     nextCursor?: number | null;

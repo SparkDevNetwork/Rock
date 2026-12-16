@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -34,7 +35,7 @@ namespace Rock.Communication.Chat.Platform.Sync
     /// <summary>
     /// The calls Rock makes for a chat bot under its sync credential: the bot's posts in the
     /// channels a viewer can read, its last post for the list, posting, editing and removing as
-    /// it, and the channels a poster may post in as it. In their own file because the transport's
+    /// it, scheduling a post for later, and the channels a poster may post in as it. In their own file because the transport's
     /// file was past the length one file should hold; the calls are the transport's all the same.
     /// </summary>
     /// <remarks>
@@ -58,6 +59,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             private const string BotPostEditPath = "/rest/v1/rpc/chat_bot_post_edit";
 
             private const string BotPostRemovePath = "/rest/v1/rpc/chat_bot_post_remove";
+
+            private const string BotSchedulePath = "/rest/v1/rpc/chat_bot_schedule";
+
+            private const string BotScheduleEditPath = "/rest/v1/rpc/chat_bot_schedule_edit";
+
+            private const string BotScheduleCancelPath = "/rest/v1/rpc/chat_bot_schedule_cancel";
 
             private const string BotChannelsPath = "/rest/v1/rpc/chat_bot_channels";
 
@@ -104,7 +111,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// A page of a bot's posts as the platform answers it.
             /// </summary>
-            /// <param name="body">The answer: its posts, its workflows and the next older page's cursor.</param>
+            /// <param name="body">The answer: its posts, its workflows, what is coming up and the next older page's cursor.</param>
             /// <returns>The page.</returns>
             internal static BotTimeline ReadBotTimeline( JObject body )
             {
@@ -120,7 +127,36 @@ namespace Rock.Communication.Chat.Platform.Sync
                             LastPostedAt = ReadTime( row["last_posted_at"] )
                         } )
                         .ToList(),
+                    ComingUp = ( body["coming_up"] as JArray )?.OfType<JObject>().Select( ReadBotQueuedPost ).Where( row => row != null ).ToList(),
                     NextCursor = body["next_cursor"]?.Type == JTokenType.Integer ? ( long? ) body["next_cursor"] : null
+                };
+            }
+
+            /// <summary>
+            /// One scheduled post as the platform writes it in a bot's timeline, or null where it is
+            /// not a whole row.
+            /// </summary>
+            /// <param name="row">The row: its channel, words, time, scheduler and why it did not post.</param>
+            /// <returns>The scheduled post, or null.</returns>
+            private static BotQueuedPost ReadBotQueuedPost( JObject row )
+            {
+                var id = ReadGuid( row["id"] );
+                var sendAt = ReadTime( row["send_at"] );
+                if ( !id.HasValue || row["revision"]?.Type != JTokenType.Integer || !sendAt.HasValue )
+                {
+                    return null;
+                }
+
+                return new BotQueuedPost
+                {
+                    Id = id.Value,
+                    Revision = ( int ) row["revision"],
+                    Channel = row["channel"] as JObject,
+                    Body = ( string ) row["body"],
+                    Pieces = row["pieces"] as JArray,
+                    SendAt = sendAt.Value,
+                    ScheduledByAlias = ReadGuid( row["scheduled_by_alias"] ),
+                    NotPostedReason = ( string ) row["not_posted_reason"]
                 };
             }
 
@@ -235,6 +271,100 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Schedules a post as the bot for a person, in a channel they could post in themselves.
+            /// The platform answers an id it has already taken from them with that first post, so the
+            /// same post asked for again after a lost answer is never made twice.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="scheduledId">The post's own id, made by the page once for each post meant.</param>
+            /// <param name="channelGuid">The channel, which is the chat group's Guid.</param>
+            /// <param name="body">The message, posted as written.</param>
+            /// <param name="sendAt">When it posts.</param>
+            /// <param name="actorAlias">The person scheduling it.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The scheduled post's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<Guid>> ScheduleBotPostAsync( Guid botAlias, Guid scheduledId, Guid channelGuid, string body, DateTimeOffset sendAt, Guid actorAlias, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_scheduled_id"] = scheduledId.ToString( "D" ),
+                    ["p_channel"] = channelGuid.ToString( "D" ),
+                    ["p_body"] = body,
+                    ["p_send_at"] = WriteTime( sendAt ),
+                    ["p_actor_alias"] = actorAlias.ToString( "D" )
+                };
+
+                return ReadScheduledId( await CallBotAsync( BotSchedulePath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// Changes a scheduled post's words and time; the person editing becomes the one it posts
+            /// for. The platform answers as for a post that is not there unless it is the bot's, in a
+            /// channel the person can read, and refuses one changed since the revision named.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="scheduledId">The scheduled post.</param>
+            /// <param name="revision">The revision of it the person saw.</param>
+            /// <param name="body">Its new words.</param>
+            /// <param name="sendAt">When it posts, or null to keep the exact moment it has.</param>
+            /// <param name="actorAlias">The person editing.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The scheduled post's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<Guid>> EditScheduledBotPostAsync( Guid botAlias, Guid scheduledId, int revision, string body, DateTimeOffset? sendAt, Guid actorAlias, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_scheduled_id"] = scheduledId.ToString( "D" ),
+                    ["p_revision"] = revision,
+                    ["p_body"] = body,
+                    ["p_actor_alias"] = actorAlias.ToString( "D" )
+                };
+
+                if ( sendAt.HasValue )
+                {
+                    request["p_send_at"] = WriteTime( sendAt.Value );
+                }
+
+                return ReadScheduledId( await CallBotAsync( BotScheduleEditPath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// Cancels a scheduled post, tied to the bot as an edit is. Only Rock knows who may post
+            /// as the bot, and only the platform whose the post is at that moment, so Rock says which
+            /// rule holds and the platform applies it.
+            /// </summary>
+            /// <param name="botAlias">The bot's person's primary alias.</param>
+            /// <param name="scheduledId">The scheduled post.</param>
+            /// <param name="revision">The revision of it the person saw.</param>
+            /// <param name="actorAlias">The person canceling it.</param>
+            /// <param name="isOwnOnly">Whether they may cancel only a post that is theirs, as someone who may not post as the bot.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The scheduled post's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<Guid>> CancelScheduledBotPostAsync( Guid botAlias, Guid scheduledId, int revision, Guid actorAlias, bool isOwnOnly, CancellationToken cancellationToken )
+            {
+                var request = new JObject
+                {
+                    ["p_bot_alias"] = botAlias.ToString( "D" ),
+                    ["p_scheduled_id"] = scheduledId.ToString( "D" ),
+                    ["p_revision"] = revision,
+                    ["p_actor_alias"] = actorAlias.ToString( "D" ),
+                    ["p_own_only"] = isOwnOnly
+                };
+
+                return ReadScheduledId( await CallBotAsync( BotScheduleCancelPath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// An instant as the platform's calls take it, in UTC.
+            /// </summary>
+            private static string WriteTime( DateTimeOffset at )
+            {
+                return at.ToUniversalTime().ToString( "yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture );
+            }
+
+            /// <summary>
             /// The shared channels the person could post in themselves, which are the only ones
             /// they may post in as the bot.
             /// </summary>
@@ -314,7 +444,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// A post or an edit's answer, which names the message by its id.
+            /// A post's or its edit's answer, which names the message by its id. An answer without one
+            /// came from a call that was made.
             /// </summary>
             private static BotCall<long> ReadMessageId( BotCall<JToken> answer )
             {
@@ -327,16 +458,38 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 return id?.Type == JTokenType.Integer
                     ? BotCall<long>.Ok( ( long ) id )
-                    : BotCall<long>.Failed( "the chat platform answered a post without its message's id" );
+                    : BotCall<long>.Lost( "the chat platform answered a post without its message's id" );
+            }
+
+            /// <summary>
+            /// The answer to a call on the queue, which names the scheduled post by its own id. An
+            /// answer without one came from a call that was made.
+            /// </summary>
+            private static BotCall<Guid> ReadScheduledId( BotCall<JToken> answer )
+            {
+                if ( !answer.IsOk )
+                {
+                    return BotCall<Guid>.From( answer );
+                }
+
+                var id = ReadGuid( answer.Value?["id"] );
+
+                return id.HasValue
+                    ? BotCall<Guid>.Ok( id.Value )
+                    : BotCall<Guid>.Lost( "the chat platform answered a scheduled post without its id" );
             }
 
             /// <summary>
             /// Posts one bot call under the platform token, signing in first where it is needed.
             /// Unlike the other calls, a refusal keeps the platform's sentence beside its code, so a
-            /// refusal Rock has no words of its own for still reads as a sentence.
+            /// refusal Rock has no words of its own for still reads as a sentence. Never repeated: a
+            /// call that was sent and not answered may have been made, and is told apart from one
+            /// that never went out.
             /// </summary>
             private async Task<BotCall<JToken>> CallBotAsync( string path, JObject request, CancellationToken cancellationToken )
             {
+                var isSent = false;
+
                 try
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
@@ -345,6 +498,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                     }
 
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
+
+                    isSent = true;
 
                     using ( var message = BuildDataRequest( path, content ) )
                     using ( var response = await _httpClient.SendAsync( message, cancellationToken ).ConfigureAwait( false ) )
@@ -357,12 +512,17 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return BotCall<JToken>.Ok( body );
                         }
 
-                        return ReadBotRefusal( body ) ?? BotCall<JToken>.Failed( "the chat platform refused the call: HTTP " + ( int ) response.StatusCode );
+                        var failure = "the chat platform refused the call: HTTP " + ( int ) response.StatusCode;
+
+                        // A gateway that gave up waiting says nothing of what the platform behind it did.
+                        return ReadBotRefusal( body ) ?? ( ( int ) response.StatusCode >= 500 ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure ) );
                     }
                 }
                 catch ( Exception exception )
                 {
-                    return BotCall<JToken>.Failed( "the chat platform could not be reached: " + exception.GetBaseException().Message );
+                    var failure = "the chat platform could not be reached: " + exception.GetBaseException().Message;
+
+                    return isSent ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure );
                 }
             }
 
@@ -496,6 +656,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             public string Failure { get; private set; }
 
             /// <summary>
+            /// Whether the call went out and its answer never came back, so what it asked for may have
+            /// been done. A write that was lost is never made again unasked.
+            /// </summary>
+            public bool IsLost { get; private set; }
+
+            /// <summary>
             /// Whether the call was answered.
             /// </summary>
             public bool IsOk => Code == null && Failure == null;
@@ -516,9 +682,14 @@ namespace Rock.Communication.Chat.Platform.Sync
             public static BotCall<T> Failed( string failure ) => new BotCall<T> { Failure = failure };
 
             /// <summary>
+            /// No answer to read, from a call that went out.
+            /// </summary>
+            public static BotCall<T> Lost( string failure ) => new BotCall<T> { Failure = failure, IsLost = true };
+
+            /// <summary>
             /// Another call's refusal or failure, carried over.
             /// </summary>
-            public static BotCall<T> From<TOther>( BotCall<TOther> other ) => new BotCall<T> { Code = other.Code, Sentence = other.Sentence, Failure = other.Failure };
+            public static BotCall<T> From<TOther>( BotCall<TOther> other ) => new BotCall<T> { Code = other.Code, Sentence = other.Sentence, Failure = other.Failure, IsLost = other.IsLost };
         }
 
         /// <summary>
@@ -558,6 +729,53 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// A post scheduled as a bot, waiting to go or not posted, as the platform answers it.
+        /// </summary>
+        internal sealed class BotQueuedPost
+        {
+            /// <summary>
+            /// The scheduled post's id, made by the page that scheduled it; no message's.
+            /// </summary>
+            public Guid Id { get; set; }
+
+            /// <summary>
+            /// Which version of it this is, which a change or a cancel of it names.
+            /// </summary>
+            public int Revision { get; set; }
+
+            /// <summary>
+            /// The channel it goes to, in chat's own room pick shape; null for its own scheduler once
+            /// they can no longer read the channel.
+            /// </summary>
+            public JObject Channel { get; set; }
+
+            /// <summary>
+            /// Its words as typed.
+            /// </summary>
+            public string Body { get; set; }
+
+            /// <summary>
+            /// Its words as chat draws them, or null.
+            /// </summary>
+            public JArray Pieces { get; set; }
+
+            /// <summary>
+            /// When it posts.
+            /// </summary>
+            public DateTimeOffset SendAt { get; set; }
+
+            /// <summary>
+            /// The person it posts for: who scheduled it, or last edited it.
+            /// </summary>
+            public Guid? ScheduledByAlias { get; set; }
+
+            /// <summary>
+            /// Why it did not post: off, cannot_post, listed_word or late; null while it waits.
+            /// </summary>
+            public string NotPostedReason { get; set; }
+        }
+
+        /// <summary>
         /// A page of a bot's posts, with the workflows the record shows posting as it.
         /// </summary>
         internal sealed class BotTimeline
@@ -571,6 +789,13 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// One row per workflow type the record shows posting as the bot in a readable channel.
             /// </summary>
             public List<BotWorkflowPost> Workflows { get; set; } = new List<BotWorkflowPost>();
+
+            /// <summary>
+            /// What is scheduled as the bot, in the channels the viewer can read and what they
+            /// scheduled themselves: what did not post first, then in time order. Null on an older
+            /// page, which carries none.
+            /// </summary>
+            public List<BotQueuedPost> ComingUp { get; set; }
 
             /// <summary>
             /// The oldest post on this page, which the next older page is read from; null where

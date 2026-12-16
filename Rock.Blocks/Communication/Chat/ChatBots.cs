@@ -18,6 +18,7 @@ using System;
 using System.ComponentModel;
 using System.Data.Entity;
 using System.Linq;
+using System.Net;
 
 using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
@@ -142,6 +143,12 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionNotFound( answer.Refusal );
             }
 
+            if ( answer.IsUnsure )
+            {
+                // Its own status, so the page reads again what may have been done and never calls it refused.
+                return new BlockActionResult( HttpStatusCode.GatewayTimeout ) { Error = answer.Refusal };
+            }
+
             return answer.IsForbidden ? ActionForbidden( answer.Refusal ) : ActionBadRequest( answer.Refusal );
         }
 
@@ -256,6 +263,49 @@ namespace Rock.Blocks.Communication.Chat
         public BlockActionResult RemovePost( string botIdKey, long messageId )
         {
             return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.RemoveBotPost( bot, person, messageId, context, RockContext ) );
+        }
+
+        /// <summary>
+        /// Schedules a post as the bot, in a channel the person could post in themselves.
+        /// </summary>
+        /// <param name="botIdKey">The bot.</param>
+        /// <param name="scheduledId">The post's own id, made by the page once for each post meant: the same one sent again is answered as the first was, and never posts twice.</param>
+        /// <param name="channelId">The channel, which is the chat group's Guid.</param>
+        /// <param name="body">The message.</param>
+        /// <param name="at">When it posts, on the church's wall clock, as "2026-12-16T09:00".</param>
+        /// <returns>The scheduled post's id.</returns>
+        [BlockAction]
+        public BlockActionResult SchedulePost( string botIdKey, Guid scheduledId, Guid channelId, string body, string at )
+        {
+            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.ScheduleBotPost( bot, person, scheduledId, channelId, body, at, context, RockContext ) );
+        }
+
+        /// <summary>
+        /// Changes a scheduled post's words and time.
+        /// </summary>
+        /// <param name="botIdKey">The bot.</param>
+        /// <param name="scheduledId">The scheduled post.</param>
+        /// <param name="revision">The revision of it the person saw; one changed since is refused.</param>
+        /// <param name="body">Its new words.</param>
+        /// <param name="at">When it posts, on the church's wall clock, as "2026-12-16T09:00"; null to keep the time it has.</param>
+        /// <returns>The scheduled post's id.</returns>
+        [BlockAction]
+        public BlockActionResult EditScheduledPost( string botIdKey, Guid scheduledId, int revision, string body, string at = null )
+        {
+            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.EditScheduledBotPost( bot, person, scheduledId, revision, body, at, context, RockContext ) );
+        }
+
+        /// <summary>
+        /// Cancels a scheduled post.
+        /// </summary>
+        /// <param name="botIdKey">The bot.</param>
+        /// <param name="scheduledId">The scheduled post.</param>
+        /// <param name="revision">The revision of it the person saw; one changed since is refused.</param>
+        /// <returns>The scheduled post's id.</returns>
+        [BlockAction]
+        public BlockActionResult CancelScheduledPost( string botIdKey, Guid scheduledId, int revision )
+        {
+            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.CancelScheduledBotPost( bot, person, scheduledId, revision, context, RockContext ) );
         }
 
         /// <summary>

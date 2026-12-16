@@ -36,6 +36,23 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public List<ChatBotPostBag> Posts { get; set; }
 
         /// <summary>
+        /// Gets or sets what is scheduled as it, what did not post first and then in time order: the
+        /// whole queue in the channels the reader can read for someone who may post as it, and only
+        /// what they scheduled themselves for anyone else. Null on an older page of posts.
+        /// </summary>
+        public List<ChatBotQueuedPostBag> ComingUp { get; set; }
+
+        /// <summary>
+        /// Gets or sets the time now on the church's wall clock, to the second, as "2026-12-16T09:00:00".
+        /// </summary>
+        public string ChurchNow { get; set; }
+
+        /// <summary>
+        /// Gets or sets the line that names the church's time zone.
+        /// </summary>
+        public string ChurchZoneNote { get; set; }
+
+        /// <summary>
         /// Gets or sets the cursor the next older page of posts is read from; null where these are the oldest.
         /// </summary>
         public long? NextCursor { get; set; }

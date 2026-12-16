@@ -17,12 +17,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
@@ -41,6 +47,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
     public class ChatBotDoorTests
     {
         private const int BotPersonId = 77;
+
+        private static readonly Guid FirstQueued = new Guid( "c0000001-0000-4000-8000-000000000001" );
+
+        private static readonly Guid SecondQueued = new Guid( "c0000002-0000-4000-8000-000000000002" );
 
         #region The bot's person
 
@@ -703,6 +713,269 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
         }
 
         #endregion The platform's answers
+
+        #region Posting later
+
+        // Denver, which moves its clocks, and Phoenix, which never does.
+        private static readonly TimeZoneInfo Denver = TimeZoneInfo.FindSystemTimeZoneById( "Mountain Standard Time" );
+
+        private static readonly TimeZoneInfo Phoenix = TimeZoneInfo.FindSystemTimeZoneById( "US Mountain Standard Time" );
+
+        [TestMethod]
+        public void APickedTimeIsTheChurchsOwnTurnedIntoUtcOnce()
+        {
+            Assert.AreEqual( new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ), ChatDoorHelper.ChurchTimeToUtc( "2026-12-16T09:00", Denver ).Value );
+            Assert.AreEqual( new DateTimeOffset( 2027, 7, 1, 15, 0, 0, TimeSpan.Zero ), ChatDoorHelper.ChurchTimeToUtc( "2027-07-01T09:00", Denver ).Value, "the summer's offset is the day's own, not today's" );
+            Assert.AreEqual( new DateTimeOffset( 2027, 7, 1, 16, 0, 0, TimeSpan.Zero ), ChatDoorHelper.ChurchTimeToUtc( "2027-07-01T09:00", Phoenix ).Value );
+        }
+
+        [TestMethod]
+        public void ATimeTheClocksSkipIsRefusedInWords()
+        {
+            var answer = ChatDoorHelper.ChurchTimeToUtc( "2027-03-14T02:30", Denver );
+
+            Assert.IsFalse( answer.IsOk );
+            Assert.AreEqual( "The clocks go forward on March 14, so there is no 2:30 AM that day. Pick another time.", answer.Refusal );
+            Assert.IsTrue( ChatDoorHelper.ChurchTimeToUtc( "2027-03-14T02:30", Phoenix ).IsOk, "a church whose clocks never move has that time" );
+        }
+
+        [TestMethod]
+        public void ATimeTheClocksPassTwiceIsTheFirst()
+        {
+            // 1:30 AM on November 7 comes first at six hours behind, then again at seven.
+            Assert.AreEqual( new DateTimeOffset( 2027, 11, 7, 7, 30, 0, TimeSpan.Zero ), ChatDoorHelper.ChurchTimeToUtc( "2027-11-07T01:30", Denver ).Value );
+        }
+
+        [TestMethod]
+        public void SomethingThatIsNoTimeIsRefused()
+        {
+            // With an offset or a Z a time would be another zone's, and never the church's as picked.
+            foreach ( var sent in new[] { null, "", "2026-12-16", "2026-12-16T09:00Z", "2026-12-16T09:00-05:00", "12/16/2026 9:00 AM", "2026-02-30T09:00" } )
+            {
+                var answer = ChatDoorHelper.ChurchTimeToUtc( sent, Denver );
+
+                Assert.IsFalse( answer.IsOk, sent );
+                Assert.AreEqual( "Pick a date and a time.", answer.Refusal, sent );
+            }
+        }
+
+        [TestMethod]
+        public void AQueuedPostsTimeIsReadInTheChurchsZone()
+        {
+            Assert.AreEqual( "2026-12-16T09:00", ChatDoorHelper.ToChurchTime( new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ), Denver ) );
+            Assert.AreEqual( "2027-07-01T09:00", ChatDoorHelper.ToChurchTime( new DateTimeOffset( 2027, 7, 1, 15, 0, 0, TimeSpan.Zero ), Denver ) );
+        }
+
+        [TestMethod]
+        public void TheZoneIsNamedAsThePickerSaysIt()
+        {
+            Assert.AreEqual( "Arizona time, the church's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-07:00) Arizona" ) );
+            Assert.AreEqual( "Eastern Time (US & Canada), the church's time zone", ChatDoorHelper.ChurchZoneNote( "(UTC-05:00) Eastern Time (US & Canada)" ) );
+        }
+
+        [TestMethod]
+        public void TheQueueIsReadWithItsRoomItsTimeAndItsReason()
+        {
+            var page = ChatPlatformSyncHelper.PlatformClient.ReadBotTimeline( JObject.Parse( "{\"posts\":[],\"next_cursor\":null,\"workflows\":[],\"coming_up\":["
+                + "{\"id\":\"" + FirstQueued + "\",\"revision\":1,\"channel\":null,\"body\":\"Leaders\",\"pieces\":null,\"send_at\":\"2026-12-15T16:00:00+00:00\",\"scheduled_by_alias\":\"" + TedAlias + "\",\"not_posted_reason\":\"cannot_post\"},"
+                + "{\"id\":\"" + SecondQueued + "\",\"revision\":4,\"channel\":{\"channel_id\":\"44444444-4444-4444-8444-444444444444\",\"name\":\"General\"},\"body\":\"hi\",\"pieces\":[{\"t\":\"text\"}],\"send_at\":\"2026-12-16T16:00:00+00:00\",\"scheduled_by_alias\":\"" + AlishaAlias + "\",\"not_posted_reason\":null},"
+                + "{\"id\":\"" + FirstQueued + "\",\"revision\":1},"
+                + "{\"id\":\"" + FirstQueued + "\",\"send_at\":\"2026-12-16T16:00:00+00:00\"},"
+                + "{\"id\":9,\"revision\":1,\"send_at\":\"2026-12-16T16:00:00+00:00\"}]}" ) );
+
+            // Its order is the platform's: what did not post first, then by time. A row with no time,
+            // no revision or no id of its own is no row.
+            CollectionAssert.AreEqual( new[] { FirstQueued, SecondQueued }, page.ComingUp.Select( row => row.Id ).ToList() );
+            CollectionAssert.AreEqual( new[] { 1, 4 }, page.ComingUp.Select( row => row.Revision ).ToList() );
+            Assert.IsNull( page.ComingUp[0].Channel, "a room its scheduler can no longer read is not named" );
+            Assert.AreEqual( "cannot_post", page.ComingUp[0].NotPostedReason );
+            Assert.AreEqual( TedAlias, page.ComingUp[0].ScheduledByAlias );
+            Assert.AreEqual( "General", ( string ) page.ComingUp[1].Channel["name"] );
+            Assert.AreEqual( new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ), page.ComingUp[1].SendAt );
+            Assert.IsNull( page.ComingUp[1].NotPostedReason );
+
+            // An older page carries none, which is not an empty queue.
+            Assert.IsNull( ChatPlatformSyncHelper.PlatformClient.ReadBotTimeline( JObject.Parse( "{\"posts\":[],\"coming_up\":null}" ) ).ComingUp );
+        }
+
+        [TestMethod]
+        public void APosterSeesTheWholeQueueAndWhoScheduledEachPost()
+        {
+            var rows = QueueOf( ChatDoorHelper.RightsFrom( true, true, false, ChatMintGate.Ok ), TedAlias );
+
+            CollectionAssert.AreEqual( new[] { FirstQueued, SecondQueued }, rows.Select( row => row.Id ).ToList() );
+            Assert.AreEqual( "Ted Decker", rows[0].ScheduledBy );
+            Assert.AreEqual( FirstQueued, rows[0].Id );
+            Assert.AreEqual( 3, rows[0].Revision );
+            Assert.AreEqual( "Alisha Marble", rows[1].ScheduledBy );
+            Assert.AreEqual( "2026-12-16T09:00", rows[1].At, "the church's time, not the server's or the browser's" );
+            Assert.IsTrue( rows[1].CanEdit );
+        }
+
+        [TestMethod]
+        public void AViewersAnswerCarriesOnlyTheRowsTheyScheduledAndNoEdit()
+        {
+            // May view and never Post, and a Post holder chat's own gates refuse, alike.
+            foreach ( var rights in new[] { ChatDoorHelper.RightsFrom( true, false, true, ChatMintGate.Ok ), ChatDoorHelper.RightsFrom( true, true, false, ChatMintGate.Banned ) } )
+            {
+                var rows = QueueOf( rights, TedAlias );
+
+                CollectionAssert.AreEqual( new[] { FirstQueued }, rows.Select( row => row.Id ).ToList(), "nothing of anyone else's" );
+                Assert.IsFalse( rows[0].CanEdit );
+                Assert.AreEqual( 0, QueueOf( rights, CindyAlias ).Count, "someone who scheduled nothing" );
+                Assert.AreEqual( 0, QueueOf( rights ).Count, "someone with no alias" );
+            }
+        }
+
+        [TestMethod]
+        public void ARowScheduledUnderAMergedAliasIsStillTheirOwn()
+        {
+            var row = QueuedRow( FirstQueued, TedOldAlias, null );
+
+            Assert.AreEqual( 1, ChatDoorHelper.ComingUpRows( ChatDoorHelper.RightsFrom( true, false, false, ChatMintGate.Ok ), new[] { row }, new[] { TedAlias, TedOldAlias }, new Dictionary<Guid, string>(), Denver ).Count );
+        }
+
+        [TestMethod]
+        public void ARowInARoomTheReaderCannotReadOffersNoEdit()
+        {
+            // Nobody can post where they cannot read, so saving it could only be refused.
+            var row = QueuedRow( FirstQueued, TedAlias, "cannot_post" );
+            row.Channel = null;
+
+            var bag = ChatDoorHelper.ComingUpRows( ChatDoorHelper.RightsFrom( true, true, false, ChatMintGate.Ok ), new[] { row }, new Guid[0], new Dictionary<Guid, string>(), Denver ).Single();
+
+            Assert.IsNull( bag.Channel );
+            Assert.IsFalse( bag.CanEdit );
+            Assert.AreEqual( "cannot_post", bag.NotPostedReason );
+            Assert.AreEqual( "Someone no longer in Rock", bag.ScheduledBy );
+        }
+
+        [TestMethod]
+        public void ARefusedSchedulesOwnHintIsShown()
+        {
+            // The platform's sentence says which limit was met; the page's own would say only that it failed.
+            Assert.AreEqual( "50 messages are already waiting. Cancel one, or wait until one is sent.", ChatDoorHelper.ScheduleRefusalSentence( "rpc.bad_request", "50 messages are already waiting. Cancel one, or wait until one is sent." ) );
+            Assert.AreEqual( "Already posted or canceled.", ChatDoorHelper.ScheduleRefusalSentence( "rpc.message_not_found", "Already posted or canceled." ) );
+            Assert.AreEqual( "This message was changed since you opened it.", ChatDoorHelper.ScheduleRefusalSentence( "rpc.message_changed", "This message was changed since you opened it." ) );
+            Assert.AreEqual( "That could not be done as asked.", ChatDoorHelper.ScheduleRefusalSentence( "rpc.bad_request", null ) );
+
+            // Every other code's sentence from the platform is written for someone posting as themselves.
+            Assert.AreEqual( "You can't post in that channel.", ChatDoorHelper.ScheduleRefusalSentence( "authz.not_member", "You're not in this conversation." ) );
+            Assert.AreEqual( "Chat is back at noon.", ChatDoorHelper.ScheduleRefusalSentence( "rpc.read_only", "Chat is back at noon." ) );
+        }
+
+        [TestMethod]
+        public void AScheduleWhoseAnswerWasLostSaysSoAndIsNeverCalledARefusal()
+        {
+            var answer = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "the chat platform could not be reached: timed out" ), "scheduled" );
+
+            Assert.IsFalse( answer.IsOk );
+            Assert.IsTrue( answer.IsUnsure );
+            Assert.AreEqual( "We could not tell whether it was scheduled. Look under Coming up before trying again.", answer.Refusal );
+            Assert.AreEqual( "We could not tell whether it was canceled. Look under Coming up before trying again.", ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "timed out" ), "canceled" ).Refusal );
+
+            // Nothing was asked of the platform, so trying again is safe.
+            var unreached = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Failed( "this church could not sign in to the chat platform" ), "scheduled" );
+            Assert.IsFalse( unreached.IsUnsure );
+            Assert.AreEqual( ChatDoorHelper.BotUnreachableMessage, unreached.Refusal );
+
+            Assert.AreEqual( FirstQueued, ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Ok( FirstQueued ), "scheduled" ).Value );
+        }
+
+        [TestMethod]
+        public void AnEditWithNoTimeKeepsItsMomentAndOneThatCannotBeReadIsRefused()
+        {
+            var kept = ChatDoorHelper.EditTimeToUtc( null, Denver );
+            Assert.IsTrue( kept.IsOk );
+            Assert.IsNull( kept.Value );
+
+            Assert.AreEqual( new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ), ChatDoorHelper.EditTimeToUtc( "2026-12-16T09:00", Denver ).Value );
+
+            foreach ( var unreadable in new[] { string.Empty, " ", "soon" } )
+            {
+                var refused = ChatDoorHelper.EditTimeToUtc( unreadable, Denver );
+                Assert.IsFalse( refused.IsOk, unreadable );
+                Assert.AreEqual( "Pick a date and a time.", refused.Refusal );
+            }
+        }
+
+        [TestMethod]
+        public async Task EachCallOnTheQueueNamesTheRowAndTheRevisionAndAnEditOfTheWordsNoTime()
+        {
+            var handler = new AnsweringHandler( $"{{\"id\":\"{FirstQueued}\",\"revision\":1,\"pieces\":null}}" );
+            var configuration = new ChatPlatformConfiguration { ProjectUrl = "https://abcdefghijklmnopqrst.supabase.co", PublishableKey = "sb_publishable_test" };
+            var channel = new Guid( "44444444-4444-4444-8444-444444444444" );
+            var at = new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero );
+
+            using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, handler ) { PlatformToken = "stub.platform.token" } )
+            {
+                Assert.AreEqual( FirstQueued, ( await client.ScheduleBotPostAsync( ChipAlias, FirstQueued, channel, "hi", at, TedAlias, CancellationToken.None ) ).Value );
+                Assert.AreEqual( FirstQueued, ( await client.EditScheduledBotPostAsync( ChipAlias, FirstQueued, 4, "hi", null, TedAlias, CancellationToken.None ) ).Value );
+                Assert.IsTrue( ( await client.EditScheduledBotPostAsync( ChipAlias, FirstQueued, 4, "hi", at, TedAlias, CancellationToken.None ) ).IsOk );
+                Assert.IsTrue( ( await client.CancelScheduledBotPostAsync( ChipAlias, FirstQueued, 5, TedAlias, true, CancellationToken.None ) ).IsOk );
+            }
+
+            Assert.AreEqual( 4, handler.Bodies.Count );
+            Assert.IsTrue( handler.Bodies.All( body => ( Guid ) body["p_scheduled_id"] == FirstQueued ) );
+            CollectionAssert.AreEqual( new int?[] { null, 4, 4, 5 }, handler.Bodies.Select( body => ( int? ) body["p_revision"] ).ToList() );
+            CollectionAssert.AreEqual( new[] { true, false, true, false }, handler.Bodies.Select( body => body.ContainsKey( "p_send_at" ) ).ToList() );
+        }
+
+        [TestMethod]
+        public async Task AQueueAnswerWithoutTheRowsIdIsUnsure()
+        {
+            var configuration = new ChatPlatformConfiguration { ProjectUrl = "https://abcdefghijklmnopqrst.supabase.co", PublishableKey = "sb_publishable_test" };
+
+            using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, new AnsweringHandler( "{\"id\":12}" ) ) { PlatformToken = "stub.platform.token" } )
+            {
+                Assert.IsTrue( ( await client.CancelScheduledBotPostAsync( ChipAlias, FirstQueued, 5, TedAlias, true, CancellationToken.None ) ).IsLost );
+            }
+        }
+
+        /// <summary>
+        /// Answers every call with the same body and keeps what was asked.
+        /// </summary>
+        private sealed class AnsweringHandler : HttpMessageHandler
+        {
+            private readonly string _answer;
+
+            public AnsweringHandler( string answer )
+            {
+                _answer = answer;
+            }
+
+            public List<JObject> Bodies { get; } = new List<JObject>();
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                Bodies.Add( JObject.Parse( await request.Content.ReadAsStringAsync().ConfigureAwait( false ) ) );
+
+                return new HttpResponseMessage( HttpStatusCode.OK ) { Content = new StringContent( _answer, Encoding.UTF8, "application/json" ) };
+            }
+        }
+
+        private static List<ChatBotQueuedPostBag> QueueOf( ChatDoorHelper.BotRights rights, params Guid[] viewerAliases )
+        {
+            var names = new Dictionary<Guid, string> { [TedAlias] = "Ted Decker", [AlishaAlias] = "Alisha Marble" };
+
+            return ChatDoorHelper.ComingUpRows( rights, new[] { QueuedRow( FirstQueued, TedAlias, "late" ), QueuedRow( SecondQueued, AlishaAlias, null ) }, viewerAliases, names, Denver );
+        }
+
+        private static ChatPlatformSyncHelper.BotQueuedPost QueuedRow( Guid id, Guid scheduledBy, string reason )
+        {
+            return new ChatPlatformSyncHelper.BotQueuedPost
+            {
+                Id = id,
+                Revision = 3,
+                Channel = new JObject { ["name"] = "General" },
+                Body = "hi",
+                SendAt = new DateTimeOffset( 2026, 12, 16, 16, 0, 0, TimeSpan.Zero ),
+                ScheduledByAlias = scheduledBy,
+                NotPostedReason = reason
+            };
+        }
+
+        #endregion Posting later
 
         #region Support
 
