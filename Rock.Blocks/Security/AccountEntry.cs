@@ -1692,26 +1692,48 @@ namespace Rock.Blocks.Security
 
                 // The code must be the one that was emailed for this
                 // person, not just any code for the person's email.
-                var isConfirmationForPerson = passwordlessAuthenticationState.ConfirmationPersonId == person.Id
+                var isConfirmationSentToPerson = passwordlessAuthenticationState.ConfirmationPersonId == person.Id
                     && passwordlessAuthenticationState.ConfirmationCodeIssueDate.HasValue
-                    && passwordlessAuthenticationState.ConfirmationCode.IsNotNullOrWhiteSpace()
-                    && string.Equals( box.Code.Trim(), passwordlessAuthenticationState.ConfirmationCode, StringComparison.OrdinalIgnoreCase );
+                    && passwordlessAuthenticationState.ConfirmationCode.IsNotNullOrWhiteSpace();
 
-                if ( !isConfirmationForPerson )
+                if ( !isConfirmationSentToPerson )
                 {
                     return ActionBadRequest( "Code invalid or expired" );
                 }
 
-                var confirmationRemoteAuthenticationSession = remoteAuthenticationSessionService.VerifyRemoteAuthenticationSession(
-                    person.Email,
-                    passwordlessAuthenticationState.ConfirmationCode,
-                    passwordlessAuthenticationState.ConfirmationCodeIssueDate.Value,
-                    passwordlessAuthenticationState.CodeLifetime );
+                var confirmationChallengeKey = PasswordlessAuthentication.AttemptLimiter.GetConfirmationChallengeKey( passwordlessAuthenticationState );
+
+                if ( !PasswordlessAuthentication.AttemptLimiter.TryReserveAttempt( confirmationChallengeKey, passwordlessAuthenticationState.CodeLifetime ) )
+                {
+                    // Ends it again in case ending it on the last allowed wrong code failed.
+                    EndPasswordlessAccountConfirmation( person, passwordlessAuthenticationState );
+
+                    return ActionBadRequest( "Too many incorrect codes. Please request a new code." );
+                }
+
+                var isConfirmationCodeCorrect = string.Equals( box.Code.Trim(), passwordlessAuthenticationState.ConfirmationCode, StringComparison.OrdinalIgnoreCase );
+
+                var confirmationRemoteAuthenticationSession = isConfirmationCodeCorrect
+                    ? remoteAuthenticationSessionService.VerifyRemoteAuthenticationSession(
+                        person.Email,
+                        passwordlessAuthenticationState.ConfirmationCode,
+                        passwordlessAuthenticationState.ConfirmationCodeIssueDate.Value,
+                        passwordlessAuthenticationState.CodeLifetime )
+                    : null;
 
                 if ( confirmationRemoteAuthenticationSession == null )
                 {
+                    // The last allowed wrong code ends the confirmation, so every web node refuses it from now on.
+                    if ( PasswordlessAuthentication.AttemptLimiter.IsLimitReached( confirmationChallengeKey ) )
+                    {
+                        EndPasswordlessAccountConfirmation( person, passwordlessAuthenticationState );
+                    }
+
                     return ActionBadRequest( "Code invalid or expired" );
                 }
+
+                // A correct code is not a wrong guess, so it gives its attempt back.
+                PasswordlessAuthentication.AttemptLimiter.ReleaseAttempt( confirmationChallengeKey );
 
                 /*
                     10/15/2026 - MSE
@@ -1758,6 +1780,8 @@ namespace Rock.Blocks.Security
 
                 FinalizePasswordlessAuthentication( person, remoteAuthenticationSession, rockContext );
                 FinalizePasswordlessAuthentication( person, confirmationRemoteAuthenticationSession, rockContext );
+
+                PasswordlessAuthentication.AttemptLimiter.Reset( confirmationChallengeKey );
             }
             else
             {
@@ -2010,6 +2034,34 @@ namespace Rock.Blocks.Security
                     State = PasswordlessAuthentication.GetEncryptedAuthenticationState( passwordlessAuthenticationState )
                 }
             } );
+        }
+
+        /// <summary>
+        /// Ends the remote authentication session of the confirmation code emailed
+        /// to the existing person, if it is still active, so its code is refused on
+        /// every web node from now on.
+        /// </summary>
+        /// <param name="person">The existing person the confirmation code was emailed to.</param>
+        /// <param name="passwordlessAuthenticationState">The passwordless authentication state that holds the confirmation code.</param>
+        private void EndPasswordlessAccountConfirmation( Person person, PasswordlessAuthenticationState passwordlessAuthenticationState )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var remoteAuthenticationSessionService = new RemoteAuthenticationSessionService( rockContext );
+                var remoteAuthenticationSession = remoteAuthenticationSessionService.VerifyRemoteAuthenticationSession(
+                    person.Email,
+                    passwordlessAuthenticationState.ConfirmationCode,
+                    passwordlessAuthenticationState.ConfirmationCodeIssueDate.Value,
+                    passwordlessAuthenticationState.CodeLifetime );
+
+                if ( remoteAuthenticationSession == null )
+                {
+                    return;
+                }
+
+                remoteAuthenticationSessionService.EndRemoteAuthenticationSession( remoteAuthenticationSession );
+                rockContext.SaveChanges();
+            }
         }
 
         /// <summary>
