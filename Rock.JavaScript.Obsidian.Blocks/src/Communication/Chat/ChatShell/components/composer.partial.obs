@@ -103,6 +103,8 @@
                          @keydown="onFormatKeydown">
                         <IconButton v-for="tool in formatTools"
                                     :key="tool.kind"
+                                    :isOpen="activeFormats.includes(tool.kind)"
+                                    :aria-pressed="activeFormats.includes(tool.kind) ? 'true' : 'false'"
                                     icon-size="sm"
                                     :icon="tool.icon"
                                     :label="tool.label"
@@ -115,6 +117,7 @@
                 </div>
             </Transition>
 
+            <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @dismiss="editor?.focus()" />
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <!-- What the owner leads the box with, such as the face a post will go as. -->
                 <slot name="lead" />
@@ -167,12 +170,14 @@
                             data-focus-stop="composer"
                             @update:text="emit('update:text', $event)"
                             @mention="emit('mention', $event)"
+                            @formats="onFormats"
                             @send="onSubmit"
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
                             @mentionQuery="onMentionQuery" />
                 <IconButton icon="type"
                             label="Formatting"
+                            :isOpen="isFormatOpen"
                             :aria-pressed="isFormatOpen ? 'true' : 'false'"
                             data-testid="composer-format"
                             :disabled="isDisabled"
@@ -588,6 +593,7 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { busyNoteWords } from "../ui/face.partial";
+    import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
@@ -852,6 +858,13 @@
 
     /** Whether the formats' strip is shown; this box's own, kept as the person moves between places, for the page. */
     const isFormatOpen = ref(false);
+    const activeFormats = ref<FormatKind[]>([]);
+    const link = ref<EditingLink | null>(null);
+
+    function onFormats(kinds: FormatKind[], current: EditingLink | null): void {
+        activeFormats.value = kinds;
+        link.value = current;
+    }
 
     /** The format holding the strip's one tab stop: where the arrows left it. */
     const formatStop = ref<FormatKind>("bold");

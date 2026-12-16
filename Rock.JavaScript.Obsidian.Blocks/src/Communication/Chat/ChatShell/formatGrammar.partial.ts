@@ -1088,3 +1088,19 @@ export function bareHost(url: string, address: URL): string | undefined {
 
     return typed === address.host ? undefined : plainAddress(address.hostname);
 }
+
+/** The entire address must fit one link. A pasted closing bracket must
+ * never turn the rest of the clipboard into message text. */
+export function labelledLink(label: string, url: string): string | null {
+    try {
+        if (!/^https?:\/\//i.test(url) || !new URL(url).hostname) {
+            return null;
+        }
+    }
+    catch {
+        return null;
+    }
+    const text = "[" + label + "](" + url + ")";
+    const { ranges } = parseFormat(text);
+    return ranges.length === 5 && ranges[1].role === "link" && ranges[1].url === url && ranges[4].to === text.length ? text : null;
+}

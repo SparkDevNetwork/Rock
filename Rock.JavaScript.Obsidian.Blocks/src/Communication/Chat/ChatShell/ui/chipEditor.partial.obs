@@ -99,7 +99,7 @@
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import Icon from "./icon.partial.obs";
     import { avatarHue } from "./brand.partial";
-    import { bareHost, FormatDoc, formatPieces, FormatRange, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, FormatRange, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { continued, deleted, fenced, FormatEdit, linePatterns, markerPairs, prefixed, resolved, TextEdit, UndoStack, wrapped } from "./textEdits.partial";
 
     // #region Types
@@ -510,6 +510,7 @@
         history.clear();
         typingAt = -1;
         paint(text, mentionNames());
+        emit("formats", [], null);
         lastRange = null;
         if (isFocused) {
             const at = held !== "" && text.startsWith(held) ? Math.min(heldAt, text.length) : text.length;
@@ -1326,23 +1327,10 @@
     /** The grammar must accept the entire replacement as a single labelled
      * link. A closing bracket in the pasted text cannot change the label. */
     function writeLink(before: TextEdit, label: string, url: string | null): boolean {
-        let replacement = label;
-        if (url !== null) {
-            try {
-                if (!/^https?:\/\//i.test(url) || !new URL(url).hostname) {
-                    return false;
-                }
-            }
-            catch {
-                return false;
-            }
-            replacement = "[" + label + "](" + url + ")";
-            const { ranges } = parseFormat(replacement);
-            if (ranges.length !== 5 || ranges[1].role !== "link" || ranges[1].url !== url || ranges[4].to !== replacement.length) {
-                return false;
-            }
+        const replacement = url === null ? label : labelledLink(label, url);
+        if (replacement === null) {
+            return false;
         }
-
         const text = before.text.slice(0, before.from) + replacement + before.text.slice(before.to);
         const at = before.from + replacement.length;
         commit(before, { text, from: at, to: at });

@@ -1,0 +1,86 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-composer-quote" data-testid="link-row">
+        <span class="chat-composer-quote-mark"><Icon name="link" size="sm" /></span>
+        <Field v-model="address"
+               class="chat-link-field"
+               aria-label="Link address"
+               inputmode="url"
+               autocapitalize="none"
+               spellcheck="false"
+               data-testid="link-address"
+               :invalid="invalid"
+               :helper="invalid ? 'Use an address that starts with https://' : ''"
+               @update:modelValue="invalid = false"
+               @keydown="onKeydown"
+               @blur="onBlur" />
+        <IconButton icon="x" icon-size="sm" label="Remove link" @pointerdown.prevent @click="write(null)" />
+    </div>
+</template>
+
+<script setup lang="ts">
+    import { PropType, ref, watch } from "vue";
+    import { labelledLink } from "../formatGrammar.partial";
+    import Field from "./field.partial.obs";
+    import Icon from "./icon.partial.obs";
+    import IconButton from "./iconButton.partial.obs";
+
+    export type EditingLink = { from: number, to: number, url: string };
+
+    const props = defineProps({
+        link: { type: Object as PropType<EditingLink>, required: true }
+    });
+    const emit = defineEmits<{
+        (e: "write", url: string | null): void;
+        (e: "dismiss"): void;
+    }>();
+
+    const address = ref(props.link.url);
+    const invalid = ref(false);
+    let leaving = false;
+
+    function reset(): void {
+        address.value = props.link.url;
+        invalid.value = false;
+    }
+
+    watch([() => props.link.from, () => props.link.url], reset);
+
+    // Returning focus to the editor blurs the field synchronously. Only the
+    // original gesture may write, especially when X removes a changed link.
+    function write(url: string | null): void {
+        if (url !== null && !labelledLink("link", url)) {
+            invalid.value = true;
+            return;
+        }
+        leaving = true;
+        emit("write", url);
+        leaving = false;
+    }
+
+    function onBlur(event: FocusEvent): void {
+        if (!leaving && !(event.relatedTarget instanceof Element && event.relatedTarget.closest(".chat-composer-quote"))) {
+            write(address.value);
+        }
+    }
+
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Enter" && event.key !== "Escape") {
+            return;
+        }
+        event.stopPropagation();
+        if (event.isComposing) {
+            return;
+        }
+        event.preventDefault();
+        if (event.key === "Escape") {
+            reset();
+            leaving = true;
+            emit("dismiss");
+            leaving = false;
+        }
+        else {
+            write(address.value);
+        }
+    }
+</script>
