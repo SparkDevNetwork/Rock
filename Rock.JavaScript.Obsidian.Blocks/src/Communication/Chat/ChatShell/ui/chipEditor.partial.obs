@@ -103,13 +103,12 @@
 </style>
 
 <script setup lang="ts">
-    import { h, onBeforeUnmount, onMounted, onUpdated, PropType, ref, render, useAttrs, watch } from "vue";
-    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate, WidgetType } from "@Obsidian/Libs/codemirror";
+    import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
+    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import Icon from "./icon.partial.obs";
-    import { avatarHue } from "./brand.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
     // What the host gives the box goes on the element a person types in, not on the one around it.
@@ -275,24 +274,6 @@
 
     // #region Drawing
 
-    class Chip extends WidgetType {
-        public constructor(private readonly token: string, private readonly name: string, private readonly photoUrl: string | null) {
-            super();
-        }
-
-        public override eq(other: Chip): boolean {
-            return other.token === this.token && other.name === this.name && other.photoUrl === this.photoUrl;
-        }
-
-        public override toDOM(): HTMLElement {
-            return chipFor(this.token, this.name, this.photoUrl);
-        }
-
-        public override ignoreEvent(): boolean {
-            return false;
-        }
-    }
-
     const hide = Decoration.replace({});
     const selectedChip = Decoration.mark({ class: "is-selected" });
     const markTags: Readonly<Record<string, Decoration>> = {
@@ -361,10 +342,10 @@
 
         const fences = new Set(doc.lines.filter(line => line.kind === "fence").map(line => line.from));
         const addresses = pairs.filter(({ open }) => text[open.from] === "[").map(({ close }) => close);
-        addresses.forEach(close => put(close.from, Math.min(close.to, limit)));
+        addresses.forEach(close => put(close.from, close.to));
         for (const range of doc.ranges) {
             const { from, to, role } = range;
-            if (from === to || from >= limit || addresses.some(close => from >= close.from && to <= close.to)) {
+            if (from === to || addresses.some(close => from >= close.from && to <= close.to)) {
                 continue;
             }
             if (role === "marker" || role === "address") {
@@ -373,12 +354,15 @@
                 }
                 continue;
             }
+            if (from >= limit) {
+                continue;
+            }
 
             const words = text.slice(from, to);
             const guid = words.slice(2, -1).toLowerCase();
             const name = role === "token" ? drawnNames.get(guid) : undefined;
             if (name !== undefined) {
-                put(from, to, Decoration.replace({ widget: new Chip(words, name, photoOf(guid)) }));
+                put(from, to, Decoration.replace({ widget: new MentionChip(words, name, photoOf(guid), props.isConversation) }));
             }
             const link = role === "link" && range.url ? linkMark(words, range.url) : null;
             if (link) {
@@ -420,8 +404,8 @@
         return doc;
     }
 
-    /** After the builder's piece limit the remaining words are plain. Count
-     * token widths instead of names so the cut stays in wire coordinates. */
+    /** Where the words turn plain, after the builder's piece limit. Its pieces hold words without their markers, so
+     * they are counted off line by line, a token by its own width rather than its name's. */
     function styledLength(text: string, doc: FormatDoc): number {
         if (doc.ranges.length + doc.lines.length * 2 <= pieceCap) {
             return Infinity;
@@ -431,9 +415,32 @@
         const emoji = new Map(emojiSource?.value.catalog?.map(glyph => [glyph.code, glyph]));
         const pieces = formatPieces(text, doc, { mentions, emoji });
         const last = pieces?.[pieceCap - 1];
-        return pieces && last?.type === "text" && !last.marks
-            ? pieces.slice(0, -1).reduce((total, piece) => total + piece.text.length, 0)
-            : Infinity;
+        if (!pieces || last?.type !== "text" || last.marks) {
+            return Infinity;
+        }
+
+        let left = pieces.slice(0, -1).reduce((total, piece) => total + piece.text.length, 0);
+        let next = 0;
+        for (let i = 0; i < doc.lines.length; i++) {
+            const line = doc.lines[i];
+            const kinds = [doc.lines[i - 1]?.kind, line.kind];
+            left -= i === 0 || (kinds.includes("fence") && kinds.includes("code")) ? 0 : 1;
+            if (left <= 0) {
+                return line.from;
+            }
+            left -= (line.markerTo ?? line.from) - line.from;
+            for (; next < doc.ranges.length && doc.ranges[next].from < line.to; next++) {
+                const { from, to, role } = doc.ranges[next];
+                if (role === "marker" || role === "address") {
+                    continue;
+                }
+                if (left <= 0) {
+                    return from;
+                }
+                left -= to - from;
+            }
+        }
+        return Infinity;
     }
 
     const drawing = StateField.define<Drawing>({
@@ -715,22 +722,23 @@
     }
 
     const keys: readonly KeyBinding[] = [
-        {
-            key: "Enter",
-            run: () => {
+        ...["Enter", "Mod-Enter", "Alt-Enter"].map(key => ({
+            key,
+            run: (): boolean => {
                 emit("send", settle().text);
                 return true;
             },
-            shift: () => {
+            shift: (): boolean => {
                 change(readEdit(), { line: true });
                 return true;
             }
-        },
+        })),
         {
             key: "Escape",
+            // Left to the page as well, as any other key the box only hears.
             run: () => {
                 emit("escape");
-                return true;
+                return false;
             }
         },
         {
@@ -755,8 +763,10 @@
         { key: "Ctrl-Backspace", mac: "Alt-Backspace", run: erase("wordBackward") },
         { key: "Ctrl-Delete", mac: "Alt-Delete", run: erase("wordForward") },
         { mac: "Cmd-Backspace", run: erase("lineBackward") },
-        { key: "Mod-z", run: undo, shift: redo },
-        { key: "Mod-y", run: redo },
+        { mac: "Ctrl-k", run: erase("lineForward") },
+        // With nothing to take back the key still ends here, or the browser would take back words of its own.
+        { key: "Mod-z", run: undo, shift: redo, preventDefault: true },
+        { key: "Mod-y", run: redo, preventDefault: true },
         // The browser's underline would show what never sends.
         { key: "Mod-u", run: () => true }
     ];
@@ -980,6 +990,7 @@
                 ]
             })
         });
+        rest();
         editorElement.value = view.contentDOM;
         emit("formats", [], null);
         // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
@@ -1010,8 +1021,17 @@
         });
         // Taken out and put back, the history starts empty, so undo never reaches back past a load.
         view!.dispatch({ effects: past.reconfigure(history()) });
+        rest();
         emit("formats", [], null);
         emit("mentionQuery", null);
+    }
+
+    /** Settles the caret of loaded words where the End key would leave it, so typing after a bold word carries it on. */
+    function rest(): void {
+        view!.dispatch({
+            selection: { anchor: stopOf(view!.state.field(drawing), view!.state.selection.main.head) },
+            annotations: [ours.of(true), quiet.of(true)]
+        });
     }
 
     /** Focuses the box with the caret where it last was. */
@@ -1256,68 +1276,6 @@
         }
 
         return props.people.find(person => person.person_alias_guid.toLowerCase() === guid)?.avatar_url ?? null;
-    }
-
-    /**
-     * A chip as the message body draws one. A span, not a button: a button inside an editable
-     * box takes focus and clicks away from the caret. The editor never draws the "you" chip,
-     * since nobody is their own mention target.
-     */
-    function chipFor(token: string, name: string, photoUrl: string | null): HTMLElement {
-        const chip = document.createElement("span");
-        chip.className = "chat-mn";
-        chip.dataset.token = token;
-        chip.dataset.testid = "editor-chip";
-
-        const isAll = token.toLowerCase() === "<@all>";
-        if (isAll) {
-            chip.classList.add("is-all");
-            chip.setAttribute("aria-label", `@all, everyone in this ${props.isConversation ? "conversation" : "channel"}`);
-            const mark = document.createElement("span");
-            mark.className = "chat-mn-glyph chat-all-mark";
-            mark.setAttribute("aria-hidden", "true");
-            mark.append(usersIcon());
-            chip.append(mark);
-        }
-        else {
-            const face = document.createElement("span");
-            face.className = "chat-av chat-mn-av";
-            if (photoUrl) {
-                const photo = document.createElement("img");
-                photo.className = "chat-av-photo";
-                photo.src = photoUrl;
-                photo.alt = "";
-                face.append(photo);
-            }
-            else {
-                face.dataset.initial = Array.from(name.trim())[0]?.toUpperCase() ?? "";
-            }
-            face.style.setProperty("--chat-av-hue", String(avatarHue(name)));
-            face.setAttribute("aria-hidden", "true");
-            chip.append(face);
-        }
-
-        // Every chip speaks its "@" only, the room's "all" as a person's name.
-        const at = document.createElement("span");
-        at.className = "chat-sr-only";
-        at.textContent = "@";
-        chip.append(at);
-
-        const label = document.createElement("span");
-        label.className = "chat-mn-name";
-        label.textContent = isAll ? "all" : name;
-        chip.append(label);
-
-        return chip;
-    }
-
-    /** The chat's people icon, drawn once by its component and copied, so it keeps its styles. */
-    function usersIcon(): Node {
-        const holder = document.createElement("span");
-        render(h(Icon, { name: "users", size: "xs" }), holder);
-        const icon = holder.firstElementChild?.cloneNode(true) ?? document.createTextNode("");
-        render(null, holder);
-        return icon;
     }
 
     // #endregion Functions

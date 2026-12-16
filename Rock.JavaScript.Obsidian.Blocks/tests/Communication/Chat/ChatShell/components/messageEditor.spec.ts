@@ -27,6 +27,7 @@ import MessageEditor from "../../../../../src/Communication/Chat/ChatShell/compo
 import { EditTexts, editTextsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
+import { selectText, typeOver } from "../../messageBox";
 
 const message = { id: 42, body: "See you Sunday", pieces: null } as unknown as TimelineMessage;
 
@@ -54,9 +55,8 @@ function box(w: VueWrapper): HTMLElement {
 }
 
 /** Replaces the box's words, as typing over them would. */
-async function typeOver(w: VueWrapper, text: string): Promise<void> {
-    box(w).replaceChildren(...(text ? [document.createTextNode(text)] : []));
-    box(w).dispatchEvent(new InputEvent("input", { bubbles: true }));
+async function rewrite(w: VueWrapper, text: string): Promise<void> {
+    typeOver(box(w), text);
     await nextTick();
 }
 
@@ -93,7 +93,7 @@ describe("the editor's foot", () => {
 describe("an empty editor", () => {
     test("Enter saves nothing and does not close it", async () => {
         const w = draw(false);
-        await typeOver(w, "");
+        await rewrite(w, "");
 
         await enter(w);
 
@@ -103,7 +103,7 @@ describe("an empty editor", () => {
 
     test("only spaces count as empty", async () => {
         const w = draw(false);
-        await typeOver(w, "   ");
+        await rewrite(w, "   ");
 
         await enter(w);
 
@@ -115,10 +115,10 @@ describe("an empty editor", () => {
         const w = draw(false);
         expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeUndefined();
 
-        await typeOver(w, "");
+        await rewrite(w, "");
         expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
 
-        await typeOver(w, "See you Monday");
+        await rewrite(w, "See you Monday");
         expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeUndefined();
     });
 
@@ -126,7 +126,7 @@ describe("an empty editor", () => {
     // and the whole chat's state says why.
     test("while chat cannot reach its server, Save is disabled and Enter saves nothing, the new words kept", async () => {
         const w = draw(false, undefined, "offline");
-        await typeOver(w, "See you Monday at nine");
+        await rewrite(w, "See you Monday at nine");
 
         expect(w.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
         await enter(w);
@@ -153,7 +153,7 @@ describe("an empty editor", () => {
 
     test("Escape still cancels", async () => {
         const w = draw(false);
-        await typeOver(w, "");
+        await rewrite(w, "");
 
         box(w).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         await nextTick();
@@ -167,7 +167,7 @@ describe("an unfinished edit's words", () => {
         const kept = keeping();
         const w = draw(false, kept);
 
-        await typeOver(w, "See you Monday");
+        await rewrite(w, "See you Monday");
 
         expect(kept.keepEditText).toHaveBeenLastCalledWith(42, "See you Monday");
     });
@@ -198,7 +198,7 @@ describe("an unfinished edit's words", () => {
 
     test("typed back to the message's own words only close the editor on Enter", async () => {
         const w = draw(false, keeping({ 42: "See you Monday instead" }));
-        await typeOver(w, "See you Sunday");
+        await rewrite(w, "See you Sunday");
 
         await enter(w);
 
@@ -224,8 +224,7 @@ test("the edit keeps its marks and only the edit's own Enter saves the changed l
     await nextTick();
     expect(w.get("strong").text()).toBe("Sunday");
     expect(w.find("[role=toolbar]").exists()).toBe(false);
-    window.getSelection()!.collapse(w.get(".chat-lnk").element.firstChild!, 2);
-    document.dispatchEvent(new Event("selectionchange"));
+    selectText(box(w), "*Sunday* [pl".length);
     await nextTick();
     const field = w.get<HTMLInputElement>("[data-testid='link-address']");
     field.element.focus();

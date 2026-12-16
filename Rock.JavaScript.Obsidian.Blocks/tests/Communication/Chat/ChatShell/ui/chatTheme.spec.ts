@@ -1189,7 +1189,7 @@ describe("the components' own styles", () => {
     test("a message's chip keeps the sheet's line; the editor's and the lists' take their parent's, and nothing else", () => {
         expect(declarationOf(resolve(components, "messageBody.partial.obs"), "button.chat-mn", "line-height")).toBe("");
         for (const [file, selector] of [
-            ["../ui/chipEditor.partial.obs", ".chat-ed :deep(.chat-mn)"],
+            ["../ui/chipEditor.partial.obs", ".chat-ed-host .chat-mn"],
             [sheetPath, ".chat-shell .chat-ls-text .chat-mn"]
         ]) {
             const path = resolve(components, file);
@@ -1519,7 +1519,7 @@ describe("the composer's resting place", () => {
         expect(box).toMatch(/min-height:\s*calc\(var\(--chat-editor-line\) \+ 2 \* 6px \+ 2px\);/);
         expect(box).toMatch(/padding:\s*6px;/);
         expect(box).toMatch(/border:\s*1px solid var\(--chat-line-strong\);/);
-        expect(rule(resolve(shell, "ui/chipEditor.partial.obs"), /^\.chat-ed$/)).toMatch(/min-height:\s*var\(--chat-editor-line\);/);
+        expect(rule(resolve(shell, "ui/chipEditor.partial.obs"), /^\.chat-ed-host$/)).toMatch(/min-height:\s*var\(--chat-editor-line\);/);
         expect(declarationOf(".chat-shell", "--chat-editor-line")).toBe("35px");
 
         // One whole-pixel line of its words, as a desktop's key hint draws, stated in pixels since
@@ -1544,9 +1544,11 @@ describe("the composer's resting place", () => {
         const valueIn = (body: string, property: string): string => new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;]+);`).exec(body)?.[1].trim() ?? "";
         const px = (value: string): number => Number(/^(\d+(?:\.\d+)?)px$/.exec(value)?.[1] ?? NaN);
         const token = (name: string): number => px(declarationOf(".chat-shell", name));
-        const editor = rule(editorPath, /^\.chat-ed$/);
-        const phoneEditor = rule(editorPath, /^\.chat-ed\.is-phone$/);
-        expect(valueIn(editor, "padding")).toBe("7px 4px");
+        const host = rule(editorPath, /^\.chat-ed-host$/);
+        const editor = rule(editorPath, /^\.chat-ed-host \.chat-ed$/);
+        const phoneEditor = rule(editorPath, /^\.chat-ed-host \.chat-ed\.is-phone$/);
+        expect(valueIn(editor, "padding")).toBe("var(--chat-ed-pad-y) var(--chat-ed-pad-x)");
+        expect([valueIn(host, "--chat-ed-pad-y"), valueIn(host, "--chat-ed-pad-x")]).toEqual(["7px", "4px"]);
 
         // the editor's leading as each kind draws it, a phone's own where it states one
         const desktopLine = token("--chat-fs-body") * Number(valueIn(editor, "line-height"));
@@ -1574,7 +1576,7 @@ describe("the composer's resting place", () => {
 
     test("the veil's stand-in draws that place, a phone's too, with no copy of its own", () => {
         const text = readFileSync(veilPath, "utf8");
-        const standIn = /<div class="chat-composer"[\s\S]*?<\/div>\s*<\/div>/.exec(text)?.[0] ?? "";
+        const standIn = /<div class="chat-composer"[\s\S]*?<div class="chat-composer-foot"[\s\S]*?<\/div>/.exec(text)?.[0] ?? "";
 
         expect(standIn).toMatch(/:class="\{ 'is-phone': isPhone \}"/);
         expect(standIn).toMatch(/<div class="chat-composer-box chat-veil-composer"/);

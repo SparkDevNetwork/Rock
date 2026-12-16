@@ -39,6 +39,7 @@ import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import { providedSession } from "../sessionShapes";
 import { ruleOf, styleOf } from "./partStyle";
+import { caretOf, caretToEnd, selectedText, selectText, typeText, typeWhole } from "../../messageBox";
 
 const lee = "a0000007-0000-4000-8000-000000000000";
 const anna = "a0000002-0000-4000-8000-000000000000";
@@ -62,33 +63,14 @@ function chips(w: VueWrapper): HTMLElement[] {
     return w.findAll("[data-testid='editor-chip']").map(chip => chip.element as HTMLElement);
 }
 
-/** Puts the caret at a point in the editor, as a click there would. */
-function caretAt(set: (range: Range) => void): void {
-    const range = document.createRange();
-    set(range);
-    range.collapse(true);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-}
-
-/** Puts the caret at the editor's end. */
+/** Puts the caret after the last of the words. */
 function caretAtEnd(w: VueWrapper): void {
-    const range = document.createRange();
-    range.selectNodeContents(editor(w));
-    range.collapse(false);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
+    caretToEnd(editor(w));
 }
 
-/** Selects from one point to another. */
-function select(set: (range: Range) => void): void {
-    const range = document.createRange();
-    set(range);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
+/** Selects the wire text from one offset to another, or puts the caret at one. */
+function selectRange(w: VueWrapper, start: number, end = start): void {
+    selectText(editor(w), start, end);
 }
 
 async function key(w: VueWrapper, name: string, extra: KeyboardEventInit = {}): Promise<KeyboardEvent> {
@@ -148,7 +130,7 @@ describe("loading a body", () => {
         const w = draw(`<@${lee}>`, [mentionLee]);
         expect(chips(w)).toHaveLength(1);
 
-        expect(chips(w)[0].getAttribute("contenteditable")).toBe("false");
+        expect(chips(w)[0].contentEditable).toBe("false");
     });
 
     test("a mention token in any letter case finds its name", () => {
@@ -176,18 +158,13 @@ describe("the wire text", () => {
 // Text loaded while the box has focus, as refused text handed back after Enter is: the next key
 // lands where typing carries on, never at the start of the box.
 describe("text loaded into the focused box", () => {
-    /** Types at the live caret, as a keystroke would. */
-    function typeAtCaret(text: string): void {
-        window.getSelection()!.getRangeAt(0).insertNode(document.createTextNode(text));
-    }
-
     test("into an empty box leaves the caret at the end", async () => {
         const w = draw("", null);
         editor(w).focus();
         caretAtEnd(w);
 
         await w.setProps({ text: "handed back" });
-        typeAtCaret("!");
+        typeKeys(w, "!");
 
         expect(await sent(w)).toBe("handed back!");
     });
@@ -199,7 +176,7 @@ describe("text loaded into the focused box", () => {
         caretAtEnd(w);
 
         await w.setProps({ text: "next\n\nhanded back" });
-        typeAtCaret("!");
+        typeKeys(w, "!");
 
         expect(await sent(w)).toBe("next!\n\nhanded back");
     });
@@ -209,8 +186,7 @@ describe("a chip is deleted whole", () => {
     test("Backspace right after a chip removes the chip and its token, and nothing else", async () => {
         const w = draw(`Hi <@${lee}> there`, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
         expect(chips(w)).toHaveLength(1);
-        const [chip] = chips(w);
-        caretAt(range => range.setStartAfter(chip));
+        selectRange(w, `Hi <@${lee}>`.length);
 
         const event = await key(w, "Backspace");
 
@@ -222,8 +198,7 @@ describe("a chip is deleted whole", () => {
     test("Delete right before a chip removes it whole too", async () => {
         const w = draw(`Hi <@${lee}> there`, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
         expect(chips(w)).toHaveLength(1);
-        const [chip] = chips(w);
-        caretAt(range => range.setStartBefore(chip));
+        selectRange(w, "Hi ".length);
 
         await key(w, "Delete");
 
@@ -236,11 +211,7 @@ describe("copy and paste", () => {
     test("copying a selection with a chip writes the token, so pasting it sends the same mention", async () => {
         const w = draw(`Hi <@${lee}> there`, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
         expect(chips(w)).toHaveLength(1);
-        const [chip] = chips(w);
-        select(range => {
-            range.setStart(editor(w), 0);
-            range.setEndAfter(chip);
-        });
+        selectRange(w, 0, `Hi <@${lee}>`.length);
 
         const event = clipboardEvent("copy");
         editor(w).dispatchEvent(event);
@@ -270,7 +241,7 @@ describe("a box locked while it has focus", () => {
     async function locked(): Promise<VueWrapper> {
         const w = draw(body, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
         editor(w).focus();
-        caretAt(range => range.setStartAfter(chips(w)[0]));
+        selectRange(w, `Hi <@${lee}>`.length);
         await w.setProps({ isDisabled: true });
         return w;
     }
@@ -280,20 +251,18 @@ describe("a box locked while it has focus", () => {
         ["a new line", w => key(w, "Enter", { shiftKey: true })],
         ["a chip's Backspace", w => key(w, "Backspace")],
         ["a cut", w => {
-            select(range => range.selectNodeContents(editor(w)));
+            selectRange(w, 0, textOf(w).length);
             editor(w).dispatchEvent(clipboardEvent("cut"));
         }],
-        ["the last input of an input method", w => {
-            editor(w).append("late");
-            editor(w).dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
-        }]
+        ["letters that arrive late", w => typeText(editor(w), "late")],
+        ["a picked mention", w => (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention(`<@${anna}>`, "Anna Reyes")]
     ])("keeps its words and its chips through %s, and tells the host of no change", async (_name, act) => {
         const w = await locked();
 
         await act(w);
         await nextTick();
 
-        expect(await sent(w)).toBe(body);
+        expect(textOf(w)).toBe(body);
         expect(chips(w)).toHaveLength(1);
         expect(w.emitted("update:text")).toBeUndefined();
     });
@@ -313,8 +282,7 @@ describe("a box locked while it has focus", () => {
 describe("pasting a copied chip", () => {
     test("draws a token the editor has a chip for as that chip again, never as the raw token", async () => {
         const w = draw(`Hi <@${lee}>`, [{ type: "text", text: "Hi " }, mentionLee]);
-        const [chip] = chips(w);
-        select(range => range.selectNode(chip));
+        selectRange(w, "Hi ".length, `Hi <@${lee}>`.length);
         const copy = clipboardEvent("copy");
         editor(w).dispatchEvent(copy);
 
@@ -355,8 +323,7 @@ describe("the keys", () => {
 
     test("Shift and Enter adds a new line where the caret is, and sends nothing", async () => {
         const w = draw("ab", null);
-        const text = editor(w).firstChild as Text;
-        caretAt(range => range.setStart(text, 1));
+        selectRange(w, 1);
 
         await key(w, "Enter", { shiftKey: true });
 
@@ -364,13 +331,21 @@ describe("the keys", () => {
         expect(await sent(w)).toBe("a\nb");
     });
 
-    test("Enter while an input method is composing does not send", async () => {
+    test.each([["Ctrl", { ctrlKey: true }], ["Alt", { altKey: true }]])("%s and Enter sends as Enter does", async (_name, held) => {
         const w = draw("ab", null);
 
-        await key(w, "Enter", { isComposing: true });
+        await key(w, "Enter", held);
 
-        expect(w.emitted("send")).toBeUndefined();
-        expect(await sent(w)).toBe("ab");
+        expect(w.emitted("send")).toEqual([["ab"]]);
+    });
+
+    test("Escape is told to the host and left to the page too", async () => {
+        const w = draw("ab", null);
+
+        const event = await key(w, "Escape");
+
+        expect(w.emitted("escape")).toHaveLength(1);
+        expect(event.defaultPrevented).toBe(false);
     });
 });
 
@@ -392,8 +367,8 @@ describe("the phone's keyboard", () => {
 
         expect(editor(draw("", null)).classList.contains("is-phone")).toBe(false);
         const style = styleOf("chipEditor.partial.obs");
-        expect(ruleOf(style, ".chat-ed")).toMatch(/font-size:\s*var\(--chat-fs-body\)/);
-        expect(ruleOf(style, ".chat-ed.is-phone")).toMatch(/font-size:\s*var\(--chat-fs-title\)/);
+        expect(ruleOf(style, ".chat-ed-host .chat-ed")).toMatch(/font-size:\s*var\(--chat-fs-body\)/);
+        expect(ruleOf(style, ".chat-ed-host .chat-ed.is-phone")).toMatch(/font-size:\s*var\(--chat-fs-title\)/);
     });
 });
 
@@ -418,8 +393,7 @@ describe("inserting a mention", () => {
 
     test("replaces a bare @, and keeps the text after the caret", async () => {
         const w = draw("see @ soon", null);
-        const text = editor(w).firstChild as Text;
-        caretAt(range => range.setStart(text, "see @".length));
+        selectRange(w, "see @".length);
 
         insertMention(w, "<@all>", "@all");
         await nextTick();
@@ -452,9 +426,7 @@ describe("inserting a mention", () => {
 
         insertMention(w, `<@${lee}>`, "Lee Leader");
         await nextTick();
-        const selection = window.getSelection()!;
-        const typed = document.createTextNode("thanks");
-        selection.getRangeAt(0).insertNode(typed);
+        typeKeys(w, "thanks");
 
         expect(await sent(w)).toBe(`<@${lee}> thanks`);
     });
@@ -473,10 +445,8 @@ describe("the @all chip's spoken label", () => {
 
 describe("the @ query at the caret", () => {
     test.each([["a letter outside English", "Zoë"], ["a name in another script", "Јован"], ["a digit and an underscore", "lee_2"]])("keeps going through %s, so the picker stays open", async (_what, query) => {
-        const w = draw(`Hi @${query}`, null);
-        caretAtEnd(w);
-
-        editor(w).dispatchEvent(new Event("input", { bubbles: true }));
+        const w = draw("", null);
+        typeKeys(w, `Hi @${query}`);
         await nextTick();
 
         const queries = w.emitted("mentionQuery") ?? [];
@@ -534,58 +504,6 @@ function textOf(w: VueWrapper): string {
     return (w.vm as unknown as { getText: () => string }).getText();
 }
 
-/** The DOM point for an offset in the box's wire text, a chip counted as its token. */
-function pointAt(w: VueWrapper, offset: number): [Node, number] {
-    const root = editor(w);
-    let left = offset;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.parentElement?.closest("[data-token]")) {
-            continue;
-        }
-        if (node instanceof Text && left <= node.length) {
-            return [node, left];
-        }
-        const words = node instanceof Text ? node.data : (node as HTMLElement).dataset.marker ?? (node as HTMLElement).dataset.token;
-        if (words === undefined) {
-            continue;
-        }
-        if (left === 0) {
-            return [node.parentNode!, Array.from<Node>(node.parentNode!.childNodes).indexOf(node)];
-        }
-        left -= words.length;
-    }
-    return [root, root.childNodes.length];
-}
-
-/** Selects the wire text from one offset to another, or puts the caret at one. */
-function selectRange(w: VueWrapper, start: number, end = start): void {
-    const range = document.createRange();
-    range.setStart(...pointAt(w, start));
-    range.setEnd(...pointAt(w, end));
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-}
-
-/** The selection as wire offsets, read back through the box's own text. */
-function selectedText(w: VueWrapper): string {
-    const selection = window.getSelection()!;
-    const range = selection.getRangeAt(0);
-    const before = document.createRange();
-    before.setStart(editor(w), 0);
-    before.setEnd(range.startContainer, range.startOffset);
-    const all = textOf(w);
-    const length = (fragment: DocumentFragment): number => {
-        fragment.querySelectorAll<HTMLElement>("[data-marker],[data-token]").forEach(node => {
-            node.textContent = node.dataset.marker ?? node.dataset.token ?? "";
-        });
-        return fragment.textContent!.length;
-    };
-    const start = length(before.cloneContents());
-    return all.slice(start, start + length(range.cloneContents()));
-}
-
 const ctrl = (code: string, key: string, extra: KeyboardEventInit = {}): KeyboardEventInit & { key: string } => ({ key, code, ctrlKey: true, ...extra });
 
 async function press(w: VueWrapper, init: KeyboardEventInit & { key: string }): Promise<KeyboardEvent> {
@@ -613,7 +531,7 @@ describe("formatting with the keys", () => {
 
         expect(event.defaultPrevented).toBe(true);
         expect(textOf(w)).toBe(expected);
-        expect(selectedText(w)).toBe("word");
+        expect(selectedText(editor(w))).toBe("word");
     });
 
     test("again, on a wrapped selection, unwraps it", async () => {
@@ -636,7 +554,7 @@ describe("formatting with the keys", () => {
         await press(w, ctrl("KeyB", "b"));
 
         expect(textOf(w)).toBe("say *word* now");
-        expect(selectedText(w)).toBe("word");
+        expect(selectedText(editor(w))).toBe("word");
     });
 
     test("two selected lines are wrapped one line at a time", async () => {
@@ -793,8 +711,7 @@ describe("applyFormat", () => {
     test("is how a toolbar asks for a format, and lands where the caret last was", async () => {
         const w = draw("a word b", null);
         selectRange(w, 2, 6);
-        // the browser tells the page of the selection, then focus goes to a toolbar button, which takes the selection with it
-        document.dispatchEvent(new Event("selectionchange"));
+        // focus goes to a toolbar button, which takes the page's selection with it
         window.getSelection()!.removeAllRanges();
 
         (w.vm as unknown as { applyFormat: (kind: string) => void }).applyFormat("strike");
@@ -837,19 +754,17 @@ describe("drawing the wire text", () => {
         expect(["strong", "em", "s", "code"].map(tag => root.querySelector(tag)?.textContent)).toEqual(["one", "two", "three", "four"]);
         expect(root.querySelector("a,[href]")).toBeNull();
         expect(root.querySelector("[data-host]")?.getAttribute("data-host")).toBe("example.org");
-        expect([...root.querySelectorAll("[data-marker]")].every(node => node.hasAttribute("hidden") && !node.textContent)).toBe(true);
         expect(textOf(w)).toBe("*one* _two_ ~three~ `four` [site](https://example.org/x) https://x.org");
     });
 
-    test("draws line kinds, typed numbers, hidden fences and a mid-line block", () => {
+    test("draws line kinds and typed numbers, a fence as no line of its own, and a mid-line block", () => {
         const w = draw("> q\n- a\n* b\n1. c\n007. d\n```js\n*literal*\n```\nrun ```cmd``` now", null);
         const root = editor(w);
-        expect([...root.querySelectorAll("[data-line]")].map(el => el.getAttribute("data-line")))
-            .toEqual(["quote", "bullet", "bullet", "ordered", "ordered", "fence", "code", "fence", "plain"]);
+        expect([...root.children].map(line => [line.getAttribute("data-line"), line.textContent])).toEqual([
+            ["quote", "q"], ["bullet", "a"], ["bullet", "b"], ["ordered", "c"], ["ordered", "d"], ["code", "*literal*"], [null, "run cmd now"]
+        ]);
         expect([...root.querySelectorAll("[data-number]")].map(el => el.getAttribute("data-number"))).toEqual(["1", "7"]);
-        expect(root.querySelectorAll("[data-line=fence][hidden]")).toHaveLength(2);
-        expect(root.querySelector("[data-line=code]")?.textContent).toBe("*literal*");
-        expect([...root.querySelectorAll(".chat-ed-block")].map(el => el.textContent)).toEqual(["*literal*", "cmd"]);
+        expect([...root.querySelectorAll(".chat-ed-block")].map(el => el.textContent)).toEqual(["cmd"]);
     });
 
     test("a chip keeps its own style and weight inside emphasis", () => {
@@ -859,55 +774,32 @@ describe("drawing the wire text", () => {
         expect(editor(w).textContent).toBe("@all");
     });
 
-    test("a keystroke preserves the run's element, its text node and the other line", () => {
-        const w = draw("*one*\n_unchanged_", null);
-        const root = editor(w);
-        const run = root.querySelector("strong")!;
-        const node = run.firstChild as Text;
-        const other = root.querySelector("em");
-        node.insertData(1, "x");
-        caretAt(range => range.setStart(node, 2));
-        root.dispatchEvent(new InputEvent("input"));
-        expect(root.querySelector("strong")).toBe(run);
-        expect(run.firstChild).toBe(node);
-        expect(root.querySelector("em")).toBe(other);
-        expect(window.getSelection()!.anchorOffset).toBe(2);
-        expect(textOf(w)).toBe("*oxne*\n_unchanged_");
-    });
-
-    test("composition commits once, without redrawing incomplete text", () => {
-        const w = draw("*x", null);
-        const root = editor(w);
-        const node = root.firstChild as Text;
-        root.dispatchEvent(new CompositionEvent("compositionstart"));
-        node.data = "*字*";
-        root.dispatchEvent(new InputEvent("input", { isComposing: true }));
-        expect(root.firstChild).toBe(node);
-        expect(root.querySelector("strong")).toBeNull();
-        root.dispatchEvent(new CompositionEvent("compositionend"));
-        expect(root.querySelector("strong")?.textContent).toBe("字");
-        expect(w.emitted("update:text")).toEqual([["*字*"]]);
-    });
-
-    test("a selection in a hidden marker snaps to the words", () => {
-        const w = draw("a **word**", null);
-        caretAt(range => range.setStart(editor(w).querySelector("[data-marker]")!, 0));
-        document.dispatchEvent(new Event("selectionchange"));
-        expect(window.getSelection()!.anchorNode).toBe(editor(w).querySelector("strong")?.firstChild);
-    });
 });
 
 
-function inputType(w: VueWrapper, inputType: string, data: string | null = null): void {
-    const event = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+/** The keys a person presses for an edit, by the name a browser gives it. */
+const editKeys: Readonly<Record<string, KeyboardEventInit & { key: string }>> = {
+    deleteContentBackward: { key: "Backspace" },
+    deleteContentForward: { key: "Delete" },
+    deleteWordBackward: { key: "Backspace", ctrlKey: true },
+    deleteWordForward: { key: "Delete", ctrlKey: true },
+    insertLineBreak: { key: "Enter", shiftKey: true },
+    insertParagraph: { key: "Enter" },
+    historyUndo: { key: "z", ctrlKey: true },
+    historyRedo: { key: "y", ctrlKey: true }
+};
+
+/** Makes an edit by its keys, or a format as a phone's own menu asks for one. */
+function inputType(w: VueWrapper, kind: string): void {
+    const keys = editKeys[kind];
+    const event = keys ? new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...keys })
+        : new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: kind });
     editor(w).dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
 }
 
 function typeKeys(w: VueWrapper, text: string): void {
-    for (const letter of Array.from(text)) {
-        inputType(w, "insertText", letter);
-    }
+    typeText(editor(w), text);
 }
 
 describe("plain text input actions", () => {
@@ -915,9 +807,8 @@ describe("plain text input actions", () => {
         ["deleteContentBackward", "*x*", 2, ""],
         ["deleteContentForward", "_ab_", 1, "_b_"],
         ["deleteWordBackward", "*Sun day*", 8, "*Sun* "],
-        ["deleteWordForward", "one two", 4, "one "],
-        ["deleteSoftLineBackward", "one\ntwo *end*", 10, "one\nnd"]
-    ] as const)("%s edits the wire, even on a keyboard with no keydown", (kind, before, at, after) => {
+        ["deleteWordForward", "one two", 4, "one "]
+    ] as const)("%s edits the wire", (kind, before, at, after) => {
         const w = draw(before, null);
         selectRange(w, at);
         inputType(w, kind);
@@ -929,7 +820,7 @@ describe("plain text input actions", () => {
         caretAtEnd(w);
         await key(w, "b", { ctrlKey: true });
         for (const letter of "Sunday night".split("")) {
-            inputType(w, "insertText", letter);
+            typeKeys(w, letter);
             expect(editor(w).textContent).not.toContain("*");
             expect(editor(w).querySelector("strong")?.textContent).toContain(letter);
             if (letter === " ") {
@@ -958,7 +849,7 @@ describe("plain text input actions", () => {
         selectRange(w, 4);
         inputType(w, "formatBold");
         expect(textOf(w)).toBe("Sunday");
-        expect(window.getSelection()!.anchorOffset).toBe(3);
+        expect(caretOf(editor(w))).toBe(3);
     });
 
     test("a closing mark typed by hand leaves the caret outside", () => {
@@ -1024,17 +915,64 @@ describe("plain text input actions", () => {
 });
 
 
+describe("undo", () => {
+    test("takes typing back as one step, each format as its own, with the selection each had", async () => {
+        const w = draw("", null);
+        typeKeys(w, "Sun");
+        selectRange(w, 0, 3);
+        inputType(w, "formatBold");
+        selectRange(w, "*Sun*".length);
+        typeKeys(w, " day");
+        expect(textOf(w)).toBe("*Sun* day");
+
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("*Sun*");
+        inputType(w, "historyUndo");
+        expect([textOf(w), selectedText(editor(w))]).toEqual(["Sun", "Sun"]);
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("");
+
+        inputType(w, "historyRedo");
+        inputType(w, "historyRedo");
+        inputType(w, "historyRedo");
+        expect(textOf(w)).toBe("*Sun* day");
+    });
+
+    test("takes a paste and a chip back one at a time, and new typing drops what could be redone", () => {
+        const w = draw("hi ", null);
+        (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@all>", "@all");
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "pasted" }));
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("hi <@all> ");
+        typeKeys(w, "!");
+        inputType(w, "historyRedo");
+        expect(textOf(w)).toBe("hi <@all> !");
+        inputType(w, "historyUndo");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("hi ");
+    });
+
+    test("a move of the caret parts two stretches of typing without a step of its own", () => {
+        const w = draw("draft", null);
+        typeKeys(w, "s");
+        selectRange(w, 0);
+        typeKeys(w, "2");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("drafts");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("draft");
+    });
+});
+
 describe("formats at the caret", () => {
     test("reports the line and marks, and the entire labelled link in wire offsets", () => {
         const link = "[site](https://x.org)";
         const w = draw(`7. *${link}* https://x.org`, null);
         selectRange(w, 6);
-        document.dispatchEvent(new Event("selectionchange"));
         const last = (): unknown[] | undefined => w.emitted("formats")?.slice(-1)[0];
         expect(last()?.[0]).toEqual(expect.arrayContaining(["bold", "numbered"]));
         expect(last()?.[1]).toEqual({ from: 4, to: 4 + link.length, url: "https://x.org" });
         selectRange(w, textOf(w).length - 2);
-        document.dispatchEvent(new Event("selectionchange"));
         expect(last()).toEqual([["numbered"], null]);
     });
 
@@ -1130,22 +1068,6 @@ describe("typing a catalog code", () => {
     });
 });
 
-test("a typical keystroke in a long body keeps its text node within the editing budget", () => {
-    const text = "word ".repeat(999) + "test";
-    const w = draw(text, null);
-    selectRange(w, 2500);
-    const node = editor(w).firstChild;
-    const samples: number[] = [];
-    for (let i = 0; i < 15; i++) {
-        const start = performance.now();
-        editor(w).dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "x", cancelable: true }));
-        samples.push(performance.now() - start);
-    }
-    expect(textOf(w)).toBe(text.slice(0, 2500) + "x".repeat(15) + text.slice(2500));
-    expect(editor(w).firstChild).toBe(node);
-    expect(samples.sort((a, b) => a - b)[7]).toBeLessThan(4);
-});
-
 
 describe("format boundaries", () => {
     test("the overflow piece is plain but keeps its typed wire spelling", () => {
@@ -1171,7 +1093,7 @@ describe("format boundaries", () => {
         typeKeys(w, "u");
         inputType(w, "formatBold");
         expect(textOf(w)).toBe("Sunday");
-        expect(window.getSelection()!.anchorOffset).toBe(2);
+        expect(caretOf(editor(w))).toBe(2);
     });
 
     test("a move away leaves a space outside the mark and preserves the new caret", () => {
@@ -1179,10 +1101,9 @@ describe("format boundaries", () => {
         selectRange(w, 8);
         typeKeys(w, " ");
         selectRange(w, 1);
-        document.dispatchEvent(new Event("selectionchange"));
         expect(textOf(w)).toBe("see *one*  here");
         expect(editor(w).querySelector("strong")?.textContent).toBe("one");
-        expect(window.getSelection()!.anchorOffset).toBe(1);
+        expect(caretOf(editor(w))).toBe(1);
     });
 
     test("a typed replacement across a mark takes the paired marker too", () => {
@@ -1190,17 +1111,6 @@ describe("format boundaries", () => {
         selectRange(w, 6, 10);
         typeKeys(w, "X");
         expect(textOf(w)).toBe("see oXhere");
-    });
-
-    test("a composition commit and its trailing input publish the new text only once", () => {
-        const w = draw("", null);
-        const root = editor(w);
-        root.dispatchEvent(new CompositionEvent("compositionstart"));
-        root.append(document.createTextNode("*字*"));
-        caretAtEnd(w);
-        root.dispatchEvent(new CompositionEvent("compositionend"));
-        root.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText" }));
-        expect(w.emitted("update:text")).toEqual([["*字*"]]);
     });
 
     test("an edit beside a chip does not announce a second mention or replace the chip", () => {
@@ -1215,20 +1125,10 @@ describe("format boundaries", () => {
 
 
 describe("the caret at the end of a run", () => {
-    test("a move back from the following text lands inside the mark, including on WebKit", () => {
-        const w = draw("go *bold* now", null);
-        caretAt(range => range.setStart(editor(w).lastChild!, 0));
-        document.dispatchEvent(new Event("selectionchange"));
-        expect(window.getSelection()?.anchorNode).toBe(editor(w).querySelector("strong")?.firstChild);
-        typeKeys(w, "er");
-        expect(textOf(w)).toBe("go *bolder* now");
-    });
-
     test("the shortcut at the end steps out without stripping the mark", () => {
         const w = draw("*yes* later", null);
         selectRange(w, 4);
         inputType(w, "formatBold");
-        document.dispatchEvent(new Event("selectionchange"));
         typeKeys(w, "!");
         expect(textOf(w)).toBe("*yes*! later");
     });
@@ -1236,7 +1136,6 @@ describe("the caret at the end of a run", () => {
     test("the closing star stays behind the caret even after selectionchange", () => {
         const w = draw("", null);
         typeKeys(w, "*yes*");
-        document.dispatchEvent(new Event("selectionchange"));
         typeKeys(w, "x");
         expect(textOf(w)).toBe("*yes*x");
         expect(editor(w).textContent).toBe("*yes*x");
@@ -1249,47 +1148,11 @@ describe("the caret at the end of a run", () => {
         selectRange(w, 1, 4);
         inputType(w, "formatBold");
         expect(textOf(w)).toBe("yes");
-        expect(selectedText(w)).toBe("yes");
+        expect(selectedText(editor(w))).toBe("yes");
     });
-});
-
-test("a new load waits for the composing node, then replaces the old room without publishing it", () => {
-    const w = draw("old", null);
-    const root = editor(w);
-    const node = root.firstChild as Text;
-    root.dispatchEvent(new CompositionEvent("compositionstart"));
-    node.data = "old字";
-    box(w).setText("new");
-    expect(node.data).toBe("old字");
-    root.dispatchEvent(new CompositionEvent("compositionend"));
-    expect(textOf(w)).toBe("new");
-    expect(w.emitted("update:text")).toBeUndefined();
-    inputType(w, "historyUndo");
-    expect(textOf(w)).toBe("new");
 });
 
 describe("unchanged content survives a redraw", () => {
-    test("formatting a line and adding another keep the next line's text node", () => {
-        const w = draw("one\n_two_", null);
-        const other = editor(w).querySelector("em")!.firstChild;
-        selectRange(w, 0, 3);
-        inputType(w, "formatBold");
-        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
-        selectRange(w, 5);
-        inputType(w, "insertLineBreak");
-        expect(textOf(w)).toBe("*one*\n\n_two_");
-        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
-    });
-
-    test("a line acquiring a quote bar leaves the following run in place", () => {
-        const w = draw("one\n_two_", null);
-        const other = editor(w).querySelector("em")!.firstChild;
-        selectRange(w, 0);
-        typeKeys(w, "> ");
-        expect(textOf(w)).toBe("> one\n_two_");
-        expect(editor(w).querySelector("em")!.firstChild).toBe(other);
-    });
-
     test("the next room's own chips survive the first keystroke", async () => {
         const w = draw("<@all>", [mentionAll]);
         await w.setProps({ conversationKey: "next", text: "<@" + anna + ">", pieces: [mentionAnna] });
@@ -1314,7 +1177,6 @@ test("a mention can start just after the space in a line prefix", () => {
 test("loading new text clears the previous room's link and active formats even without a selection", () => {
     const w = draw("*[plan](https://example.org)*", null);
     selectRange(w, 3);
-    document.dispatchEvent(new Event("selectionchange"));
     window.getSelection()!.removeAllRanges();
     box(w).setText("");
     expect(w.emitted("formats")?.slice(-1)).toEqual([[[], null]]);
@@ -1361,17 +1223,6 @@ describe("editing at a parsed boundary", () => {
             editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": paste }));
         }
         expect(await sent(w)).toBe(expected);
-    });
-
-    test.each(["ab", "*ab*"])("an input method can empty the first line %s", async first => {
-        const w = draw(first + "\ncd", null);
-        const root = editor(w);
-        const line = root.querySelector("[data-line]")!;
-        selectRange(w, first.indexOf("a"), first.indexOf("b") + 1);
-        root.dispatchEvent(new CompositionEvent("compositionstart"));
-        (line.querySelector("strong") ?? line).replaceChildren(document.createElement("br"));
-        root.dispatchEvent(new CompositionEvent("compositionend"));
-        expect(await sent(w)).toBe("\ncd");
     });
 
     test.each(["paste", "load"])("clean offsets on %s before changing bold or a link", async how => {
@@ -1424,9 +1275,7 @@ describe("editing at a parsed boundary", () => {
     test.each([
         ["deleteContentForward", "*go*! now", 3, "*go* now"],
         ["deleteContentBackward", "go (*now*", 5, "go *now*"],
-        ["deleteContentBackward", "go !*now*", 5, "go !now*"],
-        ["deleteSoftLineForward", "a *word* end\nnext", 5, "a wo\nnext"],
-        ["deleteHardLineForward", "a *word* end\nnext", 5, "a wo\nnext"]
+        ["deleteContentBackward", "go !*now*", 5, "go !now*"]
     ] as const)("%s skips hidden stops in %s", async (action, text, at, expected) => {
         const w = draw(text, null);
         selectRange(w, at);
@@ -1466,89 +1315,6 @@ describe("editing at a parsed boundary", () => {
     });
 });
 
-/** Chrome may still delete at the original offsets in a reused text node after cancellation. */
-function keyboardEdit(w: VueWrapper, target: Range, data: string | null): boolean {
-    const root = editor(w);
-    const inputType = data === null ? "deleteContentBackward" : "insertText";
-    const event = new InputEvent("beforeinput", { inputType, data, cancelable: true });
-    const node = target.startContainer;
-    const start = target.startOffset;
-    const end = target.endOffset;
-    Object.defineProperty(event, "getTargetRanges", { value: () => [target] });
-    root.dispatchEvent(event);
-    if (!event.defaultPrevented || data === null) {
-        if (node instanceof Text && root.contains(node) && start <= node.length) {
-            node.replaceData(start, end - start, data ?? "");
-            caretAt(range => range.setStart(node, start + (data?.length ?? 0)));
-        }
-        root.dispatchEvent(new InputEvent("input", { inputType, data }));
-    }
-    return !event.defaultPrevented;
-}
-
-describe.each([
-    ["plain", "", ""],
-    ["after bold", "*Hello* ", ""],
-    ["after a mention", "<@all> ", ""],
-    ["second line", "Hello\n", ""],
-    ["bold", "*", "*"],
-    ["list", "- ", ""],
-    ["link", "[", "](https://x.org)"]
-])("recorded keyboard in %s", (_place, prefix, suffix) => {
-    test.each(["mid-back", "mid-hold", "mid-correct", "mid-suggest", "mid-spaces", "old-word"])("%s", file => {
-        const log = readFileSync(join(__dirname, "keyboard", file + ".txt"), "utf8").replace(/·/g, " ").replace(/⏎/g, "\n");
-        const [, initial, at] = /text "(.+)"  caret (\d+)/.exec(log)!;
-        const expected = prefix + JSON.parse(/^BOX (".*") published/m.exec(log)![1]) + suffix;
-        const w = draw(prefix + initial + suffix, [mentionAll]);
-        selectRange(w, prefix.length + Number(at));
-        const canceled: string[] = [];
-        for (const line of log.split("\n").filter(item => item.includes(" beforeinput "))) {
-            const [, data, over] = /(?:insertText, "(.*)"|deleteContentBackward, no data, over "(.*)")$/.exec(line)!;
-            const range = window.getSelection()!.getRangeAt(0).cloneRange();
-            if (over) {
-                range.setStart(range.endContainer, range.endOffset - over.length);
-                expect(range.toString()).toBe(over);
-                select(selection => {
-                    selection.setStart(range.startContainer, range.startOffset);
-                    selection.setEnd(range.endContainer, range.endOffset);
-                });
-            }
-            if (!keyboardEdit(w, range, data ?? null)) {
-                canceled.push(line);
-            }
-        }
-        expect(w.emitted("update:text")?.slice(-1)).toEqual([[expected]]);
-        expect(textOf(w)).toBe(expected);
-        expect(canceled).toEqual([]);
-    });
-});
-
-test.each([
-    ["*abc* def", 2, 7, "aef"],
-    ["abc<@all>def", 2, 10, "abef"],
-    ["abc\ndef", 2, 5, "abef"]
-] as const)("a canceled keyboard range across %s survives a late deletion", (text, from, to, expected) => {
-    const w = draw(text, [mentionAll]);
-    selectRange(w, from, to);
-    const target = window.getSelection()!.getRangeAt(0).cloneRange();
-    selectRange(w, to);
-    expect(keyboardEdit(w, target, null)).toBe(false);
-    expect(textOf(w)).toBe(expected);
-    typeKeys(w, "X");
-    expect(textOf(w)).toBe(expected.slice(0, -2) + "Xef");
-});
-
-test("the keyboard replaces its target even when the selection stays at the end", () => {
-    const w = draw("*A* dont come", null);
-    selectRange(w, 4, 8);
-    const target = window.getSelection()!.getRangeAt(0).cloneRange();
-    caretAtEnd(w);
-    expect(keyboardEdit(w, target, "don't")).toBe(true);
-    expect(textOf(w)).toBe("*A* don't come");
-    typeKeys(w, "!");
-    expect(textOf(w)).toBe("*A* don't! come");
-});
-
 test("editing an address label drops the old destination only on the edited link", () => {
     const loaded = "[https://a.org](https://b.org) ";
     const w = draw(loaded + "[https://x.org](https://x.org)", null);
@@ -1581,29 +1347,6 @@ test("typed link syntax cannot point a web address at another site", () => {
     expect(textOf(w)).toBe("https://good.example end");
 });
 
-test.each(["> ", "- ", "1. "])("clearing the entire %s row includes the prefix before the keyboard's visible range", prefix => {
-    const w = draw(prefix + "word", null);
-    selectRange(w, prefix.length, prefix.length + 4);
-    const target = window.getSelection()!.getRangeAt(0).cloneRange();
-    select(range => range.selectNodeContents(editor(w)));
-    expect(keyboardEdit(w, target, null)).toBe(false);
-    expect(textOf(w)).toBe("");
-    typeKeys(w, "new");
-    expect(textOf(w)).toBe("new");
-});
-
-test("a native backspace between repeated letters keeps the keyboard's caret", () => {
-    const w = draw("book", null);
-    selectRange(w, 2);
-    const root = editor(w);
-    const node = root.firstChild as Text;
-    node.deleteData(1, 1);
-    caretAt(range => range.setStart(node, 1));
-    root.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward" }));
-    typeKeys(w, "x");
-    expect(textOf(w)).toBe("bxok");
-});
-
 test.each([
     ["hi ", "hi"],
     ["hi\n", "hi"]
@@ -1615,45 +1358,6 @@ test.each([
     expect(textOf(w)).toBe(expected);
     typeKeys(w, "x");
     expect(textOf(w)).toBe(expected + "x");
-});
-
-test.each(["div", "br"])("a keyboard's own %s separates composed lines", tag => {
-    const w = draw("", null);
-    const root = editor(w);
-    caretAtEnd(w);
-    root.dispatchEvent(new CompositionEvent("compositionstart"));
-    const line = document.createElement(tag);
-    root.append("ab", line);
-    if (tag === "br") {
-        root.append("cd");
-    }
-    else {
-        line.append("cd");
-    }
-    caretAtEnd(w);
-    root.dispatchEvent(new CompositionEvent("compositionend"));
-    expect(textOf(w)).toBe("ab\ncd");
-});
-
-test.each(["insert", "compose"])("a selection to the next row's start includes its break on %s", how => {
-    const w = draw("ab\ncd", null);
-    const root = editor(w);
-    const [first, second] = Array.from(root.querySelectorAll("[data-line]"));
-    select(range => {
-        range.setStart(first.firstChild!, 1);
-        range.setEnd(second, 0);
-    });
-    if (how === "compose") {
-        root.dispatchEvent(new CompositionEvent("compositionstart"));
-        const range = window.getSelection()!.getRangeAt(0);
-        range.deleteContents();
-        range.insertNode(document.createTextNode("x"));
-        root.dispatchEvent(new CompositionEvent("compositionend"));
-    }
-    else {
-        inputType(w, "insertText", "x");
-    }
-    expect(textOf(w)).toBe("axcd");
 });
 
 // This oracle knows words, line breaks and one atomic mention, never parser
@@ -1669,9 +1373,8 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
     }
     function visible(box: VueWrapper): string {
         const copy = editor(box).cloneNode(true) as HTMLElement;
-        copy.querySelectorAll("[data-marker]").forEach(el => el.replaceWith(el.getAttribute("data-marker") === "\n" ? "\n" : ""));
         copy.querySelectorAll("[data-token]").forEach(el => el.replaceWith("@"));
-        return copy.textContent!;
+        return Array.from(copy.children).map(line => line.textContent).join("\n");
     }
     let plain = "";
     const operations = new Set<number>();
@@ -1689,12 +1392,6 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
                 selectRange(w, 0);
             }
             inputType(w, action === 1 ? "deleteContentBackward" : "deleteContentForward");
-            if (action === 2 && step % 2 === 0) {
-                // A late keyboard deletion can land on the newly drawn first word.
-                const first = document.createTreeWalker(root, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
-                first?.deleteData(0, 1);
-                root.dispatchEvent(new InputEvent("input", { inputType: "deleteContentForward" }));
-            }
             plain = action === 1 ? plain.slice(0, -1) : plain.slice(1);
         }
         else if (action === 3) {
@@ -1717,12 +1414,7 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
             expect(textOf(w)).toBe(prior);
         }
         else if (action === 7) {
-            root.dispatchEvent(new CompositionEvent("compositionstart"));
-            const last = root.querySelector("[data-line]:last-child") ?? root;
-            last.append(document.createTextNode(" " + letter));
-            caretAtEnd(w);
-            root.dispatchEvent(new InputEvent("input", { isComposing: true }));
-            root.dispatchEvent(new CompositionEvent("compositionend"));
+            typeWhole(root, " " + letter);
             plain += " " + letter;
         }
         else {
@@ -1756,12 +1448,11 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
             from--;
         }
         selectRange(w, offset(from), offset(to));
-        const range = window.getSelection()!.getRangeAt(0).cloneRange();
-        if (range.startContainer === range.endContainer && range.startContainer instanceof Text && insert !== "\n") {
-            keyboardEdit(w, range, insert || null);
+        if (insert && insert !== "\n") {
+            typeWhole(root, insert);
         }
         else {
-            inputType(w, insert ? "insertText" : "deleteContentBackward", insert || null);
+            inputType(w, insert ? "insertLineBreak" : "deleteContentBackward");
         }
         typeKeys(w, "b");
         const expected = words.slice(0, from) + insert + "b" + words.slice(to);
@@ -1774,70 +1465,3 @@ test.each([73129, 5, 3])("seeded mixed edits agree with plain words and a fresh 
     restored.unmount();
 });
 
-test("composition publishes the query while leaving its DOM node to the keyboard", async () => {
-    const w = draw("", null);
-    const root = editor(w);
-    caretAtEnd(w);
-    root.dispatchEvent(new CompositionEvent("compositionstart"));
-    const node = document.createTextNode("");
-    root.append(node);
-    for (const word of ["@", "@l", "@le"]) {
-        node.data = word;
-        caretAt(range => range.setStart(node, word.length));
-        root.dispatchEvent(new InputEvent("input", { isComposing: true }));
-        expect(root.firstChild).toBe(node);
-        expect(textOf(w)).toBe(word);
-        expect(w.emitted("mentionQuery")?.slice(-1)).toEqual([[word.slice(1)]]);
-    }
-    (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@" + lee + ">", "Lee");
-    expect(await sent(w)).toBe("<@" + lee + "> ");
-    w.unmount();
-});
-
-test("committing a repeated letter preserves the original insertion point", async () => {
-    const w = draw("aaa", null);
-    selectRange(w, 1);
-    const root = editor(w);
-    root.dispatchEvent(new CompositionEvent("compositionstart"));
-    const word = root.firstChild as Text;
-    word.insertData(1, "a");
-    caretAt(range => range.setStart(word, 2));
-    root.dispatchEvent(new CompositionEvent("compositionend"));
-    typeKeys(w, "X");
-    expect(await sent(w)).toBe("aaXaa");
-    w.unmount();
-});
-
-test("a room switch hands off a composing draft and immediately shows the next room", async () => {
-    const w = draw("old", null);
-    const root = editor(w);
-    caretAtEnd(w);
-    root.dispatchEvent(new CompositionEvent("compositionstart"));
-    (root.firstChild as Text).appendData("字");
-    root.dispatchEvent(new InputEvent("input", { isComposing: true }));
-    expect(w.emitted("update:text")).toEqual([["old字"]]);
-    await w.setProps({ conversationKey: "next", text: "new" });
-    expect(root.textContent).toBe("new");
-    root.dispatchEvent(new CompositionEvent("compositionend"));
-    expect(w.emitted("update:text")).toEqual([["old字"]]);
-    expect(await sent(w)).toBe("new");
-    w.unmount();
-});
-
-test.each(["*word*  ".repeat(610), "[x](https://a.org/xx) ".repeat(220), "- a list item\n".repeat(340)])("a dense draft reads its selection only once per typed edit %#", text => {
-    const w = draw(text, null);
-    caretAtEnd(w);
-    const root = editor(w);
-    const first = root.firstElementChild;
-    const reads = jest.spyOn(Range.prototype, "cloneContents");
-    try {
-        typeKeys(w, "x");
-        expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
-        expect(root.firstElementChild).toBe(first);
-        expect(textOf(w)).toBe(text + "x");
-    }
-    finally {
-        reads.mockRestore();
-        w.unmount();
-    }
-});

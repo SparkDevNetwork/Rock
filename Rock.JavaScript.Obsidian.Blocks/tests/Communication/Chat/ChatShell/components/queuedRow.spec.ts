@@ -24,6 +24,7 @@ import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell
 import QueuedRow from "../../../../../src/Communication/Chat/ChatShell/components/queuedRow.partial.obs";
 import { EditTexts, editTextsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { providedSession } from "../sessionShapes";
+import { typeOver } from "../../messageBox";
 
 const queued = { id: 7, body: "Doors at 6", pieces: null, at: "2026-12-16T09:00", reason: null as string | null };
 const failed = { ...queued, at: "2026-12-15T09:00", reason: "It was over an hour late." };
@@ -59,10 +60,8 @@ async function settle(): Promise<void> {
     }
 }
 
-async function typeOver(w: VueWrapper, text: string): Promise<void> {
-    const box = w.get("[data-testid='edit-input']").element as HTMLElement;
-    box.replaceChildren(document.createTextNode(text));
-    box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+async function rewrite(w: VueWrapper, text: string): Promise<void> {
+    typeOver(w.get("[data-testid='edit-input']").element, text);
     await nextTick();
 }
 
@@ -181,7 +180,7 @@ describe("editing a queued row", () => {
 
     test("saves new words at the time it had", async () => {
         const w = draw({ isEditing: true });
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         await w.get("[data-testid='edit-save']").trigger("click");
 
         expect(w.emitted("saveEdit")).toEqual([["Doors at 7", undefined]]);
@@ -214,7 +213,7 @@ describe("editing a queued row", () => {
 
     test("asks for a new time when the one it had has gone by, rather than sending one sure to be refused", async () => {
         const w = draw({ isEditing: true, queued: failed });
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         await w.get("[data-testid='edit-save']").trigger("click");
 
         expect(w.emitted("saveEdit")).toBeUndefined();
@@ -230,7 +229,7 @@ describe("editing a queued row", () => {
     test("saves new words of one about to go, at its own time", async () => {
         const later = { label: "Post later", at: null, now: () => "2026-12-16T08:59" };
         const w = draw({ isEditing: true, later });
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         await w.get("[data-testid='edit-save']").trigger("click");
         expect(w.emitted("saveEdit")).toEqual([["Doors at 7", undefined]]);
     });
@@ -238,7 +237,7 @@ describe("editing a queued row", () => {
     test("asks for a new time of one that did not go while it was open", async () => {
         let time = "2026-12-16T08:59";
         const w = draw({ isEditing: true, later: { label: "Post later", at: null, now: () => time } });
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         time = "2026-12-16T09:00";
         await w.setProps({ queued: { ...queued, reason: "Chip was turned off." } });
         await w.get("[data-testid='edit-save']").trigger("click");
@@ -267,7 +266,7 @@ describe("editing a queued row", () => {
         const w = draw({ isEditing: true }, { editTexts });
 
         expect(w.get("[data-testid='edit-input']").text()).toBe("Doors at 6");
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         expect(editTexts.keepEditText).not.toHaveBeenCalled();
     });
 });
@@ -301,7 +300,7 @@ describe("the scheduled list", () => {
         queue.state.rows = [row];
         const w = panel(queue);
         await w.get("[aria-label='Edit']").trigger("click");
-        await typeOver(w, "Still writing");
+        await rewrite(w, "Still writing");
         if (action === "refresh") {
             await queue.refresh();
         }
@@ -327,7 +326,7 @@ describe("the scheduled list", () => {
         queue.state.rows = [row];
         const w = panel(queue);
         await w.get("[aria-label='Edit']").trigger("click");
-        await typeOver(w, "Doors at 7");
+        await rewrite(w, "Doors at 7");
         const hour = jest.spyOn(Date.prototype, "getHours").mockReturnValue(23);
         try {
             await w.get("[data-testid='edit-save']").trigger("click");

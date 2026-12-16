@@ -180,40 +180,39 @@ describe("the column's stand-in box", () => {
 
     const mention = { type: "mention", text: "@Ted Decker", person_alias_guid: "5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6" };
 
-    test("holds the draft of the room it opens in the editor that will hold it, taking no typing", () => {
-        const w = drawStandIn({ draft: { text: "The first line\nthe second\n<@5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6> and the third", mentions: [mention], isAlsoSent: false } });
-        const editor = w.get(".chat-veil-composer").getComponent(ChipEditor);
+    /** Each line as it is drawn: what kind it is and how it reads. */
+    function linesOf(box: Element): [string | undefined, string | null][] {
+        return Array.from(box.querySelectorAll<HTMLElement>(".chat-ed > *")).map(line => [line.dataset.line === "plain" ? undefined : line.dataset.line, line.textContent]);
+    }
 
-        expect(editor.props("text")).toBe("The first line\nthe second\n<@5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6> and the third");
-        expect(editor.props("pieces")).toEqual([mention]);
-        expect(editor.props("isDisabled")).toBe(true);
-        expect(editor.props("isConversation")).toBe(false);
-        expect(editor.attributes("data-testid")).toBe("veil-draft");
+    test("holds the draft of the room it opens as plain words, taking no typing", () => {
+        const w = drawStandIn({ draft: { text: "The first line\nthe second\n<@5c3f8e7a-1b2d-4c6e-8f90-a1b2c3d4e5f6> and the third", mentions: [mention], isAlsoSent: false } });
+        const draft = w.get(".chat-veil-composer [data-testid='veil-draft']").element;
+
+        expect(linesOf(draft).map(([, words]) => words)).toEqual(["The first line", "the second", expect.stringMatching(/Ted Decker and the third$/)]);
+        expect(draft.querySelectorAll(".chat-mn")).toHaveLength(1);
+        expect(w.find("[contenteditable]").exists()).toBe(false);
     });
 
     test("the formatted stand-in has the same lines as the live box, including its hidden fences", () => {
         const text = "*one*\n- two\n```\nthree\n```";
-        const draft = drawStandIn({ draft: { text, mentions: [], isAlsoSent: false } }).getComponent(ChipEditor);
-        const live = mount(ChipEditor, { props: { text } });
-        expect(draft.get("strong").text()).toBe("one");
-        expect(draft.get("[data-line=bullet]").text()).toBe("two");
-        expect(draft.get(".chat-ed-block").text()).toBe("three");
-        expect(draft.element.childNodes[0].isEqualNode(live.element.childNodes[0])).toBe(true);
+        const draft = drawStandIn({ draft: { text, mentions: [], isAlsoSent: false } }).get("[data-testid='veil-draft']").element;
+        const live = mount(ChipEditor, { props: { text }, attachTo: document.body });
+        expect(linesOf(draft)).toEqual([[undefined, "one"], ["bullet", "two"], ["code", "three"]]);
+        expect(linesOf(live.element)).toEqual(linesOf(draft));
         live.unmount();
     });
 
-    test("with no draft, holds the empty editor, so it stands one line tall as the box at rest", () => {
-        const editor = drawStandIn({ draft: null }).get(".chat-veil-composer").getComponent(ChipEditor);
-
-        expect(editor.props("text")).toBe("");
-        expect(editor.props("pieces")).toEqual([]);
+    test("with no draft, holds one empty line, so it stands one line tall as the box at rest", () => {
+        expect(linesOf(drawStandIn({ draft: null }).get("[data-testid='veil-draft']").element)).toEqual([[undefined, ""]]);
     });
 
-    // A direct message's @all chip says "conversation", a word wider than "channel".
-    test("draws a conversation's chips as the conversation's box will", () => {
-        const editor = drawStandIn({ kind: "direct", draft: { text: "<@all>", mentions: [], isAlsoSent: false } }).get(".chat-veil-composer").getComponent(ChipEditor);
+    test("draws the room's own mention as one chip, in a conversation too", () => {
+        const all = { type: "mention", text: "@all", all: true };
+        const draft = drawStandIn({ kind: "direct", draft: { text: "<@all> hi", mentions: [all], isAlsoSent: false } }).get("[data-testid='veil-draft']").element;
 
-        expect(editor.props("isConversation")).toBe(true);
+        expect(Array.from(draft.querySelectorAll(".chat-mn")).map(chip => chip.textContent)).toEqual(["all"]);
+        expect(linesOf(draft)).toEqual([[undefined, "all hi"]]);
     });
 
     test("sets the editor between places for the box's controls, the files' place only where files can go", async () => {

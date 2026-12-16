@@ -17,7 +17,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { continued, deleted, fenced, prefixed, resolved, TextEdit, UndoStack, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+import { continued, deleted, fenced, prefixed, resolved, TextEdit, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
 describe("formatting the selection", () => {
     test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
@@ -177,80 +177,6 @@ describe("deleting and cutting", () => {
     });
 });
 
-
-describe("undo in one loaded body", () => {
-    test("consecutive typing is one step, with a selection restored before a format", () => {
-        const history = new UndoStack();
-        history.push(edit("|"), false);
-        history.push(edit("S|"), true);
-        history.push(edit("Su|"), true);
-        history.push(edit("Sun|"), true);
-        history.push(edit("|Sun|"), false);
-        history.push(edit("*|Sun|*"), false);
-        history.push(edit("*Sun* |"), true);
-        history.push(edit("*Sun* day|"), true);
-        expect(history.undo()).toEqual(edit("*|Sun|*"));
-        expect(history.undo()).toEqual(edit("|Sun|"));
-        expect(history.undo()).toEqual(edit("|"));
-        expect(history.undo()).toBeNull();
-        expect(history.redo()).toEqual(edit("|Sun|"));
-        expect(history.redo()).toEqual(edit("*|Sun|*"));
-        expect(history.redo()).toEqual(edit("*Sun* day|"));
-        expect(history.redo()).toBeNull();
-    });
-
-    test("a paste and a chip each stand alone, new typing after undo drops redo", () => {
-        const history = new UndoStack();
-        history.push(edit("hi |"), false);
-        history.push(edit("hi <@all>|"), false);
-        history.push(edit("hi <@all> pasted|"), false);
-        expect(history.undo()).toEqual(edit("hi <@all>|"));
-        history.push(edit("hi <@all>!|"), true);
-        expect(history.redo()).toBeNull();
-        expect(history.undo()).toEqual(edit("hi <@all>|"));
-        expect(history.undo()).toEqual(edit("hi |"));
-    });
-
-    test("a caret move separates bursts without adding an undo step", () => {
-        const history = new UndoStack();
-        history.push(edit("draft|"), false);
-        history.push(edit("drafts|"), true);
-        history.push(edit("|drafts"), false);
-        history.push(edit("2|drafts"), true);
-        expect(history.undo()).toEqual(edit("|drafts"));
-        expect(history.undo()).toEqual(edit("draft|"));
-    });
-
-    test("clearing on load loses both directions and starts the next room with its own selection", () => {
-        const history = new UndoStack();
-        history.push(edit("first|"), false);
-        history.push(edit("second|"), false);
-        history.push(edit("third|"), true);
-        history.undo();
-        history.clear();
-        expect(history.redo()).toBeNull();
-        expect(history.undo()).toBeNull();
-        history.push(edit("|new|"), false);
-        history.push(edit("n|"), true);
-        expect(history.undo()).toEqual(edit("|new|"));
-        expect(history.undo()).toBeNull();
-    });
-
-    test("neither a caller nor a returned selection can change a stored snapshot", () => {
-        const history = new UndoStack();
-        const initial = edit("a|");
-        history.push(initial, false);
-        initial.from = 0;
-        history.push(edit("ab|"), true);
-        const previous = history.undo()!;
-        expect(previous).toEqual(edit("a|"));
-        previous.text = "changed";
-        history.redo();
-        history.push(edit("abc|"), true);
-        expect(history.undo()).toEqual(edit("ab|"));
-        expect(history.undo()).toEqual(edit("a|"));
-    });
-});
 
 
 describe("edits on the display builder's corpus", () => {

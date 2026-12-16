@@ -28,6 +28,7 @@ import { noBackStack } from "../../../../src/Communication/Chat/ChatShell/compos
 import { dayLabel } from "../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
 import { queued } from "./botShapes";
 import { pageRow } from "../ChatShell/messageShapes";
+import { typeOver } from "../messageBox";
 
 const chipAlias = "b0000001-0000-4000-8000-000000000000";
 
@@ -178,9 +179,7 @@ describe("a post's Edit and Delete", () => {
         expect(third.find("[data-testid='message-editor']").exists()).toBe(true);
         expect(third.find("[data-testid='bot-post-tools']").exists()).toBe(false);
 
-        const input = third.get("[data-testid='edit-input']").element as HTMLElement;
-        input.replaceChildren(document.createTextNode("Serve Day is next Saturday!"));
-        input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        typeOver(third.get("[data-testid='edit-input']").element, "Serve Day is next Saturday!");
         await third.get("[data-testid='edit-save']").trigger("click");
         await third.get("[data-testid='edit-cancel']").trigger("click");
 

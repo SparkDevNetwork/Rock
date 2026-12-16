@@ -54,3 +54,12 @@ if (typeof Element.prototype.scrollIntoView !== "function") {
         // Intentionally does nothing: there is no viewport to scroll in jsdom.
     };
 }
+
+// Where text is on the screen, which an editor asks for as its caret moves.
+if (typeof Range.prototype.getClientRects !== "function") {
+    Range.prototype.getClientRects = (): DOMRectList => [] as unknown as DOMRectList;
+}
+
+if (typeof Range.prototype.getBoundingClientRect !== "function") {
+    Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect();
+}

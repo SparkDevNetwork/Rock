@@ -48,6 +48,7 @@ jest.mock("@Obsidian/Utility/dialogs", () => ({
 }));
 
 import ChatBots from "../../../src/Communication/Chat/chatBots.obs";
+import { typeOver } from "./messageBox";
 
 type Answers = Record<string, (payload: Record<string, unknown>) => unknown>;
 
@@ -79,9 +80,7 @@ async function pickPrayer(wrapper: VueWrapper): Promise<void> {
 
 /** Replaces the open editor's words, as typing over them would. */
 async function typeEdit(wrapper: VueWrapper, text: string): Promise<void> {
-    const input = wrapper.get("[data-testid='edit-input']").element as HTMLElement;
-    input.replaceChildren(document.createTextNode(text));
-    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    typeOver(wrapper.get("[data-testid='edit-input']").element, text);
     await flushPromises();
 }
 

@@ -65,6 +65,7 @@ import type { Typing } from "../../../../../src/Communication/Chat/ChatShell/com
 import TypingBubble from "../../../../../src/Communication/Chat/ChatShell/components/typingBubble.partial.obs";
 import { playAnimations } from "../tailStage";
 import { busyNow, createStatusStore, told } from "../statusStore";
+import { typeText } from "../../messageBox";
 
 /**
  * A mount with the reader, the phone flag and the church in the session, as the shell provides
@@ -1047,16 +1048,8 @@ describe("the reply composer's @ picker", () => {
         const mentionSource = { canMention: true, people: [{ person_alias_guid: ben, nick_name: "Ben", last_name: "Okafor" }], isAllOffered: false };
         const w = draw({}, false, createMessageMotion(), {}, { mentionSource });
 
-        // Typed as a browser leaves it, the caret after the query.
-        const editor = w.get("[data-testid='composer-input']").element as HTMLElement;
-        const text = document.createTextNode("Thanks @be");
-        editor.replaceChildren(text);
-        const range = document.createRange();
-        range.setStart(text, text.data.length);
-        range.collapse(true);
-        window.getSelection()?.removeAllRanges();
-        window.getSelection()?.addRange(range);
-        editor.dispatchEvent(new Event("input", { bubbles: true }));
+        const editor = w.get("[data-testid='composer-input']").element;
+        typeText(editor, "Thanks @be");
         await nextTick();
         await nextTick();
 
