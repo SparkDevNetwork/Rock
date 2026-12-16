@@ -41,25 +41,12 @@
 
                         <CheckBox :modelValue="form.arePointsEnabled === true"
                                   label="Chat Points Are Enabled"
-                                  help="Whether people can give each other points in channels. Points are not available in direct messages or group conversations."
+                                  help="Whether people can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
                                   :disabled="isSaving || form.arePointsEnabled === null"
                                   @update:modelValue="form.arePointsEnabled = $event" />
                         <p v-if="form.arePointsEnabled === null" class="text-muted">
-                            {{ config.configuration?.pointsAttributes
-                                ? "Rock could not reach the chat platform or it does not support Chat Points yet."
-                                : "You need permission to edit chat settings." }}
+                            {{ config.configuration?.pointsUnavailableReason ?? "Rock could not reach the chat platform or it does not support Chat Points yet." }}
                         </p>
-
-                        <template v-if="form.arePointsEnabled">
-                            <DropDownList v-model="form.pointsAttributeGuid"
-                                          label="Points Person Attribute"
-                                          help="The whole number Person attribute that receives each person's total. Leave blank to keep points only in chat."
-                                          :items="pointsAttributes"
-                                          :disabled="isSaving" />
-                            <p v-if="isPointsAttributeMissing" class="text-warning">
-                                The saved attribute is no longer available to you. Choose another or leave it blank.
-                            </p>
-                        </template>
 
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
@@ -188,7 +175,6 @@
 <script setup lang="ts">
     import { computed, ref } from "vue";
     import { hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
-    import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -238,18 +224,6 @@
 
     // #region Computed Values
 
-    // The picker clears an unknown value on mount. Keep a missing selection visible until the
-    // editor explicitly chooses a replacement or clears it.
-    const isPointsAttributeMissing = computed(() => !!form.value.pointsAttributeGuid
-        && !config.configuration?.pointsAttributes?.some(item => item.value === form.value.pointsAttributeGuid));
-    const pointsAttributes = computed(() => {
-        const choices = config.configuration?.pointsAttributes ?? [];
-
-        return isPointsAttributeMissing.value
-            ? [{ text: "Unavailable", value: form.value.pointsAttributeGuid, disabled: true }, ...choices]
-            : choices;
-    });
-
     /** Whether the form holds edits a Sync Now press would not send. */
     const hasUnsavedEdits = computed((): boolean => hasUnsavedChanges(form.value, savedForm.value));
 
@@ -280,11 +254,6 @@
             const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag });
 
             if (result.isSuccess) {
-                // The choice is retained while the switch is off.
-                if (form.value.arePointsEnabled === false) {
-                    form.value.pointsAttributeGuid = savedForm.value.pointsAttributeGuid;
-                }
-
                 savedForm.value = { ...form.value };
                 missedEmailStatus.value = result.data ?? null;
                 message.value = "Settings saved.";
