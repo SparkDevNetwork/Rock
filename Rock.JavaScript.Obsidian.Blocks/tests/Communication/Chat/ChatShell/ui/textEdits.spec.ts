@@ -1,0 +1,60 @@
+// <copyright>
+// Copyright by the Spark Development Network
+//
+// Licensed under the Rock Community License (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.rockrms.com/license
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// </copyright>
+//
+import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
+import { fenced, prefixed, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+
+describe("formatting the selection", () => {
+    test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
+        const text = `say ${marker}word${marker} now`;
+        const edit = wrapped("say word now", 3, 9, [marker]);
+        expect(edit).toEqual({ text, start: 5, end: 9 });
+        expect(parseFormat(text).ranges.filter(range => range.role === "marker")).toHaveLength(2);
+        expect(wrapped(text, 5, 9, [marker])).toEqual({ text: "say word now", start: 4, end: 8 });
+    });
+
+    test("an empty selection opens a pair, a selection of spaces does nothing", () => {
+        expect(wrapped("hi ", 3, 3, ["*"])).toEqual({ text: "hi **", start: 4, end: 4 });
+        expect(wrapped("hi ", 2, 3, ["*"])).toBeNull();
+    });
+
+    test("a selection can include the markers or join two runs", () => {
+        expect(wrapped("**word**", 0, 8, ["*", "**"])).toEqual({ text: "word", start: 0, end: 4 });
+        expect(wrapped("*a* and *b*", 0, 11, ["*", "**"])?.text).toBe("*a and b*");
+    });
+
+    test("each line keeps its own prefix outside the mark", () => {
+        const text = "- one\n> two\n3. three";
+        expect(wrapped(text, 0, text.length, ["*"])?.text).toBe("- *one*\n> *two*\n3. *three*");
+    });
+
+    test.each([
+        ["bullet", "- one\n- two"],
+        ["numbered", "1. one\n2. two"],
+        ["quote", "> one\n> two"]
+    ] as const)("%s toggles on whole lines", (kind, text) => {
+        expect(prefixed("one\ntwo", 1, 5, kind)).toEqual({ text, start: 0, end: text.length });
+        expect(prefixed(text, 0, text.length, kind)).toEqual({ text: "one\ntwo", start: 0, end: 7 });
+        expect(prefixed("one\ntwo", 6, 6, kind).text.startsWith("one\n")).toBe(true);
+    });
+
+    test("fences keep the selection on the code, even when empty", () => {
+        const text = "say\n```\nlet a\nlet b\n```";
+        expect(fenced("say\nlet a\nlet b", 6, 13)).toEqual({ text, start: 8, end: 19 });
+        expect(fenced(text, 9, 18)).toEqual({ text: "say\nlet a\nlet b", start: 4, end: 15 });
+        expect(fenced("", 0, 0)).toEqual({ text: "```\n\n```", start: 4, end: 4 });
+    });
+});
