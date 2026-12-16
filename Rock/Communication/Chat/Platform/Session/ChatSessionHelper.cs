@@ -394,7 +394,8 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// The church's active campuses, as the chat names them.
+        /// The church's active campuses, as the chat names them, or none when there is only one:
+        /// a single campus tells nobody anything.
         /// </summary>
         /// <param name="campuses">Every campus, as Rock caches them.</param>
         /// <returns>The active ones, in the church's own order.</returns>
@@ -402,7 +403,7 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             // A closed campus is left out, so it is never offered as a place to browse. The cache
             // lists campuses by key, not in the order the church set.
-            return campuses
+            var active = campuses
                 .Where( c => c.IsActive == true )
                 .OrderBy( c => c.Order )
                 .Select( c => new ChatCampusBag
@@ -412,6 +413,8 @@ namespace Rock.Communication.Chat.Platform.Session
                     ShortCode = c.ShortCode.IsNullOrWhiteSpace() ? null : c.ShortCode
                 } )
                 .ToList();
+
+            return active.Count > 1 ? active : new List<ChatCampusBag>();
         }
 
         /// <summary>

@@ -220,6 +220,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void ListActiveCampuses_OneActiveCampus_ListsNone()
+        {
+            using var app = TestHelper.CreateScopedRockApp();
+            _rockContext.Set<Campus>().Add( TestCampus( 9311, "c9311000-0000-4000-8000-000000000001", "Main Campus", "MAIN", true, 0 ) );
+            _rockContext.Set<Campus>().Add( TestCampus( 9312, "c9312000-0000-4000-8000-000000000001", "Closed Campus", "OLD", false, 1 ) );
+
+            var campuses = new[] { 9311, 9312 }.Select( id => CampusCache.Get( id, _rockContext ) ).ToList();
+
+            Assert.AreEqual( 0, ChatSessionHelper.ListActiveCampuses( campuses ).Count );
+        }
+
+        [TestMethod]
         public void IsSignInPersisted_ReadsTheSessionAndCookieTimeout()
         {
             var session = new PersonSession { IsPersistent = true, CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Component, UserLoginId = 7 };
