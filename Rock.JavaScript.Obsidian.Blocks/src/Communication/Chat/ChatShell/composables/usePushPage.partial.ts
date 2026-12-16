@@ -20,6 +20,8 @@
 // of its own that the block attaches as it mounts and lets go of as it unmounts.
 
 import { computed, ref, Ref, watch } from "vue";
+import { avatarHue } from "../ui/brand.partial";
+import { avatarInitials } from "../ui/face.partial";
 import { computeBackoff } from "../platformCall.partial";
 import type { ChatShell } from "../shell.partial";
 import type { Frame } from "./useFrameView.partial";
@@ -36,7 +38,7 @@ declare global {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     interface Window {
         rockChatDesktop?: {
-            notify: (alert: { place: string, title: string, body: string, silent: boolean }) => void;
+            notify: (alert: { place: string, title: string, body: string, silent: boolean }, tag?: string, face?: Uint8Array) => void;
             dismiss: () => void;
             badge: (count: number) => void;
             /** True when nothing is wrong with alerts, including when none are expected. */
@@ -70,6 +72,60 @@ export type PushPage = {
 };
 
 // #endregion Types
+
+/** Draw in the signed-in renderer. Only a fixed-size bitmap crosses into the app. */
+async function alertFace(name: string, photo?: string): Promise<Uint8Array | undefined> {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext("2d");
+    if (!context) {
+        return undefined;
+    }
+    context.beginPath();
+    context.arc(32, 32, 32, 0, Math.PI * 2);
+    context.clip();
+
+    // Read the actual avatar colors, including the current theme, from the chat sheet.
+    const avatar = document.createElement("span");
+    avatar.className = "chat-av";
+    avatar.style.setProperty("--chat-av-hue", String(avatarHue(name)));
+    avatar.style.position = "absolute";
+    document.querySelector(".chat-shell")?.append(avatar);
+    const style = getComputedStyle(avatar);
+    context.fillStyle = style.backgroundColor;
+    context.fillRect(0, 0, 64, 64);
+    context.fillStyle = style.color;
+    context.font = style.fontWeight + " 24px " + style.fontFamily;
+    avatar.remove();
+
+    let pictured = false;
+    if (photo) {
+        try {
+            const url = new URL(photo, location.href);
+            if (url.origin === location.origin && url.pathname.toLowerCase() === "/getimage.ashx") {
+                const response = await fetch(url.href, {
+                    mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(1200)
+                });
+                if (response.ok && response.headers.get("Content-Type")?.startsWith("image/")) {
+                    const image = await createImageBitmap(await response.blob());
+                    const side = Math.min(image.width, image.height);
+                    context.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 64, 64);
+                    image.close();
+                    pictured = true;
+                }
+            }
+        }
+        catch {
+            // An expired, missing or slow photo still gets the person's initials.
+        }
+    }
+    if (!pictured) {
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(avatarInitials(name), 32, 32);
+    }
+    return new Uint8Array(context.getImageData(0, 0, 64, 64).data.buffer);
+}
 
 /**
  * Creates the page's side of push. The app icon's count is kept from here on.
@@ -127,6 +183,7 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
     let script: HTMLScriptElement | undefined;
     let rules: Promise<Presentation>;
     let generation = 0;
+    const drawing = new Map<string, Promise<Uint8Array | undefined>>();
 
     // Start with the page. Alerts arriving during a failed load wait for the same rules
     // as the worker, and recheck their registration before playing or drawing anything.
@@ -165,9 +222,24 @@ export function usePushPage(dependencies: PushPageDependencies): PushPage {
         if (!banner || !active()) {
             return;
         }
-        const { data, body, silent } = banner.options;
+        const { data, body, silent, tag } = banner.options;
+        let face: Uint8Array | undefined;
+        if (tag && data.sender_name) {
+            // An edit or a second reaction can overtake a slow photo for the first alert.
+            const picture = alertFace(data.sender_name, data.sender_photo).catch(() => undefined);
+            drawing.set(tag, picture);
+            face = await picture;
+            if (drawing.get(tag) !== picture) {
+                return;
+            }
+            drawing.delete(tag);
+            if (!active()) {
+                return;
+            }
+        }
         const place = JSON.stringify([owner, data.channel_id, data.parent_id, data.message_id]);
-        desktop?.notify({ place, title: banner.title.slice(0, 100), body: (body ?? "").slice(0, 300), silent: !!silent });
+        // Earlier apps validate the original four fields and ignore extra arguments.
+        desktop?.notify({ place, title: banner.title.slice(0, 100), body: (body ?? "").slice(0, 300), silent: !!silent }, tag, face);
     }
 
     function onDesktopEvent(event: DesktopEvent): void {

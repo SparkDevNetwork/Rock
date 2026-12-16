@@ -21,7 +21,7 @@
     import StatusBadgeFade from "./statusBadgeFade.partial.obs";
     import { FaceStatus } from "../types.partial";
     import { avatarHue } from "./brand.partial";
-    import { shownStatus } from "./face.partial";
+    import { avatarInitials, shownStatus } from "./face.partial";
     import { useImageReveal, vReveal } from "./imageReveal.partial";
 
     // #region Types
@@ -121,18 +121,9 @@
      * 0.82 of its width less the ring, which two initials centred on the whole face reach past.
      */
     function initialsOf(name: string, index: number): string {
-        const words = name.trim().split(/\s+/).filter(word => word !== "");
-        if (words.length === 0) {
-            return "";
-        }
-
-        // Array.from keeps a letter outside the basic plane whole.
-        const first = Array.from(words[0])[0].toUpperCase();
-        const last = words.length > 1 ? Array.from(words[words.length - 1])[0].toUpperCase() : "";
-
         const isCovered = index < props.people.length - 1;
 
-        return props.isOneLetter || props.size <= largestOneInitialSize || isCovered ? first : first + last;
+        return avatarInitials(name, props.isOneLetter || props.size <= largestOneInitialSize || isCovered);
     }
 
     /** The face's size and hue, its initials' size, and its overlap with the face before it in a pile. */

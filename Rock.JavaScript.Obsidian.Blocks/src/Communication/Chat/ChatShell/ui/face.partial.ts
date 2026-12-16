@@ -22,6 +22,20 @@ import { startOfDay, timeLabel } from "../feedLayout.partial";
 import { ChannelFacts, ChatPerson, FaceStatus, RoomKind, SidebarRow } from "../types.partial";
 import type { AvatarPerson } from "./avatar.partial.obs";
 
+/** The first and last initials used by both a chat avatar and a desktop alert. */
+export function avatarInitials(name: string, oneLetter = false): string {
+    const words = name.trim().split(/\s+/).filter(word => word !== "");
+    if (words.length === 0) {
+        return "";
+    }
+
+    // Array.from keeps a letter outside the basic plane whole.
+    const first = Array.from(words[0])[0].toUpperCase();
+    const last = words.length > 1 ? Array.from(words[words.length - 1])[0].toUpperCase() : "";
+
+    return oneLetter ? first : first + last;
+}
+
 /**
  * A person's name as the chat shows it: their first and last name, whichever they have.
  *
