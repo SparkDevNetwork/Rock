@@ -143,6 +143,7 @@
         before: TextEdit;
         doc: FormatDoc;
         openRun: OpenRun | null;
+        caret?: number;
 
         /** Where what it made starts and ends in the box now. */
         from: number;
@@ -523,8 +524,10 @@
                 end = toB;
             });
 
+            const { head, empty } = tr.startState.selection.main;
+            const caret = empty ? head : undefined;
             if (making || tr.isUserEvent("input.type.compose")) {
-                const start = making ?? { before: { text, from, to }, doc, openRun: run, from, end: to };
+                const start = making ?? { before: { text, from, to }, doc, openRun: run, caret, from, end: to };
                 const before = {
                     text: start.before.text,
                     from: start.before.from - Math.max(0, start.from - from),
@@ -532,13 +535,12 @@
                 };
                 from = Math.min(start.from, from);
                 end = Math.max(to, start.end) + tr.newDoc.length - text.length;
-                const next = ruled(before, tr.newDoc.sliceString(from, end), start.doc, start.openRun);
-                const now = { before, doc: start.doc, openRun: start.openRun, from, end, edit: next.edit, run: next.run };
+                const next = ruled(before, tr.newDoc.sliceString(from, end), start.doc, start.openRun, start.caret);
+                const now = { ...start, before, from, end, ...next };
                 return [tr, { effects: next.edit.text === tr.newDoc.toString() ? [setComposed.of(now), setRun.of(next.run)] : setComposed.of(now) }];
             }
 
-            const { head, empty } = tr.startState.selection.main;
-            const next = ruled({ text, from, to }, tr.newDoc.sliceString(from, end), doc, run, empty ? head : undefined);
+            const next = ruled({ text, from, to }, tr.newDoc.sliceString(from, end), doc, run, caret);
             if (next.edit.text === tr.newDoc.toString()) {
                 return [tr, { effects: setRun.of(next.run) }];
             }
@@ -894,8 +896,7 @@
         }
 
         let copied = edit.text.slice(edit.from, edit.to);
-        const { doc } = view!.state.field(drawing);
-        for (const { open, close } of markerPairs(edit.text, doc, true)) {
+        for (const { open, close } of view!.state.field(drawing).pairs) {
             if (edit.from >= open.to && edit.from < close.from) {
                 copied = edit.text.slice(open.from, open.to) + copied;
             }

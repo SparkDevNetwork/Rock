@@ -363,11 +363,10 @@ function splitItem(text: string, at: number, prefix: string, doc: FormatDoc): Te
 type Pair = { open: Span, close: Span };
 
 /**
- * Only marker ranges pair. The grammar disallows crossing, so inner pairs close first.
- * A link label displays as a single range, but cuts and deletions also preserve
- * balanced emphasis typed inside the label.
+ * Only marker ranges pair. Stars left as text, even in code or link labels,
+ * never participate. The grammar disallows crossing, so inner pairs close first.
  */
-export function markerPairs(text: string, { lines, ranges }: FormatDoc, includeLabelMarks = false): Pair[] {
+export function markerPairs(text: string, { lines, ranges }: FormatDoc): Pair[] {
     const fences = new Set(lines.filter(line => line.kind === "fence").map(line => line.from));
     const pairs: Pair[] = [];
     const stack: Span[] = [];
@@ -388,17 +387,6 @@ export function markerPairs(text: string, { lines, ranges }: FormatDoc, includeL
             }
         }
         else if (text[range.from] === "[") {
-            if (includeLabelMarks) {
-                const label = text.slice(range.to, ranges[i + 2].from);
-                if (/[*_~]/.test(label)) {
-                    const offset = (part: Span): Span => ({ from: range.to + part.from, to: range.to + part.to });
-                    for (const { open, close } of markerPairs(label, parseFormat(label))) {
-                        if ("*_~".includes(label[open.from])) {
-                            pairs.push({ open: offset(open), close: offset(close) });
-                        }
-                    }
-                }
-            }
             // A label's whole ](address) acts as one closing marker.
             pairs.push({ open: range, close: { from: ranges[i + 2].from, to: ranges[i + 4].to } });
             i += 4;
@@ -441,7 +429,7 @@ function segmentAt(text: string, at: number, byWord: boolean): Span {
 }
 
 /** Word jumps see past hidden markers, without losing their wire offsets. */
-export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc, pairs = markerPairs(edit.text, doc, true)): Span {
+export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc, pairs = markerPairs(edit.text, doc)): Span {
     const { text, from, to } = edit;
     if (from !== to) {
         return edit;
@@ -509,7 +497,7 @@ export function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc, pai
 export function deleted(edit: TextEdit, kind: DeleteKind, read: Read = parseFormat): TextEdit {
     const { text } = edit;
     const doc = read(text);
-    const pairs = markerPairs(text, doc, true);
+    const pairs = markerPairs(text, doc);
     const { from, to } = deleteSpan(edit, kind, doc, pairs);
     if (from === to) {
         return edit;
@@ -631,7 +619,7 @@ export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, he
     }
     const { text } = before;
     const isDeletion = "erase" in action || ("insert" in action && !action.insert && before.from !== before.to);
-    const pairs = markerPairs(text, doc, isDeletion);
+    const pairs = markerPairs(text, doc);
     let { from, to } = "erase" in action ? deleteSpan(before, action.erase, doc, pairs) : before;
     // A keyboard editing its own copy may delete only part of a marker beside the
     // caret. Take the same character as a key, leaving wider replacements alone.

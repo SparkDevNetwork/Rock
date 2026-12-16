@@ -824,15 +824,15 @@ function typeKeys(w: VueWrapper, text: string): void {
     typeText(editor(w), text);
 }
 
-describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
+describe.each(["*", "_", "~"])("links inside %s and literal marks in a label", mark => {
     const style = (words: string): string => mark + words + mark;
     const link = (words: string): string => "[" + words + "](https://x.org)";
 
     test.each([
         [style("a " + link("b") + " c"), 3, style("a") + " ", null],
         [style("see " + link("Camp") + " now"), 8, style("see") + " ", style("see " + link("Camp"))],
-        [link(style("ab")), 1, link(style("a")), null],
-        [link("a " + style("b")), 1, link("a "), null],
+        [link(style("ab")), 1, link(mark + "ab"), null],
+        [link("a " + style("b")), 1, link("a " + mark + "b"), null],
         [style(link("ab")), 1, style(link("a")), null]
     ] as const)("Backspace from the end of %s, then undo", async (before, count, after, intermediate) => {
         const w = draw(before, null);
@@ -849,9 +849,49 @@ describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
         expect(textOf(w)).toBe(before);
     });
 
+    test.each([
+        ["Delete", 8, mark + "ab"],
+        ["Backspace", 6, "ab" + mark]
+    ] as const)("%s takes the visible mark and leaves the digit and space beside the link", async (name, at, label) => {
+        const w = draw("pay " + link(style("ab")) + "5 today", null);
+        expect(editor(w).textContent).toBe("pay " + style("ab") + "5 today");
+        selectRange(w, at);
+        await key(w, name);
+        expect(await sent(w)).toBe("pay " + link(label) + "5 today");
+    });
+
+    test("cutting one visible mark takes just that mark", () => {
+        const w = draw(link(style("ab")), null);
+        selectRange(w, 4, 5);
+        const cut = clipboardEvent("cut");
+        editor(w).dispatchEvent(cut);
+        expect(cut.store["text/plain"]).toBe(link(mark));
+        expect(textOf(w)).toBe(link(mark + "ab"));
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe(link(style("ab")));
+    });
+
+    test.each(["input.type", "input.type.compose"])("%s deletes the last visible mark from the end of the address", async userEvent => {
+        const before = link(style("ab"));
+        const w = draw(before, null);
+        const el = editor(w);
+        const view = EditorView.findFromDOM(el)!;
+        if (userEvent.endsWith("compose")) {
+            el.dispatchEvent(new CompositionEvent("compositionstart"));
+        }
+        const from = before.length - 1;
+        view.dispatch({ changes: { from, to: before.length }, selection: { anchor: from }, userEvent });
+        if (userEvent.endsWith("compose")) {
+            el.dispatchEvent(new CompositionEvent("compositionend"));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        expect(textOf(w)).toBe(link(mark + "ab"));
+        expect(editor(w).textContent).toBe(mark + "ab");
+    });
+
     describe.each([
         ["link inside", (words: string) => style(link(words))],
-        ["link outside", (words: string) => link(style(words))]
+        ["literal label", (words: string) => link(style(words))]
     ] as const)("%s", (order, nested) => {
         test.each([
             ["deleteContentForward", "ab", "b"],
@@ -862,8 +902,10 @@ describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
             const w = draw(before, null);
             selectRange(w, kind.endsWith("Backward") ? before.length : 0);
             inputType(w, kind);
-            expect(textOf(w)).toBe(order === "link outside"
-                ? link(left.replace(/\S+/u, style)) : nested(left));
+            const back = kind.endsWith("Backward");
+            const literal = mark === "_" && kind.startsWith("deleteWord") ? left : words;
+            expect(textOf(w)).toBe(order === "link inside" ? nested(left)
+                : link(back ? mark + literal : literal + mark));
             inputType(w, "historyUndo");
             expect(textOf(w)).toBe(before);
         });
@@ -877,7 +919,8 @@ describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
             selectRange(w, start);
             const from = backward ? start - 1 : start;
             view.dispatch({ changes: { from, to: from + 1 }, selection: { anchor: from }, userEvent: "input.type" });
-            expect(textOf(w)).toBe(nested(backward ? "a" : "b"));
+            expect(textOf(w)).toBe(order === "link inside" ? nested(backward ? "a" : "b")
+                : link(backward ? mark + "ab" : "ab" + mark));
             inputType(w, "historyUndo");
             expect(textOf(w)).toBe(before);
         });
@@ -893,14 +936,14 @@ describe.each(["*", "_", "~"])("links and %s inside one another", mark => {
             expect(textOf(w)).toBe("");
         });
 
-        test("cutting across both openings takes both closings", () => {
+        test("a cut across the opening balances only hidden markers", () => {
             const before = "go " + nested("ab") + " now";
             const w = draw(before, null);
             selectRange(w, 0, before.indexOf("b"));
             const cut = clipboardEvent("cut");
             editor(w).dispatchEvent(cut);
-            expect(textOf(w)).toBe("b now");
-            expect(cut.store["text/plain"]).toBe("go " + nested("a"));
+            expect(textOf(w)).toBe(order === "link inside" ? "b now" : "b" + mark + " now");
+            expect(cut.store["text/plain"]).toBe("go " + (order === "link inside" ? nested("a") : link(mark + "a")));
             inputType(w, "historyUndo");
             expect(textOf(w)).toBe(before);
         });
