@@ -79,6 +79,7 @@ function fakeShell(calls: Calls): { shell: ChatShell, state: { activeChannelId: 
         files: { channelId: null as string | null, rows: [] as Array<{ id: string, message_id: number, parent_id: number | null }> }
     });
     const shell = {
+        reveal: { state: { isMainRevealed: true } },
         state,
         // Browse's preview reading its room's history, which no order here waits on
         readPreview: jest.fn(async () => undefined),
@@ -1251,8 +1252,8 @@ describe("the narrow fold", () => {
     });
 
     // The row chosen folds away with the sidebar and out of reach, so focus goes to the
-    // conversation it opened, at its title, as a phone's row hands it over.
-    test("a conversation chosen from the sidebar over the conversation gives focus to its title as the sidebar folds", async () => {
+    // message box, as it does when the sidebar remains visible.
+    test("a conversation chosen from the sidebar over the conversation gives focus to its message box as the sidebar folds", async () => {
         mounted = mountFrame();
         const { frame, state, wrapper } = mounted;
         state.activeChannelId = team;
@@ -1267,7 +1268,8 @@ describe("the narrow fold", () => {
         await settle();
 
         expect(frame.sidebarFold.value).toBe("folded");
-        expect(focused()).toBe("header-title");
+        expect(state.activeChannelId).toBe(volunteers);
+        expect(focused()).toBe("composer-input");
     });
 });
 

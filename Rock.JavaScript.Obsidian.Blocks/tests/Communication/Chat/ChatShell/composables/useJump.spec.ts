@@ -141,6 +141,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
     const namedAtOpen: Array<number | null> = [];
     let jump!: Frame;
     const shell = {
+        reveal: { state: { isMainRevealed: true } },
         state: reactive({ hiddenPanes: { conversation: false, thread: false } }),
         timelines,
         // no room known before sign-in, so the frame starts on the list

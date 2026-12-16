@@ -34,7 +34,7 @@
                            ref="titleElement"
                            class="chat-header-name-row"
                            v-bind="detailsAttributes"
-                           @click="onTitleClick"
+                           @click="openDetails"
                            @mouseenter="titleTip.onPointerEnter"
                            @mouseleave="titleTip.hideTip"
                            @pointerdown="titleTip.onPointerDown"
@@ -47,7 +47,7 @@
                     <Badge v-if="tag" tone="tag" :label="tag" isSpoken class="chat-header-tag" data-testid="header-tag" />
                     <span v-if="kind" class="chat-header-chev"><Icon name="down" size="xs" /></span>
                 </component>
-                <span v-if="isBehind" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
+                <span v-if="isCatchingUp" class="chat-header-sub" data-testid="catching-up-badge" data-tone="info">
                     <Dot class="chat-header-live" tone="info" pulse />Catching up on new messages…
                 </span>
                 <!-- The title button's name already says the status, so the line is for the eye alone. -->
@@ -431,7 +431,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
         (e: "membersIntent"): void,
-        (e: "details"): void,
+        (e: "details", title: HTMLElement): void,
         /** A notify mode other than the room's own was chosen from the bell's menu. */
         (e: "notify", mode: NotifyMode): void,
         /** Add to or remove from favorites, from the header or the phone's More. */
@@ -444,7 +444,7 @@ button.chat-header-name-row:hover .chat-header-chev {
 
     // The one-pane phone layout leads with Back and folds the actions into a menu; a compact
     // header, a tablet's too, folds the panels' buttons into the same menu.
-    const { isPhone, isCompact, highlightWords } = useChatSession();
+    const { isPhone, isCompact, highlightWords, connection } = useChatSession();
 
     const props = defineProps({
         title: {
@@ -639,6 +639,9 @@ button.chat-header-name-row:hover .chat-header-chev {
     // #endregion Values
 
     // #region Computed Values
+
+    // A room can fall behind during an outage. Only the strip speaks until chat is back.
+    const isCatchingUp = computed((): boolean => props.isBehind && (connection?.value.cause ?? "ok") === "ok");
 
     /**
      * The line under the title, from the room's facts once read: a channel's description, or a
@@ -864,23 +867,23 @@ button.chat-header-name-row:hover .chat-header-chev {
             emit("members");
         }
         else if (key === "details") {
-            emit("details");
+            openDetails();
         }
     }
 
     function onNotifySelect(key: string): void {
         if (key === "details") {
-            emit("details");
+            openDetails();
         }
         else if (key !== props.notifyMode && (key === "all" || key === "mentions" || key === "silent")) {
             emit("notify", key);
         }
     }
 
-    function onTitleClick(): void {
+    function openDetails(): void {
         titleTip.hideTip();
-        if (props.kind) {
-            emit("details");
+        if (props.kind && titleElement.value) {
+            emit("details", titleElement.value);
         }
     }
 

@@ -17,7 +17,7 @@
         <div class="chat-conn-fold">
             <div class="chat-conn-banner-row">
                 <span class="chat-conn-ic"><Icon :name="state.cause === 'offline' ? 'wifi-off' : 'alert'" size="sm" /></span>
-                <!-- The space is an expression, since the compiler drops a space that is all of a text node, which read "offline.Reconnecting". -->
+                <!-- The space is an expression, since the compiler drops a space that is all of a text node, joining the two sentences. -->
                 <span class="chat-conn-words"><b>{{ title }}</b><span v-if="!isPhone">{{ " " + line }}</span></span>
                 <Button kind="line"
                         size="sm"
@@ -128,8 +128,8 @@
 
     /** The strip's sentence after its title. */
     const line = computed((): string => props.state.cause === "offline"
-        ? "Reconnecting now. You can send again once you're back."
-        : "It's not your connection. Reconnecting now. You can send again once it's back.");
+        ? "We'll keep trying. You can send again once you're back."
+        : "It's not your connection. We'll keep trying. You can send again once it's back.");
 
     /** The centred form's line under its title. */
     const firstLoadLine = computed((): string => props.state.cause === "offline"

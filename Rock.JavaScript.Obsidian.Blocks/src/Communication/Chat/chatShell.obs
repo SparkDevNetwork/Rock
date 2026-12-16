@@ -151,7 +151,7 @@
                                 @notify="onRoomChoice({ kind: 'notify', mode: $event })"
                                 @star="onRoomChoice({ kind: 'star' })"
                                 @back="stepBack"
-                                @details="isDetailsOpen = true" />
+                                @details="openDetails" />
 
                     <!-- Drawn afresh when a window far back opens or closes, never when scrolling down joins it to the newest. -->
                     <MessageFeed v-if="activeChannelId"
@@ -622,6 +622,7 @@
                     :title="deleteTitle"
                     :body="deleteBody"
                     :confirmLabel="deleteConfirmLabel"
+                    :returnFocus="deleteReturnTarget"
                     isDestructive
                     @close="onCancelDelete"
                     @confirm="onConfirmDelete">
@@ -718,6 +719,7 @@
             <ConversationDetails v-if="activeChannelId && activeFacts && activeKind"
                                  :key="activeChannelId"
                                  :isOpen="isDetailsOpen"
+                                 :returnFocus="detailsReturnTarget"
                                  :kind="activeKind"
                                  :title="activeTitle"
                                  :facts="activeFacts"
@@ -1460,10 +1462,10 @@
      * editor and confirms, with where a message's bar and menu send their actions.
      */
     const {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
-        editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
+        editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
         canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
         forwardReturnTarget

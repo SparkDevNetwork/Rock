@@ -454,8 +454,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     const mainViewElement = ref<HTMLElement>();
 
+    const isMainRevealed = computed(() => shell.value.reveal.state.isMainRevealed);
+
     // Made from the columns above and the open conversation's row below, which is hoisted.
-    const { askFocus, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({ rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow });
+    const { askFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({
+        rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow, activeChannelId, isMainRevealed
+    });
 
     const mainView = ref<MainViewKind | null>(null);
 
@@ -463,12 +467,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /** What had focus as the full view opened, which its close and a phone's Back return to. */
     let mainViewOpener: HTMLElement | null = null;
-
-    /**
-     * What had focus as a search opened, which its close returns to: the header's button, or the
-     * results' last row that opened Activity's search.
-     */
-    let searchOpener: HTMLElement | null = null;
 
     let panelClearTimer: number | undefined;
 
@@ -616,7 +614,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     async function onSelect(channelId: string): Promise<void> {
         // Choosing the conversation already open behind the list or a full view brings it back too.
-        const isFolding = sidebarFold.value === "over";
         // A phone's Back leaves the room open under the list, its visit going on; choosing it
         // there is the person coming back to it, which the shell hears.
         if (isPhone.value && pane.value !== "conversation" && channelId === activeChannelId.value) {
@@ -628,14 +625,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isSidebarOver.value = false;
         void shell.value.selectChannel(channelId);
 
-        // The row that had focus has slid out of view and out of reach, on a phone or with the
-        // sidebar folding away, so focus goes to what it opened: the conversation's title, never
-        // its composer, which would raise a phone's keyboard. A phone's pane is still off to the
-        // right as it starts to slide, so the focus must not scroll the frame to it, which a
-        // browser that cannot clip the frame would do.
-        if (isPhone.value || isFolding) {
-            await askFocus(["header"], { preventScroll: true });
-        }
+        // The shell shows the chosen room before its history answers. A later answer must
+        // never move focus away from another room or from where the person has put it.
+        await focusConversation(channelId);
     }
 
     /** Back from the conversation's pane: only that pane goes, uncovering the screen under it as it was left. */
@@ -707,19 +699,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             return;
         }
 
-        const opener = activeOpener();
         const opening = openPanel("search", activityTab.value);
-        searchOpener = opener;
         // Begun only once the column has let go of what it held, so a search it held is not let go after.
         void shell.value.search.begin({ scope: "conversation", channelId });
         await opening;
     }
 
     async function openActivitySearch(query: string): Promise<void> {
-        const opener = activeOpener();
-        const opening = openPanel("activity", activityTab.value, query);
-        searchOpener = opener;
-        await opening;
+        await openPanel("activity", activityTab.value, query);
     }
 
     /**
@@ -735,7 +722,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         // The column holds one panel at a time, so the list takes an open thread's or list's place.
         releasePanel();
-        searchOpener = null;
         window.clearTimeout(panelClearTimer);
         if (kind === "activity") {
             activityTab.value = tab;
@@ -958,7 +944,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shell.value.rooms.previewRoom(channelId);
         const isPreviewed = mainView.value === "directory";
         leaveMainView(true);
-        const opening = shell.value.selectChannel(channelId);
+        void shell.value.selectChannel(channelId);
 
         // Let go only once the room is on screen: the preview's end keeps that room's page, so the
         // open draws what the person just read while its own read is out.
@@ -966,8 +952,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             onPreview(null);
         }
 
-        await opening;
-        await askFocus(["join", "composer", "header"], { within: "main" });
+        await focusConversation(channelId);
     }
 
     /**
@@ -1205,10 +1190,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         const closed = panelKind.value;
         const isFromMembers = closed === "person" && personOrigin.value === "members";
-        // A search goes back to what opened it: the header's button, or a row that opened Activity's.
-        returnTo ??= closed === "search" || closed === "activity" ? searchOpener : null;
         endPanel();
 
+        // Search returns to its header button. Widening it replaces the results and their
+        // button, so the way back from that search is Activity in the sidebar.
         // A thread or a profile is opened from a message or a list, never from a header button of
         // its own. A profile opened from Members took the list's place, so the row that opened it
         // went with the list and the header's Members button is the way back to it.
@@ -1483,12 +1468,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     }
 
-    /** What has focus inside the block, which a search opened from it goes back to. */
-    function activeOpener(): HTMLElement | null {
-        const active = document.activeElement;
-        return active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
-    }
-
     /** The row the list in the column marks as the one opened: the inbox's or Search's. */
     function currentRow(): FocusTarget {
         return { stop: shownList.value === "search" ? "search-row" : "mentions-row", match: "[aria-current='true']" };
@@ -1696,7 +1675,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // Focus is settled after every change of what the frame shows, the conversation included: a
     // closing drawer or a list read afresh for another conversation takes focus away with it.
-    watch([pane, sidebarFold, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId], () => void scheduleSettle());
+    watch([pane, sidebarFold, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId, isMainRevealed], () => void scheduleSettle());
 
     // Laid over the conversation, the sidebar is on the Escape stack until it folds or takes its
     // column back; the shade the frame draws under it answers a press.
