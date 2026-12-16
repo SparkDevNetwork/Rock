@@ -174,7 +174,28 @@
         return answers.indexOf(true) !== -1;
     }
 
+    // A sign-out can arrive while a tab answers, or while the browser files a banner.
+    // Invalidate the former and wait for the latter before reading this worker's history.
+    var generation = 0;
+    var showing = new Set();
+
+    async function dismiss() {
+        generation++;
+        await Promise.allSettled(Array.from(showing));
+        var notes = await self.registration.getNotifications();
+        notes.forEach(function (note) {
+            note.close();
+        });
+    }
+
+    self.addEventListener("message", function (event) {
+        if (event.data && event.data.type === "chat.push.dismiss") {
+            event.waitUntil(dismiss());
+        }
+    });
+
     async function onPush(event) {
+        var started = generation;
         var payload = {};
 
         try {
@@ -204,8 +225,15 @@
             return playInChatWindow(windows, sound);
         });
 
-        if (banner) {
-            await self.registration.showNotification(banner.title, banner.options);
+        if (banner && started === generation) {
+            var delivery = self.registration.showNotification(banner.title, banner.options);
+            showing.add(delivery);
+            try {
+                await delivery;
+            }
+            finally {
+                showing.delete(delivery);
+            }
         }
     }
 
