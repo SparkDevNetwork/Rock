@@ -1,25 +1,24 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div v-if="pointsEnabled && !person.is_bot && !person.is_blocked && person.chat_points != null" class="chat-pc-points">
-        <PointMark isProfile /><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "Chat Point" : "Chat Points" }}
+        <PointMark isProfile /><span><b>{{ person.chat_points }}</b> {{ person.chat_points === 1 ? "Chat Point" : "Chat Points" }}</span>
     </div>
 </template>
 
 <style scoped>
 .chat-pc-points {
-    --chat-point-height: 20px;
+    --chat-point-height: 16px;
     text-transform: lowercase;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     margin-top: 6px;
     color: var(--chat-text-2);
     font-size: var(--chat-fs-ui);
-    font-weight: 500;
 }
 
 .chat-pc-points b {
-    font-size: var(--chat-fs-body);
+    font-weight: 600;
     color: var(--chat-text);
 }
 </style>
