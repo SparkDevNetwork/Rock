@@ -1165,3 +1165,57 @@ describe("format boundaries", () => {
     });
 });
 
+
+describe("the caret at the end of a run", () => {
+    test("a move back from the following text lands inside the mark, including on WebKit", () => {
+        const w = draw("go *bold* now", null);
+        caretAt(range => range.setStart(editor(w).lastChild!, 0));
+        document.dispatchEvent(new Event("selectionchange"));
+        expect(window.getSelection()?.anchorNode).toBe(editor(w).querySelector("strong")?.firstChild);
+        typeKeys(w, "er");
+        expect(textOf(w)).toBe("go *bolder* now");
+    });
+
+    test("the shortcut at the end steps out without stripping the mark", () => {
+        const w = draw("*yes* later", null);
+        selectRange(w, 4);
+        inputType(w, "formatBold");
+        document.dispatchEvent(new Event("selectionchange"));
+        typeKeys(w, "!");
+        expect(textOf(w)).toBe("*yes*! later");
+    });
+
+    test("the closing star stays behind the caret even after selectionchange", () => {
+        const w = draw("", null);
+        typeKeys(w, "*yes*");
+        document.dispatchEvent(new Event("selectionchange"));
+        typeKeys(w, "x");
+        expect(textOf(w)).toBe("*yes*x");
+        expect(editor(w).textContent).toBe("*yes*x");
+    });
+
+    test("a selection reaching the end is still a selection when the tool takes the mark off", () => {
+        const w = draw("", null);
+        inputType(w, "formatBold");
+        typeKeys(w, "yes");
+        selectRange(w, 1, 4);
+        inputType(w, "formatBold");
+        expect(textOf(w)).toBe("yes");
+        expect(selectedText(w)).toBe("yes");
+    });
+});
+
+test("a new load waits for the composing node, then replaces the old room without publishing it", () => {
+    const w = draw("old", null);
+    const root = editor(w);
+    const node = root.firstChild as Text;
+    root.dispatchEvent(new CompositionEvent("compositionstart"));
+    node.data = "old字";
+    box(w).setText("new");
+    expect(node.data).toBe("old字");
+    root.dispatchEvent(new CompositionEvent("compositionend"));
+    expect(textOf(w)).toBe("new");
+    expect(w.emitted("update:text")).toBeUndefined();
+    inputType(w, "historyUndo");
+    expect(textOf(w)).toBe("new");
+});
