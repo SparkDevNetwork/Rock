@@ -179,12 +179,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         {
             rockContext.Set<GroupMember>().Add( new GroupMember
             {
+                Id = rockContext.Set<GroupMember>().Count() + 1,
                 GroupId = BanListGroupId,
                 PersonId = personId,
                 GroupMemberStatus = status,
                 IsArchived = isArchived
             } );
-            rockContext.SaveChanges();
         }
 
         /// <summary>
@@ -198,12 +198,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         {
             rockContext.Set<GroupMember>().Add( new GroupMember
             {
+                Id = rockContext.Set<GroupMember>().Count() + 1,
                 GroupId = ChatAdministratorsGroupId,
                 PersonId = personId,
                 GroupMemberStatus = status,
                 IsArchived = isArchived
             } );
-            rockContext.SaveChanges();
         }
 
         /// <summary>
