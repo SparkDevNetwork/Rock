@@ -45,8 +45,7 @@ namespace Rock.Communication.Chat.Platform.Events
 {
     /// <summary>
     /// Delivers the events the chat platform holds for this church: claims them, hands each to what
-    /// handles its kind, and acknowledges the ones that are done. Today one kind, the email for
-    /// chat messages a person missed while away.
+    /// handles its kind, and acknowledges the ones that are done.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -78,6 +77,8 @@ namespace Rock.Communication.Chat.Platform.Events
         /// the church's Chat Administrators.
         /// </summary>
         internal const string ReportedKind = "chat.reported";
+
+        private const string PointsKind = "chat.points";
 
         /// <summary>
         /// How many pages one run claims at most. Four pages of the platform's largest claim is
@@ -129,6 +130,16 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         internal sealed class DeliveryOptions
         {
+            /// <summary>
+            /// Where this church wants totals written, or null to drain them without writing.
+            /// </summary>
+            public Guid? PointsAttributeGuid { get; set; }
+
+            /// <summary>
+            /// Resolves the current attribute or returns null if it no longer accepts totals.
+            /// </summary>
+            public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; } = PointsWriter;
+
             /// <summary>
             /// Reads the absolute address of the chat page the email's links open, or null while
             /// missed chat emails are off. Read before each page's claim; the church's stored switch
@@ -207,6 +218,11 @@ namespace Rock.Communication.Chat.Platform.Events
             public int Sent { get; set; }
 
             /// <summary>
+            /// Points events handled, including those with no chosen attribute.
+            /// </summary>
+            public int PointsHandled { get; set; }
+
+            /// <summary>
             /// Events acknowledged without an email: no usable address, an inactive or deceased
             /// record, or a person or event Rock cannot read.
             /// </summary>
@@ -223,7 +239,7 @@ namespace Rock.Communication.Chat.Platform.Events
             public int Unhandled { get; set; }
 
             /// <summary>
-            /// Emails that could not be sent, left unacknowledged so they come back after the lease.
+            /// Events that could not be delivered, left unacknowledged so they come back after the lease.
             /// </summary>
             public int Failed { get; set; }
 
@@ -274,6 +290,11 @@ namespace Rock.Communication.Chat.Platform.Events
                         ? ( others == 0 ? string.Empty : counts + " " ) + "Missed message emails are off; " + dropped
                         : counts + " Then missed message emails were turned off; " + dropped;
 
+                if ( PointsHandled > 0 )
+                {
+                    body += $" Chat Points events handled: {PointsHandled}.";
+                }
+
                 return Problem == null ? body : Problem + " " + body;
             }
 
@@ -318,6 +339,11 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         internal enum EventOutcome
         {
+            /// <summary>
+            /// A points total that needs no further work.
+            /// </summary>
+            PointsHandled,
+
             /// <summary>
             /// Delivered; acknowledged.
             /// </summary>
@@ -692,7 +718,7 @@ namespace Rock.Communication.Chat.Platform.Events
             var caseTemplateGuid = Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid();
             var caseTemplate = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == caseTemplateGuid );
 
-            var kinds = new[] { MissedMessagesKind, ReportedKind };
+            var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
             var seenThisRun = new HashSet<Guid>();
 
             ForgetOldHandledIds( options.Clock() );
@@ -740,7 +766,9 @@ namespace Rock.Communication.Chat.Platform.Events
 
                     // An event this process already handled, whose acknowledgement was lost, is
                     // acknowledged again and nothing more.
-                    if ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || !seenThisRun.Add( platformEvent.EventId ) )
+                    // Points are snapshots taken at claim time, even when the id is repeated.
+                    if ( platformEvent.Kind != PointsKind
+                        && ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || !seenThisRun.Add( platformEvent.EventId ) ) )
                     {
                         report.Repeated++;
                         done.Add( platformEvent.EventId );
@@ -751,6 +779,11 @@ namespace Rock.Communication.Chat.Platform.Events
 
                     switch ( outcome )
                     {
+                        case EventOutcome.PointsHandled:
+                            report.PointsHandled++;
+                            done.Add( platformEvent.EventId );
+                            continue;
+
                         case EventOutcome.Sent:
                             report.Sent++;
                             break;
@@ -850,6 +883,19 @@ namespace Rock.Communication.Chat.Platform.Events
         /// </summary>
         private static EventOutcome Handle( RockContext rockContext, PlatformClient client, PlatformEvent platformEvent, SystemCommunication template, string chatPageUrl, SystemCommunication caseTemplate, RunReport report, DeliveryOptions options )
         {
+            if ( platformEvent.Kind == PointsKind )
+            {
+                try
+                {
+                    return ReceivePoints( rockContext, platformEvent, options, report );
+                }
+                catch ( Exception exception )
+                {
+                    options.Logger.LogWarning( "A Chat Points event failed and will be retried: {EventId} ({ExceptionType}).", platformEvent.EventId, exception.GetType().Name );
+                    return EventOutcome.Failed;
+                }
+            }
+
             if ( platformEvent.Kind == ReportedKind )
             {
                 return SendCaseAlert( rockContext, client, platformEvent, caseTemplate, report, options );
@@ -872,6 +918,70 @@ namespace Rock.Communication.Chat.Platform.Events
                 options.Logger.LogWarning( "A missed chat email failed and comes back after its lease: {EventId} ({ExceptionType}).", platformEvent.EventId, exception.GetType().Name );
                 return EventOutcome.Failed;
             }
+        }
+
+        /// <summary>
+        /// The platform reads the person's current total on every claim. A smaller total is just
+        /// as authoritative as a larger one, including zero after a withdrawal.
+        /// </summary>
+        private static EventOutcome ReceivePoints( RockContext rockContext, PlatformEvent platformEvent, DeliveryOptions options, RunReport report )
+        {
+            if ( !options.PointsAttributeGuid.HasValue )
+            {
+                return EventOutcome.PointsHandled;
+            }
+
+            var write = options.ResolvePointsWriter( options.PointsAttributeGuid.Value );
+            if ( write == null )
+            {
+                const string reason = "The Chat Points Person attribute is missing or no longer a whole number. Choose another or clear it in Chat Configuration.";
+                if ( report.Problem?.Contains( reason ) != true )
+                {
+                    report.AddProblem( reason );
+                }
+
+                return EventOutcome.Failed;
+            }
+
+            var alias = ReadGuid( platformEvent.Payload?["person_alias_guid"] );
+            var total = platformEvent.Payload?["total"];
+            if ( !alias.HasValue || alias.Value == Guid.Empty || total?.Type != JTokenType.Integer
+                || !int.TryParse( total.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var points ) )
+            {
+                options.Logger.LogWarning( "A Chat Points event could not be read: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
+            var personId = rockContext.Set<PersonAlias>().Where( a => a.Guid == alias.Value ).Select( a => a.PersonId ).FirstOrDefault();
+            if ( personId == 0 )
+            {
+                options.Logger.LogWarning( "A Chat Points event is waiting for its person: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
+            write( personId, points );
+            return EventOutcome.PointsHandled;
+        }
+
+        /// <summary>
+        /// Rock's attribute helper compares the stored value before saving. Each person's write
+        /// has its own context so a failed save can never be committed with the next person's.
+        /// </summary>
+        private static Action<int, int> PointsWriter( Guid attributeGuid )
+        {
+            var attribute = AttributeCache.Get( attributeGuid );
+            if ( !ChatPlatformConfigurationService.IsPointsAttribute( attribute ) )
+            {
+                return null;
+            }
+
+            return ( personId, total ) =>
+            {
+                using ( var context = new RockContext() )
+                {
+                    Rock.Attribute.Helper.SaveAttributeValue( personId, attribute, total.ToString( CultureInfo.InvariantCulture ), context );
+                }
+            };
         }
 
         #endregion Running

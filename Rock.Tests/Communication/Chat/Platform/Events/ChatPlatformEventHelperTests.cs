@@ -592,7 +592,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.Run();
 
             Assert.AreEqual( ChatPlatformEventHelper.PagesPerRun, world.Platform.Claims.Count );
-            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\",\"chat.reported\"],\"p_limit\":50}", world.Platform.Claims[0] );
+            Assert.AreEqual( "{\"p_kinds\":[\"chat.missed\",\"chat.reported\",\"chat.points\"],\"p_limit\":50}", world.Platform.Claims[0] );
 
             var shortPage = new World();
             shortPage.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ), full );
@@ -1117,6 +1117,80 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             };
         }
 
+        private static JObject Points( Guid eventId, Guid alias, int total )
+        {
+            return Event( eventId, new JObject { ["person_alias_guid"] = alias.ToString(), ["total"] = total }, "chat.points" );
+        }
+
+        [TestMethod]
+        public void Points_ARepeatedClaimUsesTheCurrentTotalEvenWhenItFellToZero()
+        {
+            var attribute = Guid.NewGuid();
+            var totals = new List<int>();
+            var world = new World
+            {
+                ReadChatPageUrl = () => null,
+                PointsAttributeGuid = attribute,
+                ResolvePointsWriter = guid => ( personId, total ) =>
+                {
+                    Assert.AreEqual( attribute, guid );
+                    Assert.AreEqual( CindyPersonId, personId );
+                    totals.Add( total );
+                }
+            };
+            var id = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( id, Cindy, 42 ) ), Claim( Points( id, Cindy, 0 ) ) );
+            world.Platform.AckFails = true;
+            Assert.IsTrue( world.Run().IsFailure );
+            world.Platform.AckFails = false;
+            Assert.IsFalse( world.Run().IsFailure );
+            CollectionAssert.AreEqual( new[] { 42, 0 }, totals );
+            CollectionAssert.AreEqual( new[] { id.ToString() }, world.Platform.AckedIds() );
+        }
+
+        [TestMethod]
+        public void Points_NoAttributeDrainsButADeletedAttributeWarnsAndRetries()
+        {
+            var world = new World { ResolvePointsWriter = guid => null };
+            var id = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( id, Guid.NewGuid(), 7 ) ), Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+            Assert.IsFalse( world.Run().IsFailure );
+            world.PointsAttributeGuid = Guid.NewGuid();
+            Assert.IsTrue( world.Run().IsFailure );
+            CollectionAssert.AreEqual( new[] { id.ToString() }, world.Platform.AckedIds() );
+        }
+
+        [TestMethod]
+        public void Points_OnlyTheBadRowsRetryAndMailStillGoes()
+        {
+            var written = new List<int>();
+            var world = new World
+            {
+                PointsAttributeGuid = Guid.NewGuid(),
+                ResolvePointsWriter = guid => ( personId, total ) =>
+                {
+                    if ( personId == 2 )
+                    {
+                        throw new InvalidOperationException();
+                    }
+
+                    written.Add( personId );
+                }
+            };
+            var first = Guid.NewGuid();
+            var last = Guid.NewGuid();
+            var mail = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim(
+                Points( first, Cindy, 7 ), Points( Guid.NewGuid(), Ted, 3 ), Points( Guid.NewGuid(), Guid.NewGuid(), 4 ),
+                Points( Guid.NewGuid(), Cindy, -1 ), Points( last, Ann, 9 ), Event( mail, Payload( Pair( 1 ) ) ) ) );
+
+            var report = world.Run();
+            Assert.AreEqual( 3, report.Failed );
+            Assert.AreEqual( 1, world.Sent.Count );
+            CollectionAssert.AreEqual( new[] { 1, 3 }, written );
+            CollectionAssert.AreEqual( new[] { first.ToString(), last.ToString(), mail.ToString() }, world.Platform.AckedIds() );
+        }
+
         private static JObject ReportedPayload()
         {
             return new JObject
@@ -1268,6 +1342,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 }
             }
 
+            public Guid? PointsAttributeGuid { get; set; }
+
+            public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; }
+
             public FakePlatform Platform { get; }
 
             public List<string> Steps { get; } = new List<string>();
@@ -1308,6 +1386,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 {
                     return ChatPlatformEventHelper.Run( RockContext, client, new DeliveryOptions
                     {
+                        PointsAttributeGuid = PointsAttributeGuid,
+                        ResolvePointsWriter = ResolvePointsWriter,
                         ReadChatPageUrl = ReadChatPageUrl,
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
                         MayReadCases = MayReadCases,
