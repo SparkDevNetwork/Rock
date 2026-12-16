@@ -21,7 +21,7 @@
 // its own record of the column focus was last in and of the settle due, so it lives beside the
 // frame rather than inside it.
 
-import { nextTick, Ref, watch } from "vue";
+import { nextTick, Ref } from "vue";
 import { FocusStop } from "../types.partial";
 import { focusQuietly, isDrawn } from "../ui/focusTrap.partial";
 import { isHoverless } from "../ui/viewport.partial";
@@ -127,27 +127,6 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
 
     /** The settle due after the next draw, one however many changes ask for it. */
     let settling: Promise<void> | null = null;
-
-    // An activation without pointer down can leave the caret in the box. End typing
-    // before a panel or dialog mistakes the editor for its opener. Let the browser
-    // decide whether the button takes focus, and keep selections for the box's tools.
-    function onButtonActivation(event: MouseEvent): void {
-        const active = document.activeElement;
-        if (!(active instanceof HTMLElement) || !active.matches("[data-focus-stop='composer']") || !(event.target instanceof Element)) {
-            return;
-        }
-
-        const button = event.target.closest("button");
-        if (button && !active.closest(".chat-composer")?.contains(button)) {
-            active.blur();
-        }
-    }
-
-    // Listen before the button handles the activation, including in the overlay host.
-    watch(rootElement, (root, _, cleanup) => {
-        root?.addEventListener("click", onButtonActivation, true);
-        cleanup(() => root?.removeEventListener("click", onButtonActivation, true));
-    }, { immediate: true });
 
     function onFocusIn(event: FocusEvent): void {
         // A choice waiting for the first reveal never takes focus back from a later move.

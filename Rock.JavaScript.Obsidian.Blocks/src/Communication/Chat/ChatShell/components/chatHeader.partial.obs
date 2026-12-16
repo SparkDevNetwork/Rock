@@ -34,7 +34,7 @@
                            ref="titleElement"
                            class="chat-header-name-row"
                            v-bind="detailsAttributes"
-                           @click="onTitleClick"
+                           @click="openDetails"
                            @mouseenter="titleTip.onPointerEnter"
                            @mouseleave="titleTip.hideTip"
                            @pointerdown="titleTip.onPointerDown"
@@ -431,7 +431,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "members"): void,
         /** The person is reaching for the members button, so what the panel needs can be read first. */
         (e: "membersIntent"): void,
-        (e: "details"): void,
+        (e: "details", title: HTMLElement): void,
         /** A notify mode other than the room's own was chosen from the bell's menu. */
         (e: "notify", mode: NotifyMode): void,
         /** Add to or remove from favorites, from the header or the phone's More. */
@@ -867,23 +867,23 @@ button.chat-header-name-row:hover .chat-header-chev {
             emit("members");
         }
         else if (key === "details") {
-            emit("details");
+            openDetails();
         }
     }
 
     function onNotifySelect(key: string): void {
         if (key === "details") {
-            emit("details");
+            openDetails();
         }
         else if (key !== props.notifyMode && (key === "all" || key === "mentions" || key === "silent")) {
             emit("notify", key);
         }
     }
 
-    function onTitleClick(): void {
+    function openDetails(): void {
         titleTip.hideTip();
-        if (props.kind) {
-            emit("details");
+        if (props.kind && titleElement.value) {
+            emit("details", titleElement.value);
         }
     }
 

@@ -82,6 +82,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** Whether the open conversation's details dialog is open. */
     const isDetailsOpen = ref(false);
+    let detailsOpener: HTMLElement | null = null;
 
     const isSettingsOpen = ref(false);
 
@@ -109,6 +110,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** What the report's question open now was asked from, as for the block confirmation. */
     let reportReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
+    const deleteReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
     let forwardReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
 
     /** The wait for a just-blocked message to be drawn again, by Block or by a report with Also block, which finds focus again there. */
@@ -204,10 +206,20 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     }
 
-    /** Focus goes to the title button, since the phone's overflow item that may have opened the details has left with its menu. */
+    /** The title is the way back even when the menu item that opened the details has gone. */
+    function openDetails(title: HTMLElement): void {
+        detailsOpener = title;
+        isDetailsOpen.value = true;
+    }
+
+    function detailsReturnTarget(): HTMLElement | null {
+        const title = detailsOpener;
+        detailsOpener = null;
+        return title;
+    }
+
     function closeDetails(): void {
         isDetailsOpen.value = false;
-        void nextTick(() => focusStop(["header"], { within: "main" }));
     }
 
     /** The open room's notify mode, star or hide, from its details or its header. */
@@ -413,6 +425,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             case "delete":
+                deleteReturn.isInThread = rootId !== null;
                 actions.askDelete(channelId, request.message);
                 break;
 
@@ -459,6 +472,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                 break;
 
             case "remove":
+                deleteReturn.isInThread = rootId !== null;
                 actions.askRemove(channelId, request.message);
                 break;
 
@@ -493,15 +507,13 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     }
 
     function onCancelDelete(): void {
-        const messageId = confirmingDelete.value?.message.id ?? null;
+        deleteReturn.messageId = confirmingDelete.value?.message.id ?? null;
         shell.value.messageActions.cancelDelete();
-        refocusMessage(messageId);
     }
 
     function onConfirmDelete(): void {
-        const messageId = confirmingDelete.value?.message.id ?? null;
+        deleteReturn.messageId = confirmingDelete.value?.message.id ?? null;
         void shell.value.messageActions.confirmDelete();
-        refocusMessage(messageId);
     }
 
     function onCancelBlock(): void {
@@ -577,26 +589,6 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      */
     function focusComposerIn(rootId: number | null): void {
         void nextTick(() => focusStop(["composer"], { within: rootId === null ? "main" : "panel", isTyping: true }));
-    }
-
-    /**
-     * The dialog gives focus back to the More button that opened it, but that button leaves with its
-     * bar, at once when focus moved into the dialog, or once a mouse's pointer has gone from the
-     * message, so focus goes to the message itself instead. Focus on the dialog's own buttons or on
-     * a message's bar is not kept: the dialog stays on the page while it fades out, the bar may
-     * leave a moment later, and either leaving would drop focus to the page.
-     */
-    function refocusMessage(messageId: number | null): void {
-        void nextTick(() => {
-            const root = rootElement.value;
-            const active = document.activeElement;
-            const isFocusKept = !!active && root?.contains(active) && !active.closest("[role='dialog'], [role='toolbar']");
-            if (messageId === null || !root || isFocusKept) {
-                return;
-            }
-
-            root.querySelector<HTMLElement>(`[data-message-id='${messageId}'], [data-reply-id='${messageId}']`)?.focus({ preventScroll: true });
-        });
     }
 
     /**
@@ -715,6 +707,14 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         return returnTarget(reportReturn);
     }
 
+    // More leaves with the action bar. Return directly to its message, even when the
+    // browser left focus in the composer during a pointer click on More.
+    function deleteReturnTarget(): HTMLElement | null {
+        const target = returnTarget(deleteReturn);
+        deleteReturn.messageId = null;
+        return target;
+    }
+
     /** What the forward dialog gives focus back to as it closes: the message it was asked on. */
     function forwardReturnTarget(): HTMLElement | null {
         return returnTarget(forwardReturn);
@@ -770,10 +770,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     return {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
-        editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete,
+        editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
         canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
         forwardReturnTarget

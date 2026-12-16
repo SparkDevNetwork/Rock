@@ -6564,6 +6564,8 @@ describe("message search", () => {
         Object.assign(searchOf().state, { query: "hike", ranQuery: "hike", rows: [found(team.channel_id, 2)] });
         await settle();
 
+        // Activating the button without a pointer can leave the caret in the box.
+        (w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement).focus();
         await w.get("[data-testid='search-widen']").trigger("click");
         await settle();
 
@@ -6572,6 +6574,10 @@ describe("message search", () => {
         expect(panel.get("[data-testid='panel-title']").text()).toBe("Search");
         expect(panel.find("[data-testid='search-panel']").exists()).toBe(true);
         expect(w.get("[data-testid='header-search']").attributes("aria-expanded")).toBe("false");
+
+        await panel.get("[data-testid='panel-close']").trigger("click");
+        await settle();
+        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-activity']").element);
     });
 
     test("a result in a public room with no sidebar row opens with its Join bar, before the room's facts land", async () => {

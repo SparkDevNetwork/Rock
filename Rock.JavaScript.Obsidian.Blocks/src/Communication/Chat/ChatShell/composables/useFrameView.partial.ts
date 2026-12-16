@@ -468,12 +468,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** What had focus as the full view opened, which its close and a phone's Back return to. */
     let mainViewOpener: HTMLElement | null = null;
 
-    /**
-     * What had focus as a search opened, which its close returns to: the header's button, or the
-     * results' last row that opened Activity's search.
-     */
-    let searchOpener: HTMLElement | null = null;
-
     let panelClearTimer: number | undefined;
 
     const drawnThread = shallowRef<OpenThreadState | null>(null);
@@ -705,19 +699,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             return;
         }
 
-        const opener = activeOpener();
         const opening = openPanel("search", activityTab.value);
-        searchOpener = opener;
         // Begun only once the column has let go of what it held, so a search it held is not let go after.
         void shell.value.search.begin({ scope: "conversation", channelId });
         await opening;
     }
 
     async function openActivitySearch(query: string): Promise<void> {
-        const opener = activeOpener();
-        const opening = openPanel("activity", activityTab.value, query);
-        searchOpener = opener;
-        await opening;
+        await openPanel("activity", activityTab.value, query);
     }
 
     /**
@@ -733,7 +722,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         // The column holds one panel at a time, so the list takes an open thread's or list's place.
         releasePanel();
-        searchOpener = null;
         window.clearTimeout(panelClearTimer);
         if (kind === "activity") {
             activityTab.value = tab;
@@ -1202,10 +1190,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         const closed = panelKind.value;
         const isFromMembers = closed === "person" && personOrigin.value === "members";
-        // A search goes back to what opened it: the header's button, or a row that opened Activity's.
-        returnTo ??= closed === "search" || closed === "activity" ? searchOpener : null;
         endPanel();
 
+        // Search returns to its header button. Widening it replaces the results and their
+        // button, so the way back from that search is Activity in the sidebar.
         // A thread or a profile is opened from a message or a list, never from a header button of
         // its own. A profile opened from Members took the list's place, so the row that opened it
         // went with the list and the header's Members button is the way back to it.
@@ -1478,12 +1466,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
                 closePanel();
             }
         }
-    }
-
-    /** What has focus inside the block, which a search opened from it goes back to. */
-    function activeOpener(): HTMLElement | null {
-        const active = document.activeElement;
-        return active instanceof HTMLElement && rootElement.value?.contains(active) ? active : null;
     }
 
     /** The row the list in the column marks as the one opened: the inbox's or Search's. */

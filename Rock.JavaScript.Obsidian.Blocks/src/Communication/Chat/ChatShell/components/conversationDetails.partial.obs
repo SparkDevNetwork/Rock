@@ -1,6 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Dialog :isOpen="isOpen"
+            :returnFocus="returnFocus"
             :title="kind === 'channel' ? 'Channel details' : 'Conversation details'"
             isPanel
             sheet="phone"
@@ -369,6 +370,12 @@
         isOpen: {
             type: Boolean,
             default: true
+        },
+
+        /** The title that opened these details, even when the browser left focus elsewhere. */
+        returnFocus: {
+            type: Function as PropType<() => HTMLElement | null>,
+            default: null
         },
 
         /** What the room is, which decides its identity, its Leave words and whether it can be named. */
