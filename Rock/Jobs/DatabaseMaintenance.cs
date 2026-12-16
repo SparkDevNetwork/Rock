@@ -273,7 +273,7 @@ namespace Rock.Jobs
 
             if ( _databaseMaintenanceTaskResults.Any( a => a.HasException ) )
             {
-                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors. See exception log for details." );
+                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors." );
             }
 
             this.Result = jobSummaryBuilder.ToString();
@@ -296,7 +296,10 @@ namespace Rock.Jobs
         {
             if ( result.HasException )
             {
-                return $"<i class='ti ti-circle-filled text-danger'></i> { result.Title}";
+                // Show why the task failed. The job reports failures as a warning, which is
+                // not written to the Exception Log, so the status is where to find them.
+                var errorMessageHtml = result.ErrorMessageHtml ?? result.Exception.Message.EncodeHtml();
+                return $"<i class='ti ti-circle-filled text-danger'></i> { result.Title}: {errorMessageHtml}";
             }
             else
             {
@@ -346,6 +349,9 @@ namespace Rock.Jobs
                 mergeFields.Add( "Errors", integrityErrorCount );
 
                 databaseMaintenanceTaskResult.Exception = new Exception( errorMessage );
+
+                // The message already holds the HTML we want in the status (the email uses it too).
+                databaseMaintenanceTaskResult.ErrorMessageHtml = $"{integrityErrorCount:N0} {"error".PluralizeIf( integrityErrorCount != 1 )} found. {errorMessage}";
 
                 if ( alertEmail.IsNotNullOrWhiteSpace() )
                 {
@@ -566,6 +572,13 @@ ORDER BY [TABLE_NAME]";
             public bool HasException => Exception != null;
 
             public Exception Exception { get; set; }
+
+            /// <summary>
+            /// Gets or sets the HTML to show in the job status when this task fails.
+            /// When this is <c>null</c>, the HTML encoded message of <see cref="Exception"/>
+            /// is shown instead.
+            /// </summary>
+            public string ErrorMessageHtml { get; set; }
         }
     }
 }

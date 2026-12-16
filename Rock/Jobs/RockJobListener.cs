@@ -347,11 +347,23 @@ namespace Rock.Jobs
 
                 var warningException = exceptionToLog as RockJobWarningException;
 
-                // log the exception to the database (even if it is a RockJobWarningException)
-                ExceptionLogService.LogException( exceptionToLog, null );
+                /*
+                    12/1/26 - CLAUDE
 
+                    A RockJobWarningException means the job ran to the end but some items had problems.
+                    It is not a crash, and its details belong in the job's status message, where the job
+                    puts them through Result. Writing it to the Exception Log too filled the log with noise
+                    (one broken metric made an hourly job write thousands of rows a month), and buried the
+                    real crashes that need a stack trace. Warnings now go to the Rock logger at Warning
+                    level instead. Every other job exception still goes to the Exception Log.
+
+                    Reason: The Exception Log is for real crashes, not for jobs that finish with warnings.
+                */
                 if ( warningException == null )
                 {
+                    // log the exception to the database
+                    ExceptionLogService.LogException( exceptionToLog, null );
+
                     // put the exception into the status
                     job.LastStatus = "Exception";
 
@@ -368,6 +380,14 @@ namespace Rock.Jobs
                 }
                 else
                 {
+                    Logger.LogWarning(
+                        warningException,
+                        "Job ID: {jobId}, Job Name: {jobName}, Job completed with warnings: {warningMessage}",
+                        jobId,
+                        job.Name,
+                        warningException.Message
+                    );
+
                     // if the this.Result hasn't been set, use the warningException.Message
                     job.LastStatus = "Warning";
                     job.LastStatusMessage = rockJobInstance?.Result ?? context.Result?.ToString() ?? warningException.Message;

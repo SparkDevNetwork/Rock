@@ -91,9 +91,16 @@ namespace Rock.Jobs
                     failure (for example a Person timeout on a large database, issue #7080)
                     ended the job and every entity type after it was never indexed.
 
-                    The failures are not logged here. They are thrown together at the end
-                    and RockJobListener logs each one to the Exception Log, the same way
-                    CalculateMetrics reports failed metrics.
+                    The failures are not logged here. Each failed line in the job status
+                    shows its reason, and the failures are thrown together at the end.
+                    The reason comes from RockJobStatusHelper, which shows the innermost
+                    messages, so a SQL timeout is not hidden behind the Entity Framework
+                    "See the inner exception for details." text (12/14/26 - CLAUDE).
+                    When only some entity types fail, they are thrown as a
+                    RockJobWarningException, which RockJobListener does not write to the
+                    Exception Log (12/1/26 - CLAUDE). When every entity type fails, they
+                    are thrown as a plain AggregateException, which RockJobListener still
+                    writes to the Exception Log.
 
                     Reason: One failing entity type should not stop the others from indexing.
                 */
@@ -128,7 +135,9 @@ namespace Rock.Jobs
                     var innerException = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
 
                     indexExceptions.Add( new Exception( $"Error indexing {entityTypeCache.FriendlyName}: {innerException.Message}", innerException ) );
-                    results += $"{entityTypeCache.FriendlyName}: failed,";
+                    // Use the innermost messages, since an Entity Framework wrapper message hides the real cause.
+                    var failureReason = string.Join( " ", RockJobStatusHelper.GetExceptionDetails( innerException ) );
+                    results += $"{entityTypeCache.FriendlyName}: failed ({failureReason.EncodeHtml()}),";
                 }
             }
 

@@ -193,7 +193,6 @@ namespace Rock.Tests.Integration.Core.Jobs
         public async Task RockJobListenerShouldHandleWarningExceptionCorrectly()
         {
             var expectedResultMessage = $"{Guid.NewGuid()} Rock Job Listener Completed With Warnings";
-            var expectedExceptionsCount = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Count();
             var jobDataMapDictionary = GetJobDataMapDictionary( TestResultType.Warning, expectedResultMessage );
 
             await RunJob( jobDataMapDictionary );
@@ -203,8 +202,9 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description.Contains( expectedResultMessage ) );
+            Assert.HasCount( 0, exceptions );
         }
 
         [TestMethod]
@@ -220,8 +220,9 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description.Contains( expectedResultMessage ) );
+            Assert.HasCount( 0, exceptions );
         }
 
         [TestMethod]
@@ -237,8 +238,34 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description.Contains( expectedResultMessage ) );
+            Assert.HasCount( 0, exceptions );
+        }
+
+        [TestMethod]
+        public async Task RockJobListenerShouldStillLogNonWarningExceptionsToExceptionLog()
+        {
+            // Warnings are no longer written to the Exception Log. Make sure that change
+            // does not hide real failures: a job that throws any other exception must
+            // still add a row to the Exception Log.
+            var warningMessage = $"{Guid.NewGuid()} Rock Job Listener Warning Not Logged";
+            var exceptionMessage = $"{Guid.NewGuid()} Rock Job Listener Exception Still Logged";
+
+            await RunJob( GetJobDataMapDictionary( TestResultType.Warning, warningMessage ) );
+            RemoveTestJob();
+
+            var exceptionJobDataMapDictionary = GetJobDataMapDictionary( TestResultType.Exception, exceptionMessage );
+            await RunJob( exceptionJobDataMapDictionary );
+
+            var actualJob = GetAddTestJob( exceptionJobDataMapDictionary );
+
+            Assert.AreEqual( "Exception", actualJob.LastStatus );
+            Assert.AreEqual( exceptionMessage, actualJob.LastStatusMessage );
+
+            var exceptionLogQuery = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable();
+            Assert.HasCount( 0, exceptionLogQuery.Where( els => els.Description.Contains( warningMessage ) ) );
+            Assert.HasCount( 1, exceptionLogQuery.Where( els => els.Description == exceptionMessage ) );
         }
 
         [TestMethod]

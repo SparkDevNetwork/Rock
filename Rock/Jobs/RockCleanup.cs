@@ -396,7 +396,7 @@ namespace Rock.Jobs
 
             if ( rockCleanupJobResultList.Any( a => a.HasException ) )
             {
-                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors. See exception log for details." );
+                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors." );
             }
 
             this.Result = jobSummaryBuilder.ToString();
@@ -506,7 +506,13 @@ namespace Rock.Jobs
         {
             if ( result.HasException )
             {
-                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms)";
+                // A RockCleanupException's message starts with the task title, which this line
+                // already shows, so describe the exception the task threw instead.
+                var taskException = ( result.Exception as RockCleanupException )?.OriginalException ?? result.Exception;
+                var errorDetails = RockJobStatusHelper.GetLimitedExceptionDetails( new[] { taskException } )
+                    .Select( d => d.EncodeHtml() );
+
+                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms): {errorDetails.JoinStrings( " " )}";
             }
             else
             {
@@ -555,6 +561,16 @@ namespace Rock.Jobs
                 catch ( Exception ex )
                 {
                     stopwatch.Stop();
+
+                    // A task that throws is an unplanned crash. Job warnings are no longer written
+                    // to the Exception Log, so log it here, where the stack trace is still intact.
+                    // A RockJobWarningException is not a crash. The task ran to the end, and its
+                    // details show in the job status.
+                    if ( !( ex is RockJobWarningException ) )
+                    {
+                        ExceptionLogService.LogException( new Exception( $"RockCleanup task '{cleanupTitle}' failed.", ex ), null );
+                    }
+
                     rockCleanupJobResultList.Add( new RockCleanupJobResult
                     {
                         Title = cleanupTitle,
@@ -592,6 +608,11 @@ namespace Rock.Jobs
                 _title = title;
                 _exception = ex;
             }
+
+            /// <summary>
+            /// Gets the exception the cleanup task threw, without the task title.
+            /// </summary>
+            public Exception OriginalException => _exception;
 
             /// <summary>
             /// Gets a message that describes the current exception.
@@ -2975,7 +2996,8 @@ WHERE NOT EXISTS (
         /// <summary>
         /// Removes any expired saved accounts (if <see cref="AttributeKey.RemovedExpiredSavedAccountDays" /> is set)
         /// </summary>
-        /// <returns></returns>
+        /// <returns>The number of saved accounts that were removed.</returns>
+        /// <exception cref="RockJobWarningException">If any saved account could not be removed.</exception>
         private int RemoveExpiredSavedAccounts()
         {
             int? removedExpiredSavedAccountDays = GetAttributeValue( AttributeKey.RemovedExpiredSavedAccountDays ).AsIntegerOrNull();
@@ -2992,18 +3014,11 @@ WHERE NOT EXISTS (
 
             if ( result?.AccountRemovalExceptions.Any() == true )
             {
-                Exception exceptionToLog;
+                // The message includes the removed count, because a task with an exception does
+                // not show its row count in the job status.
+                var warningMessage = $"{result.AccountsDeletedCount:N0} removed, {result.AccountRemovalExceptions.Count:N0} could not be removed.";
 
-                if ( result.AccountRemovalExceptions.Count == 1 )
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", result.AccountRemovalExceptions[0] );
-                }
-                else
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", new AggregateException( result.AccountRemovalExceptions ) );
-                }
-
-                ExceptionLogService.LogException( exceptionToLog );
+                throw new RockJobWarningException( warningMessage, new AggregateException( result.AccountRemovalExceptions ) );
             }
 
             return result.AccountsDeletedCount;
