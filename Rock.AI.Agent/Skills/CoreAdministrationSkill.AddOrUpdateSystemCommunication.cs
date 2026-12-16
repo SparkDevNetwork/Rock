@@ -20,6 +20,7 @@ using Rock.AI.Agent.Annotations;
 using Rock.AI.Agent.Classes;
 using Rock.AI.Agent.Classes.Common;
 using Rock.AI.Agent.Classes.Skills.CoreAdministrationSkill;
+using Rock.AI.Agent.Utilities;
 using Rock.Configuration;
 using Rock.Model;
 using Rock.Security;
@@ -36,14 +37,15 @@ internal sealed partial class CoreAdministrationSkill
     /// Adds a system communication template or updates an existing one.
     /// </summary>
     /// <remarks>
-    /// An existing template can be read with <see cref="GetSystemCommunication"/>,
-    /// but its body is the one field no tool returns; only the body length is
-    /// reported. A caller therefore cannot confirm the stored body by reading it,
-    /// so send the whole body when changing it, because an omitted body leaves the
-    /// existing one unchanged rather than clearing it.
+    /// An existing template's settings are read with <see cref="GetSystemCommunication"/>,
+    /// and its body is read in pages with <see cref="GetSystemCommunicationEmailContent"/>.
+    /// Send the whole body when changing it, because an omitted body leaves the
+    /// existing one unchanged rather than clearing it. Every Lava field being set
+    /// is parsed first, and the save is refused if any of them does not parse.
     /// </remarks>
     [Description( "Adds a new system communication template or updates an existing one. These are the templates used by workflow actions and other features to send email, SMS, or push messages." )]
     [AgentUsage( "title is required when adding. Supplying systemCommunicationIdKey updates that template and leaves any parameter you omit unchanged." )]
+    [AgentUsage( "To edit an existing body, read it with GetSystemCommunicationEmailContent and save it in the same turn, sending the whole edited body as body and the contentHash you read as expectedContentHash. The body is not saved to chat history, so on a later turn read it again before editing." )]
     [AgentToolPrerequisite( "Call ListCategories with the SystemCommunication entity type to determine the categoryIdKey." )]
     [AgentToolGuid( "A847041F-D744-40C8-9DF9-D4614B4AB1F2" )]
     public AgentToolResult AddOrUpdateSystemCommunication(
@@ -63,7 +65,9 @@ internal sealed partial class CoreAdministrationSkill
         SetOrClear<string> smsMessage = null,
         SetOrClear<string> pushTitle = null,
         [Description( "The push notification message. Setting this makes the template able to send a push notification in addition to email." )]
-        SetOrClear<string> pushMessage = null )
+        SetOrClear<string> pushMessage = null,
+        [Description( "The contentHash returned when the body was read. When set, an update that changes the body is refused if the saved body changed after it was read. Only used when updating." )]
+        string expectedContentHash = null )
     {
         using var rockContext = RockApp.Current.CreateRockContext();
 
@@ -82,6 +86,30 @@ internal sealed partial class CoreAdministrationSkill
                 return helper.ErrorResult
                     .WithInstructions( $"Call the {nameof( ListSystemCommunications )} function to determine the available system communications." );
             }
+
+            /*
+                12/15/2026 - CLAUDE
+
+                This tool does not refuse IsSystem records, although
+                AddOrUpdateCommunicationTemplate does. Nearly every system
+                communication that ships with Rock is IsSystem, and the System
+                Communication Detail block lets people with EDIT change them.
+                EDIT is still required below.
+
+                Reason: Organizations are expected to customize Rock's system communications.
+            */
+
+            // Only a body change can overwrite someone else's edit, so the hash is
+            // checked only when this call sets the body.
+            var isBodyStale = body != null
+                && expectedContentHash.IsNotNullOrWhiteSpace()
+                && !EmailContentPager.IsContentHashMatch( systemCommunication.Body, expectedContentHash );
+
+            if ( isBodyStale )
+            {
+                return Error( "The system communication's body changed after it was read, so the update was refused to avoid overwriting those changes." )
+                    .WithInstructions( $"Call {nameof( GetSystemCommunicationEmailContent )} to read the current body, apply your edit to it, and save again with the new contentHash." );
+            }
         }
         else
         {
@@ -97,6 +125,25 @@ internal sealed partial class CoreAdministrationSkill
             systemCommunication.IsActive = true;
 
             systemCommunicationService.Add( systemCommunication );
+        }
+
+        // Refuse text that would fail when the template renders. Only values being
+        // set in this call are checked, so an untouched field never blocks a save.
+        LavaTemplateValidator.ValidateLava( helper, from );
+        LavaTemplateValidator.ValidateLava( helper, fromName );
+        LavaTemplateValidator.ValidateLava( helper, to );
+        LavaTemplateValidator.ValidateLava( helper, cc );
+        LavaTemplateValidator.ValidateLava( helper, bcc );
+        LavaTemplateValidator.ValidateLava( helper, subject );
+        LavaTemplateValidator.ValidateLava( helper, body );
+        LavaTemplateValidator.ValidateLava( helper, smsMessage );
+        LavaTemplateValidator.ValidateLava( helper, pushTitle );
+        LavaTemplateValidator.ValidateLava( helper, pushMessage );
+
+        if ( helper.HasErrors )
+        {
+            return helper.ErrorResult
+                .WithInstructions( "Fix the Lava and save again." );
         }
 
         helper.UpdateProperty( systemCommunication, sc => sc.Title, title );

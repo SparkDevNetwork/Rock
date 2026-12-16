@@ -23,9 +23,10 @@ namespace Rock.AI.Agent.Classes.Skills.CommunicationSkill;
 /// A single communication template in full detail.
 /// </summary>
 /// <remarks>
-/// The email message body is never returned. It is large and no authoring task
-/// needs its contents; <see cref="MessageLength"/> tells a caller whether the
-/// template has content without paying for it.
+/// The email message body is never returned here because it can be large.
+/// <see cref="MessageLength"/> tells a caller whether the template has email
+/// content, and the body is read in pages with GetCommunicationTemplateEmailContent.
+/// The SMS and push text are small, so they are returned in full.
 /// </remarks>
 internal class CommunicationTemplateDetailResult : EntityResultBase
 {
@@ -87,6 +88,14 @@ internal class CommunicationTemplateDetailResult : EntityResultBase
     public string Bcc { get; set; }
 
     /// <summary>
+    /// Indicates that the email content uses the NextGen email designer's markup.
+    /// When false, the template is a legacy template with ordinary email HTML.
+    /// Read this before editing the email content, because the two kinds use
+    /// different markup.
+    /// </summary>
+    public bool IsNextGenTemplate { get; set; }
+
+    /// <summary>
     /// The character count of the email message body. This tells a caller whether
     /// the template has email content without returning the body itself.
     /// </summary>
@@ -96,6 +105,11 @@ internal class CommunicationTemplateDetailResult : EntityResultBase
     /// Indicates that the template defines an SMS message.
     /// </summary>
     public bool HasSmsMessage { get; set; }
+
+    /// <summary>
+    /// The SMS message text, which may contain Lava.
+    /// </summary>
+    public string SmsMessage { get; set; }
 
     /// <summary>
     /// The system phone number SMS is sent from, when one is configured.
@@ -111,4 +125,9 @@ internal class CommunicationTemplateDetailResult : EntityResultBase
     /// The push notification title.
     /// </summary>
     public string PushTitle { get; set; }
+
+    /// <summary>
+    /// The push notification message text, which may contain Lava.
+    /// </summary>
+    public string PushMessage { get; set; }
 }
