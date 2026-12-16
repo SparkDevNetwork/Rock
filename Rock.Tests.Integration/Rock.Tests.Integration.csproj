@@ -269,6 +269,7 @@
     <Compile Include="Communications\Transport\SMTPTests.cs" />
     <Compile Include="Engagement\Connections\ConnectionOpportunityTests.cs" />
     <Compile Include="Core\AttributeTests.cs" />
+    <Compile Include="Core\ListSourceGuardTests.cs" />
     <Compile Include="Core\FieldTypesListing.cs" />
     <Compile Include="Crm\CrmModuleTestHelper.cs" />
     <Compile Include="Crm\PersonAddressTests.cs" />

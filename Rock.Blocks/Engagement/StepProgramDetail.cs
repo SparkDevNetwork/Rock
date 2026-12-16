@@ -1202,9 +1202,8 @@ namespace Rock.Blocks.Engagement
                 {
                     rockContext.SaveChanges();
                     entity.SaveAttributeValues( rockContext );
+                    SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Entity.StepProgramAttributes, rockContext );
                 } );
-
-                SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Entity.StepProgramAttributes, rockContext );
 
                 entity = entityService.Get( entity.Id );
 

@@ -187,6 +187,7 @@
                     <Rock:ModalAlert ID="mdDeleteWarning" runat="server" />
                     <asp:ValidationSummary ID="vsDetails" runat="server" HeaderText="Please correct the following:" CssClass="alert alert-validation" />
                     <Rock:NotificationBox ID="nbValidationError" runat="server" Title="There is a problem with one or more of the values you entered" NotificationBoxType="Danger" Visible="false" />
+                    <Rock:NotificationBox ID="nbCopyError" runat="server" NotificationBoxType="Danger" Visible="false" EnableViewState="false" />
                     <asp:HiddenField ID="hfSelectedCategory" runat="server" />
                     <div class="container-in-block">
                         <div class="rock-header">

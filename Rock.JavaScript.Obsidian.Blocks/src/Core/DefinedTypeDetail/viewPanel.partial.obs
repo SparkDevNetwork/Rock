@@ -48,6 +48,7 @@
     import { PublicEditableAttributeBag } from "@Obsidian/ViewModels/Utility/publicEditableAttributeBag";
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
     import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { alert } from "@Obsidian/Utility/dialogs";
     import { FieldType } from "@Obsidian/SystemGuids/fieldType";
 
     const props = defineProps({
@@ -219,6 +220,12 @@
             };
 
             const result = await invokeBlockAction<PublicEditableAttributeBag>("SaveAttribute", data);
+
+            // Keep the dialog open so the edits aren't lost.
+            if (!result.isSuccess) {
+                await alert(result.errorMessage ?? "Unable to save attribute.");
+                return;
+            }
 
             if (result.isSuccess && result.data) {
                 definedTypeAttribute.value = result.data;

@@ -14,8 +14,12 @@
 // limitations under the License.
 // </copyright>
 //
+using System.Net;
+using System.Net.Http;
 using System.Web.Http.ExceptionHandling;
 using System.Web.Http.Results;
+
+using Rock.Security;
 
 namespace Rock.Rest
 {
@@ -42,6 +46,14 @@ namespace Rock.Rest
         /// <param name="context">The exception handler context.</param>
         public override void Handle( ExceptionHandlerContext context )
         {
+            // The caller sent a value that can't be saved. The message is safe
+            // to show to everyone and tells them what to correct.
+            if ( context.Exception is PropertyValidationException validationException )
+            {
+                context.Result = new ResponseMessageResult( context.Request.CreateErrorResponse( HttpStatusCode.BadRequest, validationException.Message ) );
+                return;
+            }
+
             // Only active administrators may view the error details.
             context.RequestContext.IncludeErrorDetail = Rock.Web.ErrorDetailsAccess.IsActiveAdministrator();
 

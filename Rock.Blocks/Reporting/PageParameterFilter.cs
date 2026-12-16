@@ -661,7 +661,12 @@ namespace Rock.Blocks.Reporting
                         continue;
                     }
 
-                    if ( privateFilterValue.IsNotNullOrWhiteSpace() && filterAttribute.ConfigurationValues?.ContainsKey( "values" ) == true )
+                    // Only these field types use the setting as a list source. It
+                    // can mean something else to any other field type.
+                    var hasListSource = Rock.Field.Helper.IsListSourceFieldType( filterAttribute.FieldType?.Field )
+                        && filterAttribute.ConfigurationValues?.ContainsKey( "values" ) == true;
+
+                    if ( privateFilterValue.IsNotNullOrWhiteSpace() && hasListSource )
                     {
                         // Ensure the current private value is valid according to the filter configuration's available values.
                         var configuredValues = Rock.Field.Helper.GetConfiguredValues( filterAttribute.ConfigurationValues );

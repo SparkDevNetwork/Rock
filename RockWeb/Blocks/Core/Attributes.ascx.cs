@@ -670,14 +670,23 @@ namespace RockWeb.Blocks.Core
 
             Rock.Model.Attribute attribute = null;
 
-            if ( _isEntityTypeConfigured )
+            try
             {
-                var entityTypeId = _entityTypeId.HasValue && _entityTypeId > 0 ? _entityTypeId : null;
-                attribute = Helper.SaveAttributeEdits( edtAttribute, entityTypeId, _entityQualifierColumn, _entityQualifierValue );
+                if ( _isEntityTypeConfigured )
+                {
+                    var entityTypeId = _entityTypeId.HasValue && _entityTypeId > 0 ? _entityTypeId : null;
+                    attribute = Helper.SaveAttributeEdits( edtAttribute, entityTypeId, _entityQualifierColumn, _entityQualifierValue );
+                }
+                else
+                {
+                    attribute = Helper.SaveAttributeEdits( edtAttribute, ddlAttrEntityType.SelectedValueAsInt(), tbAttrQualifierField.Text, tbAttrQualifierValue.Text );
+                }
             }
-            else
+            catch ( PropertyValidationException ex )
             {
-                attribute = Helper.SaveAttributeEdits( edtAttribute, ddlAttrEntityType.SelectedValueAsInt(), tbAttrQualifierField.Text, tbAttrQualifierValue.Text );
+                nbAttributeError.Text = ex.Message.EncodeHtml();
+                nbAttributeError.Visible = true;
+                return;
             }
 
             // Attribute will be null if it was not valid

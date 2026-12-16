@@ -1082,9 +1082,12 @@ namespace RockWeb.Blocks.Steps
 
             try
             {
-                rockContext.SaveChanges();
+                rockContext.WrapTransaction( () =>
+                {
+                    rockContext.SaveChanges();
 
-                Helper.SaveAttributeEdits( AttributesState, new StepType().TypeId, "StepProgramId", stepProgram.Id.ToString(), rockContext );
+                    Helper.SaveAttributeEdits( AttributesState, new StepType().TypeId, "StepProgramId", stepProgram.Id.ToString(), rockContext );
+                } );
 
                 stepProgram = stepProgramService.Get( stepProgram.Id );
 
@@ -2020,7 +2023,7 @@ namespace RockWeb.Blocks.Steps
         /// <param name="writeToLog"></param>
         public void ShowBlockException( Exception ex, bool writeToLog = true )
         {
-            ShowBlockNotification( ex.Message, NotificationBoxType.Danger );
+            ShowBlockNotification( ex.Message.EncodeHtml(), NotificationBoxType.Danger );
 
             if ( writeToLog )
             {

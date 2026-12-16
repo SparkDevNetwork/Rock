@@ -2033,6 +2033,7 @@ namespace Rock.Model
                     newQualifier.IsSystem = false;
 
                     newAttribute.AttributeQualifiers.Add( newQualifier );
+                    rockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
                 }
 
                 attributeService.Add( newAttribute );

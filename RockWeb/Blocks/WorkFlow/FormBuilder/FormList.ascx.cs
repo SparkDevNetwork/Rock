@@ -668,7 +668,17 @@ namespace RockWeb.Blocks.WorkFlow.FormBuilder
             }
             else if ( e.CommandName == "Copy" )
             {
-                CopyWorkflowType( workflowTypeId );
+                try
+                {
+                    CopyWorkflowType( workflowTypeId );
+                }
+                catch ( PropertyValidationException ex )
+                {
+                    nbCopyError.Text = ex.Message.EncodeHtml();
+                    nbCopyError.Visible = true;
+                    return;
+                }
+
                 BindFormListRepeater( hfSelectedCategory.ValueAsInt() );
             }
             else if ( e.CommandName == "Delete" )
@@ -922,14 +932,21 @@ namespace RockWeb.Blocks.WorkFlow.FormBuilder
             var rockContext = new RockContext();
             var workflowTypeService = new WorkflowTypeService( rockContext );
             var workflowType = workflowTypeService.Get( workflowTypeId );
-            if ( workflowType != null )
+            if ( workflowType == null )
             {
-                var existingActivityTypes = workflowType.ActivityTypes.OrderBy( a => a.Order ).ToList();
+                return;
+            }
 
-                // Load the state objects for the source workflow type
-                var existingWorkflowTypeAttributes = LoadWorkflowTypeAttributeForCopy( workflowType, rockContext );
-                var existingWorkflowTypeActivityAttributes = LoadWorkflowTypeActivityAttributeForCopy( existingActivityTypes, rockContext );
+            var existingActivityTypes = workflowType.ActivityTypes.OrderBy( a => a.Order ).ToList();
 
+            // Load the state objects for the source workflow type
+            var existingWorkflowTypeAttributes = LoadWorkflowTypeAttributeForCopy( workflowType, rockContext );
+            var existingWorkflowTypeActivityAttributes = LoadWorkflowTypeActivityAttributeForCopy( existingActivityTypes, rockContext );
+
+            // If any part of the copy can't be saved then don't leave a partial
+            // form behind.
+            rockContext.WrapTransaction( () =>
+            {
                 // clone the workflow type
                 var newWorkflowType = workflowType.CloneWithoutIdentity();
                 newWorkflowType.IsSystem = false;
@@ -962,6 +979,7 @@ namespace RockWeb.Blocks.WorkFlow.FormBuilder
                         newQualifier.Guid = Guid.NewGuid();
                         newQualifier.IsSystem = false;
                         newAttribute.AttributeQualifiers.Add( newQualifier );
+                        rockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
 
                         guidXref.Add( qualifier.Guid, newQualifier.Guid );
                     }
@@ -1003,6 +1021,7 @@ namespace RockWeb.Blocks.WorkFlow.FormBuilder
                             newQualifier.Guid = Guid.NewGuid();
                             newQualifier.IsSystem = false;
                             newAttribute.AttributeQualifiers.Add( newQualifier );
+                            rockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
 
                             guidXref.Add( qualifier.Guid, newQualifier.Guid );
                         }
@@ -1112,7 +1131,7 @@ namespace RockWeb.Blocks.WorkFlow.FormBuilder
                         }
                     }
                 }
-            }
+            } );
         }
 
         /// <summary>

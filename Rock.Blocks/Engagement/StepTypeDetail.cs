@@ -1282,10 +1282,6 @@ namespace Rock.Blocks.Engagement
                     }
                 }
 
-                /* Save Event Attributes */
-                var stepAttributes = box.Entity.StepAttributes.ConvertAll( e => e.Attribute );
-                SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes, rockContext );
-
                 if ( !isValid )
                 {
                     return ActionBadRequest( sb.ToString() );
@@ -1303,6 +1299,9 @@ namespace Rock.Blocks.Engagement
                 {
                     rockContext.SaveChanges();
                     entity.SaveAttributeValues( rockContext );
+
+                    var stepAttributes = box.Entity.StepAttributes.ConvertAll( e => e.Attribute );
+                    SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes, rockContext );
                 } );
 
                 if ( isNew )

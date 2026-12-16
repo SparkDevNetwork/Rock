@@ -1311,9 +1311,15 @@
     <Compile Include="Data\IEntitySaveEntry.cs" />
     <Compile Include="Data\IEntitySaveHook.cs" />
     <Compile Include="Data\Internal\EntitySaveHookProvider.cs" />
+    <Compile Include="Data\Internal\GuardedProperty.cs" />
+    <Compile Include="Data\Internal\GuardedPropertyRegistry.cs" />
+    <Compile Include="Data\Internal\ListSourceGuard.cs" />
+    <Compile Include="Data\Internal\TrustMark.cs" />
+    <Compile Include="Data\Internal\TrustMarkCollection.cs" />
     <Compile Include="Data\QueryableAttributeValue.cs" />
     <Compile Include="Data\RockContextAnalytics.cs" />
     <Compile Include="Data\RockContextReadOnly.cs" />
+    <Compile Include="Data\TrustReason.cs" />
     <Compile Include="Drawing\Avatar\AvatarColors.cs" />
     <Compile Include="Drawing\Avatar\AvatarFormat.cs" />
     <Compile Include="Drawing\Avatar\AvatarHelper.cs" />
