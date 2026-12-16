@@ -15,7 +15,7 @@
 // </copyright>
 //
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { fenced, prefixed, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
+import { continued, deleted, fenced, prefixed, resolved, TextEdit, UndoStack, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
 describe("formatting the selection", () => {
     test.each(["*", "_", "~", "`"])("%s keeps the selected words inside, spaces outside", marker => {
@@ -58,3 +58,64 @@ describe("formatting the selection", () => {
         expect(fenced("", 0, 0)).toEqual({ text: "```\n\n```", start: 4, end: 4 });
     });
 });
+
+/** A bar is the caret. Two bars bound a selection. */
+function edit(marked: string): TextEdit {
+    const [before, inside, after] = marked.split("|");
+    return { text: before + inside + (after ?? ""), from: before.length, to: before.length + (after === undefined ? 0 : inside.length) };
+}
+
+describe("leaving a held run", () => {
+    test.each([
+        ["*Sunday |*", "*Sunday* |", "bold"],
+        ["* Sunday*|", " *Sunday*|", "bold"],
+        ["**  |Sunday|  **", "  **|Sunday|**  ", "bold"],
+        ["_\u3000Sunday \t|_", "\u3000_Sunday_ \t|", "italic"],
+        ["~~\u0085Sun|day\u001c~~", "\u0085~~Sun|day~~\u001c", "strike"],
+        ["` x |`", " `x` |", "code"]
+    ])("%s moves only edge spaces, the words still parse", (before, after, mark) => {
+        const input = edit(before);
+        const result = resolved(input, { from: 0, to: input.text.length });
+        expect(result).toEqual(edit(after));
+        expect(parseFormat(result.text).ranges.filter(r => r.marks.some(kind => kind === mark)).map(r => result.text.slice(r.from, r.to)))
+            .toEqual([mark === "code" ? "x" : "Sunday"]);
+    });
+
+    test("resolves only the held pair, even beside literal stars and emoji", () => {
+        expect(resolved(edit("🌙 **| hi *"), { from: 3, to: 5 })).toEqual(edit("🌙 | hi *"));
+        expect(resolved(edit("|x ** y|"), { from: 2, to: 4 })).toEqual(edit("|x  y|"));
+        expect(resolved(edit("*|*"), { from: 0, to: 2 })).toEqual(edit("|"));
+        expect(resolved(edit("_ | _"), { from: 0, to: 4 })).toEqual(edit(" | "));
+        expect(resolved(edit("**|"), null)).toEqual(edit("**|"));
+    });
+});
+
+describe("Shift and Enter", () => {
+    test.each([
+        ["- one|", "- one\n- |", "bullet"],
+        ["* one|", "* one\n* |", "bullet"],
+        ["> one|two", "> one\n> |two", "quote"],
+        ["1. one\n007. two|", "1. one\n007. two\n8. |", "ordered"],
+        ["9. one| and |two\n4. end", "9. one\n10. |two\n4. end", "ordered"],
+        ["999999999. end|", "999999999. end\n|", "plain"],
+        ["- one\n- |", "- one\n|", "plain"],
+        ["* |", "|", "plain"],
+        ["> |\nnext", "|\nnext", "plain"],
+        ["3. |", "|", "plain"],
+        ["```|", "```\n|\n```", "code"],
+        ["say\n```js|\nafter", "say\n```js\n|\n```\nafter", "code"],
+        ["```\n- x|\n```", "```\n- x\n|\n```", "code"],
+        ["```\nx\n|\n```", "```\nx\n```\n|", "plain"],
+        ["```\n|\n```\nafter", "```\n```\n|\nafter", "plain"]
+    ])("%s continues or ends its own line", (before, after, kind) => {
+        const result = continued(edit(before))!;
+        expect(result).toEqual(edit(after));
+        expect(parseFormat(result.text).lines.find(line => line.from <= result.from && result.from <= line.to)?.kind).toBe(kind);
+    });
+
+    test("ordinary lines leave the newline to the box", () => {
+        expect(continued(edit("a - word|"))).toBeNull();
+        expect(continued(edit("say ```|"))).toBeNull();
+    });
+});
+
