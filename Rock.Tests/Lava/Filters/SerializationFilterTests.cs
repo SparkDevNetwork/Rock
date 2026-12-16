@@ -73,6 +73,25 @@ namespace Rock.Tests.Lava.Filters
         }
 
         /// <summary>
+        /// A flexible document's _modelVersion stamp must be readable from Lava
+        /// with dot access and with bracket access, and a missing stamp must
+        /// fall back to 1 with the Default filter, as endpoints are told to do.
+        /// </summary>
+        [TestMethod]
+        public void FromJSON_ForFlexibleDocumentModelVersion_IsReadableWithDefault()
+        {
+            var mergeValues = new LavaDataDictionary
+            {
+                { "Stamped", "{\"status\":\"open\",\"_modelVersion\":2}" },
+                { "Unstamped", "{\"status\":\"open\"}" }
+            };
+
+            TestHelper.AssertTemplateOutput( "2|2|1",
+                "{% assign stamped = Stamped | FromJSON %}{% assign unstamped = Unstamped | FromJSON %}{{ stamped._modelVersion | Default:1 }}|{{ stamped['_modelVersion'] | Default:1 }}|{{ unstamped._modelVersion | Default:1 }}",
+                mergeValues );
+        }
+
+        /// <summary>
         /// The filter should accept a dictionary object as input and return a valid JSON string.
         /// </summary>
         [TestMethod]

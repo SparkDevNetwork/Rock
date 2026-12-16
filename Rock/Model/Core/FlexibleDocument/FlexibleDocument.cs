@@ -110,13 +110,30 @@ namespace Rock.Model
         [DataMember]
         public int? CategoryId { get; set; }
 
+        /*
+            12/14/2026 - CLAUDE
+
+            A document's payload is always a JSON object so it can carry keys
+            the store itself needs, such as the _modelVersion stamp, and so
+            every reader can treat it the same way. The rule is a validation
+            attribute rather than an IsValid override because Entity Framework
+            runs attributes when changes are saved, which holds the Lava entity
+            commands, REST, the agent skill, and C# callers to it; IsValid is
+            only checked by callers that ask. Empty content keeps its existing
+            rules: NULL is a legal empty document, and an empty or whitespace
+            string is still refused by the ISJSON check constraint.
+
+            Reason: ContentJson must be an object on every write path.
+        */
+
         /// <summary>
         /// Gets or sets the JSON payload of this document.
         /// </summary>
         /// <remarks>
         /// The database enforces well-formed JSON with an <c>ISJSON</c> check
-        /// constraint, but nothing validates the shape against the model's
-        /// documentation. The payload is untrusted input: readers must validate and
+        /// constraint, and entity validation requires a non-empty value to be a
+        /// single JSON object, but nothing validates the shape against the
+        /// model's documentation. The payload is untrusted input: readers must validate and
         /// encode it before use, and it must never contain PII, financial data, or
         /// credentials because access control is per model, never per row.
         /// </remarks>
@@ -125,6 +142,7 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [StringValidation( StringValidationProfile.Unrestricted )]
+        [JsonObjectString]
         public string ContentJson { get; set; }
 
         /// <summary>
@@ -282,6 +300,38 @@ namespace Rock.Model
         #region ISecured
 
         /// <summary>
+        /// Determines whether the person may perform the action on this document
+        /// by asking the document's <see cref="Rock.Model.FlexibleDocumentModel"/>.
+        /// </summary>
+        /// <remarks>
+        /// Document rows are never secured individually. Rules stored against a
+        /// row, or against the FlexibleDocument entity type as a whole, are not
+        /// consulted; whoever can perform an action on the model can perform it on
+        /// every document of that model.
+        /// </remarks>
+        /// <param name="action">The action to check, such as <see cref="Authorization.VIEW"/> or <see cref="Authorization.EDIT"/>.</param>
+        /// <param name="person">The person to check, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> if the model authorizes the action.</returns>
+        public override bool IsAuthorized( string action, Person person )
+        {
+            /*
+                9/15/2026 - CLAUDE
+
+                Rock's normal walk checks rules on the row itself, then the parent
+                authority chain. For a document that would let a rule on one row,
+                or a rule on the FlexibleDocument entity type, grant access the
+                model denies, and the design is that rows carry no security of
+                their own. Delegating straight to the model makes the model the
+                only place rules are ever evaluated. When no model can be
+                resolved the base chain (entity type, then Global Default) still
+                applies, which denies everything but VIEW by default.
+
+                Reason: Security is type-level only; a document's model is the sole authority.
+            */
+            return ParentAuthority.IsAuthorized( action, person );
+        }
+
+        /// <summary>
         /// Gets the parent authority for this document: its
         /// <see cref="Rock.Model.FlexibleDocumentModel"/>.
         /// </summary>
@@ -293,7 +343,42 @@ namespace Rock.Model
         /// <value>
         /// The owning <see cref="Rock.Model.FlexibleDocumentModel"/> when available; otherwise the default parent authority.
         /// </value>
-        public override ISecured ParentAuthority => FlexibleDocumentModel ?? base.ParentAuthority;
+        public override ISecured ParentAuthority
+        {
+            get
+            {
+                /*
+                    9/15/2026 - CLAUDE
+
+                    The navigation property is preferred because a model resolved
+                    inside the current transaction (the agent skill adding a new
+                    document) must be the one that is authorized.
+                    When it is not loaded, the committed model comes from the
+                    cache by id so a document read without its navigation
+                    property, or a new document whose model id has been assigned,
+                    still inherits the model's rules instead of falling through to
+                    the entity type and Global Default.
+
+                    Reason: Type-level security must apply whether or not the model navigation property is loaded.
+                */
+                if ( FlexibleDocumentModel != null )
+                {
+                    return FlexibleDocumentModel;
+                }
+
+                if ( FlexibleDocumentModelId > 0 )
+                {
+                    var cachedModel = Rock.Web.Cache.FlexibleDocumentModelCache.Get( FlexibleDocumentModelId );
+
+                    if ( cachedModel != null )
+                    {
+                        return cachedModel;
+                    }
+                }
+
+                return base.ParentAuthority;
+            }
+        }
 
         #endregion ISecured
 
