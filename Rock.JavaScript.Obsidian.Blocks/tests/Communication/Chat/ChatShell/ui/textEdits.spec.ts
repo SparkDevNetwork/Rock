@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 //
+import { readFileSync } from "fs";
+import { join } from "path";
 import { parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
 import { continued, deleted, fenced, prefixed, resolved, TextEdit, UndoStack, wrapped } from "../../../../../src/Communication/Chat/ChatShell/ui/textEdits.partial";
 
@@ -243,6 +245,56 @@ describe("undo in one loaded body", () => {
         history.push(edit("abc|"), true);
         expect(history.undo()).toEqual(edit("ab|"));
         expect(history.undo()).toEqual(edit("a|"));
+    });
+});
+
+
+describe("edits on the display builder's corpus", () => {
+    const { bodies } = JSON.parse(readFileSync(join(__dirname, "../formatCorpus.json"), "utf8")) as { bodies: { body: string }[] };
+
+    test("continuing at the end of an item keeps its line kind and increments its own number", () => {
+        let checked = 0;
+        for (const { body } of bodies) {
+            const { lines } = parseFormat(body);
+            lines.forEach((line, index) => {
+                if (line.markerTo === undefined || line.markerTo === line.to || line.number === 999999999) {
+                    return;
+                }
+                const result = continued({ text: body, from: line.to, to: line.to })!;
+                const next = parseFormat(result.text).lines[index + 1];
+                expect(next.kind).toBe(line.kind);
+                expect(next.number).toBe(line.number === undefined ? undefined : line.number + 1);
+                expect(next.markerTo).toBe(result.from);
+                expect(result.text.slice(result.to)).toBe(body.slice(line.to));
+                checked++;
+            });
+        }
+        expect(checked).toBeGreaterThan(100);
+    });
+
+    test("a trailing space on a simple mark still draws the same words, and cutting them leaves neither marker", () => {
+        let checked = 0;
+        for (const { body } of bodies) {
+            const { ranges } = parseFormat(body);
+            ranges.forEach((words, i) => {
+                const open = ranges[i - 1];
+                const close = ranges[i + 1];
+                if (words.role !== "text" || words.marks.length !== 1 || open?.role !== "marker" || close?.role !== "marker"
+                    || open.to !== words.from || close.from !== words.to || body.slice(open.from, open.to) !== body.slice(close.from, close.to)
+                    || words.marks[0] === "code" || words.marks[0] === "block") {
+                    return;
+                }
+
+                const text = body.slice(0, close.from) + " " + body.slice(close.from);
+                const result = resolved({ text, from: text.length, to: text.length }, { from: open.from, to: close.to + 1 });
+                expect(result.text).toBe(body.slice(0, close.to) + " " + body.slice(close.to));
+                expect(parseFormat(result.text).ranges[i]).toEqual(words);
+                const cut = deleted({ text: body, from: words.from, to: words.to }, "backward");
+                expect(cut).toEqual({ text: body.slice(0, open.from) + body.slice(close.to), from: open.from, to: open.from });
+                checked++;
+            });
+        }
+        expect(checked).toBeGreaterThan(100);
     });
 });
 
