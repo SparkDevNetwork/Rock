@@ -300,7 +300,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.IsNull( ChatPlatformConfigurationService.Read().LastResentPointsAttributeGuid );
 
                 attributes.Remove( attributes.Single( a => a.Guid == guid ) );
-                attributes.Add( new Rock.Model.Attribute { EntityTypeId = 11, Key = "ChatPoints", Guid = Guid.NewGuid() } );
+                attributes.Add( new Rock.Model.Attribute { Id = 99, EntityTypeId = 11, Key = "ChatPoints", Guid = Guid.NewGuid() } );
                 StringAssert.Contains( Save().ErrorMessage, "ChatPoints" );
                 Assert.IsFalse( attributes.Any( a => a.Guid == guid ) );
             }
