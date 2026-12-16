@@ -1299,7 +1299,7 @@ describe("the phone panes", () => {
     });
 });
 
-describe("focus across the phone panes", () => {
+describe("focus when choosing a conversation", () => {
     test("goes to the conversation's title when a row opens it, never to its composer", async () => {
         const w = await mountBlock(390);
         (w.get(`[data-testid='channel-row'][data-channel-id='${team.channel_id}']`).element as HTMLElement).focus();
@@ -1336,14 +1336,41 @@ describe("focus across the phone panes", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='new-message']").element);
     });
 
-    test("stays on the row a wide block's person clicked", async () => {
+    test("a wide block keeps focus on the row until it opens, then gives it to the box while history loads", async () => {
         const w = await mountBlock(1200);
         const row = w.get(`[data-testid='channel-row'][data-channel-id='${team.channel_id}']`).element as HTMLElement;
         row.focus();
+        Object.assign(timelineOf(team.channel_id), { isLoaded: false });
+        await settle();
+        expect(document.activeElement).toBe(row);
 
         await openRow(w, team.channel_id);
+        expect(document.activeElement).toBe(w.get("[data-testid='composer-input']").element);
 
-        expect(document.activeElement).toBe(row);
+        const search = w.get("[data-testid='sidebar-search']").element as HTMLElement;
+        search.focus();
+        Object.assign(timelineOf(team.channel_id), { isLoaded: true });
+        await settle();
+        expect(document.activeElement).toBe(search);
+    });
+
+    test("a locked conversation gives the keyboard the reason instead of a box", async () => {
+        const w = await mountBlock(1200);
+        (mockShell!.state as { isComposerOpen: boolean }).isComposerOpen = false;
+        await openRow(w, team.channel_id);
+        expect(document.activeElement).toBe(w.get("[data-testid='composer-locked']").element);
+    });
+
+    test("a touch screen wide enough for the sidebar still opens without a keyboard", async () => {
+        window.matchMedia = ((query: string) => ({ matches: query.includes("hover: none"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+        try {
+            const w = await mountBlock(1200);
+            await openRow(w, team.channel_id);
+            expect(document.activeElement).toBe(w.get("[data-testid='header-details']").element);
+        }
+        finally {
+            delete (window as { matchMedia?: unknown }).matchMedia;
+        }
     });
 });
 
@@ -1683,6 +1710,24 @@ describe("focus moved late, through the frame's one settle", () => {
     });
 });
 
+describe("the connection strip and the conversation header", () => {
+    test.each([390, 1200])("the header waits until chat is back to say it is catching up at %ipx", async width => {
+        const w = await mountBlock(width);
+        await openRow(w, team.channel_id);
+        const connection = mockShell!.state.connection as { cause: string };
+        Object.assign(timelineOf(team.channel_id), { isBehind: true });
+        for (const cause of ["offline", "ourSide"]) {
+            connection.cause = cause;
+            await settle();
+            expect(w.get("[data-testid='connection-state']").attributes("data-cause")).toBe(cause);
+            expect(w.find("[data-testid='catching-up-badge']").exists()).toBe(false);
+        }
+        connection.cause = "ok";
+        await settle();
+        expect(w.get("[data-testid='catching-up-badge']").text()).toBe("Catching up on new messages…");
+    });
+});
+
 describe("with nothing open", () => {
     test("draws no header bar and no composer, and asks for a conversation", async () => {
         const w = await mountBlock(1200);
@@ -1720,6 +1765,34 @@ describe("with nothing open", () => {
             expect(w.find("[data-testid='sidebar-top']").exists()).toBe(true);
             expect(w.get("[data-testid='frame-main']").attributes("aria-busy")).toBe("true");
             expect(w.get("[data-testid='frame-conversation']").attributes("inert")).toBeDefined();
+        });
+
+        test("a choice under the first veil gives focus to only the last conversation when revealed", async () => {
+            const w = await mountLoading();
+            revealOf().isSidebarRevealed = true;
+            await settle();
+            await openRow(w, team.channel_id);
+            await openRow(w, dmAnna.channel_id);
+            const box = w.get("[data-testid='composer-input']").element;
+            expect(document.activeElement).not.toBe(box);
+
+            revealOf().isMainRevealed = true;
+            await settle();
+            expect(mockShell!.state.activeChannelId).toBe(dmAnna.channel_id);
+            expect(document.activeElement).toBe(box);
+        });
+
+        test("a choice under the first veil leaves focus moved to search alone", async () => {
+            const w = await mountLoading();
+            revealOf().isSidebarRevealed = true;
+            await settle();
+            await openRow(w, team.channel_id);
+            const search = w.get("[data-testid='sidebar-search']").element as HTMLElement;
+            search.focus();
+
+            revealOf().isMainRevealed = true;
+            await settle();
+            expect(document.activeElement).toBe(search);
         });
 
         test("draws no marks while the wait runs, and draws them once it is spent", async () => {

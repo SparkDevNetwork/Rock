@@ -454,8 +454,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     const mainViewElement = ref<HTMLElement>();
 
+    const isMainRevealed = computed(() => shell.value.reveal.state.isMainRevealed);
+
     // Made from the columns above and the open conversation's row below, which is hoisted.
-    const { askFocus, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({ rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow });
+    const { askFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut } = useFrameFocus({
+        rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow, activeChannelId, isMainRevealed
+    });
 
     const mainView = ref<MainViewKind | null>(null);
 
@@ -616,7 +620,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     async function onSelect(channelId: string): Promise<void> {
         // Choosing the conversation already open behind the list or a full view brings it back too.
-        const isFolding = sidebarFold.value === "over";
         // A phone's Back leaves the room open under the list, its visit going on; choosing it
         // there is the person coming back to it, which the shell hears.
         if (isPhone.value && pane.value !== "conversation" && channelId === activeChannelId.value) {
@@ -628,14 +631,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         isSidebarOver.value = false;
         void shell.value.selectChannel(channelId);
 
-        // The row that had focus has slid out of view and out of reach, on a phone or with the
-        // sidebar folding away, so focus goes to what it opened: the conversation's title, never
-        // its composer, which would raise a phone's keyboard. A phone's pane is still off to the
-        // right as it starts to slide, so the focus must not scroll the frame to it, which a
-        // browser that cannot clip the frame would do.
-        if (isPhone.value || isFolding) {
-            await askFocus(["header"], { preventScroll: true });
-        }
+        // The shell shows the chosen room before its history answers. A later answer must
+        // never move focus away from another room or from where the person has put it.
+        await focusConversation(channelId);
     }
 
     /** Back from the conversation's pane: only that pane goes, uncovering the screen under it as it was left. */
@@ -958,7 +956,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shell.value.rooms.previewRoom(channelId);
         const isPreviewed = mainView.value === "directory";
         leaveMainView(true);
-        const opening = shell.value.selectChannel(channelId);
+        void shell.value.selectChannel(channelId);
 
         // Let go only once the room is on screen: the preview's end keeps that room's page, so the
         // open draws what the person just read while its own read is out.
@@ -966,8 +964,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             onPreview(null);
         }
 
-        await opening;
-        await askFocus(["join", "composer", "header"], { within: "main" });
+        await focusConversation(channelId);
     }
 
     /**
@@ -1696,7 +1693,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // Focus is settled after every change of what the frame shows, the conversation included: a
     // closing drawer or a list read afresh for another conversation takes focus away with it.
-    watch([pane, sidebarFold, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId], () => void scheduleSettle());
+    watch([pane, sidebarFold, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId, isMainRevealed], () => void scheduleSettle());
 
     // Laid over the conversation, the sidebar is on the Escape stack until it folds or takes its
     // column back; the shade the frame draws under it answers a press.

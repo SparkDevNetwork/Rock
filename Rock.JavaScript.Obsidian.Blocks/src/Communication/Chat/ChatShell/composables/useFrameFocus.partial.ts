@@ -21,9 +21,10 @@
 // its own record of the column focus was last in and of the settle due, so it lives beside the
 // frame rather than inside it.
 
-import { nextTick, Ref } from "vue";
+import { nextTick, Ref, watch } from "vue";
 import { FocusStop } from "../types.partial";
 import { focusQuietly, isDrawn } from "../ui/focusTrap.partial";
+import { isHoverless } from "../ui/viewport.partial";
 
 // #region Types
 
@@ -73,6 +74,11 @@ export type FrameFocusDependencies = {
     /** Whether the block shows phone panes, where the composer is skipped unless asked for. */
     isPhone: Readonly<Ref<boolean>>;
 
+    activeChannelId: Readonly<Ref<string | null>>;
+
+    /** The sidebar can be ready before the conversation's first veil lifts. */
+    isMainRevealed: Readonly<Ref<boolean>>;
+
     /** The sidebar's row of the open conversation, as a place for focus. */
     activeRow: () => FocusTarget;
 };
@@ -81,6 +87,9 @@ export type FrameFocusDependencies = {
 export type FrameFocus = {
     /** Asks for focus at the first drawn place of an order, put there by the one settle once the change is drawn. */
     askFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
+
+    /** A conversation chosen for itself, without a message or reply to land on. */
+    focusConversation: (channelId: string) => Promise<void>;
 
     /** Settles focus after the next draw, once however many changes ask before it. */
     scheduleSettle: () => Promise<void>;
@@ -111,7 +120,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
     const { rootElement, sidebarElement, mainElement, mainViewElement, panelElement, isPhone, activeRow } = dependencies;
 
     /** Where the last move asked focus to go, which the next settle puts it once the move is drawn. */
-    let askedFocus: { order: FocusTarget[], options: FocusStopOptions } | null = null;
+    let askedFocus: { order: FocusTarget[], options: FocusStopOptions, channelId?: string } | null = null;
 
     /** The column focus was last in, as the frame's focusin notes it. */
     let focusRegion: FocusRegion | null = null;
@@ -119,7 +128,32 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
     /** The settle due after the next draw, one however many changes ask for it. */
     let settling: Promise<void> | null = null;
 
+    // An activation without pointer down can leave the caret in the box. End typing
+    // before a panel or dialog mistakes the editor for its opener. Let the browser
+    // decide whether the button takes focus, and keep selections for the box's tools.
+    function onButtonActivation(event: MouseEvent): void {
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || !active.matches("[data-focus-stop='composer']") || !(event.target instanceof Element)) {
+            return;
+        }
+
+        const button = event.target.closest("button");
+        if (button && !active.closest(".chat-composer")?.contains(button)) {
+            active.blur();
+        }
+    }
+
+    // Listen before the button handles the activation, including in the overlay host.
+    watch(rootElement, (root, _, cleanup) => {
+        root?.addEventListener("click", onButtonActivation, true);
+        cleanup(() => root?.removeEventListener("click", onButtonActivation, true));
+    }, { immediate: true });
+
     function onFocusIn(event: FocusEvent): void {
+        // A choice waiting for the first reveal never takes focus back from a later move.
+        if (askedFocus?.channelId) {
+            askedFocus = null;
+        }
         const target = event.target as Node;
         const columns = [["panel", panelElement], ["main", mainElement], ["sidebar", sidebarElement]] as const;
         // focus in a dialog or popover over the frame is in none of them, and leaves the last noted
@@ -181,7 +215,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         }
 
         const { stop, match, within } = typeof target === "string" ? { stop: target, match: undefined, within: undefined } : target;
-        if (stop === "composer" && isPhone.value && !options.isTyping) {
+        if (stop === "composer" && !options.isTyping && (isPhone.value || isHoverless())) {
             return null;
         }
 
@@ -210,9 +244,16 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
      *
      * @returns Resolves once focus has been put.
      */
-    function askFocus(order: FocusTarget[], options: FocusStopOptions = {}): Promise<void> {
-        askedFocus = { order, options };
+    function askFocus(order: FocusTarget[], options: FocusStopOptions = {}, channelId?: string): Promise<void> {
+        askedFocus = { order, options, channelId };
         return scheduleSettle();
+    }
+
+    function focusConversation(channelId: string): Promise<void> {
+        // A preview offers Join in place of the box. Keep a sliding pane from scrolling
+        // the frame, and let the title introduce a conversation on touch screens.
+        const locked = isPhone.value || isHoverless() ? null : "composer-locked";
+        return askFocus(["join", "composer", locked, "header"], { within: "main", preventScroll: true }, channelId);
     }
 
     /** Settles focus after the next draw, once however many changes ask before it. */
@@ -231,13 +272,22 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
      * or the conversation's title when that column has closed.
      */
     function settleFocus(): void {
+        const active = document.activeElement;
+        if (askedFocus?.channelId) {
+            const isOutside = active && active !== document.body && !rootElement.value?.contains(active);
+            if (isOutside || askedFocus.channelId !== dependencies.activeChannelId.value) {
+                askedFocus = null;
+            }
+            else if (!dependencies.isMainRevealed.value) {
+                return;
+            }
+        }
         const asked = askedFocus;
         askedFocus = null;
         if (asked && focusStop(asked.order, asked.options)) {
             return;
         }
 
-        const active = document.activeElement;
         const isLost = !(active instanceof HTMLElement) || active === document.body || (!!rootElement.value?.contains(active) && !isDrawn(active));
         if (!isLost || !focusRegion) {
             return;
@@ -247,7 +297,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         focusStop([...start, "header"], { preventScroll: true, isQuiet: true });
     }
 
-    return { askFocus, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut };
+    return { askFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut };
 }
 
 /**

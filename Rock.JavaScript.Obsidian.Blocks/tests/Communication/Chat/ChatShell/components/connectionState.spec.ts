@@ -45,7 +45,7 @@ describe("the connection state", () => {
         expect(strip.classes()).toContain("chat-conn-strip");
         expect(strip.attributes("data-cause")).toBe("offline");
         // the whole sentence as it reads and is copied, the space after the title included
-        expect(w.get(".chat-conn-words").element.textContent).toBe("You're offline. Reconnecting now. You can send again once you're back.");
+        expect(w.get(".chat-conn-words").element.textContent).toBe("You're offline. We'll keep trying. You can send again once you're back.");
         expect(w.findAll("[data-testid='connection-retry']")).toHaveLength(1);
     });
 
@@ -54,7 +54,7 @@ describe("the connection state", () => {
         const strip = w.get("[data-testid='connection-state']");
 
         expect(strip.attributes("data-cause")).toBe("ourSide");
-        expect(w.get(".chat-conn-words").element.textContent).toBe("Chat is having trouble right now. It's not your connection. Reconnecting now. You can send again once it's back.");
+        expect(w.get(".chat-conn-words").element.textContent).toBe("Chat is having trouble right now. It's not your connection. We'll keep trying. You can send again once it's back.");
     });
 
     test("on a phone, the strip says its title alone so it stays one line over the room", () => {
@@ -106,18 +106,18 @@ describe("the connection state", () => {
         expect(w.emitted("retry")).toEqual([[]]);
     });
 
-    test("is told assertively as it turns on, and again only when its cause changes", async () => {
-        const w = draw({ cause: "offline" });
+    test.each([false, true])("announces the full sentence only as it turns on or changes cause (phone: %p)", async isPhone => {
+        const w = draw({ cause: "offline" }, isPhone);
         await settle();
-        expect(assertive()).toBe("You're offline. Reconnecting now. You can send again once you're back.");
+        expect(assertive()).toBe("You're offline. We'll keep trying. You can send again once you're back.");
 
         await w.setProps({ state: { cause: "offline", isFirstLoad: false, isTrying: true } });
         await settle();
-        expect(assertive()).toBe("You're offline. Reconnecting now. You can send again once you're back.");
+        expect(assertive()).toBe("You're offline. We'll keep trying. You can send again once you're back.");
 
         await w.setProps({ state: { cause: "ourSide", isFirstLoad: false, isTrying: false } });
         await settle();
-        expect(assertive()).toBe("Chat is having trouble right now. It's not your connection. Reconnecting now. You can send again once it's back.");
+        expect(assertive()).toBe("Chat is having trouble right now. It's not your connection. We'll keep trying. You can send again once it's back.");
     });
 });
 
