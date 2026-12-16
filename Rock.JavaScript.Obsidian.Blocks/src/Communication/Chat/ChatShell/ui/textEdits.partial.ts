@@ -14,7 +14,9 @@
 // limitations under the License.
 // </copyright>
 //
-import { parseFormat } from "../formatGrammar.partial";
+/// <reference lib="es2022.intl" />
+
+import { FormatDoc, parseFormat } from "../formatGrammar.partial";
 import type { FormatKind } from "./chipEditor.partial.obs";
 
 /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
@@ -216,34 +218,53 @@ export function resolved(edit: TextEdit, run: Span | null): TextEdit {
         return edit;
     }
 
-    const width = marker.length;
-    let first = from + width;
-    let last = to - width;
-    while (first < last && isSpace(text[first])) {
+    const units = text.split("");
+    settlePair(units, { from, to: from + marker.length }, { from: to - marker.length, to });
+    return {
+        text: units.join(""),
+        from: units.slice(0, edit.from).join("").length,
+        to: units.slice(0, edit.to).join("").length
+    };
+}
+
+/** When an edit leaves just spaces, keep those characters and drop the format. */
+function settlePair(units: string[], open: Span, close: Span): void {
+    let first = open.to;
+    let last = close.from;
+    let leading = -1;
+    let trailing = -1;
+    while (first < last && (!units[first] || isSpace(units[first]))) {
+        if (units[first]) {
+            leading = first;
+        }
         first++;
     }
-    while (last > first && isSpace(text[last - 1])) {
+    while (last > first && (!units[last - 1] || isSpace(units[last - 1]))) {
         last--;
+        if (units[last]) {
+            trailing = last;
+        }
+    }
+    if (first === last) {
+        units.fill("", open.from, open.to);
+        units.fill("", close.from, close.to);
+        return;
     }
 
-    // Keep the selection on the same characters. Whitespace alone survives
-    // without either marker, just as if those spaces had been typed outside.
-    const words = first === last ? "" : marker + text.slice(first, last) + marker;
-    const made = text.slice(0, from) + text.slice(from + width, first) + words + text.slice(last, to - width) + text.slice(to);
-    function offset(at: number): number {
-        if (at <= from) {
-            return at;
-        }
-        if (at >= to) {
-            return at + made.length - text.length;
-        }
-        if (first === last || at < first) {
-            return Math.max(from, at - width);
-        }
-        return at > last ? Math.min(to, at + width) : at;
+    const marker = units.slice(open.from, open.to).join("");
+    if (marker === "[" || marker.includes("\n")) {
+        return;
     }
-
-    return { text: made, from: offset(edit.from), to: offset(edit.to) };
+    // Move each marker with its neighbouring space. A selection of the
+    // words still starts after the opener and ends before the closer.
+    if (leading >= 0) {
+        units.fill("", open.from, open.to);
+        units[leading] += marker;
+    }
+    if (trailing >= 0) {
+        units.fill("", close.from, close.to);
+        units[trailing] = marker + units[trailing];
+    }
 }
 
 /** A plain newline belongs to the box. Only a formatted line needs a special edit. */
@@ -283,8 +304,130 @@ export function continued(edit: TextEdit): TextEdit | null {
     return null;
 }
 
-export function deleted(edit: TextEdit, _kind: DeleteKind): TextEdit {
-    return edit;
+type Pair = { open: Span, close: Span };
+
+/**
+ * Only marker ranges pair. Stars left as text, even in code or link labels,
+ * never participate. The grammar disallows crossing, so inner pairs close first.
+ */
+function markerPairs(text: string, { lines, ranges }: FormatDoc): Pair[] {
+    const fences = new Set(lines.filter(line => line.kind === "fence").map(line => line.from));
+    const pairs: Pair[] = [];
+    const stack: Span[] = [];
+    for (let i = 0; i < ranges.length; i++) {
+        const range = ranges[i];
+        if (range.role !== "marker") {
+            continue;
+        }
+
+        if (fences.has(range.from)) {
+            const open = stack.pop();
+            if (open) {
+                // The two fence lines own the newlines on the code side.
+                pairs.push({ open, close: { from: Math.max(open.to, range.from - 1), to: range.to } });
+            }
+            else {
+                stack.push({ from: range.from, to: range.to + 1 });
+            }
+        }
+        else if (text[range.from] === "[") {
+            // A label's whole ](address) acts as one closing marker.
+            pairs.push({ open: range, close: { from: ranges[i + 2].from, to: ranges[i + 4].to } });
+            i += 4;
+        }
+        else {
+            const open = stack[stack.length - 1];
+            if (open && text[open.from] === text[range.from]) {
+                stack.pop();
+                pairs.push({ open, close: range });
+            }
+            else {
+                stack.push(range);
+            }
+        }
+    }
+
+    return pairs;
+}
+
+const characterBreaks = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const wordBreaks = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** Word jumps see past hidden markers, without losing their wire offsets. */
+function deleteSpan(edit: TextEdit, kind: DeleteKind, doc: FormatDoc): Span {
+    const { text, from, to } = edit;
+    if (from !== to) {
+        return edit;
+    }
+
+    if (kind === "lineBackward") {
+        const line = doc.lines.find(each => each.to >= from)!;
+        return { from: line.from === from ? Math.max(0, from - 1) : line.from, to };
+    }
+
+    const backward = kind === "backward" || kind === "wordBackward";
+    let at = backward ? from - 1 : from;
+    const byWord = kind === "wordBackward" || kind === "wordForward";
+    let source = text;
+    if (byWord) {
+        const units = text.split("");
+        for (const range of doc.ranges) {
+            if (range.role === "marker" || range.role === "address") {
+                units.fill(" ", range.from, range.to);
+            }
+        }
+        source = units.join("");
+        while (at >= 0 && at < source.length && source[at] !== "\n" && isSpace(source[at])) {
+            at += backward ? -1 : 1;
+        }
+    }
+
+    const part = (byWord ? wordBreaks : characterBreaks).segment(source).containing(at);
+    if (!part || (byWord && source[at] === "\n" && (backward ? at + 1 !== from : at !== from))) {
+        return backward ? { from: at + 1, to } : { from, to: at };
+    }
+    return { from: Math.min(from, part.index), to: Math.max(to, part.index + part.segment.length) };
+}
+
+/**
+ * A cut supplies the same selection as a delete. Keep the original UTF-16
+ * indexes until both ends of every affected pair have been accounted for.
+ */
+export function deleted(edit: TextEdit, kind: DeleteKind): TextEdit {
+    const { text } = edit;
+    const doc = parseFormat(text);
+    const { from, to } = deleteSpan(edit, kind, doc);
+    if (from === to) {
+        return edit;
+    }
+
+    const units = text.split("");
+    units.fill("", from, to);
+    for (const line of doc.lines) {
+        if (line.markerTo !== undefined && line.from < to && line.markerTo > from) {
+            units.fill("", line.from, line.markerTo);
+        }
+    }
+    for (const range of doc.ranges) {
+        if (range.role === "token" && range.from < to && range.to > from) {
+            units.fill("", range.from, range.to);
+        }
+    }
+
+    for (const { open, close } of markerPairs(text, doc)) {
+        if (open.from >= to || close.to <= from) {
+            continue;
+        }
+        if (from < open.to || to > close.from) {
+            units.fill("", open.from, open.to);
+            units.fill("", close.from, close.to);
+        }
+        else {
+            settlePair(units, open, close);
+        }
+    }
+
+    return caret(units.join(""), units.slice(0, from).join("").length);
 }
 
 export class UndoStack {
