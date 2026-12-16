@@ -39,6 +39,30 @@
                                   help="Whether a message's first https link shows a card with the linked page's site, title and description, read once by the chat service and never by a reader's browser. Page titles and descriptions are not filtered, including in rooms with minors. The sender can remove their card. A change reaches each person within about five minutes, without a sync; cards already shown stay when this is turned off."
                                   :disabled="isSaving || !isEditable" />
 
+                        <div class="form-group">
+                            <InlineSwitch :modelValue="form.arePointsEnabled === true"
+                                          label="Chat Points"
+                                          :isBold="true"
+                                          :disabled="isSaving || form.arePointsEnabled === null"
+                                          @update:modelValue="form.arePointsEnabled = $event" />
+                            <p class="text-muted">People can give each other points in channels.</p>
+                            <p v-if="form.arePointsEnabled === null" class="text-muted">
+                                {{ config.configuration?.pointsAttributes
+                                    ? "Rock could not reach the chat platform or it does not support Chat Points yet."
+                                    : "You need permission to edit chat settings." }}
+                            </p>
+                            <template v-if="form.arePointsEnabled">
+                                <DropDownList v-model="form.pointsAttributeGuid"
+                                              label="Person attribute"
+                                              :items="pointsAttributes"
+                                              :disabled="isSaving" />
+                                <p class="text-muted">This optional whole number attribute receives each person's total.</p>
+                                <p v-if="isPointsAttributeMissing" class="text-warning">
+                                    The saved attribute is no longer available to you. Choose another or leave it blank.
+                                </p>
+                            </template>
+                        </div>
+
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
                                        label="Minimum Age"
@@ -166,6 +190,8 @@
 <script setup lang="ts">
     import { computed, ref } from "vue";
     import { hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
+    import DropDownList from "@Obsidian/Controls/dropDownList.obs";
+    import InlineSwitch from "@Obsidian/Controls/inlineSwitch.obs";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -215,6 +241,18 @@
 
     // #region Computed Values
 
+    // The picker clears an unknown value on mount. Keep a missing selection visible until the
+    // editor explicitly chooses a replacement or clears it.
+    const isPointsAttributeMissing = computed(() => !!form.value.pointsAttributeGuid
+        && !config.configuration?.pointsAttributes?.some(item => item.value === form.value.pointsAttributeGuid));
+    const pointsAttributes = computed(() => {
+        const choices = config.configuration?.pointsAttributes ?? [];
+
+        return isPointsAttributeMissing.value
+            ? [{ text: "Unavailable", value: form.value.pointsAttributeGuid, disabled: true }, ...choices]
+            : choices;
+    });
+
     /** Whether the form holds edits a Sync Now press would not send. */
     const hasUnsavedEdits = computed((): boolean => hasUnsavedChanges(form.value, savedForm.value));
 
@@ -235,10 +273,22 @@
             isSaving.value = true;
             message.value = "";
 
-            const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag: toBag(form.value) });
+            const bag = toBag(form.value, savedForm.value);
+
+            // Until confirmed, even a change back to the original switch needs a fresh save.
+            if (bag.arePointsEnabled != null) {
+                savedForm.value.arePointsEnabled = null;
+            }
+
+            const result = await invokeBlockAction<ChatMissedEmailStatusBag>("SaveConfiguration", { bag });
 
             if (result.isSuccess) {
-                savedForm.value = toFormModel(toBag(form.value));
+                // The choice is retained while the switch is off.
+                if (form.value.arePointsEnabled === false) {
+                    form.value.pointsAttributeGuid = savedForm.value.pointsAttributeGuid;
+                }
+
+                savedForm.value = { ...form.value };
                 missedEmailStatus.value = result.data ?? null;
                 message.value = "Settings saved.";
                 messageAlertType.value = AlertType.Success;
@@ -247,6 +297,10 @@
                 message.value = result.errorMessage || "The settings could not be saved.";
                 messageAlertType.value = AlertType.Warning;
             }
+        }
+        catch {
+            message.value = "Rock did not confirm the save. Reload to check your settings and try again.";
+            messageAlertType.value = AlertType.Warning;
         }
         finally {
             isSaving.value = false;

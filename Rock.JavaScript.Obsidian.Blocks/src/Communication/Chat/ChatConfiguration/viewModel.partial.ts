@@ -63,6 +63,8 @@ export type ChatConfigurationFormModel = {
     chatBadgeDataViews: ListItemBag[];
     profileCardLavaTemplate: string;
     profileCardEnabledLavaCommands: ListItemBag[];
+    arePointsEnabled: boolean | null;
+    pointsAttributeGuid: string;
     areGifsEnabled: boolean;
     isMissedEmailEnabled: boolean;
     chatPage: PageRouteValueBag | null;
@@ -79,6 +81,8 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         chatBadgeDataViews: bag?.chatBadgeDataViews ?? [],
         profileCardLavaTemplate: bag?.profileCardLavaTemplate ?? "",
         profileCardEnabledLavaCommands: bag?.profileCardEnabledLavaCommands ?? [],
+        arePointsEnabled: bag?.arePointsEnabled ?? null,
+        pointsAttributeGuid: bag?.pointsAttributeGuid ?? "",
         areGifsEnabled: bag?.areGifsEnabled ?? false,
         // on unless the church turned it off, as the server reads settings stored before it existed
         isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? true,
@@ -107,6 +111,8 @@ export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatC
         chatBadgeDataViews: value.chatBadgeDataViews.map(item => item.value ?? null),
         profileCardLavaTemplate: value.profileCardLavaTemplate,
         profileCardEnabledLavaCommands: value.profileCardEnabledLavaCommands.map(item => item.value ?? null),
+        arePointsEnabled: value.arePointsEnabled,
+        pointsAttributeGuid: value.arePointsEnabled ? value.pointsAttributeGuid : "",
         areGifsEnabled: value.areGifsEnabled,
         isMissedEmailEnabled: value.isMissedEmailEnabled,
         chatPage: value.chatPage?.page?.value ?? null,
@@ -117,8 +123,17 @@ export function hasUnsavedChanges(form: ChatConfigurationFormModel, saved: ChatC
 }
 
 /** Builds what the save action is sent: the settings the church owns, and nothing else. */
-export function toBag(form: ChatConfigurationFormModel): Partial<ChatConfigurationBag> {
+export function toBag(form: ChatConfigurationFormModel, saved?: ChatConfigurationFormModel): Partial<ChatConfigurationBag> {
+    // A save of unrelated settings must never replay a stale platform switch.
+    const pointsChanged = form.arePointsEnabled !== null
+        && (form.arePointsEnabled !== saved?.arePointsEnabled
+            || (form.arePointsEnabled && form.pointsAttributeGuid !== saved?.pointsAttributeGuid));
+
     return {
+        ...(pointsChanged ? {
+            arePointsEnabled: form.arePointsEnabled,
+            pointsAttributeGuid: form.arePointsEnabled ? form.pointsAttributeGuid || null : null
+        } : {}),
         areChatProfilesVisible: form.areChatProfilesVisible,
         isOpenDirectMessagingAllowed: form.isOpenDirectMessagingAllowed,
         minimumAge: form.minimumAge,
