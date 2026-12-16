@@ -1271,3 +1271,148 @@ test("loading new text clears the previous room's link and active formats even w
     box(w).setText("");
     expect(w.emitted("formats")?.slice(-1)).toEqual([[[], null]]);
 });
+
+describe("editing at a parsed boundary", () => {
+    afterEach(() => wrapper?.unmount());
+
+    test.each([
+        ["Title", "insertLineBreak", "body", "*Title*\n*body*"],
+        ["Sunday ", "deleteContentBackward", "s at", "*Sundays at*"],
+        ["Sunday n", "deleteContentBackward", "morning", "*Sunday morning*"]
+    ])("keeps the open run across %s and %s", async (first, action, rest, expected) => {
+        const w = draw("", null);
+        caretAtEnd(w);
+        inputType(w, "formatBold");
+        typeKeys(w, first);
+        inputType(w, action);
+        typeKeys(w, rest);
+        expect(await sent(w)).toBe(expected);
+    });
+
+    test("a picked mention leaves the space outside bold on send", async () => {
+        const w = draw("", null);
+        caretAtEnd(w);
+        inputType(w, "formatBold");
+        typeKeys(w, "hi @le");
+        (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@" + lee + ">", "Lee");
+        expect(await sent(w)).toBe("*hi <@" + lee + ">* ");
+    });
+
+    test.each([
+        ["*abcd*", 3, "\n", "*ab*\n*cd*"],
+        ["\x60abcd\x60", 3, "\n", "\x60ab\x60\n\x60cd\x60"],
+        ["[abcd](https://x.org)", 3, "\n", "[ab](https://x.org)\n[cd](https://x.org)"],
+        ["*abcd*", 3, "1\n2\n3", "*ab1*\n*2*\n*3cd*"]
+    ] as const)("splits %s on each inserted line", async (text, at, paste, expected) => {
+        const w = draw(text, null);
+        selectRange(w, at);
+        if (paste === "\n") {
+            inputType(w, "insertLineBreak");
+        }
+        else {
+            editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": paste }));
+        }
+        expect(await sent(w)).toBe(expected);
+    });
+
+    test.each(["ab", "*ab*"])("an input method can empty the first line %s", async first => {
+        const w = draw(first + "\ncd", null);
+        const root = editor(w);
+        const line = root.querySelector("[data-line]")!;
+        selectRange(w, first.indexOf("a"), first.indexOf("b") + 1);
+        root.dispatchEvent(new CompositionEvent("compositionstart"));
+        (line.querySelector("strong") ?? line).replaceChildren(document.createElement("br"));
+        root.dispatchEvent(new CompositionEvent("compositionend"));
+        expect(await sent(w)).toBe("\ncd");
+    });
+
+    test.each(["paste", "load"])("clean offsets on %s before changing bold or a link", async how => {
+        const text = "Notes\u200b *bold* end [site](https://x.org)";
+        const w = draw(how === "load" ? text : "", null);
+        if (how === "paste") {
+            caretAtEnd(w);
+            editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": text }));
+        }
+        selectRange(w, 8);
+        inputType(w, "formatBold");
+        selectRange(w, 17);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "https://y.org" }));
+        expect(await sent(w)).toBe("Notes bold end [site](https://y.org)");
+    });
+
+    test.each(["https://y.org and come early", "https://y.org\n", "https://en.wikipedia.org/wiki/Foo_(bar)"])("keeps a refused paste of %s", async text => {
+        const w = draw("[site](https://x.org)", null);
+        selectRange(w, 3);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": text }));
+        expect(await sent(w)).toBe(text.endsWith("\n") ? "[sihttps://y.org](https://x.org)\n[te](https://x.org)" : "[si" + text + "te](https://x.org)");
+    });
+
+    test.each([
+        ["https://old.org", "https://new.org/page"],
+        ["go *Sunday* now", "[go Sunday now](https://new.org/page)"]
+    ])("an address over %s replaces an address or links just the words", async (text, expected) => {
+        const w = draw(text, null);
+        selectRange(w, 0, text.length);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "https://new.org/page" }));
+        expect(await sent(w)).toBe(expected);
+    });
+
+    test.each([
+        ["*one*\n*two*", 1, 10, "one\ntwo"],
+        ["go *Sunday* now", 4, 12, "go Sunday now"],
+        ["*one two* three", 1, 15, "*one two three*"],
+        ["[plan](https://x.org)", 1, 5, "*[plan](https://x.org)*"]
+    ] as const)("toggles the drawn words in %s", async (text, start, end, expected) => {
+        const w = draw(text, null);
+        selectRange(w, start, end);
+        inputType(w, "formatBold");
+        expect(await sent(w)).toBe(expected);
+        if (expected === "one\ntwo") {
+            inputType(w, "formatBold");
+            expect(await sent(w)).toBe(text);
+        }
+    });
+
+    test.each([
+        ["deleteContentForward", "*go*! now", 3, "*go* now"],
+        ["deleteContentBackward", "go !*now*", 5, "go *now*"],
+        ["deleteSoftLineForward", "a *word* end\nnext", 5, "a wo\nnext"],
+        ["deleteHardLineForward", "a *word* end\nnext", 5, "a wo\nnext"]
+    ] as const)("%s skips hidden stops in %s", async (action, text, at, expected) => {
+        const w = draw(text, null);
+        selectRange(w, at);
+        inputType(w, action);
+        expect(await sent(w)).toBe(expected);
+    });
+
+    test("typing at the end of a link is outside its words", async () => {
+        const w = draw("[Camp](https://x.org)", null);
+        selectRange(w, 5);
+        typeKeys(w, " see you");
+        expect(await sent(w)).toBe("[Camp](https://x.org) see you");
+    });
+
+    test("two empty tools nest and reentering a mark joins the words", async () => {
+        const w = draw("", null);
+        caretAtEnd(w);
+        inputType(w, "formatBold");
+        inputType(w, "formatItalic");
+        typeKeys(w, "both");
+        expect(await sent(w)).toBe("*_both_*");
+        box(w).setText("");
+        inputType(w, "formatBold");
+        typeKeys(w, "hi");
+        inputType(w, "formatBold");
+        inputType(w, "formatBold");
+        typeKeys(w, "yo");
+        expect(await sent(w)).toBe("*hiyo*");
+    });
+
+    test("a disabled box cannot cut out selected words", async () => {
+        const w = draw("*word*", null);
+        await w.setProps({ isDisabled: true });
+        selectRange(w, 1, 5);
+        editor(w).dispatchEvent(clipboardEvent("cut"));
+        expect(textOf(w)).toBe("*word*");
+    });
+});

@@ -57,3 +57,15 @@ test("tabbing through Remove link to a different row applies the address exactly
     row.unmount();
     other.unmount();
 });
+
+test("leaving an unchanged field does not write and a refused bracket gets a specific reason", async () => {
+    const row = mount(LinkRow, { props: { link } });
+    const field = row.get("input");
+    await field.trigger("blur");
+    expect(row.emitted("write")).toBeUndefined();
+    await field.setValue("https://example.org/Foo_(bar)");
+    await field.trigger("keydown", { key: "Enter" });
+    expect(row.text()).toContain("parentheses");
+    expect(row.get("[role=status]").text()).toContain("Link address");
+    row.unmount();
+});

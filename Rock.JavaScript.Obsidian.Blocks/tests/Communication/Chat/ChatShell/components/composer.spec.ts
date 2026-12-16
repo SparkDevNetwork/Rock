@@ -2322,3 +2322,30 @@ describe("formatting at the caret", () => {
         w.unmount();
     });
 });
+
+test.each(["", "Hello "])("a composing word after %s enables Send and reaches the owner before blur", async prefix => {
+    const w = mountComposer({ attachTo: document.body, props: { text: prefix } });
+    const el = editorOf(w);
+    el.dispatchEvent(new CompositionEvent("compositionstart"));
+    el.textContent = prefix + "there";
+    el.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    await nextTick();
+    expect(w.emitted("update:text")?.at(-1)).toEqual([prefix + "there"]);
+    expect(w.get("[data-testid='composer-send']").attributes("disabled")).toBeUndefined();
+    await w.get("form").trigger("submit");
+    expect(w.emitted("send")).toEqual([[prefix + "there"]]);
+    w.unmount();
+});
+
+test("over the limit Enter keeps undo available", async () => {
+    const w = mountComposer({ attachTo: document.body, props: { maxLength: 1 } });
+    const el = editorOf(w);
+    el.focus();
+    el.dispatchEvent(new InputEvent("beforeinput", { cancelable: true, inputType: "insertText", data: "ab" }));
+    await nextTick();
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(w.emitted("overLimit")).toEqual([[1]]);
+    el.dispatchEvent(new InputEvent("beforeinput", { cancelable: true, inputType: "historyUndo" }));
+    expect(boxText(w)).toBe("");
+    w.unmount();
+});
