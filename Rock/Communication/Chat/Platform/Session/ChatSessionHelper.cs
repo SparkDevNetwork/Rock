@@ -22,14 +22,15 @@ using System.Linq;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Principal;
-using System.Web.Security;
 
 using Microsoft.IdentityModel.Tokens;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Rest.Chat;
@@ -366,20 +367,16 @@ namespace Rock.Communication.Chat.Platform.Session
         /// mark lasts as long as: a browser closed ends a session sign-in with no sign-out Rock
         /// sees, so the mark must end with it for the drafts to be forgotten.
         /// </summary>
-        /// <param name="principal">Who the request is signed in as, or null.</param>
-        /// <returns><c>true</c> only for Rock's sign-in cookie with a persisted ticket that lives a day or more.</returns>
-        /// <remarks>
-        /// A passwordless code sign-in writes a persisted ticket that lives two hours by default and
-        /// ends on its own, with no sign-out Rock sees, as a session sign-in ends when the browser
-        /// closes. So a ticket counts as kept only when it is persisted and was issued for a day or
-        /// more; Keep me logged in issues one for Rock's forms timeout, a month by default. Renewing
-        /// a ticket keeps the length it was issued for.
-        /// </remarks>
-        internal static bool IsSignInPersisted( IPrincipal principal )
+        /// <param name="session">The session resolved by Rock for this request.</param>
+        /// <param name="cookieTimeout">The maximum lifetime Rock gives a persistent cookie.</param>
+        /// <returns>Whether the browser may keep drafts between sessions.</returns>
+        internal static bool IsSignInPersisted( PersonSession session, TimeSpan cookieTimeout )
         {
-            var ticket = ( principal?.Identity as FormsIdentity )?.Ticket;
-
-            return ticket?.IsPersistent == true && ticket.Expiration - ticket.IssueDate >= TimeSpan.FromDays( 1 );
+            // A passwordless sign-in can be persistent but end after just two hours.
+            // Its browser mark must still disappear when the browser closes.
+            var minimum = TimeSpan.FromDays( 1 );
+            return IsChatSession( session ) && session.IsPersistent && cookieTimeout >= minimum
+                && ( !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value - session.IssuedDateTime >= minimum );
         }
 
         /// <summary>
@@ -630,8 +627,9 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <param name="contentType">The request's Content-Type header, or null when it carried none.</param>
         /// <param name="isMobileSite">Whether the app headers named a mobile application site and its key.</param>
         /// <param name="principal">Who the request is signed in as, or null.</param>
+        /// <param name="request">The Rock request that resolved the session.</param>
         /// <returns><see cref="HttpStatusCode.OK"/> when the request may proceed, else the status to refuse it with.</returns>
-        internal static HttpStatusCode CheckMobileRequest( string method, string origin, string contentType, bool isMobileSite, IPrincipal principal )
+        internal static HttpStatusCode CheckMobileRequest( string method, string origin, string contentType, bool isMobileSite, IPrincipal principal, RockRequestContext request )
         {
             if ( method != "POST" )
             {
@@ -664,19 +662,42 @@ namespace Rock.Communication.Chat.Platform.Session
                 return HttpStatusCode.Unauthorized;
             }
 
-            // Only the session cookie signs in as a forms identity; a REST user or an integration
-            // key must never mint a chat token.
-            if ( !( identity is FormsIdentity formsIdentity ) )
+            // Rock also gives REST keys a principal. Only the login that owns
+            // the resolved browser session can open mobile chat.
+            return MayUseChat( request ) && string.Equals( identity.Name, request.CurrentUser.UserName, StringComparison.Ordinal )
+                ? HttpStatusCode.OK
+                : HttpStatusCode.Forbidden;
+        }
+
+        /// <summary>
+        /// Accepts only the signed-in login and person of a Rock authentication
+        /// session, including a persistent cookie that Rock upgraded in place.
+        /// </summary>
+        internal static bool MayUseChat( RockRequestContext request )
+        {
+            var session = request?.PersonSession;
+            if ( !IsChatSession( session ) )
             {
-                return HttpStatusCode.Forbidden;
+                return false;
             }
 
-            if ( IsImpersonation( identity.Name ) || Rock.Security.Authorization.GetUserData( formsIdentity.Ticket )?.IsImpersonated == true )
-            {
-                return HttpStatusCode.Forbidden;
-            }
+            var login = request.CurrentUser;
+            return login != null && login.Id == session.UserLoginId
+                && login.PersonId > 0 && login.PersonId == session.PersonAlias?.PersonId
+                && login.PersonId == request.CurrentPerson?.Id
+                && login.UserName.IsNotNullOrWhiteSpace()
+                && MayUseChat( login.UserName, login );
+        }
 
-            return HttpStatusCode.OK;
+        /// <summary>
+        /// API keys also have a Person Session. Only an ordinary sign-in or a
+        /// migrated sign-in qualifies, never an impersonation or a person token.
+        /// </summary>
+        private static bool IsChatSession( PersonSession session )
+        {
+            return session != null && session.IsActive && session.UserLoginId > 0
+                && ( session.CreationSource == PersonSessionCreationSource.Component || session.CreationSource == PersonSessionCreationSource.Legacy )
+                && ( !session.ExpiresDateTime.HasValue || session.ExpiresDateTime.Value > RockDateTime.Now );
         }
 
         /// <summary>

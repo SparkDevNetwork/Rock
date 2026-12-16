@@ -17,8 +17,6 @@
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
-using System.Security.Principal;
-using System.Web.Security;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -219,31 +217,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public void IsSignInPersisted_ReadsTheSignInTicket()
+        public void IsSignInPersisted_ReadsTheSessionAndCookieTimeout()
         {
-            // Keep me logged in, as Rock's forms timeout of thirty days writes it.
-            var kept = new GenericPrincipal( new FormsIdentity( new FormsAuthenticationTicket( "ted.decker", true, 43200 ) ), null );
-            var forTheSession = new GenericPrincipal( new FormsIdentity( new FormsAuthenticationTicket( "ted.decker", false, 30 ) ), null );
-            var notTheSignInCookie = new GenericPrincipal( new GenericIdentity( "ted.decker" ), null );
-
-            Assert.IsTrue( ChatSessionHelper.IsSignInPersisted( kept ) );
-            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( forTheSession ) );
-            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( notTheSignInCookie ) );
-            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( null ) );
+            var session = new PersonSession { IsPersistent = true, CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Component, UserLoginId = 7 };
+            var timeout = TimeSpan.FromDays( 30 );
+            Assert.IsTrue( ChatSessionHelper.IsSignInPersisted( session, timeout ) );
+            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( session, TimeSpan.FromHours( 2 ) ) );
+            session.IsPersistent = false;
+            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( session, timeout ) );
+            session.IsPersistent = true;
+            session.CreationSource = Rock.Enums.Security.PersonSessionCreationSource.ApiKey;
+            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( session, timeout ) );
+            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( null, timeout ) );
         }
 
         [TestMethod]
-        public void IsSignInPersisted_APersistedTicketThatEndsWithinADayIsNotKept()
+        public void IsSignInPersisted_APersistedSessionThatEndsWithinADayIsNotKept()
         {
-            // A passwordless code sign-in writes a persisted cookie that lives two hours by default,
-            // and ends on its own with no sign-out Rock sees, as a session sign-in does.
-            var issued = new DateTime( 2026, 11, 16, 9, 0, 0 );
-            IPrincipal SignedIn( TimeSpan life ) => new GenericPrincipal(
-                new FormsIdentity( new FormsAuthenticationTicket( 1, "ted.decker", issued, issued.Add( life ), true, string.Empty ) ), null );
+            var issued = RockDateTime.Now;
+            bool IsKept( TimeSpan life ) => ChatSessionHelper.IsSignInPersisted( new PersonSession
+            {
+                CreationSource = Rock.Enums.Security.PersonSessionCreationSource.Component,
+                UserLoginId = 7,
+                IsPersistent = true,
+                IssuedDateTime = issued,
+                ExpiresDateTime = issued.Add( life )
+            }, TimeSpan.FromDays( 30 ) );
 
-            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( SignedIn( TimeSpan.FromMinutes( 120 ) ) ), "a code sign-in" );
-            Assert.IsFalse( ChatSessionHelper.IsSignInPersisted( SignedIn( TimeSpan.FromDays( 1 ).Subtract( TimeSpan.FromMinutes( 1 ) ) ) ), "just under a day" );
-            Assert.IsTrue( ChatSessionHelper.IsSignInPersisted( SignedIn( TimeSpan.FromDays( 1 ) ) ), "a day" );
+            Assert.IsFalse( IsKept( TimeSpan.FromMinutes( 120 ) ), "a code sign-in" );
+            Assert.IsFalse( IsKept( TimeSpan.FromDays( 1 ).Subtract( TimeSpan.FromMinutes( 1 ) ) ), "just under a day" );
+            Assert.IsTrue( IsKept( TimeSpan.FromDays( 1 ) ), "a day" );
         }
 
         [TestMethod]

@@ -116,7 +116,7 @@ namespace Rock.Blocks.Communication.Chat
         /// <returns>The person signed in, or null.</returns>
         private Person GetChatPerson()
         {
-            return ChatSessionHelper.MayUseChat( Rock.Model.UserLogin.GetCurrentUserName(), RequestContext.CurrentUser ) ? GetCurrentPerson() : null;
+            return ChatSessionHelper.MayUseChat( RequestContext ) ? GetCurrentPerson() : null;
         }
 
         /// <summary>

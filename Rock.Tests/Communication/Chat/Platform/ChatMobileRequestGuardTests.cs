@@ -22,6 +22,12 @@ using System.Web.Security;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
+using Rock.Enums.Security;
+using Rock.Model;
+using Rock.Net;
+using Rock.Tests.Shared.TestFramework;
+using Rock.Tests.Shared.Utility;
 
 namespace Rock.Tests.Communication.Chat.Platform
 {
@@ -34,6 +40,31 @@ namespace Rock.Tests.Communication.Chat.Platform
     [TestClass]
     public class ChatMobileRequestGuardTests
     {
+        [TestMethod]
+        public void ComponentSignIn_OpensMobileChatAndKeepsDraftsOnlyWhenPersistent()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            using var context = scope.App.CreateRockContext();
+            var service = new PersonSessionService( context );
+
+            foreach ( var persistent in new[] { true, false } )
+            {
+                var response = new TrackingResponseContext();
+                var request = new RockRequestContext( response );
+                var login = Login();
+                var session = service.StartComponentSession( request, 8, login.Id, 1, persistent );
+                session.UserLogin = login;
+                session.PersonAlias = new PersonAlias { Id = 8, PersonId = login.PersonId.Value, Person = new Person { Id = login.PersonId.Value } };
+                service.SignInWithSession( session, request );
+
+                Assert.AreSame( session, request.PersonSession );
+                Assert.IsTrue( response.AddedCookies.Exists( c => c.Name == PersonSessionService.AuthCookieName ) );
+                var principal = new GenericPrincipal( new GenericIdentity( request.CurrentUser.UserName ), null );
+                Assert.AreEqual( HttpStatusCode.OK, ChatSessionHelper.CheckMobileRequest( "POST", null, "application/json", true, principal, request ) );
+                Assert.AreEqual( persistent, ChatSessionHelper.IsSignInPersisted( request.PersonSession, System.TimeSpan.FromDays( 30 ) ) );
+            }
+        }
+
         #region The app's own request
 
         [TestMethod]
@@ -252,21 +283,70 @@ namespace Rock.Tests.Communication.Chat.Platform
             return directory.FullName;
         }
 
+        private static RockRequestContext SignedInRequest()
+        {
+            var request = new RockRequestContext( new TrackingResponseContext() );
+            request.SetPersonSession( new PersonSession
+            {
+                CreationSource = PersonSessionCreationSource.Component,
+                UserLoginId = 7,
+                UserLogin = Login(),
+                PersonAliasId = 8,
+                PersonAlias = new PersonAlias { Id = 8, PersonId = 1, Person = new Person { Id = 1 } }
+            } );
+            return request;
+        }
+
+        [TestMethod]
+        public void OnlyAnActiveLoginSessionForThisPersonAndPrincipalPasses()
+        {
+            var request = SignedInRequest();
+            var session = request.PersonSession;
+            HttpStatusCode Status() => ChatSessionHelper.CheckMobileRequest( "POST", null, "application/json", true, CookiePrincipal(), request );
+
+            foreach ( var source in new[] { PersonSessionCreationSource.ApiKey, PersonSessionCreationSource.Impersonation,
+                PersonSessionCreationSource.UserToken, PersonSessionCreationSource.Unknown, ( PersonSessionCreationSource ) 999 } )
+            {
+                session.CreationSource = source;
+                Assert.AreEqual( HttpStatusCode.Forbidden, Status(), source.ToString() );
+            }
+
+            session.CreationSource = PersonSessionCreationSource.Legacy;
+            Assert.AreEqual( HttpStatusCode.OK, Status() );
+            session.IsActive = false;
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+            session.IsActive = true;
+            session.ExpiresDateTime = RockDateTime.Now.AddMinutes( -1 );
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+            session.ExpiresDateTime = null;
+            session.UserLoginId = 9;
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+            session.UserLoginId = 7;
+            session.UserLogin.UserName = "other";
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+            session.UserLogin.UserName = "ted.decker";
+            session.PersonAlias.PersonId = 2;
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+            session.PersonAlias.PersonId = 1;
+            request.SetCurrentIdentity( new Person { Id = 2 }, Login() );
+            Assert.AreEqual( HttpStatusCode.Forbidden, Status() );
+        }
+
         private static IPrincipal CookiePrincipal()
         {
-            return new GenericPrincipal( new FormsIdentity( new FormsAuthenticationTicket( "ted.decker", false, 30 ) ), null );
+            return new GenericPrincipal( new GenericIdentity( "ted.decker" ), null );
         }
 
         // The app's own request, with one fact changed.
         private static HttpStatusCode Check( string method = "POST", string origin = null, string contentType = "application/json", bool isMobileSite = true )
         {
-            return ChatSessionHelper.CheckMobileRequest( method, origin, contentType, isMobileSite, CookiePrincipal() );
+            return ChatSessionHelper.CheckMobileRequest( method, origin, contentType, isMobileSite, CookiePrincipal(), SignedInRequest() );
         }
 
         // The app's own request, from someone signed in some other way, or nobody.
         private static HttpStatusCode CheckAs( IPrincipal principal, string origin = null )
         {
-            return ChatSessionHelper.CheckMobileRequest( "POST", origin, "application/json", true, principal );
+            return ChatSessionHelper.CheckMobileRequest( "POST", origin, "application/json", true, principal, null );
         }
 
         #endregion

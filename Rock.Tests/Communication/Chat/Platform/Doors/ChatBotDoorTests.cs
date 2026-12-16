@@ -133,7 +133,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             var source = System.IO.File.ReadAllText( System.IO.Path.Combine( RepositoryRoot(), "Rock.Blocks", "Communication", "Chat", "ChatBots.cs" ) );
 
             Assert.AreEqual( 1, System.Text.RegularExpressions.Regex.Matches( source, @"GetCurrentPerson\(\)" ).Count, "the page reads the person somewhere other than its chat person" );
-            Assert.IsTrue( source.Contains( "ChatSessionHelper.MayUseChat( Rock.Model.UserLogin.GetCurrentUserName(), RequestContext.CurrentUser ) ? GetCurrentPerson() : null" ), "the page's person does not ask who may use chat" );
+            Assert.IsTrue( source.Contains( "ChatSessionHelper.MayUseChat( RequestContext ) ? GetCurrentPerson() : null" ), "the page's person does not ask who may use chat" );
             Assert.AreEqual( 3, System.Text.RegularExpressions.Regex.Matches( source, @"= GetChatPerson\(\)" ).Count, "the page load, every bot's call and making a bot find the person as chat's" );
         }
 

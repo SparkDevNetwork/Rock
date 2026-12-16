@@ -134,7 +134,7 @@ namespace Rock.Blocks.Communication.Chat
 
             box.AreSharedChannelsFilteredByCampus = GetAttributeValue( AttributeKey.FilterSharedChannelsByCampus ).AsBoolean();
             box.Campuses = ChatSessionHelper.ListActiveCampuses( CampusCache.All( RockContext ) );
-            box.IsSignInPersisted = ChatSessionHelper.IsSignInPersisted( System.Web.HttpContext.Current?.User );
+            box.IsSignInPersisted = person != null && ChatSessionHelper.IsSignInPersisted( RequestContext.PersonSession, Rock.Model.PersonSessionService.AuthCookieTimeout );
 
             // Asked once as the page is built, so a profile shows View profile from its first draw
             // and nobody the page refuses is ever shown a link that would fail.
@@ -154,7 +154,7 @@ namespace Rock.Blocks.Communication.Chat
         /// <returns>The person signed in, or null.</returns>
         private Rock.Model.Person GetChatPerson()
         {
-            return ChatSessionHelper.MayUseChat( Rock.Model.UserLogin.GetCurrentUserName(), RequestContext.CurrentUser ) ? GetCurrentPerson() : null;
+            return ChatSessionHelper.MayUseChat( RequestContext ) ? GetCurrentPerson() : null;
         }
 
         #endregion Methods
