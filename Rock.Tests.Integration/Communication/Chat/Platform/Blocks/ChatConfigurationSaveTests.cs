@@ -24,6 +24,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Blocks;
 using Rock.Blocks.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Sync;
+using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
@@ -51,6 +53,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         [TestMethod]
         public void ChoosingAChatPageAnswersWithTheLineAsTheSaveLeftIt()
         {
+            // This platform answers unknown calls with 404. The rest of the form must still work.
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new PlatformStandIn() ) )
             using ( var fixture = new ChatSyncProjectionFixture() )
             {
                 const string kid = "kid-chat-configuration";
@@ -65,6 +69,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 } );
 
                 var opened = Load();
+                Assert.IsNull( opened.ArePointsEnabled );
+                Assert.IsNotNull( opened.PointsAttributes );
                 Assert.AreEqual( NoChatPageLine, opened.MissedEmailStatus?.Message, "the screen opens asking for a chat page" );
 
                 opened.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE } };
@@ -84,6 +90,27 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.AreEqual( reopened.Heading, line.Heading, "the save's line is the one the screen would open with" );
                 Assert.AreEqual( reopened.Message, line.Message );
                 Assert.AreEqual( reopened.IsWarning, line.IsWarning );
+            }
+        }
+
+        [TestMethod]
+        public void Points_RejectsANonIntegerPersonAttributeBeforeContactingThePlatform()
+        {
+            var other = AttributeCache.GetPersonAttributes()
+                .First( a => a.IsActive && a.EntityTypeQualifierColumn.IsNullOrWhiteSpace()
+                    && a.FieldType.Guid != Rock.SystemGuid.FieldType.INTEGER.AsGuid() );
+
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new PlatformStandIn() ) )
+            using ( var rockContext = new RockContext() )
+            {
+                var result = CreateBlock( rockContext ).SaveConfiguration( new ChatConfigurationBag
+                {
+                    ArePointsEnabled = true,
+                    PointsAttributeGuid = other.Guid.ToString()
+                } );
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                StringAssert.Contains( result.Error, "whole number" );
             }
         }
 
