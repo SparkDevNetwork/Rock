@@ -88,7 +88,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Events
             // to nothing; the engine is the one Rock runs.
             if ( LavaService.GetCurrentEngine() == null )
             {
-                LavaIntegrationTestHelper.Initialize( testFluidEngine: true, loadShortcodes: false );
+                LavaService.SetCurrentEngine( LavaIntegrationEngineFactory.CreateFluidEngine( shouldRegisterDynamicShortcodes: false ) );
             }
         }
 
