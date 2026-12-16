@@ -318,7 +318,18 @@
             const target = event.getTargetRanges?.()[0];
             const range = target && root.contains(target.startContainer) && root.contains(target.endContainer)
                 ? target : caretRange(root);
-            const edit = rangeEdit(root, range, wire);
+            let edit = rangeEdit(root, range, wire);
+            // Browsers normalize a target to visible text. At an identical
+            // visual stop keep the side of a hidden mark the person chose.
+            if (target && pairs.length) {
+                const selection = caretRange(root);
+                if (selection.collapsed === range.collapsed) {
+                    const chosen = rangeEdit(root, selection, wire);
+                    if (sameStop(chosen.from, edit.from) && sameStop(chosen.to, edit.to)) {
+                        edit = chosen;
+                    }
+                }
+            }
             const data = event.data ?? event.dataTransfer?.getData("text/plain");
             // Without an explicit range, a deletion still has to stay
             // on the same side of every hidden boundary as the caret.
@@ -356,6 +367,11 @@
             cancelEdit(event);
             restore(type === "historyRedo");
         }
+    }
+
+    function sameStop(a: number, b: number): boolean {
+        return a === b || pairs.some(({ open, close }) => [open, close].some(edge =>
+            edge.from === Math.min(a, b) && edge.to === Math.max(a, b)));
     }
 
     function plainRange(from: number, to: number): boolean {
@@ -440,8 +456,7 @@
         const insert = actual.slice(from, end);
         if (nativeStart && nativeStart.from === nativeStart.to && from === to) {
             const at = nativeStart.from;
-            if (pairs.some(({ open, close }) => [open, close].some(edge =>
-                edge.from === Math.min(from, at) && edge.to === Math.max(from, at)))) {
+            if (sameStop(from, at)) {
                 from = to = at;
             }
         }
@@ -1111,8 +1126,16 @@
         if (node instanceof Text) {
             return node.data;
         }
-        // A final native BR is the browser's caret pad on an empty line.
-        return node.dataset.marker ?? node.dataset.token ?? (node.nodeName === "BR" && !node.nextSibling ? "" : "\n");
+        if (node.nodeName === "BR" && node.dataset.marker === undefined) {
+            // A last visible BR is the browser's caret pad. An invisible
+            // closer may remain after it when the last word was deleted.
+            let next = node.nextSibling;
+            while (next instanceof HTMLElement && next.hidden) {
+                next = next.nextSibling;
+            }
+            return next ? "\n" : "";
+        }
+        return node.dataset.marker ?? node.dataset.token ?? "\n";
     }
 
     function serialize(root: Node): string {

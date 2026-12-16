@@ -549,6 +549,24 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
 /** All edits share the same boundary decisions, including edits already
  * performed in a browser text node during composition. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
+    // Joining two halves of the same mark is the inverse of splitting
+    // it. The keyboard range may include either invisible edge.
+    if ("erase" in action && before.text.includes("\n")) {
+        const span = deleteSpan(before, action.erase, doc);
+        const lineBreak = before.text.indexOf("\n", span.from);
+        if (lineBreak >= span.from && lineBreak < span.to) {
+            const marks = markerPairs(before.text, doc);
+            const left = marks.find(pair => pair.close.to === lineBreak);
+            const right = marks.find(pair => pair.open.from === lineBreak + 1);
+            if (left && right && span.from >= left.close.from && span.to <= right.open.to) {
+                const marker = before.text.slice(left.close.from, left.close.to);
+                if (marker === before.text.slice(right.open.from, right.open.to)) {
+                    const text = before.text.slice(0, left.close.from) + before.text.slice(right.open.to);
+                    return { edit: caret(text, left.close.from), run: { from: left.open.from, to: right.close.to - 2 * marker.length - 1, marker } };
+                }
+            }
+        }
+    }
     // An empty run has no character of its own to erase. Remove its
     // markers before looking for the adjacent letter or line break.
     if (held && (before.from <= held.from || before.to >= held.to
