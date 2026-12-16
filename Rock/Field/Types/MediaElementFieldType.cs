@@ -334,8 +334,8 @@ namespace Rock.Field.Types
 
                     if ( mediaElementInfo != null )
                     {
-                        var limitAccountId = privateConfigurationValues[CONFIG_LIMIT_TO_ACCOUNT]?.AsIntegerOrNull();
-                        var limitFolderId = privateConfigurationValues[CONFIG_LIMIT_TO_FOLDER]?.AsIntegerOrNull();
+                        var limitAccountId = privateConfigurationValues.GetValueOrNull( CONFIG_LIMIT_TO_ACCOUNT )?.AsIntegerOrNull();
+                        var limitFolderId = privateConfigurationValues.GetValueOrNull( CONFIG_LIMIT_TO_FOLDER )?.AsIntegerOrNull();
 
                         bool accountOk = limitAccountId.IsNullOrZero() || limitAccountId.Value == mediaElementInfo.MediaAccountId;
                         bool folderOk = limitFolderId.IsNullOrZero() || limitFolderId.Value == mediaElementInfo.MediaFolderId;
@@ -736,7 +736,7 @@ namespace Rock.Field.Types
                 editControl.IsRefreshAllowed = configurationValues[CONFIG_ALLOW_REFRESH].Value.AsBoolean( true );
             }
 
-            if ( configurationValues?.ContainsKey( CONFIG_ALLOW_REFRESH ) == true )
+            if ( configurationValues?.ContainsKey( CONFIG_ENHANCE_FOR_LONG_LISTS_THRESHOLD ) == true )
             {
                 editControl.EnhanceForLongListsThreshold = configurationValues[CONFIG_ENHANCE_FOR_LONG_LISTS_THRESHOLD].Value.AsIntegerOrNull() ?? 20;
             }
