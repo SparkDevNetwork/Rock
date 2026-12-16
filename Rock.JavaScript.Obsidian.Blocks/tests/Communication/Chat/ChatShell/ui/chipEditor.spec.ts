@@ -975,3 +975,69 @@ describe("plain text input actions", () => {
     });
 });
 
+
+describe("formats at the caret", () => {
+    test("reports the line and marks, and the entire labelled link in wire offsets", () => {
+        const link = "[site](https://x.org)";
+        const w = draw(`7. *${link}* https://x.org`, null);
+        selectRange(w, 6);
+        document.dispatchEvent(new Event("selectionchange"));
+        const last = () => w.emitted("formats")?.slice(-1)[0];
+        expect(last()?.[0]).toEqual(expect.arrayContaining(["bold", "numbered"]));
+        expect(last()?.[1]).toEqual({ from: 4, to: 4 + link.length, url: "https://x.org" });
+        selectRange(w, textOf(w).length - 2);
+        document.dispatchEvent(new Event("selectionchange"));
+        expect(last()).toEqual([["numbered"], null]);
+    });
+
+    test("a link edit uses the row's offset while focus is away, each change is one undo step", () => {
+        const w = draw("a [site](https://x.org) end", null);
+        window.getSelection()!.removeAllRanges();
+        box(w).setLink(2, "https://y.org/path");
+        expect(textOf(w)).toBe("a [site](https://y.org/path) end");
+        expect(editor(w).querySelector("[data-host]")?.getAttribute("data-host")).toBe("y.org");
+        box(w).setLink(2, null);
+        expect(textOf(w)).toBe("a site end");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("a [site](https://y.org/path) end");
+        inputType(w, "historyUndo");
+        expect(textOf(w)).toBe("a [site](https://x.org) end");
+    });
+
+    test("only complete, parseable web links can replace an address", () => {
+        const text = "[site](https://x.org)";
+        const w = draw(text, null);
+        for (const url of ["javascript:bad", "ftp://x.org", "https://x.org) *hide*", "https://"]) {
+            box(w).setLink(0, url);
+            expect(textOf(w)).toBe(text);
+        }
+        box(w).setLink(3, null);
+        expect(textOf(w)).toBe(text);
+    });
+
+    test("pasting an address over words links them, then replaces just the address inside", () => {
+        const w = draw("see here!", null);
+        selectRange(w, 4, 8);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "https://x.org" }));
+        expect(textOf(w)).toBe("see [here](https://x.org)!");
+        selectRange(w, 7);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "http://y.org" }));
+        expect(textOf(w)).toBe("see [here](http://y.org)!");
+        expect(editor(w).textContent).toBe("see here!");
+    });
+
+    test("typed and pasted template tags and markup remain inert text", () => {
+        const w = draw("", null);
+        const text = "{{ Person.Name }} <img onerror=bad>";
+        typeKeys(w, text);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": text, "text/html": "<b>bad</b>" }));
+        expect(textOf(w)).toBe(text + text);
+        expect(editor(w).querySelector("img,b,script")).toBeNull();
+    });
+
+    test("the editor has no markup, HTML parser or rich editing command path", () => {
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs"), "utf8");
+        expect(source).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|execCommand|v-html|DOMParser|createContextualFragment/);
+    });
+});
+
