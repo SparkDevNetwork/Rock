@@ -245,8 +245,15 @@
             return;
         }
 
+        canceledEdit = null;
         if (event.key === "Enter") {
-            cancelEdit(event);
+            if (event.shiftKey) {
+                cancelEdit(event);
+            }
+            else {
+                // Sending consumes the key without replacing any text.
+                event.preventDefault();
+            }
             enter(event.shiftKey);
         }
         else if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key)) {
@@ -257,7 +264,7 @@
             emit("escape");
         }
         else if (event.key === "ArrowUp" && getText() === "") {
-            cancelEdit(event);
+            event.preventDefault();
             emit("upWhenEmpty");
         }
         else if ((event.ctrlKey || event.metaKey) && !event.altKey && formatForKey(event)) {
