@@ -1787,8 +1787,13 @@ namespace Rock.Blocks.Security
                         // 2FA is required but passwordless login is misconfigured.
                         // Authenticate the user in Rock as if 2FA occurred while logging
                         // an error so administrators can fix the issue without inhibiting a successful login.
+                        // Write it to the Exception Log too, since administrators
+                        // are more likely to see it there than in Rock Logs.
                         var errors = passwordlessValidation.GetErrorMessages();
-                        Logger.LogError( $"Two-Factor Authentication is required but Passwordless authentication is not configured {errors.JoinStrings( " " )}." );
+                        var twoFactorNotEnforcedMessage = $"Two-factor authentication is required for Person Id {userLogin.Person.Id} (Account Protection Profile: {userLogin.Person.AccountProtectionProfile}), but it was not enforced for this sign-in because passwordless authentication is not configured correctly. {errors.JoinStrings( " " )}";
+
+                        Logger.LogError( twoFactorNotEnforcedMessage );
+                        ExceptionLogService.LogException( twoFactorNotEnforcedMessage );
 
                         Authenticate(
                             userLogin,
