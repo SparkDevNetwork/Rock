@@ -1418,3 +1418,80 @@ describe("editing at a parsed boundary", () => {
         expect(textOf(w)).toBe("*word*");
     });
 });
+
+// This oracle knows words, line breaks and one atomic mention, never parser
+// offsets. A second box reads the sendable text as a restored draft would.
+test("seeded mixed edits agree with plain words and a fresh load after every step", () => {
+    const w = draw("", [mentionAll]);
+    const restored = draw("", [mentionAll]);
+    const root = editor(w);
+    let seed = 73129;
+    function pick(n: number): number {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return Math.floor(seed / 4294967296 * n);
+    }
+    function visible(box: VueWrapper): string {
+        const copy = editor(box).cloneNode(true) as HTMLElement;
+        copy.querySelectorAll("[data-marker]").forEach(el => el.replaceWith(el.getAttribute("data-marker") === "\n" ? "\n" : ""));
+        copy.querySelectorAll("[data-token]").forEach(el => el.replaceWith("@"));
+        return copy.textContent!;
+    }
+    let plain = "";
+    const operations = new Set<number>();
+    for (let step = 0; step < 96; step++) {
+        const letter = String.fromCharCode(97 + pick(26));
+        const action = pick(9);
+        operations.add(action);
+        caretAtEnd(w);
+        if (action === 0) {
+            inputType(w, "insertLineBreak");
+            plain += "\n";
+        }
+        else if (action === 1 || action === 2) {
+            if (action === 2) {
+                selectRange(w, 0);
+            }
+            inputType(w, action === 1 ? "deleteContentBackward" : "deleteContentForward");
+            plain = action === 1 ? plain.slice(0, -1) : plain.slice(1);
+        }
+        else if (action === 3) {
+            const paste = " " + letter + "\n" + letter;
+            root.dispatchEvent(clipboardEvent("paste", { "text/plain": paste }));
+            plain += paste;
+        }
+        else if (action === 4) {
+            selectRange(w, 0, textOf(w).length);
+            inputType(w, "formatBold");
+        }
+        else if (action === 5) {
+            (w.vm as unknown as { insertMention(token: string, name: string): void }).insertMention("<@all>", "all");
+            plain += "@ ";
+        }
+        else if (action === 6) {
+            const prior = textOf(w);
+            root.dispatchEvent(clipboardEvent("paste", { "text/plain": letter }));
+            inputType(w, "historyUndo");
+            expect(textOf(w)).toBe(prior);
+        }
+        else if (action === 7) {
+            root.dispatchEvent(new CompositionEvent("compositionstart"));
+            const last = root.querySelector("[data-line]:last-child") ?? root;
+            last.append(document.createTextNode(" " + letter));
+            caretAtEnd(w);
+            root.dispatchEvent(new InputEvent("input", { isComposing: true }));
+            root.dispatchEvent(new CompositionEvent("compositionend"));
+            plain += " " + letter;
+        }
+        else {
+            typeKeys(w, " " + letter);
+            plain += " " + letter;
+        }
+        const text = textOf(w);
+        box(restored).setText(text);
+        expect({ step, action, words: visible(w), loaded: visible(restored), text: textOf(restored) })
+            .toEqual({ step, action, words: plain, loaded: plain, text });
+    }
+    expect(operations.size).toBe(9);
+    w.unmount();
+    restored.unmount();
+});

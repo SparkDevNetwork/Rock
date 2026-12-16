@@ -502,6 +502,13 @@ export type Change = { insert: string } | { erase: DeleteKind } | { line: true }
 /** All edits share the same boundary decisions, including edits already
  * performed in a browser text node during composition. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null): { edit: TextEdit, run: OpenRun | null } {
+    // Selection changes can be delivered after the next input. Resolve
+    // any run left behind before interpreting offsets in the new place.
+    if (held && (before.from <= held.from || before.to >= held.to)) {
+        before = resolved(before, held);
+        held = null;
+        doc = parseFormat(before.text);
+    }
     const { text } = before;
     const pairs = markerPairs(text, doc);
     let { from, to } = "erase" in action ? deleteSpan(before, action.erase, doc) : before;
