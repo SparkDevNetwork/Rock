@@ -787,6 +787,23 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Clears this browser's draft marker and push registration even when
+        /// sign-out happens on a page without a chat block.
+        /// </summary>
+        internal static void SignOut( RockRequestContext request, int? personId )
+        {
+            if ( request.GetCookieValue( SignedInCookieName ) != null )
+            {
+                request.Response.RemoveCookie( new BrowserCookie { Name = SignedInCookieName, Path = "/" } );
+            }
+
+            if ( UnregisterPushDeviceAtSignOut( personId, request.GetCookieValue( PushCookieName ) ) )
+            {
+                request.Response.RemoveCookie( new BrowserCookie { Name = PushCookieName, Path = "/" } );
+            }
+        }
+
+        /// <summary>
         /// Takes the browser that is signing out of Rock out of push. The Chat block is not on the
         /// page that signs out, so Rock makes the call the browser cannot, with the token the block
         /// kept in this browser's cookie; the platform calls run after the sign-out has answered.

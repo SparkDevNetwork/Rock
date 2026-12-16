@@ -24,6 +24,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -2143,6 +2144,10 @@ public partial class PersonSessionService
         // still recognized by legacy check-in flows via this cookie, so
         // sign-out must forget that identity too.
         ExpireUnsecuredPersonIdentifierCookie( requestContext );
+
+        // A revoked session can be here while its cookie is still being resolved.
+        // Reading CurrentUser again would re-enter the same session factory.
+        ChatSessionHelper.SignOut( requestContext, personSession?.UserLogin?.PersonId );
 
         // Clear the authentication cookie from the browser.
         ExpireAuthCookie( requestContext );

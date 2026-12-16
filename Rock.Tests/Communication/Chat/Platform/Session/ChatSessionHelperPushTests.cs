@@ -28,7 +28,12 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
 using Rock.Data;
+using Rock.Model;
+using Rock.Net;
+using Rock.Tests.Shared.TestFramework;
+using Rock.Tests.Shared.Utility;
 
 using static Rock.Tests.Communication.Chat.Platform.Session.ChatSessionFixture;
 
@@ -49,6 +54,30 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         public void TestInitialize()
         {
             _rockContext = CreateRockContextMock().Object;
+        }
+
+        [TestMethod]
+        public void SigningOutThroughPersonSessions_RemovesTheDraftMarkAndPushCookieEvenWithoutALogin()
+        {
+            using var scope = TestHelper.CreateScopedRockApp();
+            using var rockContext = scope.App.CreateRockContext();
+            var response = new TrackingResponseContext();
+            var request = new Moq.Mock<IRequest>();
+            request.SetupGet( r => r.RemoteAddress ).Returns( IPAddress.Loopback );
+            request.SetupGet( r => r.Method ).Returns( "GET" );
+            request.SetupGet( r => r.Headers ).Returns( new System.Collections.Specialized.NameValueCollection() );
+            request.SetupGet( r => r.QueryString ).Returns( new System.Collections.Specialized.NameValueCollection() );
+            request.SetupGet( r => r.RouteData ).Returns( new Dictionary<string, object>() );
+            request.SetupGet( r => r.Cookies ).Returns( new Dictionary<string, string>
+            {
+                [ChatSessionHelper.PushCookieName] = "test-token",
+                [ChatSessionHelper.SignedInCookieName] = "1"
+            } );
+
+            new PersonSessionService( rockContext ).SignOut( new RockRequestContext( request.Object, response, null ) );
+
+            Assert.IsTrue( response.RemovedCookies.Exists( c => c.Name == ChatSessionHelper.SignedInCookieName && c.Path == "/" ) );
+            Assert.IsTrue( response.RemovedCookies.Exists( c => c.Name == ChatSessionHelper.PushCookieName && c.Path == "/" ) );
         }
 
         [TestMethod]
