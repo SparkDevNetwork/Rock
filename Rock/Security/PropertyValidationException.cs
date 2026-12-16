@@ -56,6 +56,22 @@ namespace Rock.Security
         }
 
         /// <summary>
+        /// Creates a new instance of <see cref="PropertyValidationException"/>
+        /// with a message that is written for the person who is saving.
+        /// </summary>
+        /// <param name="reflectedType">The reflected type that contained the invalid value. Cannot be null.</param>
+        /// <param name="propertyName">The name of the property with the invalid value. Cannot be null.</param>
+        /// <param name="reason">The reason why the property value is invalid. Should not end with punctuation.</param>
+        /// <param name="message">The full message. It is shown to people, so it must not include the invalid value.</param>
+        internal PropertyValidationException( Type reflectedType, string propertyName, string reason, string message )
+            : base( message )
+        {
+            ReflectedType = reflectedType ?? throw new ArgumentNullException( nameof( reflectedType ) );
+            PropertyName = propertyName ?? throw new ArgumentNullException( nameof( propertyName ) );
+            Reason = reason;
+        }
+
+        /// <summary>
         /// Gets the real type. This is used to deal with EF dynamic proxies so
         /// we return the friendly name rather than the EF generated name.
         /// </summary>

@@ -25,6 +25,7 @@ using Rock.Communication;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace RockWeb
@@ -183,6 +184,14 @@ namespace RockWeb
                     if ( ex is HttpRequestValidationException )
                     {
                         Response.Write( "One or more of the fields contains invalid characters. Please make sure that your entries do not contain any angle brackets like &lt; or &gt;." );
+                    }
+                    else if ( ex is PropertyValidationException || ex.InnerException is PropertyValidationException )
+                    {
+                        // The message is written for the person who is saving, and
+                        // tells them what to correct.
+                        var validationException = ex as PropertyValidationException ?? ex.InnerException;
+
+                        Response.Write( HttpUtility.HtmlEncode( validationException.Message ) );
                     }
                     else
                     {

@@ -186,7 +186,8 @@ namespace Rock.Model
                         newQualifier.Id = 0;
                         newQualifier.Guid = Guid.NewGuid();
                         newQualifier.IsSystem = false;
-                        newAttribute.AttributeQualifiers.Add( qualifier );
+                        newAttribute.AttributeQualifiers.Add( newQualifier );
+                        rockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
                     }
                 }
 

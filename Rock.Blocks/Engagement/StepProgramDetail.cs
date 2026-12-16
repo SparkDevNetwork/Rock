@@ -2199,9 +2199,9 @@ namespace Rock.Blocks.Engagement
                 SaveWorkflowTriggers( box.Bag, entity, RockContext );
 
                 RockContext.SaveChanges();
-            } );
 
-            SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+                SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+            } );
 
             entity = entityService.Get( entity.Id );
 

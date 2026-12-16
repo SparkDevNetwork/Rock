@@ -1447,11 +1447,11 @@ namespace Rock.Blocks.Engagement
             {
                 RockContext.SaveChanges();
                 entity.SaveAttributeValues( RockContext );
-            } );
 
-            /* Save Attributes */
-            var stepAttributes = box.Bag.StepAttributes.ConvertAll( e => e.Attribute );
-            SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes );
+                /* Save Attributes */
+                var stepAttributes = box.Bag.StepAttributes.ConvertAll( e => e.Attribute );
+                SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes );
+            } );
 
             if ( isNew )
             {

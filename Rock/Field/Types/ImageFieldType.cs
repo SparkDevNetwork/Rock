@@ -25,6 +25,7 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.ViewModels.Utility;
 using Rock.Web.UI.Controls;
@@ -233,7 +234,14 @@ namespace Rock.Field.Types
                 ["ImageGuid"] = imageGuid
             };
 
-            var imageTag = imageTagTemplate.ResolveMergeFields( mergeFields );
+            string imageTag;
+
+            // Configuration is not trusted to act on behalf of a person, so Lava
+            // in it can't create impersonation tokens.
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                imageTag = imageTagTemplate.ResolveMergeFields( mergeFields );
+            }
 
             return formatAsLink
                 ? $"<a href='{imageUrl}'>{imageTag}</a>"
