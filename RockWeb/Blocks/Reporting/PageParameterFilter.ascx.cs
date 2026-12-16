@@ -603,7 +603,16 @@ namespace RockWeb.Blocks.Reporting
 
             // ISSUE JME - When adding a new attribute the edtFilter does not load here with it's default value setting.
             // currently you need to add the attribute then edit it again to add a default value.
-            attribute = Helper.SaveAttributeEdits( edtFilter, _blockTypeEntityId, "Id", _block.Id.ToString() );
+            try
+            {
+                attribute = Helper.SaveAttributeEdits( edtFilter, _blockTypeEntityId, "Id", _block.Id.ToString() );
+            }
+            catch ( PropertyValidationException ex )
+            {
+                nbFilterError.Text = ex.Message.EncodeHtml();
+                nbFilterError.Visible = true;
+                return;
+            }
 
             // Attribute will be null if it was not valid
             if ( attribute == null )
