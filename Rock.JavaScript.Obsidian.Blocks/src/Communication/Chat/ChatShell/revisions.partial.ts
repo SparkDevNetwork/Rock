@@ -30,7 +30,7 @@ import { MessageDeletedEvent, MessageEditedEvent, MessagePinnedEvent, MessagePre
  */
 const groupFields = {
     message: ["body", "pieces", "blocks", "attachments", "metadata", "edited_at", "deleted_at", "visibility", "visibility_notice"],
-    thread: ["reply_count", "last_reply_at", "participant_count", "repliers"],
+    thread: ["reply_count", "last_reply_at", "participant_count", "repliers", "helped_by"],
     pin: ["pinned_at"]
 } as const;
 

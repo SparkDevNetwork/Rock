@@ -697,3 +697,12 @@ describe("block and unblock", () => {
         expect(calls).toHaveLength(2);
     });
 });
+
+test("blocked helpers are blank on both the page and the event before a view can read them", () => {
+    const { blocks } = build();
+    blocks.setAliases([sam]);
+    const row = { helped_by: { people: [{ person_alias_guid: sam, nick_name: "Sam", last_name: "Ortiz", avatar_url: "x" }], count: 1 } };
+    for (const copy of [blocks.mask(row), blocks.maskEvent("thread.updated", row)]) {
+        expect(copy).toMatchObject({ helped_by: { people: [{ nick_name: null, last_name: null, avatar_url: null }] } });
+    }
+});

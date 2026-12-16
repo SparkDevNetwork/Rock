@@ -17,7 +17,8 @@
         <!-- Icon, count and the newest repliers, the unread dot at the pill's outer top corner. -->
         <Icon name="thread" size="sm" class="chat-tsum-ic" />
         <b data-testid="thread-count">{{ count }}</b>
-        <span class="chat-tsum-faces" data-testid="thread-faces">
+        <span v-if="helped" class="chat-tsum-helped"><PointMark /><span>{{ helped }}</span></span>
+        <span v-else class="chat-tsum-faces" data-testid="thread-faces">
             <Avatar v-if="faces.length > 0" :people="faces" :size="18" isOneLetter />
         </span>
         <Dot v-if="isUnread" ringed class="chat-tsum-dot" :class="{ 'is-leading': isOwn }" data-testid="thread-unread-dot" />
@@ -82,6 +83,39 @@
     color: var(--chat-brand-ink);
 }
 
+.chat-tsum:has(.chat-tsum-helped) {
+    max-width: 100%;
+    padding-right: 8px;
+    white-space: nowrap;
+}
+
+.chat-tsum-helped {
+    --chat-point-pill: 100%;
+    height: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: var(--chat-fs-small);
+    font-weight: 600;
+    color: var(--chat-text);
+}
+
+.chat-tsum-helped::before {
+    content: "";
+    flex: none;
+    width: 1px;
+    height: 14px;
+    margin-inline: 3px;
+    background: currentColor;
+    opacity: .22;
+}
+
+.chat-tsum-helped span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .chat-tsum-faces {
     display: inline-flex;
 }
@@ -103,6 +137,8 @@
 
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";
+    import PointMark from "./pointMark.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Dot from "../ui/dot.partial.obs";
     import Icon from "../ui/icon.partial.obs";
@@ -158,6 +194,21 @@
 
     const count = computed((): string => replyCountText(props.message.reply_count ?? 0));
 
+    const { pointsEnabled } = useChatSession();
+    const helped = computed((): string => {
+        const helpers = props.message.helped_by;
+        if (!helpers?.count || !pointsEnabled?.value || props.message.blocked) {
+            return "";
+        }
+        const names = helpers.people.map(person => person.nick_name || person.last_name).filter(Boolean);
+        const count = helpers.count - (helpers.people.length - names.length);
+        if (!names.length || count < 1) {
+            return "";
+        }
+        const extra = count === 1 ? "" : count === 2 && names[1] ? ` and ${names[1]}` : ` and ${count - 1} others`;
+        return `Helped by ${names[0]}${extra}`;
+    });
+
     /** The pill has room for three faces. */
     const faces = computed((): AvatarPerson[] => (props.message.repliers ?? [])
         .slice(0, 3)
@@ -189,7 +240,7 @@
     /** The whole button in one sentence, since its parts are drawn for the eye only. */
     const ariaLabel = computed((): string => {
         const unread = isUnread.value ? ", new replies" : "";
-        return `${count.value}, last reply ${lastTime.value}${unread}. Open thread`;
+        return `${count.value}, last reply ${lastTime.value}${unread}${helped.value ? ", " + helped.value : ""}. Open thread`;
     });
 
     // #endregion Computed Values

@@ -18,7 +18,20 @@
 // one form, masked as the people blocked now stand, and what its row draws.
 import { reactive, toRaw } from "vue";
 import { formatPieces, parseFormat } from "./formatGrammar.partial";
-import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, TimelineMessage } from "./types.partial";
+import { DisplayPiece, EmojiGlyph, LinkPreview, MessageDeletedEvent, MessageEditedEvent, MessagePreviewEvent, MessageVisibilityEvent, QuotedMessage, ThreadUpdatedEvent, TimelineMessage } from "./types.partial";
+
+/** The thread facts carried together by a root and its updates, in every holder. */
+export type ThreadCounts = Pick<ThreadUpdatedEvent, "reply_count" | "last_reply_at" | "participant_count" | "repliers" | "helped_by">;
+
+export function countsOf(root: Partial<ThreadCounts>): ThreadCounts {
+    return {
+        reply_count: root.reply_count ?? 0,
+        last_reply_at: root.last_reply_at ?? null,
+        participant_count: root.participant_count ?? 0,
+        repliers: root.repliers ?? null,
+        helped_by: root.helped_by ?? null
+    };
+}
 
 /** What a message row draws: what kind of row, and its text. */
 export type MessageDisplay = {
@@ -93,7 +106,7 @@ export const newMessageState = {
  */
 export const keptAsStated: readonly (keyof TimelineMessage)[] = [
     "id", "parent_id", "quoted_message_id", "quoted", "shown_in_channel", "person_alias_guid", "client_key", "is_own",
-    "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_listed", "sender_is_leader",
+    "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_listed", "sender_is_leader", "helped", "helped_by",
     "message_type", "system_kind", "body", "attachments", "pieces", "blocks", "metadata", "actions", "created_at"
 ];
 
@@ -254,10 +267,10 @@ export function blockedCopy<T extends Partial<TimelineMessage>>(message: T): T {
 }
 
 /** What a message by someone the reader blocked withholds, the one list every copy is read by. */
-const withheldFields = ["sender_nick_name", "sender_last_name", "sender_avatar_url", "body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted"] as const;
+const withheldFields = ["sender_nick_name", "sender_last_name", "sender_avatar_url", "body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted", "helped"] as const;
 
 /** Every field a mask can change on a message: what it withholds, its mark, and the faces it carries. */
-const maskedFields: readonly string[] = [...withheldFields, "blocked", "repliers", "reactions"];
+const maskedFields: readonly string[] = [...withheldFields, "blocked", "repliers", "helped_by", "reactions"];
 
 /**
  * Whether a message is already withheld as blockedCopy makes it, so masking it again writes
@@ -524,6 +537,17 @@ export function combine(held: TimelineMessage, incoming: TimelineMessage): Timel
     for (const [key, value] of Object.entries(incoming)) {
         if (value !== undefined) {
             (result as Record<string, unknown>)[key] = value;
+        }
+    }
+
+    // A full page omits a withdrawn thank you. A send answer and its echo say
+    // nothing about later changes and must not clear them.
+    if (incoming.visibility !== undefined) {
+        if (held.helped && !incoming.helped) {
+            delete result.helped;
+        }
+        if (held.helped_by && !incoming.helped_by) {
+            result.helped_by = null;
         }
     }
 

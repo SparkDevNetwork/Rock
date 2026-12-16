@@ -37,6 +37,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { defineComponent, h, nextTick } from "vue";
+import { providedSession } from "../sessionShapes";
 import { DOMWrapper, mount, VueWrapper } from "@vue/test-utils";
 import ThreadSummary from "../../../../../src/Communication/Chat/ChatShell/components/threadSummary.partial.obs";
 import MessageRow from "../../../../../src/Communication/Chat/ChatShell/components/messageRow.partial.obs";
@@ -370,4 +371,16 @@ describe("in the message row", () => {
 
         expect(row.emitted("openThread")).toEqual([[{ rootId: 42, messageId: null }]]);
     });
+});
+
+test("the people who helped replace faces until the last withdrawal", async () => {
+    const people = ["Ted", "Jo"].map(name => ({ nick_name: name, last_name: null, person_alias_guid: name, avatar_url: null }));
+    const message: TimelineMessage = { ...root(), helped_by: { people, count: 2 } };
+    const pill = mount(ThreadSummary, { props: { message }, global: { provide: providedSession({ points: true }) } });
+    expect(pill.text()).toContain("Helped by Ted and Jo");
+    expect(pill.find(".chat-tsum-faces").exists()).toBe(false);
+    await pill.setProps({ message: { ...message, helped_by: { people, count: 5 } } });
+    expect(pill.attributes("aria-label")).toContain("Helped by Ted and 4 others");
+    await pill.setProps({ message: { ...message, helped_by: null } });
+    expect(pill.find(".chat-tsum-faces").exists()).toBe(true);
 });

@@ -52,7 +52,7 @@ import {
     TimelineMessage
 } from "../types.partial";
 import { defaultCatchUp, Timelines } from "./useHistory.partial";
-import { applyMessageChange, holdMessage, isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
+import { applyMessageChange, countsOf, ThreadCounts, holdMessage, isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
@@ -86,9 +86,6 @@ type ThreadReadKey = { channelId: string, rootId: number };
 
 /** Where the list's next page starts: its last row's newest reply and root, as the platform listed them. */
 type ListCursor = { last_reply_at: string | null, id: number };
-
-/** A thread's counts and faces, as thread.updated states them and every held copy draws them. */
-type ThreadCounts = Pick<ThreadUpdatedEvent, "reply_count" | "last_reply_at" | "participant_count" | "repliers">;
 
 /** The reader's marks on a thread: whether they follow it and whether it is bold. */
 type ThreadMarks = { isFollowing: boolean, isUnread: boolean };
@@ -750,23 +747,10 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         return { isFollowing: held.isFollowing, isUnread: held.isUnread && counts.reply_count > 0 };
     }
 
-    /** A held copy's counts and faces. */
-    function countsOf(root: TimelineMessage): ThreadCounts {
-        return { reply_count: root.reply_count ?? 0, last_reply_at: root.last_reply_at ?? null, participant_count: root.participant_count ?? 0, repliers: root.repliers ?? null };
-    }
-
-    /** Puts a thread's counts and faces on one held copy of its root. */
-    function moveCounts(root: TimelineMessage, counts: ThreadCounts): void {
-        root.reply_count = counts.reply_count;
-        root.last_reply_at = counts.last_reply_at;
-        root.participant_count = counts.participant_count;
-        root.repliers = counts.repliers;
-    }
-
     /** Moves one held copy of a root by a thread's new counts: its counts and faces, and its marks by the one rule. */
     function moveRoot(root: TimelineMessage, counts: ThreadCounts, isOpen: boolean): void {
         const marks = marksAfter(counts, { count: root.reply_count ?? 0, isFollowing: root.thread_following === true, isUnread: root.thread_unread === true }, isOpen);
-        moveCounts(root, counts);
+        Object.assign(root, countsOf(counts));
 
         // a mark the root does not carry stays unset until it changes
         if (marks.isFollowing && root.thread_following !== true) {
@@ -782,7 +766,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         row.reply_count = counts.reply_count;
         row.last_reply_at = counts.last_reply_at;
         row.participant_count = counts.participant_count;
-        moveCounts(row.root, counts);
+        Object.assign(row.root, countsOf(counts));
     }
 
     /**
@@ -835,7 +819,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     function applyThreadUpdated(channelId: string, update: ThreadUpdatedEvent): void {
         const isOpen = isReading(channelId, update.root_id);
         const rev = revOf(update);
-        const counts: ThreadCounts = { reply_count: update.reply_count, last_reply_at: update.last_reply_at, participant_count: update.participant_count, repliers: update.repliers };
+        const counts = countsOf(update);
 
         // The conversation's root moves only when the counts are newer than what the conversation
         // holds, which the timelines record after the threads have taken the change; the list's

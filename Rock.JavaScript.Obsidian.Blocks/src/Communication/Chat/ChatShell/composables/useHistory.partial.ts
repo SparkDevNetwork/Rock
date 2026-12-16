@@ -42,7 +42,7 @@ import { reactive, toRaw } from "vue";
 import { classifyPlatformError, isConnectionCause } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError, HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
-import { applyMessageChange, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
+import { applyMessageChange, countsOf, holdMessage, isMessageChange, isTimelineMessage, MessageChangeEvent, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
 import { changedFields, FieldGroup, fieldGroupOf, heldRevision, isNewerChange, layNewer, revOf, RevisionLedger, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
@@ -690,12 +690,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * with the counts, and a page's older mark does not undo them either.
      */
     function applyThreadCounts(channelId: string, update: ThreadUpdatedEvent, rev: number | null): void {
-        const fields: Partial<TimelineMessage> = {
-            reply_count: update.reply_count,
-            last_reply_at: update.last_reply_at,
-            participant_count: update.participant_count,
-            repliers: update.repliers
-        };
+        const fields = countsOf(update);
         const newer = takeChange(ledger, update.root_id, "thread", rev, fields);
         if (!newer) {
             return;

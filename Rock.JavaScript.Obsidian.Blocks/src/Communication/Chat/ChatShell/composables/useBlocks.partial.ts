@@ -413,7 +413,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         if (isBlocked(message.person_alias_guid) || (quoted && (isBlocked(quoted.person_alias_guid) || isAnyFaceShown(quoted.pieces, "mention")))) {
             return true;
         }
-        if (isAnyFaceShown(message.pieces, "mention") || isAnyFaceShown(message.repliers)) {
+        if (isAnyFaceShown(message.pieces, "mention") || isAnyFaceShown(message.repliers) || isAnyFaceShown(message.helped_by?.people)) {
             return true;
         }
         for (const reaction of message.reactions ?? []) {
@@ -451,12 +451,23 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
         }
 
         // the faces of the blocked among its repliers and reactors, on a withheld message too, whose counts stay
-        const repliers = blankEach(shown.repliers, (r: Replier) => blankFace(r, isBlocked(r.person_alias_guid)));
+        shown = maskThread(shown);
         const reactions = blankEach(shown.reactions, maskReaction);
-        if (repliers !== shown.repliers || reactions !== shown.reactions) {
-            shown = { ...shown, repliers, reactions: reactions ?? undefined } as T;
+        if (reactions !== shown.reactions) {
+            shown = { ...shown, reactions: reactions ?? undefined } as T;
         }
         return shown;
+    }
+
+    function maskThread<T extends Partial<TimelineMessage>>(row: T): T {
+        const blank = (person: Replier): Replier => blankFace(person, isBlocked(person.person_alias_guid));
+        const repliers = blankEach(row.repliers, blank);
+        const helpers = row.helped_by;
+        const people = blankEach(helpers?.people, blank);
+        if (helpers && people && people !== helpers.people) {
+            return { ...row, repliers, helped_by: { ...helpers, people } };
+        }
+        return repliers === row.repliers ? row : { ...row, repliers };
     }
 
     /** Takes an answer, unless a newer ask has already answered. */
@@ -561,9 +572,7 @@ export function createBlocks(dependencies: BlocksDependencies): Blocks {
             }
 
             if (event === "thread.updated") {
-                const thread = payload as { repliers?: Replier[] | null };
-                const repliers = blankEach(thread.repliers, (r: Replier) => blankFace(r, isBlocked(r.person_alias_guid)));
-                return repliers === thread.repliers ? payload : { ...thread, repliers };
+                return maskThread(payload as Partial<TimelineMessage>);
             }
 
             return payload;
