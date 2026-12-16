@@ -623,11 +623,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // a message ends its sender's typing in its place
             if (event === "message.created" && created) {
                 presence.messageArrived(channelId, created);
-                // The scheduler posts without a client key. Let the server identify the row,
-                // even when two messages have the same words and time.
-                if (!created.client_key && created.person_alias_guid?.toLowerCase() === personAliasGuid.toLowerCase()) {
-                    dependencies.onScheduledArrival?.(channelId);
-                }
             }
             if (event === "message.created" && typeof created?.id === "number" && created.client_key
                 && (timelines.state(channelId).isLoaded || !isTimelineMessage(created))) {
@@ -658,6 +653,15 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             if (event === "resync") {
                 resync();
+                return;
+            }
+            // A room message carries no evidence of scheduling. Only the author's own topic
+            // asks for a fresh queue, including on devices with another conversation open.
+            if (event === "scheduled.posted") {
+                const channel = (payload as Partial<ChannelUnreadEvent> | null)?.channel_id;
+                if (typeof channel === "string") {
+                    dependencies.onScheduledArrival?.(channel);
+                }
                 return;
             }
             // Another page or device changed whom the person blocked; the set is read again.

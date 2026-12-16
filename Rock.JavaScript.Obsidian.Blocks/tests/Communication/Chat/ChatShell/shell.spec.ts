@@ -1258,6 +1258,20 @@ async function started(options: Parameters<typeof build>[0] = {}): Promise<Retur
     return h;
 }
 
+test("only the author's private delivery signal refreshes a waiting queue", async () => {
+    const h = await started();
+    const refresh = jest.spyOn(h.shell.scheduled, "refresh").mockResolvedValue(true);
+    h.shell.scheduled.state.rows = [{
+        id: "waiting", revision: 1, channel: { channel_id: channelA, name: "Room", icon_url: null },
+        body: "Words", pieces: null, send_at: "2027-01-03T09:00:00Z", not_posted_reason: null
+    }];
+    personal(h, "scheduled.posted", { channel_id: channelB });
+    expect(refresh).not.toHaveBeenCalled();
+    personal(h, "scheduled.posted", { channel_id: channelA });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await h.shell.stop();
+});
+
 /** Delivers an event on the person's own topic. */
 function personal(h: ReturnType<typeof build>, event: string, payload: unknown): void {
     topicOf(h, personalTopic(tenant, person)).listeners["broadcast"]?.({ event, payload });
