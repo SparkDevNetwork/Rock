@@ -13,7 +13,7 @@
                :helper="invalid ? reason : ''"
                @update:modelValue="invalid = false"
                @keydown="onKeydown" />
-        <IconButton icon="x" icon-size="sm" label="Remove link" @pointerdown.prevent @click="write(null)" />
+        <IconButton icon="x" icon-size="sm" label="Remove link" @mousedown.prevent @click="write(null)" />
     </div>
 </template>
 

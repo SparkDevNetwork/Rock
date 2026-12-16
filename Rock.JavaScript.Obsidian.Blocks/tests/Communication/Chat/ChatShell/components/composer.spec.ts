@@ -2147,7 +2147,8 @@ describe("the formatting strip", () => {
         editorOf(wrapper).focus();
         selectInBox(wrapper, 4, 8);
 
-        const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
+        const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+        formatButtons(wrapper)[0].dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
         formatButtons(wrapper)[0].dispatchEvent(down);
         formatButtons(wrapper)[0].click();
         await nextTick();

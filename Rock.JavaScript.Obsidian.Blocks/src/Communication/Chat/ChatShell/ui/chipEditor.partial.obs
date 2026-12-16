@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="host" class="chat-ed-host" :class="$attrs.class" @keydown.capture="onHeldKey"></div>
+    <div ref="host" class="chat-ed-host" :class="$attrs.class" @keydown.capture="onKeydown" @keyup.capture="isEnterDown = false"></div>
 </template>
 
 <!-- Not scoped: CodeMirror makes every element in the box, so none carries the component's mark. -->
@@ -231,6 +231,9 @@
 
     /** The words the host last gave or was told. */
     let published = "";
+
+    /** Whether Enter is down, so a line break the browser asks for meanwhile is the key's own. */
+    let isEnterDown = false;
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
@@ -792,7 +795,8 @@
      * there is nothing to wait for. A key the keyboard keeps for itself, as the Enter that ends a
      * word, has another number, and one CodeMirror makes up is not held.
      */
-    function onHeldKey(event: KeyboardEvent): void {
+    function onKeydown(event: KeyboardEvent): void {
+        isEnterDown = event.keyCode === 13;
         if (event.isTrusted && !event.defaultPrevented && [8, 13].includes(event.keyCode) && keyboardCopy()) {
             finishComposition();
             if (runScopeHandlers(view!, event, "editor")) {
@@ -863,7 +867,8 @@
 
     /**
      * A browser's or a phone's own menu asks for a format as an edit, and dictation for a new line,
-     * which the browser would write with a second break at the end, to hold the line open. A
+     * which the browser would write with a second break at the end, to hold the line open. On an
+     * iPhone Enter itself gets this far, and CodeMirror runs it once the browser has made the break. A
      * keyboard with its own copy of the words asks for its keys this way, and they too are run at once.
      */
     function onBeforeInput(event: InputEvent): boolean {
@@ -877,7 +882,7 @@
             finishComposition();
             return runScopeHandlers(view!, new KeyboardEvent("keydown", { key }), "editor");
         }
-        if (event.inputType === "insertLineBreak") {
+        if (event.inputType === "insertLineBreak" && !isEnterDown) {
             finishComposition();
             change(readEdit(), { line: true });
             return true;

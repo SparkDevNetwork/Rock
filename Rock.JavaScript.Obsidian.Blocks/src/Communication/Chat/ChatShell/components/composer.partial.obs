@@ -126,7 +126,7 @@
                                     :tooltip="`${tool.label} (${shortcutKey}${tool.keys})`"
                                     :tabindex="tool.kind === formatStop ? 0 : -1"
                                     :disabled="isDisabled"
-                                    @pointerdown.prevent
+                                    @mousedown.prevent
                                     @click="onFormat(tool.kind)" />
                     </div>
                 </div>
@@ -196,7 +196,7 @@
                             :aria-pressed="isFormatOpen ? 'true' : 'false'"
                             data-testid="composer-format"
                             :disabled="isDisabled"
-                            @pointerdown.prevent
+                            @mousedown.prevent
                             @click="isFormatOpen = !isFormatOpen" />
                 <LaterMenu v-if="later && !(isLaterInAdd && later.unavailable)" ref="laterMenu" :later="later" :isDisabled="isDisabled" @choose="onLaterAt">
                     <template v-if="isLaterInAdd" #trigger><button type="button" hidden /></template>
@@ -214,7 +214,7 @@
                         :disabled="!canSend"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
-                        @pointerdown.prevent
+                        @mousedown.prevent
                         @focus="sendTip.onFocus"
                         @blur="sendTip.onBlur"
                         @click="sendTip.hideTip">
