@@ -16,13 +16,14 @@
 //
 import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
+import CheckBox from "@Obsidian/Controls/checkBox.obs";
 import DropDownList from "@Obsidian/Controls/dropDownList.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
 import { credentialUnreadableSentence, hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
-const pointsAttributes = [{ text: "Points", value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
+const pointsAttributes = [{ text: "Chat Points", value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
 
 jest.mock("@Obsidian/Utility/block", () => ({
     useConfigurationValues: () => mockConfig,
@@ -61,18 +62,25 @@ function draw(arePointsEnabled: boolean | null, pointsAttributeGuid?: string): R
     return mount(ChatConfiguration, {
         global: {
             stubs: {
-                Panel: slot, RockForm: slot, NotificationBox: slot, CheckBox: true, DataViewPicker: true,
-                CodeEditor: true, LavaCommandPicker: true, NumberBox: true, PagePicker: true,
+                Panel: slot, RockForm: slot, NotificationBox: slot, DataViewPicker: true,
+                CodeEditor: true, LavaCommandPicker: true, PagePicker: true,
                 SectionHeader: true, ChatSyncNowButton: true, RockButton: true
             }
         }
     });
 }
 
+function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> {
+    const control = wrapper.findAllComponents(CheckBox).find(box => box.props("label") === "Chat Points Are Enabled");
+    expect(control?.vm.$attrs.help).toContain("Whether people can give each other points in channels.");
+
+    return control!.get("input");
+}
+
 describe("Chat Points", () => {
     it("disables a switch that could not be read and explains why", () => {
         const wrapper = draw(null);
-        expect(wrapper.get(".custom-switch input").attributes("disabled")).toBeDefined();
+        expect(pointsCheckBox(wrapper).attributes("disabled")).toBeDefined();
         expect(wrapper.text()).toContain("could not reach the chat platform");
         expect(wrapper.findComponent(DropDownList).exists()).toBe(false);
         wrapper.unmount();
@@ -92,8 +100,9 @@ describe("Chat Points", () => {
     it("shows the optional attribute while on and never reports an unconfirmed save", async () => {
         const wrapper = draw(false);
         expect(wrapper.findComponent(DropDownList).exists()).toBe(false);
-        await wrapper.get(".custom-switch input").setValue(true);
-        expect(wrapper.text()).toContain("Person attribute");
+        await pointsCheckBox(wrapper).setValue(true);
+        expect(wrapper.text()).toContain("Points Person Attribute");
+        expect(wrapper.getComponent(DropDownList).props("help")).toContain("total");
         expect(wrapper.getComponent(DropDownList).props("items")).toEqual(pointsAttributes);
         mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "The chat platform did not confirm Chat Points." });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
@@ -103,7 +112,7 @@ describe("Chat Points", () => {
         expect(wrapper.text()).not.toContain("Settings saved.");
 
         // A lost answer may have turned points on. Turning them back off must ask again.
-        await wrapper.get(".custom-switch input").setValue(false);
+        await pointsCheckBox(wrapper).setValue(false);
         mockInvoke.mockResolvedValueOnce({ isSuccess: true });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();

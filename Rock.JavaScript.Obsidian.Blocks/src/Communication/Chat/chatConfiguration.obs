@@ -39,29 +39,27 @@
                                   help="Whether a message's first https link shows a card with the linked page's site, title and description, read once by the chat service and never by a reader's browser. Page titles and descriptions are not filtered, including in rooms with minors. The sender can remove their card. A change reaches each person within about five minutes, without a sync; cards already shown stay when this is turned off."
                                   :disabled="isSaving || !isEditable" />
 
-                        <div class="form-group">
-                            <InlineSwitch :modelValue="form.arePointsEnabled === true"
-                                          label="Chat Points"
-                                          :isBold="true"
-                                          :disabled="isSaving || form.arePointsEnabled === null"
-                                          @update:modelValue="form.arePointsEnabled = $event" />
-                            <p class="text-muted">People can give each other points in channels.</p>
-                            <p v-if="form.arePointsEnabled === null" class="text-muted">
-                                {{ config.configuration?.pointsAttributes
-                                    ? "Rock could not reach the chat platform or it does not support Chat Points yet."
-                                    : "You need permission to edit chat settings." }}
+                        <CheckBox :modelValue="form.arePointsEnabled === true"
+                                  label="Chat Points Are Enabled"
+                                  help="Whether people can give each other points in channels. Points are not available in direct messages or group conversations."
+                                  :disabled="isSaving || form.arePointsEnabled === null"
+                                  @update:modelValue="form.arePointsEnabled = $event" />
+                        <p v-if="form.arePointsEnabled === null" class="text-muted">
+                            {{ config.configuration?.pointsAttributes
+                                ? "Rock could not reach the chat platform or it does not support Chat Points yet."
+                                : "You need permission to edit chat settings." }}
+                        </p>
+
+                        <template v-if="form.arePointsEnabled">
+                            <DropDownList v-model="form.pointsAttributeGuid"
+                                          label="Points Person Attribute"
+                                          help="The whole number Person attribute that receives each person's total. Leave blank to keep points only in chat."
+                                          :items="pointsAttributes"
+                                          :disabled="isSaving" />
+                            <p v-if="isPointsAttributeMissing" class="text-warning">
+                                The saved attribute is no longer available to you. Choose another or leave it blank.
                             </p>
-                            <template v-if="form.arePointsEnabled">
-                                <DropDownList v-model="form.pointsAttributeGuid"
-                                              label="Person attribute"
-                                              :items="pointsAttributes"
-                                              :disabled="isSaving" />
-                                <p class="text-muted">This optional whole number attribute receives each person's total.</p>
-                                <p v-if="isPointsAttributeMissing" class="text-warning">
-                                    The saved attribute is no longer available to you. Choose another or leave it blank.
-                                </p>
-                            </template>
-                        </div>
+                        </template>
 
                         <div class="chat-configuration-minimum-age">
                             <NumberBox v-model="form.minimumAge"
@@ -191,7 +189,6 @@
     import { computed, ref } from "vue";
     import { hasUnsavedChanges, toBag, toEmptyState, toFormModel } from "./ChatConfiguration/viewModel.partial";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
-    import InlineSwitch from "@Obsidian/Controls/inlineSwitch.obs";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
