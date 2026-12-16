@@ -377,6 +377,22 @@ describe("a picker's search", () => {
         expect(gifs.asked).toHaveLength(2);
     });
 
+    test("automatic paging stops when the service repeats a whole page", async () => {
+        const gifs = fakeGifs();
+        const search = createGifSearch(gifs);
+        search.setQuery("thanks", true);
+        const page = { ok: true as const, items: [result("a")], hasNext: true };
+        gifs.asked[0].answer(page);
+        await settle();
+        search.loadMore();
+        gifs.asked[1].answer(page);
+        await settle();
+        search.loadMore();
+
+        expect(gifs.asked).toHaveLength(2);
+        expect(search.items.map(item => item.slug)).toEqual(["a"]);
+    });
+
     test("a GIF a later page repeats is not added twice", async () => {
         const gifs = fakeGifs();
         const search = createGifSearch(gifs);

@@ -69,6 +69,9 @@
   "dependencies": {
     "@cap.js/widget": "^0.1.31",
     "@capaj/pluralize": "^1.0.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@firebase/app": "^0.16.2",
     "@firebase/messaging": "^0.13.3",
     "@floating-ui/vue": "^1.1.9",

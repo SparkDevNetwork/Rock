@@ -118,18 +118,21 @@
                          @keydown="onFormatKeydown">
                         <IconButton v-for="tool in formatTools"
                                     :key="tool.kind"
+                                    :isOpen="activeFormats.includes(tool.kind)"
+                                    :aria-pressed="activeFormats.includes(tool.kind) ? 'true' : 'false'"
                                     icon-size="sm"
                                     :icon="tool.icon"
                                     :label="tool.label"
                                     :tooltip="`${tool.label} (${shortcutKey}${tool.keys})`"
                                     :tabindex="tool.kind === formatStop ? 0 : -1"
                                     :disabled="isDisabled"
-                                    @pointerdown.prevent
+                                    @mousedown.prevent
                                     @click="onFormat(tool.kind)" />
                     </div>
                 </div>
             </Transition>
 
+            <LinkRow v-if="link" ref="linkRow" :link="link" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <!-- What the owner leads the box with, such as the face a post will go as. -->
                 <slot name="lead" />
@@ -182,16 +185,18 @@
                             data-focus-stop="composer"
                             @update:text="emit('update:text', $event)"
                             @mention="emit('mention', $event)"
+                            @formats="onFormats"
                             @send="onSubmit"
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
                             @mentionQuery="onMentionQuery" />
                 <IconButton icon="type"
                             label="Formatting"
+                            :isOpen="isFormatOpen"
                             :aria-pressed="isFormatOpen ? 'true' : 'false'"
                             data-testid="composer-format"
                             :disabled="isDisabled"
-                            @pointerdown.prevent
+                            @mousedown.prevent
                             @click="isFormatOpen = !isFormatOpen" />
                 <LaterMenu v-if="later && !(isLaterInAdd && later.unavailable)" ref="laterMenu" :later="later" :isDisabled="isDisabled" @choose="onLaterAt">
                     <template v-if="isLaterInAdd" #trigger><button type="button" hidden /></template>
@@ -209,7 +214,7 @@
                         :disabled="!canSend"
                         @mouseenter="sendTip.onPointerEnter"
                         @mouseleave="sendTip.hideTip"
-                        @pointerdown="sendTip.onPointerDown"
+                        @mousedown.prevent
                         @focus="sendTip.onFocus"
                         @blur="sendTip.onBlur"
                         @click="sendTip.hideTip">
@@ -247,6 +252,7 @@
             <!-- The @ picker, open while the caret ends an @ query; kept mounted so its way out plays as it closes. -->
             <MentionPicker v-if="mentionSource"
                            :isOpen="isMentionOpen"
+                           :query="mentionQuery"
                            :target="editorElement"
                            :anchor="boxElement ?? null"
                            :people="mentionSource.canMention ? mentionSource.people : []"
@@ -345,49 +351,6 @@
     .chat-composer-format {
         justify-content: space-between;
     }
-}
-
-/* The message being quoted, above the box, rising into place as it appears. */
-.chat-composer-quote {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 8px 8px 8px 12px;
-    background: var(--chat-sidebar);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
-}
-
-/* A channel's look is squarer, matching its box. */
-.chat-composer.is-channel .chat-composer-quote {
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-}
-
-/* The icon draws in the color around it, so its holder gives it the church's ink. */
-.chat-composer-quote-mark {
-    display: inline-flex;
-    color: var(--chat-brand-ink);
-}
-
-.chat-composer-quote-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.3;
-}
-
-.chat-composer-quote-main b {
-    font-size: var(--chat-fs-ui);
-}
-
-.chat-composer-quote-main span {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /*
@@ -645,6 +608,7 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { busyNoteWords } from "../ui/face.partial";
+    import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
@@ -882,6 +846,7 @@
     const isSendPaused = computed((): boolean => (chatSession.connection?.value.cause ?? "ok") !== "ok");
 
     const editor = ref<InstanceType<typeof ChipEditor>>();
+    const linkRow = ref<InstanceType<typeof LinkRow>>();
     const emojiButton = ref<InstanceType<typeof IconButton>>();
 
     const isEmojiOpen = ref(false);
@@ -925,6 +890,13 @@
 
     /** Whether the formats' strip is shown; this box's own, kept as the person moves between places, for the page. */
     const isFormatOpen = ref(false);
+    const activeFormats = ref<FormatKind[]>([]);
+    const link = ref<EditingLink | null>(null);
+
+    function onFormats(kinds: FormatKind[], current: EditingLink | null): void {
+        activeFormats.value = kinds;
+        link.value = current;
+    }
 
     /** The format holding the strip's one tab stop: where the arrows left it. */
     const formatStop = ref<FormatKind>("bold");
@@ -1142,23 +1114,23 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
+        editor.value?.finishComposition();
         // Words the owner holds are a send asked for, so the owner is told, to say what it still needs.
         if (props.isSendHeld && isReady.value) {
             emit("sendHeld");
             return;
         }
 
-        if (!canSend.value) {
+        if (!canSend.value || linkRow.value?.settle() === false) {
             return;
         }
 
         // The send would be refused, so the text stays in the box to be cut, and the block says why.
-        if (props.maxLength > 0 && length.value > props.maxLength) {
+        const body = editor.value?.getText() ?? props.text;
+        if (props.maxLength > 0 && Array.from(body).length > props.maxLength) {
             emit("overLimit", props.maxLength);
             return;
         }
-
-        const body = props.text;
 
         // No row in the feed holds a scheduled message's words if it is refused, so the box does.
         if (props.later?.at) {
@@ -1345,16 +1317,21 @@
         }
     }
 
+    /** Whether focus is in what the draft is written with: the box, or the address of a link in it. */
+    function isInBox(target: EventTarget | null): boolean {
+        return [boxElement.value, linkRow.value?.$el].some(element => !!element?.contains(target as Node | null));
+    }
+
     /** Focus came into the box; a move between its own parts is not news to the shell. */
     function onBoxFocusIn(event: FocusEvent): void {
-        if (!boxElement.value?.contains(event.relatedTarget as Node | null)) {
+        if (!isInBox(event.relatedTarget)) {
             emit("focus");
         }
     }
 
     /** Focus left the box, not for another of its own parts. */
     function onBoxFocusOut(event: FocusEvent): void {
-        if (!boxElement.value?.contains(event.relatedTarget as Node | null)) {
+        if (!isInBox(event.relatedTarget)) {
             emit("blur");
         }
     }

@@ -43,6 +43,7 @@ import { providedSession } from "../sessionShapes";
 import MentionPicker from "../../../../../src/Communication/Chat/ChatShell/components/mentionPicker.partial.obs";
 import Composer from "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
+import { caretToEnd, typeOver } from "../../messageBox";
 
 // #region Fixtures
 
@@ -117,39 +118,11 @@ function editorOf(w: VueWrapper): HTMLElement {
     return w.get("[data-testid='composer-input']").element as HTMLElement;
 }
 
-/**
- * Types into the composer as a browser does: the nodes, the caret after the last of them, then
- * input. A node given as a string is text; anything else goes in as it is, a chip for one.
- */
-async function typeNodes(w: VueWrapper, nodes: Array<string | Node>): Promise<void> {
-    const editor = editorOf(w);
-    editor.replaceChildren(...nodes.map(node => typeof node === "string" ? document.createTextNode(node) : node));
-    const last = editor.lastChild;
-    const range = document.createRange();
-    if (last && last.nodeType === Node.TEXT_NODE) {
-        range.setStart(last, (last as Text).data.length);
-    }
-    else {
-        range.selectNodeContents(editor);
-        range.collapse(false);
-    }
-    range.collapse(true);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
+/** Types words over what the composer holds, a mention written as its token. */
+async function typeWords(w: VueWrapper, text: string): Promise<void> {
+    typeOver(editorOf(w), text);
     await nextTick();
     await nextTick();
-}
-
-/** A chip as the editor draws one: one unit carrying its token. */
-function chip(token: string, name: string): HTMLElement {
-    const element = document.createElement("span");
-    element.className = "chat-mn";
-    element.setAttribute("contenteditable", "false");
-    element.dataset.token = token;
-    element.textContent = name;
-    return element;
 }
 
 /** The wire text the box holds now. */
@@ -312,7 +285,7 @@ describe("the picker in a direct message or group", () => {
 
     test("is told so by its composer, which is not a channel's, and the @all chip it inserts says so too", async () => {
         wrapper = mountComposer({ mentionSource: { ...people, isAllOffered: true }, isChannel: false });
-        await typeNodes(wrapper, ["@"]);
+        await typeWords(wrapper, "@");
 
         expect(picker()?.textContent).toContain("People in this conversation");
 
@@ -322,7 +295,7 @@ describe("the picker in a direct message or group", () => {
 
     test("a channel's composer keeps saying channel", async () => {
         wrapper = mountComposer({ mentionSource: { ...people, isAllOffered: true }, isChannel: true });
-        await typeNodes(wrapper, ["@"]);
+        await typeWords(wrapper, "@");
 
         expect(picker()?.textContent).toContain("People in this channel");
 
@@ -435,8 +408,10 @@ describe("the picker while its answer is on its way", () => {
         await nextTick();
 
         await press(target, "Enter");
-        await press(target, "o");
-        await w.setProps({ people: [benPerson], isAwaitingAnswer: false });
+        const typed = await press(target, "o");
+        expect(typed.defaultPrevented).toBe(false);
+        // The stand-in editor has no browser to type the letter and publish the query.
+        await w.setProps({ query: "o", people: [benPerson], isAwaitingAnswer: false });
         await nextTick();
 
         expect(w.emitted("choose")).toBeUndefined();
@@ -467,14 +442,14 @@ describe("the picker while its answer is on its way", () => {
 
 describe("the picker in the composer", () => {
     test.each([
-        ["at the start of the box", ["@an"], "an"],
-        ["after a space", ["Hi @an"], "an"],
-        ["after a new line", ["Hi", document.createElement("br"), "@an"], "an"],
-        ["as a bare @", ["Hi @"], ""]
-    ])("opens on @ %s, with the query after it", async (_where, nodes, query) => {
+        ["at the start of the box", "@an", "an"],
+        ["after a space", "Hi @an", "an"],
+        ["after a new line", "Hi\n@an", "an"],
+        ["as a bare @", "Hi @", ""]
+    ])("opens on @ %s, with the query after it", async (_where, words, query) => {
         const w = drawComposer(people);
 
-        await typeNodes(w, nodes as Array<string | Node>);
+        await typeWords(w, words);
 
         expect(lastQuery(w)).toBe(query);
         expect(picker()).not.toBeNull();
@@ -485,11 +460,7 @@ describe("the picker in the composer", () => {
         const w = drawComposer(people);
         const editor = editorOf(w);
         editor.focus();
-        const range = document.createRange();
-        range.selectNodeContents(editor);
-        range.collapse(false);
-        window.getSelection()!.removeAllRanges();
-        window.getSelection()!.addRange(range);
+        caretToEnd(editor);
 
         const paste = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(paste, "clipboardData", { value: { getData: (format: string) => format === "text/plain" ? `<@${ben}> hi` : "" } });
@@ -503,7 +474,7 @@ describe("the picker in the composer", () => {
     test("forgets the chips it drew in one conversation once it is another's, so a pasted token from there stays text", async () => {
         wrapper = mountComposer({ mentionSource: people, conversationKey: "room-1" });
         const w = wrapper;
-        await typeNodes(w, ["@be"]);
+        await typeWords(w, "@be");
         await w.setProps({ mentionSource: { ...people, people: [benPerson] } });
         await nextTick();
         await press(editorOf(w), "Enter");
@@ -511,13 +482,9 @@ describe("the picker in the composer", () => {
         expect(editorOf(w).querySelectorAll("[data-testid='editor-chip']")).toHaveLength(1);
 
         await w.setProps({ conversationKey: "room-2", mentionSource: { ...people, people: [annaPerson] } });
-        await typeNodes(w, ["x"]);
+        await typeWords(w, "x");
         const editor = editorOf(w);
-        const range = document.createRange();
-        range.selectNodeContents(editor);
-        range.collapse(false);
-        window.getSelection()!.removeAllRanges();
-        window.getSelection()!.addRange(range);
+        caretToEnd(editor);
         const paste = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(paste, "clipboardData", { value: { getData: (format: string) => format === "text/plain" ? ` <@${ben}>` : "" } });
         editor.dispatchEvent(paste);
@@ -529,10 +496,10 @@ describe("the picker in the composer", () => {
 
     test("does not open on @ right after a chip", async () => {
         const w = drawComposer(people);
-        await typeNodes(w, ["Hi @"]);
+        await typeWords(w, "Hi @");
         expect(picker()).not.toBeNull();
 
-        await typeNodes(w, [chip(`<@${anna}>`, "Anna Reyes"), "@"]);
+        await typeWords(w, `<@${anna}>@`);
 
         expect(lastQuery(w)).toBeNull();
         expect(picker()).toBeNull();
@@ -540,10 +507,10 @@ describe("the picker in the composer", () => {
 
     test("does not open on @ inside a word", async () => {
         const w = drawComposer(people);
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
         expect(picker()).not.toBeNull();
 
-        await typeNodes(w, ["mail me at anna@"]);
+        await typeWords(w, "mail me at anna@");
 
         expect(lastQuery(w)).toBeNull();
         expect(picker()).toBeNull();
@@ -551,10 +518,10 @@ describe("the picker in the composer", () => {
 
     test("closes once the caret leaves the query", async () => {
         const w = drawComposer(people);
-        await typeNodes(w, ["Hi @an"]);
+        await typeWords(w, "Hi @an");
         expect(picker()).not.toBeNull();
 
-        await typeNodes(w, ["Hi @an there"]);
+        await typeWords(w, "Hi @an there");
 
         expect(picker()).toBeNull();
     });
@@ -562,7 +529,7 @@ describe("the picker in the composer", () => {
     test("makes the editor its combobox while open", async () => {
         const w = drawComposer(people);
 
-        await typeNodes(w, ["@an"]);
+        await typeWords(w, "@an");
 
         const editor = editorOf(w);
         const listbox = document.querySelector("[role='listbox']");
@@ -571,9 +538,22 @@ describe("the picker in the composer", () => {
         expect(editor.getAttribute("aria-activedescendant")).toBe(options()[0].id);
     });
 
+    test.each(["Enter", "Tab"])("a change without a named key cancels the choice waiting on %s", async key => {
+        const w = drawComposer({ ...people, people: [], isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "Meet @be");
+        await press(editorOf(w), key);
+        await press(editorOf(w), "Unidentified", { keyCode: 229 });
+        await typeWords(w, "Meet @bet");
+        expect(lastQuery(w)).toBe("bet");
+        await w.setProps({ mentionSource: { ...people, people: [{ ...benPerson, nick_name: "Beth" }] } });
+        await nextTick();
+        await w.get("form").trigger("submit");
+        expect(w.emitted("send")).toEqual([["Meet @bet"]]);
+    });
+
     test("leaves the editor collapsed, pointing at nothing, when an Enter pressed before the first answer chooses once it comes", async () => {
         const w = drawComposer({ canMention: true, people: [], isAllOffered: false, isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
-        await typeNodes(w, ["Hi @an"]);
+        await typeWords(w, "Hi @an");
         expect(picker()).not.toBeNull();
 
         await press(editorOf(w), "Enter");
@@ -592,7 +572,7 @@ describe("the picker in the composer", () => {
 
     test.each(["Enter", "Tab"])("%s inserts the active person's chip and a space in place of the query, and sends nothing", async key => {
         const w = drawComposer(people);
-        await typeNodes(w, ["Hi @an"]);
+        await typeWords(w, "Hi @an");
 
         await press(editorOf(w), key);
         await nextTick();
@@ -605,7 +585,7 @@ describe("the picker in the composer", () => {
 
     test("Escape closes it and keeps the text, and the next Enter sends", async () => {
         const w = drawComposer(people);
-        await typeNodes(w, ["Hi @an"]);
+        await typeWords(w, "Hi @an");
         expect(picker()).not.toBeNull();
 
         await press(editorOf(w), "Escape");
@@ -627,10 +607,10 @@ describe("the picker in the composer", () => {
                 global: { stubs: { transition: false } }
             });
             wrapper = w;
-            await typeNodes(w, ["Hi @an"]);
+            await typeWords(w, "Hi @an");
             await press(editorOf(w), "Escape");
 
-            await typeNodes(w, ["Hi @a"]);
+            await typeWords(w, "Hi @a");
 
             expect(document.querySelectorAll(".chat-mention-pop")).toHaveLength(1);
             expect(picker()).not.toBeNull();
@@ -643,7 +623,7 @@ describe("the picker in the composer", () => {
     test("is not offered where the person may not see who is in the room and holds no @all right", async () => {
         const w = drawComposer({ canMention: false, people: [], isAllOffered: false });
 
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
         expect(picker()).toBeNull();
 
         await press(editorOf(w), "Enter");
@@ -651,25 +631,25 @@ describe("the picker in the composer", () => {
 
         // the same room once the person may see who is in it
         await w.setProps({ mentionSource: people });
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
         expect(picker()).not.toBeNull();
     });
 
     test("is not offered with no source at all", async () => {
         const w = drawComposer(null);
 
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
         expect(picker()).toBeNull();
 
         await w.setProps({ mentionSource: people });
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
         expect(picker()).not.toBeNull();
     });
 
     test("offers @all alone where the person may not see who is in the room but holds the right", async () => {
         const w = drawComposer({ canMention: false, people: [], isAllOffered: true });
 
-        await typeNodes(w, ["@"]);
+        await typeWords(w, "@");
 
         expect(options()).toHaveLength(1);
         expect(options()[0].textContent).toContain("@all");

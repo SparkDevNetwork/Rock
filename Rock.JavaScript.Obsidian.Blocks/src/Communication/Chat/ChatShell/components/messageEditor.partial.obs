@@ -5,6 +5,7 @@
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
          data-testid="message-editor">
         <InlineNotice v-if="conflict && !isGone" :note="{ kind: 'error', text: conflict }" data-testid="edit-error" />
+        <LinkRow v-if="link" ref="linkRow" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
@@ -14,6 +15,7 @@
                     placeholder="Edit message"
                     data-testid="edit-input"
                     @update:text="onType"
+                    @formats="onFormats"
                     @send="onSave"
                     @escape="!isSaving && emit('cancel')" />
         <template v-if="isGone || canRetry">
@@ -43,7 +45,7 @@
                     size="sm"
                     data-testid="edit-save"
                     :disabled="isSaving || isEmpty || isSavePaused"
-                    @click="onSave(editor?.getText() ?? '')">Save</Button>
+                    @click="onSave">Save</Button>
         </div>
     </div>
 </template>
@@ -87,12 +89,8 @@
 .chat-editor .chat-editor-input {
     min-height: 44px;
     max-height: 220px;
-    padding: 2px 6px;
-}
-
-.chat-editor .chat-editor-input:empty::before {
-    top: 2px;
-    left: 6px;
+    --chat-ed-pad-y: 2px;
+    --chat-ed-pad-x: 6px;
 }
 
 /* Cancel and Save stand at the end, with or without the keys' names before them. */
@@ -168,7 +166,8 @@
     import { editTextsKey, messageText } from "../composables/useMessageActions.partial";
     import { copyWords, EditDraft } from "../composables/useQueuedEdit.partial";
     import Button from "../ui/button.partial.obs";
-    import ChipEditor from "../ui/chipEditor.partial.obs";
+    import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
+    import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
@@ -233,6 +232,13 @@
 
     const rootElement = ref<HTMLElement>();
     const editor = ref<InstanceType<typeof ChipEditor>>();
+    const linkRow = ref<InstanceType<typeof LinkRow>>();
+
+    const link = ref<EditingLink | null>(null);
+
+    function onFormats(_kinds: FormatKind[], current: EditingLink | null): void {
+        link.value = current;
+    }
 
     const { isPhone, connection } = useChatSession();
 
@@ -308,9 +314,12 @@
      * Nothing to save does nothing, as Enter in an empty composer does; Escape or Cancel closes.
      * The message's own words again, at its own time, change nothing, so they only close the editor.
      */
-    function onSave(value: string): void {
-        const body = value.trim();
-        if (props.isGone || props.canRetry || props.isSaving || !body || isSavePaused.value) {
+    function onSave(): void {
+        if (props.isGone || props.canRetry || props.isSaving || isSavePaused.value || linkRow.value?.settle() === false) {
+            return;
+        }
+        const body = (editor.value?.getText() ?? "").trim();
+        if (!body) {
             return;
         }
 
@@ -354,32 +363,13 @@
 
     // #endregion Event Handlers
 
-    // #region Functions
-
-    /** Puts the caret after the last of the text, where the person most often picks up. */
-    function placeCaretAtEnd(): void {
-        const box = editor.value?.editorElement;
-        if (!box) {
-            return;
-        }
-
-        editor.value?.focus();
-        const range = document.createRange();
-        range.selectNodeContents(box);
-        range.collapse(false);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-    }
-
-    // #endregion Functions
-
     // #region Lifecycle Hooks
 
     onMounted(() => {
         // Vue can ignore a bubbling key stamped in the same millisecond as the parent listener.
         rootElement.value?.addEventListener("keydown", onKeydown);
-        placeCaretAtEnd();
+        // The box opens with the caret after the last of its text, where a person most often picks up.
+        editor.value?.focus();
         rootElement.value?.scrollIntoView?.({ block: "nearest", behavior: isMotionReduced() ? "auto" : "smooth" });
     });
 

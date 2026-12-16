@@ -47,6 +47,7 @@ import { Gifs, gifsKey } from "../../../../src/Communication/Chat/ChatShell/comp
 import { createMessageMotion } from "../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { online } from "./statusShapes";
 import { badgesIn, chatSheet, createStatusStore, shellFolder, StatusStore, styleRules } from "./statusStore";
+import { typeOver, typeText } from "../messageBox";
 
 // #region Stand-ins
 
@@ -1104,9 +1105,7 @@ describe("drafts", () => {
 
     /** Types into a box as a browser does, the text and then input. */
     async function typeInto(w: VueWrapper, pane: string, text: string): Promise<void> {
-        const editor = w.get(`[data-testid='${pane}'] [data-testid='composer-input']`).element as HTMLElement;
-        editor.replaceChildren(document.createTextNode(text));
-        editor.dispatchEvent(new Event("input", { bubbles: true }));
+        typeOver(w.get(`[data-testid='${pane}'] [data-testid='composer-input']`).element, text);
         await settle();
     }
 
@@ -2249,7 +2248,7 @@ describe("a phone pane out of view", () => {
     });
 
     test("is out of reach at once when the person asks for reduced motion", async () => {
-        window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), media: query })) as unknown as typeof window.matchMedia;
+        window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
         const w = await mountBlock(390);
         await openRow(w, team.channel_id);
 
@@ -3602,9 +3601,7 @@ describe("the thread drawer", () => {
 
         const input = w.get("[data-testid='frame-panel'] [data-testid='composer-input']");
         await w.get("[data-testid='frame-panel'] [data-testid='composer-also'] [role='switch']").trigger("click");
-        // typed as a browser types into the editor: the text, then input
-        input.element.textContent = "Count me in";
-        input.element.dispatchEvent(new Event("input", { bubbles: true }));
+        typeText(input.element, "Count me in");
         await nextTick();
         await input.trigger("keydown", { key: "Enter" });
 
@@ -5237,8 +5234,7 @@ describe("edit in place", () => {
         closeWindow.mockClear();
 
         const input = w.get("[data-testid='frame-main'] [data-testid='composer-input']");
-        input.element.textContent = "Back at the newest";
-        input.element.dispatchEvent(new Event("input", { bubbles: true }));
+        typeText(input.element, "Back at the newest");
         await nextTick();
         await input.trigger("keydown", { key: "Enter" });
 
@@ -5611,7 +5607,7 @@ describe("the message box", () => {
     });
 
     test("on a phone, the thread's sheet plus opens the thread's own box as a picker sheet; a touch rings nothing, a keyboard the first emoji", async () => {
-        window.matchMedia = ((query: string) => ({ matches: query.includes("hover: none"), media: query })) as unknown as typeof window.matchMedia;
+        window.matchMedia = ((query: string) => ({ matches: query.includes("hover: none"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
         const w = await mountBlock(375, true);
         focusIsFromKeyboard(false);
         await openWithMessages(w, []);
@@ -6849,9 +6845,7 @@ describe("New message", () => {
         await w.get("[data-testid='nd-chip-remove']").trigger("click");
         expect(directMessagesOf().unchoose).toHaveBeenCalledWith(annaPerson.person_alias_guid);
 
-        const editor = w.get("[data-testid='new-message-view'] [data-testid='composer-input']").element as HTMLElement;
-        editor.replaceChildren(document.createTextNode("hello"));
-        editor.dispatchEvent(new Event("input", { bubbles: true }));
+        typeText(w.get("[data-testid='new-message-view'] [data-testid='composer-input']").element, "hello");
         await settle();
         await w.get("[data-testid='new-message-view'] form").trigger("submit");
         await settle();

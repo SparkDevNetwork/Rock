@@ -118,6 +118,10 @@ namespace Rock.Blocks.Communication.Chat
             // stylesheet rather than a component, so it loads with the page and not with the script.
             RequestContext.Response.AddCssLink( RequestContext.ResolveRockUrl( "~/Styles/Blocks/Communication/Chat/chat.css" ), true );
 
+            // The library the message box is built on, asked for with the page rather than once the block that
+            // names it has arrived, so the box can be typed in as early.
+            RequestContext.Response.AddScript( "chat-message-box", "Obsidian.onReady( () => System.import( '@Obsidian/Libs/codemirror' ) );" );
+
             var person = GetChatPerson();
             var session = ChatSessionHelper.OpenSession( person, RockContext );
             var box = ChatSessionHelper.BuildInitializationBox(

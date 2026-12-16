@@ -1,38 +1,44 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="editorElement"
-         class="chat-ed"
-         :class="{ 'is-phone': isPhone }"
-         :contenteditable="isDisabled ? 'false' : 'true'"
-         role="textbox"
-         aria-multiline="true"
-         :aria-label="placeholder || undefined"
-         :aria-disabled="isDisabled || undefined"
-         :tabindex="isDisabled ? -1 : 0"
-         :data-placeholder="placeholder"
-         spellcheck="true"
-         enterkeyhint="send"
-         autocapitalize="sentences"
-         data-testid="chip-editor"
-         @keydown="onKeydown"
-         @input="onInput"
-         @paste="onPaste"
-         @copy="onCopy($event, false)"
-         @cut="onCopy($event, true)"
-         @drop.prevent
-         @dragover.prevent></div>
+    <div ref="host" class="chat-ed-host" :class="$attrs.class" @keydown.capture="onKeydown" @keyup.capture="isEnterDown = false"></div>
 </template>
 
-<style scoped>
-/* One 21px line at 14.5px, as the composer's text box, the sheet's editor line; the host sets the height range. */
-.chat-ed {
-    position: relative;
+<!-- Not scoped: CodeMirror makes every element in the box, so none carries the component's mark. -->
+<style>
+/* One 21px line at 14.5px, as the composer's text box, the sheet's editor line; the host sets the height range and the padding. */
+.chat-ed-host {
+    --chat-ed-pad-y: 7px;
+    --chat-ed-pad-x: 4px;
+
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
     min-height: var(--chat-editor-line);
     max-height: 180px;
-    overflow-y: auto;
-    padding: 7px 4px;
+}
+
+.chat-ed-host .cm-editor {
+    flex: 1;
+    min-height: 0;
+    outline: 0;
+}
+
+.chat-ed-host .cm-scroller {
+    overflow: hidden auto;
+    font: inherit;
+}
+
+.chat-ed-host .cm-line {
+    padding: 0;
+}
+
+.chat-ed-host .chat-ed {
+    position: relative;
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    padding: var(--chat-ed-pad-y) var(--chat-ed-pad-x);
     font-size: var(--chat-fs-body);
     line-height: 1.45;
     color: var(--chat-text);
@@ -44,7 +50,7 @@
 }
 
 /* A disabled box reads as resting. */
-.chat-ed[aria-disabled="true"] {
+.chat-ed-host .chat-ed[aria-disabled="true"] {
     color: var(--chat-muted);
     cursor: default;
 }
@@ -56,17 +62,17 @@
     Kept as a ratio of the font size, as the desktop line is, so the leading follows the size token
     and the line keeps its proportion if that size is ever changed.
 */
-.chat-ed.is-phone {
+.chat-ed-host .chat-ed.is-phone {
     font-size: var(--chat-fs-title);
     line-height: 1.4375;
 }
 
 /* Absolute, so the caret sits at the start of the line rather than after the placeholder. */
-.chat-ed:empty::before {
+.chat-ed-host .chat-ed[data-empty]::before {
     position: absolute;
-    top: 7px;
-    right: 4px;
-    left: 4px;
+    top: var(--chat-ed-pad-y);
+    right: var(--chat-ed-pad-x);
+    left: var(--chat-ed-pad-x);
     overflow: hidden;
     color: var(--chat-muted);
     text-overflow: ellipsis;
@@ -80,28 +86,33 @@
     the same centred chip a message draws, held to the box's own line height, so a chip landing
     never makes the box a line taller.
 */
-.chat-ed :deep(.chat-mn) {
+.chat-ed-host .chat-mn {
     line-height: inherit;
     cursor: default;
     user-select: all;
 }
 
-.chat-ed :deep(.chat-mn::selection),
-.chat-ed :deep(.chat-mn *::selection) {
+.chat-ed-host .chat-mn::selection,
+.chat-ed-host .chat-mn *::selection {
     background: transparent;
 }
 
-.chat-ed :deep(.chat-mn.is-selected) {
+.chat-ed-host .is-selected > .chat-mn {
     box-shadow: 0 0 0 2px var(--chat-brand-ring);
 }
 </style>
 
 <script setup lang="ts">
-    import { h, onBeforeUnmount, onMounted, PropType, ref, render, watch } from "vue";
+    import { onBeforeUnmount, onMounted, onUpdated, PropType, ref, useAttrs, watch } from "vue";
+    import { Annotation, Compartment, Decoration, DecorationSet, EditorState, EditorView, Extension, history, invertedEffects, isolateHistory, KeyBinding, keymap, Prec, Range, RangeSet, redo, runScopeHandlers, StateEffect, StateField, Transaction, TransactionSpec, undo, ViewUpdate } from "@Obsidian/Libs/codemirror";
     import { useChatSession } from "../chatSession.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import Icon from "./icon.partial.obs";
-    import { avatarHue } from "./brand.partial";
+    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { MentionChip } from "./mentionChip.partial";
+    import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
+
+    // What the host gives the box goes on the element a person types in, not on the one around it.
+    defineOptions({ inheritAttrs: false });
 
     // #region Types
 
@@ -111,19 +122,34 @@
      */
     export type FormatKind = "bold" | "italic" | "strike" | "code" | "codeBlock" | "quote" | "bullet" | "numbered";
 
-    /** A format's edit: the new text and the selection in it, as offsets in the wire text. */
-    type FormatEdit = {
+    /** The words as the box draws them: how they read, and what is hidden or stands for a token. */
+    type Drawing = {
         text: string;
-        start: number;
-        end: number;
+        doc: FormatDoc;
+        pairs: ReturnType<typeof markerPairs>;
+
+        /** A format opened at the caret, whose words the grammar may not read yet. */
+        run: OpenRun | null;
+        marks: DecorationSet;
+        hidden: RangeSet<Decoration>;
     };
 
-    /** An @ query at the caret: the word typed after the @, and where the @ and the word sit. */
-    type MentionQuery = {
-        query: string;
-        node: Text;
-        start: number;
+    /**
+     * What an input method has made since it began, and the words our rules will leave of it. The
+     * rules are worked out as it goes, so the host always has them, and put in the box once it ends.
+     */
+    type Composed = {
+        /** The words before it began, and the part of them it took. */
+        before: TextEdit;
+        doc: FormatDoc;
+        openRun: OpenRun | null;
+        caret?: number;
+
+        /** Where what it made starts and ends in the box now. */
+        from: number;
         end: number;
+        edit: TextEdit;
+        run: OpenRun | null;
     };
 
     // #endregion Types
@@ -194,30 +220,30 @@
          * keeps the text can draw the chip again from it.
          */
         (e: "mention", piece: DisplayPiece): void;
+        (e: "formats", kinds: FormatKind[], link: { from: number, to: number, url: string } | null): void;
     }>();
 
     // #region Values
 
+    const host = ref<HTMLElement>();
+
+    /** The element a person types in, which the @ picker takes as its combobox; a new one for each conversation. */
     const editorElement = ref<HTMLElement>();
+    let view: EditorView | null = null;
+
+    /** The words the host last gave or was told. */
+    let published = "";
+
+    /** Whether Enter is down, so a line break the browser asks for meanwhile is the key's own. */
+    let isEnterDown = false;
 
     /**
      * Whether the chat is a phone's, where the text is drawn large enough that focusing the box
      * does not zoom the page. A phone's keyboard is told besides that Enter sends, so its key
      * reads Send, and that each sentence starts with a capital.
      */
-    const { isPhone } = useChatSession();
-
-    /** A mention token in any letter case, as the server reads it. */
-    const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/i;
-
-    /**
-     * The last caret inside the box. A click on a picker moves focus away, and what it inserts
-     * should still land where the person was typing.
-     */
-    let lastRange: Range | null = null;
-
-    /** The wire text as it was last loaded or told to the host, which a locked box goes back to. */
-    let heldText = "";
+    const { isPhone, emojiSource } = useChatSession();
+    const attrs = useAttrs();
 
     /**
      * The markers each mark is typed with, the server's own: the first is what a format types, and
@@ -230,244 +256,553 @@
         code: ["`"]
     };
 
-    /** A line already formatted, by its kind's marker, and any line format's marker. */
-    const linePatterns: Readonly<Record<string, RegExp>> = {
-        quote: /^> /,
-        bullet: /^[-*] /,
-        numbered: /^\d{1,9}\. /
-    };
-    const anyLinePattern = /^(?:> |[-*] |\d{1,9}\. )/;
-
-    /** A fence line: three backticks and a language, or three alone to close. */
-    const openingFence = /^```[a-z0-9+#-]*\s*$/i;
-    const closingFence = /^```\s*$/;
-
-    /** Every chip's name this editor has drawn, by its guid in lower case or "all", so a pasted token can be drawn again. */
+    /** The name each chip in this conversation is drawn with, by its guid in lower case or "all". */
     const drawnNames = new Map<string, string>();
 
     /** The photo each chip the picker inserted was drawn with, by its guid in lower case. */
     const drawnPhotos = new Map<string, string | null>();
 
+    /** The box's keys, or a box that takes no typing. */
+    const typing = new Compartment();
+
+    /** The undo history, which a load takes out and puts back empty. */
+    const past = new Compartment();
+
+    /** An edit the box made itself, which our rules have already shaped. */
+    const ours = Annotation.define<boolean>();
+
+    /** A change the host made or already knows, so it is not told. */
+    const quiet = Annotation.define<boolean>();
+    const setRun = StateEffect.define<OpenRun | null>();
+    const setComposed = StateEffect.define<Composed | null>();
+
     // #endregion Values
 
-    // #region Event Handlers
+    // #region Drawing
 
-    function onKeydown(event: KeyboardEvent): void {
-        // A picker on top claims its keys first by preventing them; an input method owns Enter.
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
-            return;
+    const hide = Decoration.replace({});
+    const selectedChip = Decoration.mark({ class: "is-selected" });
+    const markTags: Readonly<Record<string, Decoration>> = {
+        bold: Decoration.mark({ tagName: "strong" }),
+        italic: Decoration.mark({ tagName: "em" }),
+        strike: Decoration.mark({ tagName: "s" }),
+        code: Decoration.mark({ tagName: "code", class: "chat-code" }),
+        block: Decoration.mark({ tagName: "code", class: "chat-ed-block" })
+    };
+
+    function linkMark(words: string, url: string): Decoration | null {
+        try {
+            const address = new URL(url);
+            const name = words === url ? bareHost(words, address) : labelHost(words, address);
+            return Decoration.mark({ class: "chat-lnk-pair chat-lnk", attributes: name ? { "data-host": name } : undefined });
         }
+        catch {
+            // As in a stored message, an unreadable address has no link treatment.
+            return null;
+        }
+    }
 
-        if (event.key === "Enter") {
-            event.preventDefault();
-            if (event.shiftKey) {
-                insertText("\n");
+    /**
+     * The words drawn as they will be sent: markers and addresses hidden, chips in their tokens'
+     * place, each line its own kind. Past the builder's piece limit they are plain, as it leaves them.
+     */
+    function draw(text: string, run: OpenRun | null): Drawing {
+        const doc = parseHeld(text, run, read);
+        const pairs = markerPairs(text, doc);
+        const limit = styledLength(text, doc);
+        const marks: Range<Decoration>[] = [];
+        const hidden: Range<Decoration>[] = [];
+        const put = (from: number, to: number, value = hide): void => {
+            if (to > from) {
+                marks.push(value.range(from, to));
+                hidden.push(value.range(from, to));
             }
-            else {
-                emit("send", getText());
+        };
+
+        doc.lines.forEach((line, i) => {
+            if (line.kind === "fence") {
+                // A fence joins the code beside it, so it takes no height and the caret never stops on it.
+                if (doc.lines[i + 1]?.kind === "code") {
+                    marks.push(Decoration.line({ attributes: { "data-line": "code" } }).range(line.from));
+                    put(line.from, line.to + 1);
+                }
+                else if (doc.lines[i - 1]?.kind === "code") {
+                    put(line.from - 1, line.to);
+                }
+                return;
             }
-        }
-        else if (event.key === "Escape") {
-            emit("escape");
-        }
-        else if (event.key === "ArrowUp" && getText() === "") {
-            event.preventDefault();
-            emit("upWhenEmpty");
-        }
-        else if ((event.ctrlKey || event.metaKey) && !event.altKey && formatForKey(event)) {
-            event.preventDefault();
-            applyFormat(formatForKey(event) as FormatKind);
-        }
-        else if ((event.ctrlKey || event.metaKey) && /^[biu]$/i.test(event.key)) {
-            // The wire is plain text, so the browser's own bold, italic and underline would show what never sends.
-            event.preventDefault();
-        }
-        else if (event.key === "Backspace" || event.key === "Delete") {
-            removeChipBeside(event);
-        }
-    }
-
-    function onInput(event: Event): void {
-        const element = editorElement.value;
-        // A browser leaves a stray line break when everything is deleted, which hides the placeholder.
-        if (element && !(event as InputEvent).isComposing && element.firstChild && getText() === "") {
-            element.textContent = "";
-        }
-
-        changed();
-    }
-
-    /**
-     * Paste is plain text only, so markup from a web page never reaches the wire. A token the
-     * editor can name, as a copied chip writes, is drawn as its chip again; one it cannot name
-     * stays the text it is, as the server would leave it.
-     */
-    function onPaste(event: ClipboardEvent): void {
-        event.preventDefault();
-        insertText(event.clipboardData?.getData("text/plain") ?? "", pasteNames());
-    }
-
-    /** Copy writes the wire text, so a chip pasted back into chat is the same mention. */
-    function onCopy(event: ClipboardEvent, isCut: boolean): void {
-        const selection = window.getSelection();
-        if (!selection || selection.rangeCount === 0 || selection.isCollapsed || !event.clipboardData) {
-            return;
-        }
-
-        event.preventDefault();
-        const range = selection.getRangeAt(0);
-        event.clipboardData.setData("text/plain", serialize(range.cloneContents(), false));
-        if (isCut) {
-            range.deleteContents();
-            changed();
-        }
-    }
-
-    /** Marks the chips inside a selection and remembers the caret, for every editor on the page. */
-    function onSelectionChange(): void {
-        const element = editorElement.value;
-        const selection = window.getSelection();
-        if (!element || !selection) {
-            return;
-        }
-
-        const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-        if (range && element.contains(range.startContainer)) {
-            lastRange = range.cloneRange();
-        }
-
-        for (const chip of Array.from(element.querySelectorAll<HTMLElement>("[data-token]"))) {
-            chip.classList.toggle("is-selected", !!range && !range.collapsed && selection.containsNode(chip, false));
-        }
-    }
-
-    // #endregion Event Handlers
-
-    // #region Functions
-
-    /** The wire text the box holds now. */
-    function getText(): string {
-        return editorElement.value ? serialize(editorElement.value, true) : "";
-    }
-
-    /**
-     * Replaces what the box holds with a wire text, drawing each admitted mention as a chip. While
-     * the box has focus, as when refused text comes back after Enter, the caret is placed where
-     * typing carries on: where it was when the new text continues what the box held, else at the
-     * end. Left alone, the browser would collapse it to the start of the box with the old nodes.
-     */
-    function setText(text: string, names?: Map<string, string>): void {
-        const element = editorElement.value;
-        if (!element) {
-            return;
-        }
-
-        const isFocused = document.activeElement === element;
-        const held = isFocused ? getText() : "";
-        const caret = isFocused ? caretRange(element) : null;
-        const heldAt = caret ? offsetOf(element, caret.startContainer, caret.startOffset, false) : 0;
-
-        element.replaceChildren(...nodesFor(text, names));
-        heldText = text;
-        lastRange = null;
-        if (isFocused) {
-            const at = held !== "" && text.startsWith(held) ? Math.min(heldAt, text.length) : text.length;
-            const range = document.createRange();
-            range.setStart(...pointAt(element, at));
-            range.collapse(true);
-            placeCaret(element, range);
-        }
-
-        // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
-        emit("mentionQuery", null);
-    }
-
-    /**
-     * Focuses the box with the caret where it last was. A browser may put the caret at the start
-     * when focus comes back from a picker, and typing must carry on where the person left off.
-     */
-    function focus(): void {
-        const element = editorElement.value;
-        if (!element) {
-            return;
-        }
-
-        element.focus({ preventScroll: true });
-        if (lastRange && element.contains(lastRange.startContainer)) {
-            placeCaret(element, lastRange.cloneRange());
-        }
-    }
-
-    /**
-     * Inserts plain text at the caret, or at the end when the box has none. New lines become
-     * line breaks built by hand, since a browser's own turn into divs or raw text under pre-wrap.
-     */
-    function insertText(text: string, names?: Map<string, string>): void {
-        const element = editorElement.value;
-        const normalized = text.replace(/\r\n?/g, "\n");
-        if (!element || !normalized) {
-            return;
-        }
-
-        const range = caretRange(element);
-        range.deleteContents();
-        const fragment = document.createDocumentFragment();
-        normalized.split("\n").forEach((line, index) => {
-            if (index > 0) {
-                fragment.append(document.createElement("br"));
+            if (line.from >= limit) {
+                return;
             }
-            if (line) {
-                fragment.append(...(names ? lineNodes(line, names) : [line]));
+            if (line.kind !== "plain" && !(line.kind === "code" && doc.lines[i - 1]?.kind === "fence")) {
+                const attributes: Record<string, string> = { "data-line": line.kind };
+                if (line.number !== undefined) {
+                    attributes["data-number"] = String(line.number);
+                }
+                marks.push(Decoration.line({ attributes }).range(line.from));
+            }
+            if (line.markerTo !== undefined) {
+                put(line.from, line.markerTo);
             }
         });
 
-        const last = fragment.lastChild;
-        range.insertNode(fragment);
-        if (last) {
-            padTrailingBreak(element, last);
-            placeCaretAfter(element, last);
+        const fences = new Set(doc.lines.filter(line => line.kind === "fence").map(line => line.from));
+        const addresses = pairs.filter(({ open }) => text[open.from] === "[").map(({ close }) => close);
+        // Link closings and ranges both follow the text. Hide each closing as a single caret stop.
+        addresses.forEach(close => put(close.from, close.to));
+        let address = 0;
+        for (const range of doc.ranges) {
+            const { from, to, role } = range;
+            while (address < addresses.length && addresses[address].to <= from) {
+                address++;
+            }
+            const close = addresses[address];
+            if (from === to || (close && from >= close.from && to <= close.to)) {
+                continue;
+            }
+            if (role === "marker" || role === "address") {
+                if (!fences.has(from)) {
+                    put(from, to);
+                }
+                continue;
+            }
+            if (from >= limit) {
+                continue;
+            }
+
+            const words = text.slice(from, to);
+            const guid = words.slice(2, -1).toLowerCase();
+            const name = role === "token" ? drawnNames.get(guid) : undefined;
+            if (name !== undefined) {
+                put(from, to, Decoration.replace({ widget: new MentionChip(words, name, photoOf(guid), props.isConversation) }));
+            }
+            const link = role === "link" && range.url ? linkMark(words, range.url) : null;
+            if (link) {
+                marks.push(link.range(from, to));
+            }
+            range.marks.forEach(mark => marks.push(markTags[mark].range(from, to)));
         }
-        changed();
+
+        return { text, doc, pairs, run, marks: Decoration.set(marks, true), hidden: RangeSet.of(hidden, true) };
+    }
+
+    /** The words' lines and ranges. A token nobody is named for is drawn as the text it is, and edited as that. */
+    function read(text: string): FormatDoc {
+        const doc = parseFormat(text);
+        return {
+            ...doc,
+            ranges: doc.ranges.map(range => range.role === "token" && !drawnNames.has(text.slice(range.from + 2, range.to - 1).toLowerCase())
+                ? { ...range, role: "text" } : range)
+        };
+    }
+
+    /** Where the words turn plain, after the builder's piece limit. Its pieces hold words without their markers, so
+     * they are counted off line by line, a token by its own width rather than its name's. */
+    function styledLength(text: string, doc: FormatDoc): number {
+        if (doc.ranges.length + doc.lines.length * 2 <= pieceCap) {
+            return Infinity;
+        }
+        const mentions = new Map<string, DisplayPiece>();
+        drawnNames.forEach((_name, key) => mentions.set(key, { type: "mention", text: "<@" + key + ">" }));
+        const emoji = new Map(emojiSource?.value.catalog?.map(glyph => [glyph.code, glyph]));
+        const pieces = formatPieces(text, doc, { mentions, emoji });
+        const last = pieces?.[pieceCap - 1];
+        if (!pieces || last?.type !== "text" || last.marks) {
+            return Infinity;
+        }
+
+        let left = pieces.slice(0, -1).reduce((total, piece) => total + piece.text.length, 0);
+        let next = 0;
+        for (let i = 0; i < doc.lines.length; i++) {
+            const line = doc.lines[i];
+            const kinds = [doc.lines[i - 1]?.kind, line.kind];
+            left -= i === 0 || (kinds.includes("fence") && kinds.includes("code")) ? 0 : 1;
+            if (left <= 0) {
+                return line.from;
+            }
+            left -= (line.markerTo ?? line.from) - line.from;
+            for (; next < doc.ranges.length && doc.ranges[next].from < line.to; next++) {
+                const { from, to, role } = doc.ranges[next];
+                if (role === "marker" || role === "address") {
+                    continue;
+                }
+                if (left <= 0) {
+                    return from;
+                }
+                left -= to - from;
+            }
+        }
+        return Infinity;
+    }
+
+    const drawing = StateField.define<Drawing>({
+        create: state => draw(state.sliceDoc(), null),
+        update(value, tr) {
+            let { run } = value;
+            if (tr.docChanged && run) {
+                const from = tr.changes.mapPos(run.from, 1);
+                const to = tr.changes.mapPos(run.to, -1);
+                run = to - from >= run.marker.length * 2 ? { ...run, from, to } : null;
+            }
+            for (const effect of tr.effects) {
+                if (effect.is(setRun)) {
+                    run = effect.value;
+                }
+            }
+            return tr.docChanged || run !== value.run ? draw(tr.newDoc.toString(), run) : value;
+        },
+        provide: field => [
+            EditorView.decorations.from(field, value => value.marks),
+            EditorView.atomicRanges.of(each => each.state.field(field).hidden),
+            EditorView.decorations.compute([field, "selection"], state => {
+                const { from, to } = state.selection.main;
+                const selected: Range<Decoration>[] = [];
+                if (to > from) {
+                    state.field(field).hidden.between(from, to, (start, end, value) => {
+                        if (value.spec.widget && start >= from && end <= to) {
+                            selected.push(selectedChip.range(start, end));
+                        }
+                    });
+                }
+                return Decoration.set(selected);
+            })
+        ]
+    });
+
+    const composed = StateField.define<Composed | null>({
+        create: () => null,
+        update: (value, tr) => tr.effects.reduce((last, effect) => effect.is(setComposed) ? effect.value : last, value)
+    });
+
+    // #endregion Drawing
+
+    // #region Edits
+
+    /** One edit from the text as it is to the text as it should be; the caret is named, so equal letters cannot move it. */
+    function between(was: string, edit: TextEdit): TransactionSpec {
+        let from = 0;
+        let to = was.length;
+        let end = edit.text.length;
+        while (from < to && from < end && was[from] === edit.text[from]) {
+            from++;
+        }
+        while (to > from && end > from && was[to - 1] === edit.text[end - 1]) {
+            to--;
+            end--;
+        }
+        return { changes: { from, to, insert: edit.text.slice(from, end) }, selection: { anchor: edit.from, head: edit.to } };
+    }
+
+    /** The words put in place of a part of the text, by our rules. */
+    function ruled(before: TextEdit, words: string, doc: FormatDoc, run: OpenRun | null, caret?: number): { edit: TextEdit, run: OpenRun | null } {
+        const next = editAtCaret(before, { insert: clean(words).replace(/\r\n?/g, "\n"), caret }, doc, run, read);
+        return addressLabels(before, next.edit, next.run);
     }
 
     /**
-     * Makes a format's edit to the box's text, at the selection, or where the caret last was when
-     * focus has gone to a toolbar. The edit is the box's own plain text, never a browser command:
-     * the markers are typed as the server reads them, the box is drawn again from the new text,
-     * its chips kept, and the selection placed on what was formatted.
+     * Every edit a person makes, by key, keyboard, input method or browser, meets our rules here
+     * and nowhere else. An input method is left alone with its own words until it ends: changed
+     * under it, they would be written over or doubled.
      */
-    function applyFormat(kind: FormatKind): void {
-        const element = editorElement.value;
-        if (!element || props.isDisabled || !(kind in markMarkers || kind in linePatterns || kind === "codeBlock")) {
+    const rules = EditorState.transactionFilter.of(tr => {
+        if (tr.docChanged && props.isDisabled && !tr.annotation(quiet)) {
+            return [];
+        }
+        if (tr.annotation(ours) || tr.isUserEvent("undo") || tr.isUserEvent("redo")) {
+            return tr;
+        }
+
+        const { text, doc, run } = tr.startState.field(drawing);
+        const making = tr.startState.field(composed);
+        if (tr.docChanged) {
+            let from = Infinity;
+            let to = 0;
+            let end = 0;
+            tr.changes.iterChangedRanges((fromA, toA, _fromB, toB) => {
+                from = Math.min(from, fromA);
+                to = toA;
+                end = toB;
+            });
+
+            const { head, empty } = tr.startState.selection.main;
+            const caret = empty ? head : undefined;
+            if (making || tr.isUserEvent("input.type.compose")) {
+                const start = making ?? { before: { text, from, to }, doc, openRun: run, caret, from, end: to };
+                const before = {
+                    text: start.before.text,
+                    from: start.before.from - Math.max(0, start.from - from),
+                    to: start.before.to + Math.max(0, to - start.end)
+                };
+                from = Math.min(start.from, from);
+                end = Math.max(to, start.end) + tr.newDoc.length - text.length;
+                const next = ruled(before, tr.newDoc.sliceString(from, end), start.doc, start.openRun, start.caret);
+                const now = { ...start, before, from, end, ...next };
+                return [tr, { effects: next.edit.text === tr.newDoc.toString() ? [setComposed.of(now), setRun.of(next.run)] : setComposed.of(now) }];
+            }
+
+            const next = ruled({ text, from, to }, tr.newDoc.sliceString(from, end), doc, run, caret);
+            if (next.edit.text === tr.newDoc.toString()) {
+                return [tr, { effects: setRun.of(next.run) }];
+            }
+            return { ...between(text, next.edit), effects: setRun.of(next.run), scrollIntoView: true, userEvent: tr.annotation(Transaction.userEvent) };
+        }
+
+        if (tr.selection && !making) {
+            const { from, to, empty, head } = tr.newSelection.main;
+            if (run && (from <= run.from || to >= run.to)) {
+                return [tr, { ...between(text, resolved({ text, from, to }, run)), effects: setRun.of(null), sequential: true }];
+            }
+            if (empty && tr.isUserEvent("select.pointer")) {
+                return [tr, { selection: { anchor: stopOf(tr.startState.field(drawing), head) } }];
+            }
+        }
+        return tr;
+    });
+
+    /** One offset for each place a caret can be seen: before a marker, so the end of bold words is still bold; after a line's own marker. */
+    function stopOf({ text, doc, pairs, hidden }: Drawing, at: number): number {
+        for (let isMoved = true; isMoved;) {
+            isMoved = false;
+            hidden.between(at - 1, at, (from, to, value) => {
+                if (from < at && to >= at && !value.spec.widget && text[from] !== "\n" && !text.startsWith("```", from)) {
+                    at = from;
+                    isMoved = true;
+                }
+            });
+        }
+        // Words typed after a link belong after it.
+        const link = pairs.find(({ open, close }) => text[open.from] === "[" && close.from === at);
+        const line = doc.lines.find(each => each.from <= at && each.to >= at);
+        return link ? link.close.to : Math.max(at, line?.markerTo ?? at);
+    }
+
+    /** The words in the box and the selection in them. */
+    function readEdit(): TextEdit {
+        const { from, to } = view!.state.selection.main;
+        return { text: view!.state.field(drawing).text, from, to };
+    }
+
+    /** Writes an edit of the box's own, shaped by our rules. A burst, such as a held Backspace, is undone as one. */
+    function commit(before: TextEdit, after: TextEdit, run: OpenRun | null = null, { isBurst = false, isFocused = true, making = [] as StateEffect<Composed | null>[] } = {}): void {
+        ({ edit: after, run } = addressLabels(before, after, run));
+        view!.dispatch({
+            ...between(view!.state.field(drawing).text, after),
+            effects: [setRun.of(run), ...making],
+            annotations: isBurst ? [ours.of(true)] : [ours.of(true), isolateHistory.of("full")],
+            userEvent: isBurst ? "input.type" : "input",
+            scrollIntoView: true
+        });
+        if (isFocused) {
+            view!.focus();
+        }
+    }
+
+    function change(before: TextEdit, action: Change, isBurst = false): void {
+        const { doc, run } = view!.state.field(drawing);
+        const next = editAtCaret(before, action, doc, run, read);
+        commit(before, next.edit, next.run, { isBurst });
+    }
+
+    function selectEdit(edit: TextEdit): void {
+        view!.dispatch({ selection: { anchor: edit.from, head: edit.to }, annotations: ours.of(true) });
+    }
+
+    /** Closes a format left open at the caret, before the selection changes or the words go. */
+    function settle(): TextEdit {
+        const { run, text } = view!.state.field(drawing);
+        const next = resolved(readEdit(), run);
+        if (run) {
+            view!.dispatch({ ...between(text, next), effects: setRun.of(null), annotations: ours.of(true) });
+        }
+        return next;
+    }
+
+    /** Puts our rules' words in place of an input method's, once it has ended. */
+    function endComposed(): void {
+        const made = view?.state.field(composed);
+        if (!made) {
             return;
         }
-
-        const text = getText();
-        const range = caretRange(element);
-        const start = Math.min(offsetOf(element, range.startContainer, range.startOffset, false), text.length);
-        const end = range.collapsed ? start : Math.min(offsetOf(element, range.endContainer, range.endOffset, true), text.length);
-
-        let edit: FormatEdit | null;
-        if (kind in markMarkers) {
-            edit = wrapped(text, start, end, markMarkers[kind]);
+        const { text } = view!.state.field(drawing);
+        if (made.edit === made.before) {
+            // It was canceled before it made anything, so what it would have replaced comes back.
+            view!.dispatch({ effects: setComposed.of(null), annotations: [ours.of(true), quiet.of(true)] });
+            undo(view!);
+            return;
         }
-        else if (kind === "codeBlock") {
-            edit = fenced(text, start, end);
+        view!.dispatch({
+            ...(made.edit.text === text ? {} : between(text, made.edit)),
+            effects: [setComposed.of(null), setRun.of(made.run)],
+            annotations: [ours.of(true), quiet.of(true)]
+        });
+        reportFormats();
+        swapCode();
+    }
+
+    /** The last letters may still be on their way from the page, so CodeMirror reads it first. */
+    function onCompositionEnd(): void {
+        view?.requestMeasure({ read: () => queueMicrotask(endComposedIfDone) });
+    }
+
+    function endComposedIfDone(): void {
+        if (!view?.compositionStarted) {
+            endComposed();
+        }
+    }
+
+    /** Ends a word an input method still has underlined, as the box does before any edit of its own. */
+    function finishComposition(): void {
+        if (view?.compositionStarted) {
+            view.contentDOM.blur();
+            view.contentDOM.focus({ preventScroll: true });
+        }
+        endComposed();
+    }
+
+    /** The grammar already excludes code spans and fences. Keep the typed
+     * spelling as a separate undo entry, just before the picker character. */
+    function swapCode(): void {
+        const edit = readEdit();
+        const range = edit.from === edit.to && edit.text[edit.from - 1] === ":"
+            && view!.state.field(drawing).doc.ranges.find(each => each.role === "shortcode" && each.to === edit.from - 1);
+        if (!range) {
+            return;
+        }
+        const code = edit.text.slice(range.from + 1, range.to);
+        const source = emojiSource?.value;
+        const glyph = (source?.catalog ?? source?.favorites)?.find(each => each.code === code);
+        if (glyph?.emoji) {
+            change({ ...edit, from: range.from }, { insert: glyph.emoji });
+        }
+    }
+
+    // #endregion Edits
+
+    // #region Keys
+
+    function erase(kind: Parameters<typeof deleted>[1]): () => boolean {
+        return () => {
+            // A letter taken from a word still being made is the input method's own edit of it.
+            if (view!.compositionStarted) {
+                return false;
+            }
+            change(readEdit(), { erase: kind }, true);
+            return true;
+        };
+    }
+
+    function moveTo(anchor: number, head: number): boolean {
+        view!.dispatch({ selection: { anchor, head }, userEvent: "select", scrollIntoView: true });
+        return true;
+    }
+
+    /** A step to the next place a caret can be seen, past whatever is hidden. */
+    function arrow(isForward: boolean, isExtending: boolean): () => boolean {
+        return () => {
+            const { main } = view!.state.selection;
+            if (!main.empty && !isExtending) {
+                const at = isForward ? main.to : main.from;
+                return moveTo(at, at);
+            }
+            const held = view!.state.field(drawing);
+            const seen = stopOf(held, main.head);
+            let { head } = main;
+            for (let step = main, isStuck = false; !isStuck && stopOf(held, head) === seen;) {
+                step = view!.moveByChar(step, isForward);
+                isStuck = step.head === head;
+                head = step.head;
+            }
+            head = isExtending ? head : stopOf(held, head);
+            return moveTo(isExtending ? main.anchor : head, head);
+        };
+    }
+
+    function edge(isForward: boolean, isExtending: boolean, isWhole: boolean): () => boolean {
+        return () => {
+            const { main } = view!.state.selection;
+            const at = isWhole ? (isForward ? view!.state.doc.length : 0) : view!.moveToLineBoundary(main, isForward).head;
+            const head = stopOf(view!.state.field(drawing), at);
+            return moveTo(isExtending ? main.anchor : head, head);
+        };
+    }
+
+    /**
+     * What Enter does, decided here for every way it is pressed. It reaches the page as a key each
+     * time, so a list over the box, which hears keys first, has already taken the one it wants. A
+     * key that is the input method's own, numbered 229 even after its word has ended, only chooses
+     * the word. Any other sends, or with Shift makes a line, and ends a word still underlined.
+     */
+    function enter(event: KeyboardEvent): boolean {
+        if (props.isDisabled || event.isComposing || event.keyCode === 229) {
+            return false;
+        }
+        finishComposition();
+        if (event.shiftKey) {
+            change(readEdit(), { line: true });
         }
         else {
-            edit = prefixed(text, start, end, kind);
+            emit("send", settle().text);
         }
+        return true;
+    }
 
-        if (!edit) {
-            return;
-        }
+    const keys: readonly KeyBinding[] = [
+        {
+            key: "Escape",
+            // Left to the page as well, as any other key the box only hears.
+            run: () => {
+                emit("escape");
+                return false;
+            }
+        },
+        {
+            key: "ArrowUp",
+            run: () => {
+                if (getText() !== "") {
+                    return false;
+                }
+                emit("upWhenEmpty");
+                return true;
+            }
+        },
+        { key: "ArrowLeft", run: arrow(false, false), shift: arrow(false, true) },
+        { key: "ArrowRight", run: arrow(true, false), shift: arrow(true, true) },
+        { key: "Home", run: edge(false, false, false), shift: edge(false, true, false) },
+        { key: "End", run: edge(true, false, false), shift: edge(true, true, false) },
+        { key: "Mod-Home", run: edge(false, false, true), shift: edge(false, true, true) },
+        { key: "Mod-End", run: edge(true, false, true), shift: edge(true, true, true) },
+        { key: "Mod-a", run: () => moveTo(0, view!.state.doc.length) },
+        { key: "Backspace", run: erase("backward"), shift: erase("backward") },
+        { key: "Delete", run: erase("forward") },
+        { key: "Ctrl-Backspace", mac: "Alt-Backspace", run: erase("wordBackward") },
+        { key: "Ctrl-Delete", mac: "Alt-Delete", run: erase("wordForward") },
+        { mac: "Cmd-Backspace", run: erase("lineBackward") },
+        { mac: "Ctrl-k", run: erase("lineForward") },
+        // With nothing to take back the key still ends here, or the browser would take back words of its own.
+        { key: "Mod-z", run: undo, shift: redo, preventDefault: true },
+        { key: "Mod-y", run: redo, preventDefault: true },
+        // The browser's underline would show what never sends.
+        { key: "Mod-u", run: () => true }
+    ];
 
-        element.replaceChildren(...nodesFor(edit.text, pasteNames()));
-        const selected = document.createRange();
-        selected.setStart(...pointAt(element, edit.start));
-        selected.setEnd(...pointAt(element, edit.end));
-        placeCaret(element, selected);
-        changed();
+    /** What lets a person type: the keys, or for a box that takes no typing, neither keys nor caret. */
+    function typingFor(isDisabled: boolean): Extension {
+        return isDisabled ? EditorView.editable.of(false) : [
+            Prec.high(keymap.of(keys)),
+            EditorView.domEventObservers({ keydown: endComposedIfDone }),
+            EditorView.domEventHandlers({
+                keydown: event => {
+                    if (event.key === "Enter") {
+                        return enter(event);
+                    }
+                    const kind = (event.ctrlKey || event.metaKey) && !event.altKey ? formatForKey(event) : null;
+                    if (kind) {
+                        applyFormat(kind);
+                    }
+                    return !!kind;
+                }
+            })
+        ];
     }
 
     /** The format a shortcut asks for: a letter as typed, a line format by the key's place, so every layout works. */
@@ -488,199 +823,310 @@
         return event.code === "Digit7" ? "numbered" : event.code === "Digit8" ? "bullet" : event.code === "Digit9" ? "quote" : null;
     }
 
+    // #endregion Keys
+
+    // #region Event Handlers
+
     /**
-     * A mark around the selection, each line's words wrapped on their own, since the server reads a
-     * mark within a line; edge white space and a line's list or quote mark stay outside, where a
-     * marker would not be read or would hide the line's mark. A selection already wrapped, inside
-     * or just outside it, is unwrapped; words of the selection already marked this way join the one
-     * run. With nothing selected, the pair goes in with the caret between.
+     * Android's Enter and Backspace, run the moment they come. CodeMirror holds both for a frame, in
+     * case the keyboard is still changing the page, then drops them if anything else changed and
+     * forgets a held Shift. A keyboard with its own copy of the words never changes the page, so
+     * there is nothing to wait for. A Backspace CodeMirror makes up is a letter taken from the word
+     * being made, and left to it.
      */
-    function wrapped(text: string, from: number, to: number, markers: readonly string[]): FormatEdit | null {
-        const marker = markers[0];
-        if (from === to) {
-            return { text: text.slice(0, from) + marker + marker + text.slice(to), start: from + marker.length, end: from + marker.length };
+    function onKeydown(event: KeyboardEvent): void {
+        isEnterDown = event.keyCode === 13;
+        if (event.defaultPrevented || !keyboardCopy()) {
+            return;
         }
-
-        let start = from;
-        let end = to;
-        while (start < end && /\s/.test(text[start])) {
-            start++;
+        if (event.key === "Enter" ? enter(event) : event.keyCode === 8 && event.isTrusted && runKey(event)) {
+            event.preventDefault();
         }
-        while (end > start && /\s/.test(text[end - 1])) {
-            end--;
+    }
+
+    /** Runs a key's binding now, after a word still being made. */
+    function runKey(event: KeyboardEvent): boolean {
+        finishComposition();
+        return runScopeHandlers(view!, event, "editor");
+    }
+
+    /**
+     * Paste is plain text only, so markup from a web page never reaches the wire. A token the
+     * editor can name, as a copied chip writes, is drawn as its chip again; one it cannot name
+     * stays the text it is, as the server would leave it.
+     */
+    function onPaste(event: ClipboardEvent): boolean {
+        finishComposition();
+        if (props.isDisabled) {
+            return true;
         }
-        if (start === end) {
-            return null;
-        }
-
-        const lines = text.slice(start, end).split("\n");
-        const longestFirst = [...markers].sort((a, b) => b.length - a.length);
-        // wrapped whole: "*a* and *b*" is two marked words, not one run wrapped from the outside in
-        const wrapperOf = (words: string): string | undefined => longestFirst.find(each => words.length > each.length * 2 && words.startsWith(each) && words.endsWith(each) && !words.slice(each.length, -each.length).includes(each));
-        const unmarked = (words: string): string => longestFirst.reduce((made, each) => {
-            const marker = each.replace(/[*~`_]/g, "\\$&");
-            return made.replace(new RegExp(`(^|\\W)${marker}(\\S|\\S.*?\\S)${marker}(?=$|\\W)`, "g"), "$1$2");
-        }, words);
-
-        // a line's list or quote mark, where the line starts in the selection
-        const lineMarkOf = (line: string, index: number): string => index > 0 || start === 0 || text[start - 1] === "\n" ? anyLinePattern.exec(line)?.[0] ?? "" : "";
-
-        // wrapped just outside the selection, on one line
-        const outside = lines.length === 1 ? longestFirst.find(each => text.slice(start - each.length, start) === each && text.slice(end, end + each.length) === each) : undefined;
-        if (outside && !wrapperOf(lines[0])) {
-            return { text: text.slice(0, start - outside.length) + lines[0] + text.slice(end + outside.length), start: start - outside.length, end: end - outside.length };
-        }
-
-        const isUnwrapping = lines.every((line, index) => !line.slice(lineMarkOf(line, index).length).trim() || !!wrapperOf(line.slice(lineMarkOf(line, index).length).trim()));
-        let isFirstWrapped = false;
-        let isLastWrapped = false;
-        const out = lines.map((whole, index) => {
-            const lineMark = lineMarkOf(whole, index);
-            const line = whole.slice(lineMark.length);
-            const words = line.trim();
-            if (!words) {
-                return whole;
+        const text = clean(event.clipboardData?.getData("text/plain") ?? "");
+        if (/^https?:\/\//i.test(text)) {
+            const edit = settle();
+            const pair = linkAt(edit);
+            if (pair && setLink(pair.open.from, text)) {
+                return true;
             }
-
-            const lead = lineMark + line.slice(0, line.length - line.trimStart().length);
-            const tail = whole.slice(lead.length + words.length);
-            const wrapper = wrapperOf(words);
-            let made = words;
-            if (isUnwrapping && wrapper) {
-                made = words.slice(wrapper.length, -wrapper.length);
+            if (!pair && edit.from !== edit.to && !/^https?:\/\/\S+$/i.test(edit.text.slice(edit.from, edit.to))) {
+                const units = edit.text.split("");
+                for (const { open, close } of view!.state.field(drawing).pairs) {
+                    const isInside = open.to <= edit.from && close.from >= edit.to;
+                    if (!isInside && open.to < edit.to && close.from > edit.from) {
+                        edit.from = Math.min(edit.from, open.from);
+                        edit.to = Math.max(edit.to, close.to);
+                        units.fill("", open.from, open.to);
+                        units.fill("", close.from, close.to);
+                    }
+                }
+                if (writeLink(edit, units.slice(edit.from, edit.to).join(""), text)) {
+                    return true;
+                }
             }
-            else if (!wrapper) {
-                made = marker + unmarked(words) + marker;
-                isFirstWrapped = isFirstWrapped || (index === 0 && !lineMark);
-                isLastWrapped = index === lines.length - 1;
+        }
+        insertText(text, pasteNames());
+        return true;
+    }
+
+    /** Copy writes the wire text, so a chip pasted back into chat is the same mention. */
+    function onCopy(event: ClipboardEvent, isCut: boolean): boolean {
+        finishComposition();
+        const edit = settle();
+        if (edit.from === edit.to || !event.clipboardData) {
+            return false;
+        }
+
+        let copied = edit.text.slice(edit.from, edit.to);
+        for (const { open, close } of view!.state.field(drawing).pairs) {
+            if (edit.from >= open.to && edit.from < close.from) {
+                copied = edit.text.slice(open.from, open.to) + copied;
             }
+            if (edit.to > open.to && edit.to <= close.from) {
+                copied += edit.text.slice(close.from, close.to);
+            }
+        }
+        event.clipboardData.setData("text/plain", copied);
+        if (isCut && !props.isDisabled) {
+            change(edit, { erase: "backward" });
+        }
+        return true;
+    }
 
-            return lead + made + tail;
-        }).join("\n");
+    /**
+     * A browser's or a phone's own menu asks for a format as an edit, and dictation for a new line,
+     * which the browser would write with a second break at the end, to hold the line open. On an
+     * iPhone Enter itself gets this far, and CodeMirror runs it once the browser has made the break. A
+     * keyboard with its own copy of the words asks for its keys this way, and they too are run at once.
+     */
+    function onBeforeInput(event: InputEvent): boolean {
+        const key = keyboardCopy() && ({
+            insertParagraph: "Enter",
+            insertLineBreak: "Enter",
+            deleteContentBackward: "Backspace",
+            deleteContentForward: "Delete"
+        } as Record<string, string>)[event.inputType];
+        if (key) {
+            const pressed = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            return key === "Enter" ? !view!.contentDOM.dispatchEvent(pressed) : runKey(pressed);
+        }
+        if (event.inputType === "insertLineBreak" && !isEnterDown) {
+            finishComposition();
+            change(readEdit(), { line: true });
+            return true;
+        }
+        const kind = ({ formatBold: "bold", formatItalic: "italic", formatStrikeThrough: "strike" } as Record<string, FormatKind>)[event.inputType];
+        if (kind) {
+            applyFormat(kind);
+        }
+        return event.inputType.startsWith("format");
+    }
 
+    /**
+     * What an input method would replace goes first, by our rules, so it starts in one plain run of
+     * words. To the host nothing is gone until the first letter takes its place.
+     */
+    function onCompositionStart(): void {
+        const before = readEdit();
+        if (before.from !== before.to && !props.isDisabled) {
+            const { doc, run } = view!.state.field(drawing);
+            const { edit } = editAtCaret(before, { erase: "backward" }, doc, run, read);
+            commit(before, edit, null, { making: [setComposed.of({ before, doc, openRun: run, from: edit.from, end: edit.from, edit: before, run })] });
+        }
+    }
+
+    /** Every change of the words or the caret, however it was made, is told to the host here. */
+    function onUpdate(update: ViewUpdate): void {
+        const isRedrawn = update.startState.field(drawing) !== update.state.field(drawing);
+        if ((!isRedrawn && !update.selectionSet) || update.transactions.some(tr => tr.annotation(quiet))) {
+            return;
+        }
+
+        // Redo leaves the caret after all it brought back, which for an open format is outside it.
+        const { run } = update.state.field(drawing);
+        if (run && update.state.selection.main.to >= run.to) {
+            const at = run.to - run.marker.length;
+            selectEdit({ ...readEdit(), from: at, to: at });
+            return;
+        }
+
+        const text = getText();
+        if (text !== published) {
+            published = text;
+            emit("update:text", text);
+        }
+        reportFormats();
+        emit("mentionQuery", mentionQuery());
+
+        if (!update.state.field(composed)) {
+            if (update.docChanged && update.transactions.some(tr => tr.isUserEvent("input.type"))) {
+                swapCode();
+            }
+        }
+        else if (update.view.compositionStarted) {
+            // Android's keyboard talks to an object beside the page, which hears the end in the page's place.
+            (keyboardCopy() ?? update.view.contentDOM).addEventListener("compositionend", onCompositionEnd, { once: true });
+        }
+        else {
+            endComposed();
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    /** The copy of the words Android's keyboard keeps and edits, beside the page; nothing where the browser edits the page. */
+    function keyboardCopy(): EventTarget | null {
+        return (view?.contentDOM as { editContext?: EventTarget | null } | undefined)?.editContext ?? null;
+    }
+
+    /** The wire text the box holds now, as it would be sent. */
+    function getText(): string {
+        if (!view) {
+            return "";
+        }
+        const made = view.state.field(composed);
+        const { text, run } = view.state.field(drawing);
+        return resolved(made ? made.edit : { text, from: 0, to: 0 }, made ? made.run : run).text;
+    }
+
+    function clean(text: string): string {
+        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+    }
+
+    /** What the element a person types in carries: the host's own attributes, and what the box is and says. */
+    function attributesOf(box: EditorView): Record<string, string> {
+        const given = Object.entries(attrs).filter(([key, value]) => key !== "class" && typeof value === "string") as [string, string][];
         return {
-            text: text.slice(0, start) + out + text.slice(end),
-            start: start + (isFirstWrapped ? marker.length : 0),
-            end: start + out.length - (isLastWrapped ? marker.length : 0)
+            "data-testid": "chip-editor",
+            ...Object.fromEntries(given),
+            class: "chat-ed" + (isPhone.value ? " is-phone" : ""),
+            role: "textbox",
+            "aria-multiline": "true",
+            ...(props.placeholder ? { "aria-label": props.placeholder } : {}),
+            "data-placeholder": props.placeholder,
+            ...(box.state.doc.length ? {} : { "data-empty": "" }),
+            tabindex: props.isDisabled ? "-1" : "0",
+            ...(props.isDisabled ? { "aria-disabled": "true" } : {}),
+            spellcheck: "true",
+            autocorrect: "on",
+            autocapitalize: "sentences",
+            enterkeyhint: "send"
         };
     }
 
-    /** Where the lines a selection touches start and end; a selection ending at a line's start leaves that line out. */
-    function lineBounds(text: string, start: number, end: number): [number, number] {
-        const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-        const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
-        const lineEnd = text.indexOf("\n", last);
-        return [lineStart, lineEnd < 0 ? text.length : lineEnd];
-    }
-
-    /**
-     * A line format at the start of each line the selection touches, or of the caret's line; blank
-     * lines among them are left. When every line already has it, again takes it off. A line of
-     * another line format changes to this one; a numbered list counts up from 1.
-     */
-    function prefixed(text: string, start: number, end: number, kind: FormatKind): FormatEdit {
-        const [lineStart, lineEnd] = lineBounds(text, start, end);
-        const lines = text.slice(lineStart, lineEnd).split("\n");
-        const pattern = linePatterns[kind];
-        const hasWords = lines.some(line => line.trim() !== "");
-        const isRemoving = lines.every(line => (hasWords && !line.trim()) || pattern.test(line));
-
-        let number = 0;
-        const out = lines.map(line => {
-            if (isRemoving) {
-                return line.replace(pattern, "");
-            }
-
-            if ((hasWords && !line.trim()) || pattern.test(line)) {
-                return line;
-            }
-
-            number++;
-            const marker = kind === "quote" ? "> " : kind === "bullet" ? "- " : `${number}. `;
-            return marker + line.replace(anyLinePattern, "");
+    /** Opens a conversation, in a view of its own, so nothing of the last one's undo or unfinished word comes along. */
+    function open(text: string): void {
+        const isFocused = !!view && document.activeElement === view.contentDOM;
+        view?.destroy();
+        text = clean(text);
+        nameChips(text, mentionNames());
+        published = text;
+        view = new EditorView({
+            parent: host.value!,
+            state: EditorState.create({
+                doc: text,
+                selection: { anchor: text.length },
+                extensions: [
+                    EditorState.lineSeparator.of("\n"),
+                    drawing,
+                    composed,
+                    rules,
+                    typing.of(typingFor(props.isDisabled)),
+                    past.of(history()),
+                    // An open format is no part of the words, so the history is told of it.
+                    invertedEffects.of(tr => tr.docChanged ? [setRun.of(tr.startState.field(drawing).run)] : []),
+                    EditorView.lineWrapping,
+                    EditorView.contentAttributes.of(attributesOf),
+                    EditorView.domEventHandlers({
+                        beforeinput: onBeforeInput,
+                        compositionstart: onCompositionStart,
+                        paste: onPaste,
+                        copy: event => onCopy(event, false),
+                        cut: event => onCopy(event, true),
+                        drop: () => true,
+                        dragover: () => true
+                    }),
+                    EditorView.updateListener.of(onUpdate)
+                ]
+            })
         });
-
-        const made = out.join("\n");
-        if (start === end) {
-            const caret = Math.max(lineStart, start + out[0].length - lines[0].length);
-            return { text: text.slice(0, lineStart) + made + text.slice(lineEnd), start: caret, end: caret };
+        rest();
+        editorElement.value = view.contentDOM;
+        emit("formats", [], null);
+        // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
+        emit("mentionQuery", null);
+        if (isFocused) {
+            view.focus();
         }
-
-        return { text: text.slice(0, lineStart) + made + text.slice(lineEnd), start: lineStart, end: lineStart + made.length };
     }
 
     /**
-     * Fences on their own lines around the lines the selection touches, or the caret's line; the
-     * selection is then their text. Lines already fenced, by the lines around them or as their own
-     * first and last, lose their fences.
+     * Words the host puts in: a draft, a sent box emptied. One ordinary change, so a keyboard that
+     * keeps its own copy of the text follows it. While the box has focus the caret is placed where
+     * typing carries on: where it was when the new text continues what the box held, else at the end.
      */
-    function fenced(text: string, start: number, end: number): FormatEdit {
-        const [lineStart, lineEnd] = lineBounds(text, start, end);
-        const region = text.slice(lineStart, lineEnd);
-        const lines = region.split("\n");
-
-        const previousStart = lineStart > 0 ? text.lastIndexOf("\n", lineStart - 2) + 1 : -1;
-        const previous = lineStart > 0 ? text.slice(previousStart, lineStart - 1) : null;
-        const nextEnd = lineEnd < text.length ? (text.indexOf("\n", lineEnd + 1) < 0 ? text.length : text.indexOf("\n", lineEnd + 1)) : -1;
-        const next = lineEnd < text.length ? text.slice(lineEnd + 1, nextEnd) : null;
-
-        if (previous !== null && next !== null && openingFence.test(previous) && closingFence.test(next)) {
-            return { text: text.slice(0, previousStart) + region + text.slice(nextEnd), start: previousStart, end: previousStart + region.length };
-        }
-
-        if (lines.length >= 2 && openingFence.test(lines[0]) && closingFence.test(lines[lines.length - 1])) {
-            const inner = lines.slice(1, -1).join("\n");
-            return { text: text.slice(0, lineStart) + inner + text.slice(lineEnd), start: lineStart, end: lineStart + inner.length };
-        }
-
-        return { text: `${text.slice(0, lineStart)}\`\`\`\n${region}\n\`\`\`${text.slice(lineEnd)}`, start: lineStart + 4, end: lineStart + 4 + region.length };
+    function setText(text: string): void {
+        // A word still underlined belongs to the old text: left open, the keyboard would write its next letters over the new.
+        finishComposition();
+        text = clean(text);
+        nameChips(text, mentionNames());
+        const held = getText();
+        const isContinued = document.activeElement === view!.contentDOM && held !== "" && text.startsWith(held);
+        published = text;
+        view!.dispatch({
+            changes: { from: 0, to: view!.state.doc.length, insert: text },
+            selection: { anchor: isContinued ? Math.min(view!.state.selection.main.head, text.length) : text.length },
+            effects: [setRun.of(null), past.reconfigure([])],
+            annotations: [ours.of(true), quiet.of(true)]
+        });
+        // Taken out and put back, the history starts empty, so undo never reaches back past a load.
+        view!.dispatch({ effects: past.reconfigure(history()) });
+        rest();
+        emit("formats", [], null);
+        emit("mentionQuery", null);
     }
 
-    /**
-     * A point in the box as an offset in its wire text, a chip counted as its token. A point inside
-     * a chip counts as before it, or after it for a selection's end, since a chip is one unit.
-     */
-    function offsetOf(element: HTMLElement, node: Node, offset: number, isEnd: boolean): number {
-        const range = document.createRange();
-        range.setStart(element, 0);
-        const chip = (node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>("[data-token]");
-        if (chip && element.contains(chip)) {
-            if (isEnd) {
-                range.setEndAfter(chip);
-            }
-            else {
-                range.setEndBefore(chip);
-            }
-        }
-        else {
-            range.setEnd(node, offset);
-        }
-
-        return serialize(range.cloneContents(), false).length;
+    /** Settles the caret of loaded words where the End key would leave it, so typing after a bold word carries it on. */
+    function rest(): void {
+        view!.dispatch({
+            selection: { anchor: stopOf(view!.state.field(drawing), view!.state.selection.main.head) },
+            annotations: [ours.of(true), quiet.of(true)]
+        });
     }
 
-    /** The point in the box, as drawn from a wire text, at an offset in that text. */
-    function pointAt(element: HTMLElement, offset: number): [Node, number] {
-        let left = offset;
-        const nodes = Array.from(element.childNodes);
-        for (let index = 0; index < nodes.length; index++) {
-            const node = nodes[index];
-            if (node.nodeType === Node.TEXT_NODE) {
-                const length = (node as Text).data.length;
-                if (left <= length) {
-                    return [node, left];
-                }
-                left -= length;
-            }
-            else {
-                if (left === 0) {
-                    return [element, index];
-                }
-                left -= node.nodeName === "BR" ? 1 : ((node as HTMLElement).dataset.token ?? "").length;
-            }
-        }
+    /** Focuses the box with the caret where it last was. */
+    function focus(): void {
+        view?.focus();
+    }
 
-        return [element, nodes.length];
+    function insertText(text: string, names = drawnNames): void {
+        const normalized = clean(text).replace(/\r\n?/g, "\n");
+        finishComposition();
+        if (!view || !normalized || props.isDisabled) {
+            return;
+        }
+        nameChips(normalized, names);
+        change(readEdit(), { insert: normalized });
     }
 
     /**
@@ -688,330 +1134,177 @@
      * at the caret when there is one, else at the caret.
      */
     function insertMention(token: string, name: string, photoUrl: string | null = null): void {
-        const element = editorElement.value;
-        if (!element) {
+        finishComposition();
+        if (!view || props.isDisabled) {
             return;
         }
 
-        drawnPhotos.set(token.slice(2, -1).toLowerCase(), photoUrl);
-
-        const typed = mentionQueryAtCaret();
-        let range: Range;
-        if (typed) {
-            range = document.createRange();
-            range.setStart(typed.node, typed.start);
-            range.setEnd(typed.node, typed.end);
-        }
-        else {
-            range = caretRange(element);
-        }
-
-        range.deleteContents();
-        const space = document.createTextNode(" ");
-        // Both go in at the range's start, so the chip lands before the space.
-        range.insertNode(space);
-        range.insertNode(chipFor(token, name));
-
-        // An emptied query's text would sit between the chip and the caret and read as a word start.
-        if (typed && !typed.node.data) {
-            typed.node.remove();
-        }
-
-        placeCaretAfter(element, space);
-        changed();
+        const guid = token.slice(2, -1).toLowerCase();
+        drawnPhotos.set(guid, photoUrl);
+        nameChips(token, new Map([[guid, name]]));
+        const query = mentionQuery();
+        const before = readEdit();
+        change({ ...before, from: query === null ? before.from : before.from - query.length - 1 }, { insert: token + " " });
     }
 
     /**
      * The @ query the caret ends, where a picker should open: an @ at the start of a line or
-     * after a space, then letters, digits or underscores up to the caret. An @ right after a
-     * chip or inside a word, as in an email address, is no query.
+     * after a space, then letters, digits or underscores of any script up to the caret. An @ right
+     * after a chip or inside a word, as in an email address, is no query.
      */
-    function mentionQueryAtCaret(): MentionQuery | null {
-        const element = editorElement.value;
-        const selection = window.getSelection();
-        if (!element || !selection || selection.rangeCount === 0) {
-            return null;
-        }
-
-        const range = selection.getRangeAt(0);
-        if (!range.collapsed || !element.contains(range.startContainer)) {
-            return null;
-        }
-
-        // A caret placed between nodes, as a click past the end can leave it, is read as the end
-        // of the text before it.
-        let node: Node | null = range.startContainer;
-        let end = range.startOffset;
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            node = node.childNodes[end - 1] ?? null;
-            end = node?.nodeType === Node.TEXT_NODE ? (node as Text).data.length : 0;
-        }
-
-        if (!(node instanceof Text)) {
-            return null;
-        }
-
-        // Letters and digits of any script, so a name such as Zoë keeps the query going.
-        const match = node.data.slice(0, end).match(/(^|\s)@([\p{L}\p{N}_]*)$/u);
-        if (!match) {
-            return null;
-        }
-
-        const start = end - match[2].length - 1;
-        if (start === 0) {
-            // The @ opens its text node, so what comes before it decides: a line break, white
-            // space or the box's start make a word start; a chip does not.
-            let previous = node.previousSibling;
-            while (previous && previous.nodeType === Node.TEXT_NODE && !(previous as Text).data) {
-                previous = previous.previousSibling;
-            }
-
-            const isWordStart = !previous
-                || previous.nodeName === "BR"
-                || (previous.nodeType === Node.TEXT_NODE && /\s$/.test((previous as Text).data));
-            if (!isWordStart) {
-                return null;
-            }
-        }
-
-        return { query: match[2], node, start, end };
+    function mentionQuery(): string | null {
+        const { head, empty } = view!.state.selection.main;
+        const { from } = view!.state.doc.lineAt(head);
+        return empty ? view!.state.sliceDoc(from, head).match(/(?:^|\s)@([\p{L}\p{N}_]*)$/u)?.[1] ?? null : null;
     }
 
-    /** The live caret when it is in the box, else the last one it had, else the end. */
-    function caretRange(element: HTMLElement): Range {
-        const selection = window.getSelection();
-        if (selection && selection.rangeCount > 0 && element.contains(selection.getRangeAt(0).startContainer)) {
-            return selection.getRangeAt(0);
+    /**
+     * Makes a format's edit to the box's text, at the selection, or where the caret last was when
+     * focus has gone to a toolbar. The edit is the box's own plain text, never a browser command:
+     * the markers are typed as the server reads them, and the selection placed on what was formatted.
+     */
+    function applyFormat(kind: FormatKind): void {
+        finishComposition();
+        if (!view || props.isDisabled || !(kind in markMarkers || lineTools.includes(kind) || kind === "codeBlock")) {
+            return;
         }
 
-        if (lastRange && element.contains(lastRange.startContainer)) {
-            return lastRange.cloneRange();
+        const markers = markMarkers[kind];
+        const current = readEdit();
+        const { text: wire, run: openRun } = view.state.field(drawing);
+        if (openRun && current.from === current.to && markers?.includes(openRun.marker) && current.from === openRun.to - openRun.marker.length) {
+            const tail = wire.length - openRun.to;
+            const closed = settle();
+            const at = closed.text.length - tail;
+            selectEdit({ text: closed.text, from: at, to: at });
+            return;
         }
 
-        const range = document.createRange();
-        // Before a trailing line break, since text after it would start a line never made.
-        if (element.lastChild?.nodeName === "BR") {
-            range.setStartBefore(element.lastChild);
+        if (markers && openRun && openRun.to - openRun.from === openRun.marker.length * 2 && current.from === openRun.from + openRun.marker.length) {
+            const marker = openRun.marker + markers[0];
+            const at = current.from + 1;
+            const text = wire.slice(0, current.from) + markers[0].repeat(2) + wire.slice(current.to);
+            commit(current, { text, from: at, to: at }, { ...openRun, marker, to: openRun.to + 2 });
+            return;
+        }
+
+        const before = settle();
+        const { text, from: start, to: end } = before;
+        const { pairs } = view.state.field(drawing);
+        const previous = start === end && markers && pairs.find(({ open, close }) => close.to === start && formatAt(open) === kind);
+        if (previous) {
+            const at = previous.close.from;
+            selectEdit({ text, from: at, to: at });
+            return;
+        }
+        const pair = pairs.find(({ open, close }) => open.to <= start && close.from >= end && formatAt(open) === kind);
+        if (pair && (start === end || !markers)) {
+            const { open, close } = pair;
+            if (markers && start === end && end === close.from) {
+                selectEdit({ text, from: close.to, to: close.to });
+                return;
+            }
+            const unmarked = text.slice(0, open.from) + text.slice(open.to, close.from) + text.slice(close.to);
+            const width = open.to - open.from;
+            commit(before, { text: unmarked, from: start - width, to: end - width });
+            return;
+        }
+
+        let edit: FormatEdit | null;
+        if (markers) {
+            edit = wrapped(text, start, end, markers);
+        }
+        else if (kind === "codeBlock") {
+            edit = fenced(text, start, end);
         }
         else {
-            range.selectNodeContents(element);
-            range.collapse(false);
+            edit = prefixed(text, start, end, kind);
         }
 
-        return range;
+        if (edit) {
+            const run = markers && start === end ? { from: start, to: start + 2, marker: markers[0] } : null;
+            commit(before, { text: edit.text, from: edit.start, to: edit.end }, run);
+        }
     }
 
-    function placeCaretAfter(element: HTMLElement, node: Node): void {
-        const range = document.createRange();
-        range.setStartAfter(node);
-        range.collapse(true);
-        placeCaret(element, range);
+    // Both a one-line block and a whole fenced region are a single tool
+    // target, even when the caret touches only one line in the middle.
+    function formatAt(open: { from: number, to: number }): FormatKind | undefined {
+        const { text } = view!.state.field(drawing);
+        const marker = text.slice(open.from, open.to);
+        return text.startsWith("```", open.from) ? "codeBlock"
+            : Object.keys(markMarkers).find(key => markMarkers[key].includes(marker)) as FormatKind | undefined;
     }
 
-    function placeCaret(element: HTMLElement, range: Range): void {
-        if (document.activeElement !== element) {
-            element.focus({ preventScroll: true });
-        }
-
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-        lastRange = range.cloneRange();
+    function linkAt(edit: TextEdit): Drawing["pairs"][number] | undefined {
+        return view!.state.field(drawing).pairs.find(({ open, close }) =>
+            edit.text[open.from] === "[" && edit.from >= open.to && edit.to <= close.from);
     }
 
-    /** A line break with nothing after it draws no line, so it is given a partner. */
-    function padTrailingBreak(element: HTMLElement, node: Node): void {
-        if (node.nodeName !== "BR") {
-            return;
+    /** The row keeps the whole link's offsets even while its field has focus. */
+    function reportFormats(): void {
+        const edit = readEdit();
+        const { doc, pairs } = view!.state.field(drawing);
+        const kinds: FormatKind[] = [];
+        const line = doc.lines.find(each => each.from <= edit.from && each.to >= edit.from);
+        if (line?.kind === "ordered") {
+            kinds.push("numbered");
         }
+        else if (line?.kind === "bullet" || line?.kind === "quote") {
+            kinds.push(line.kind);
+        }
+        for (const { open, close } of pairs) {
+            const kind = open.to <= edit.from && close.from >= edit.to ? formatAt(open) : undefined;
+            if (kind) {
+                kinds.push(kind);
+            }
+        }
+        const pair = linkAt(edit);
+        emit("formats", kinds, pair ? {
+            from: pair.open.from,
+            to: pair.close.to,
+            url: edit.text.slice(pair.close.from + 2, pair.close.to - 1)
+        } : null);
+    }
 
-        const after = document.createRange();
-        after.setStartAfter(node);
-        after.setEnd(element, element.childNodes.length);
-        if (serialize(after.cloneContents(), false) === "") {
-            element.append(document.createElement("br"));
+    function setLink(from: number, url: string | null, isFocused = true): boolean {
+        finishComposition();
+        if (!view || props.isDisabled) {
+            return false;
         }
+        const { text, pairs } = view.state.field(drawing);
+        const pair = pairs.find(item => item.open.from === from && text[from] === "[");
+        return !!pair && writeLink({ text, from, to: pair.close.to }, text.slice(pair.open.to, pair.close.from), url === null ? null : clean(url), isFocused);
+    }
+
+    /** The grammar must accept the entire replacement as a single labelled
+     * link. A closing bracket in the pasted text cannot change the label. */
+    function writeLink(before: TextEdit, label: string, url: string | null, isFocused = true): boolean {
+        const replacement = url === null ? label : labelledLink(label, url);
+        if (replacement === null) {
+            return false;
+        }
+        const text = before.text.slice(0, before.from) + replacement + before.text.slice(before.to);
+        const at = before.from + replacement.length;
+        commit(before, { text, from: at, to: at }, null, { isFocused });
+        return true;
     }
 
     /**
-     * Backspace beside a chip, or Delete before one, removes the chip whole; the browser would
-     * otherwise step into it or leave half of it.
+     * Every token in these words that has a name is drawn as its chip from here on. The host is
+     * told once, as a mention piece with the name and photo it shows.
      */
-    function removeChipBeside(event: KeyboardEvent): void {
-        const element = editorElement.value;
-        const selection = window.getSelection();
-        if (!element || !selection || selection.rangeCount === 0 || !selection.isCollapsed) {
-            return;
-        }
-
-        const chip = chipBeside(selection.getRangeAt(0), event.key === "Backspace");
-        if (!chip) {
-            return;
-        }
-
-        event.preventDefault();
-        const range = document.createRange();
-        range.setStartBefore(chip);
-        range.collapse(true);
-        chip.remove();
-        placeCaret(element, range);
-        changed();
-    }
-
-    /** The chip touching a collapsed caret on one side, past the empty text nodes edits leave. */
-    function chipBeside(range: Range, isBackward: boolean): HTMLElement | null {
-        const node = range.startContainer;
-        const offset = range.startOffset;
-        const host = node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement;
-        const inside = host?.closest<HTMLElement>("[data-token]");
-        if (inside) {
-            return inside;
-        }
-
-        let sibling: Node | null;
-        if (node.nodeType === Node.TEXT_NODE) {
-            const length = (node as Text).data.length;
-            if (isBackward ? offset > 0 : offset < length) {
-                return null;
+    function nameChips(words: string, names: Map<string, string>): void {
+        for (const token of words.match(/<@[^<>\s]+>/g) ?? []) {
+            const guid = token.slice(2, -1).toLowerCase();
+            const name = names.get(guid);
+            if (name !== undefined && drawnNames.get(guid) !== name) {
+                drawnNames.set(guid, name);
+                emit("mention", guid === "all"
+                    ? { type: "mention", text: "@all", all: true }
+                    : { type: "mention", text: "@" + name, person_alias_guid: guid, avatar_url: photoOf(guid) });
             }
-            sibling = isBackward ? node.previousSibling : node.nextSibling;
         }
-        else {
-            sibling = node.childNodes[isBackward ? offset - 1 : offset] ?? null;
-        }
-
-        while (sibling && sibling.nodeType === Node.TEXT_NODE && !(sibling as Text).data) {
-            sibling = isBackward ? sibling.previousSibling : sibling.nextSibling;
-        }
-
-        return sibling instanceof HTMLElement && sibling.dataset.token ? sibling : null;
-    }
-
-    /**
-     * Every edit, typed or made by hand, ends here, where the host is told. A box that takes no
-     * typing is put back as it was: one locked while it has focus still gets its keys, a paste and
-     * the last input of an input method.
-     */
-    function changed(): void {
-        if (props.isDisabled) {
-            setText(heldText, pasteNames());
-            return;
-        }
-
-        heldText = getText();
-        emit("update:text", heldText);
-        emit("mentionQuery", mentionQueryAtCaret()?.query ?? null);
-    }
-
-    /**
-     * The box, or a piece of it, as wire text: a chip its token, a line break a new line. A
-     * trailing break is the browser's placeholder for the last line, so it is dropped when the
-     * whole box is read.
-     */
-    function serialize(root: Node, isTailTrimmed: boolean): string {
-        let text = "";
-        let isLastBreak = false;
-
-        const walk = (parent: Node): void => {
-            for (const node of Array.from(parent.childNodes)) {
-                if (node.nodeType === Node.TEXT_NODE) {
-                    const data = (node as Text).data;
-                    if (data) {
-                        text += data;
-                        isLastBreak = false;
-                    }
-                }
-                else if (node instanceof HTMLElement) {
-                    if (node.dataset.token) {
-                        text += node.dataset.token;
-                        isLastBreak = false;
-                    }
-                    else if (node.nodeName === "BR") {
-                        text += "\n";
-                        isLastBreak = true;
-                    }
-                    else {
-                        // A block only comes from a browser's editing quirk; each starts a line.
-                        if (/^(DIV|P|LI)$/.test(node.nodeName) && text && !text.endsWith("\n")) {
-                            text += "\n";
-                        }
-                        walk(node);
-                    }
-                }
-            }
-        };
-        walk(root);
-
-        if (isTailTrimmed && isLastBreak) {
-            text = text.slice(0, -1);
-        }
-
-        // Some browsers type a no-break space where a space would collapse.
-        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
-    }
-
-    /** A wire text as the box's nodes: text, line breaks, and a chip for each named token. */
-    function nodesFor(text: string, names: Map<string, string> = mentionNames()): Node[] {
-        const nodes: Node[] = [];
-        const pushText = (part: string): void => {
-            part.split("\n").forEach((line, index) => {
-                if (index > 0) {
-                    nodes.push(document.createElement("br"));
-                }
-                if (line) {
-                    nodes.push(document.createTextNode(line));
-                }
-            });
-        };
-
-        let last = 0;
-        const pattern = new RegExp(tokenPattern.source, "gi");
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(text)) !== null) {
-            const name = names.get(match[1].toLowerCase());
-            if (name === undefined) {
-                continue;
-            }
-
-            pushText(text.slice(last, match.index));
-            // The token is kept as written, so the text comes back exactly as it was loaded.
-            nodes.push(chipFor(match[0], name));
-            last = match.index + match[0].length;
-        }
-        pushText(text.slice(last));
-
-        // A trailing break draws no line on its own; a second one shows the empty last line.
-        if (text.endsWith("\n")) {
-            nodes.push(document.createElement("br"));
-        }
-
-        return nodes;
-    }
-
-    /** One line of text as its text and a chip for each token named. */
-    function lineNodes(line: string, names: Map<string, string>): Array<Node | string> {
-        const nodes: Array<Node | string> = [];
-        let last = 0;
-        const pattern = new RegExp(tokenPattern.source, "gi");
-        let match: RegExpExecArray | null;
-        while ((match = pattern.exec(line)) !== null) {
-            const name = names.get(match[1].toLowerCase());
-            if (name === undefined) {
-                continue;
-            }
-
-            if (match.index > last) {
-                nodes.push(line.slice(last, match.index));
-            }
-            nodes.push(chipFor(match[0], name));
-            last = match.index + match[0].length;
-        }
-
-        if (last < line.length) {
-            nodes.push(line.slice(last));
-        }
-
-        return nodes;
     }
 
     /** The names a pasted token may be drawn with: the message's pieces, this editor's chips, then the picker's people. */
@@ -1065,108 +1358,40 @@
         return props.people.find(person => person.person_alias_guid.toLowerCase() === guid)?.avatar_url ?? null;
     }
 
-    /**
-     * A chip as the message body draws one. A span, not a button: a button inside an editable
-     * box takes focus and clicks away from the caret. The editor never draws the "you" chip,
-     * since nobody is their own mention target.
-     */
-    function chipFor(token: string, name: string): HTMLElement {
-        drawnNames.set(token.slice(2, -1).toLowerCase(), name);
-        const chip = document.createElement("span");
-        chip.className = "chat-mn";
-        chip.setAttribute("contenteditable", "false");
-        chip.dataset.token = token;
-        chip.dataset.testid = "editor-chip";
-
-        const isAll = token.toLowerCase() === "<@all>";
-        const guid = token.slice(2, -1).toLowerCase();
-        const photoUrl = isAll ? null : photoOf(guid);
-        emit("mention", isAll
-            ? { type: "mention", text: "@all", all: true }
-            : { type: "mention", text: `@${name}`, person_alias_guid: guid, avatar_url: photoUrl });
-
-        if (isAll) {
-            chip.classList.add("is-all");
-            chip.setAttribute("aria-label", `@all, everyone in this ${props.isConversation ? "conversation" : "channel"}`);
-            const mark = document.createElement("span");
-            mark.className = "chat-mn-glyph chat-all-mark";
-            mark.setAttribute("aria-hidden", "true");
-            mark.append(usersIcon());
-            chip.append(mark);
-        }
-        else {
-            const face = document.createElement("span");
-            face.className = "chat-av chat-mn-av";
-            if (photoUrl) {
-                const photo = document.createElement("img");
-                photo.className = "chat-av-photo";
-                photo.src = photoUrl;
-                photo.alt = "";
-                face.append(photo);
-            }
-            else {
-                face.dataset.initial = Array.from(name.trim())[0]?.toUpperCase() ?? "";
-            }
-            face.style.setProperty("--chat-av-hue", String(avatarHue(name)));
-            face.setAttribute("aria-hidden", "true");
-            chip.append(face);
-        }
-
-        // Every chip speaks its "@" only, the room's "all" as a person's name.
-        const at = document.createElement("span");
-        at.className = "chat-sr-only";
-        at.textContent = "@";
-        chip.append(at);
-
-        const label = document.createElement("span");
-        label.className = "chat-mn-name";
-        label.textContent = isAll ? "all" : name;
-        chip.append(label);
-
-        return chip;
-    }
-
-    /** The chat's people icon, drawn once by its component and copied, so it keeps its styles. */
-    function usersIcon(): Node {
-        const holder = document.createElement("span");
-        render(h(Icon, { name: "users", size: "xs" }), holder);
-        const icon = holder.firstElementChild?.cloneNode(true) ?? document.createTextNode("");
-        render(null, holder);
-        return icon;
-    }
-
     // #endregion Functions
 
     // #region Watchers
 
-    // A host that binds the text back gets its own change here; the box is reloaded only for a
-    // text it does not already hold, so typing never loses the caret.
-    watch(() => props.text, text => {
-        if (text !== getText()) {
+    // Clear the previous room's chip names before loading the new pieces,
+    // even if the two drafts have identical text. Ignore our own typing echo.
+    watch([() => props.conversationKey, () => props.text], ([room, text], [previous]) => {
+        if (room !== previous) {
+            drawnNames.clear();
+            drawnPhotos.clear();
+            open(text);
+        }
+        else if (text !== getText()) {
             setText(text);
         }
     });
 
-    // A name drawn in one conversation is not one its next may draw: that person may not be in it.
-    watch(() => props.conversationKey, () => {
-        drawnNames.clear();
-        drawnPhotos.clear();
+    watch(() => props.isDisabled, isDisabled => {
+        finishComposition();
+        view?.dispatch({ effects: typing.reconfigure(typingFor(isDisabled)) });
     });
+
+    // An empty change has CodeMirror ask for the element's attributes again.
+    watch([() => props.placeholder, isPhone], () => view?.dispatch({}));
 
     // #endregion Watchers
 
     // #region Lifecycle Hooks
 
-    onMounted(() => {
-        setText(props.text);
-        document.addEventListener("selectionchange", onSelectionChange);
-    });
-
-    onBeforeUnmount(() => {
-        document.removeEventListener("selectionchange", onSelectionChange);
-    });
+    onMounted(() => open(props.text));
+    onUpdated(() => view?.dispatch({}));
+    onBeforeUnmount(() => view?.destroy());
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, getText, setText, focus, insertText, insertMention, applyFormat });
+    defineExpose({ editorElement, finishComposition, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
 </script>

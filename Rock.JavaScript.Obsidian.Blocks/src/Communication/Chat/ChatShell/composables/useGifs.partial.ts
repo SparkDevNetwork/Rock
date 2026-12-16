@@ -251,8 +251,10 @@ export function createGifSearch(gifs: Gifs): GifSearch {
             if (answer.ok) {
                 // A later page may repeat a GIF an earlier one drew; a tile is drawn once.
                 const seen = new Set(state.items.map(item => item.slug));
-                state.items = page === 1 ? answer.items : [...state.items, ...answer.items.filter(item => !seen.has(item.slug))];
-                state.hasNext = answer.hasNext;
+                const added = page === 1 ? answer.items : answer.items.filter(item => !seen.has(item.slug));
+                state.items = page === 1 ? added : [...state.items, ...added];
+                // With no new tiles the end stays in view and would ask again until the search limit.
+                state.hasNext = answer.hasNext && added.length > 0;
                 state.status = state.items.length > 0 ? "results" : "empty";
                 return;
             }

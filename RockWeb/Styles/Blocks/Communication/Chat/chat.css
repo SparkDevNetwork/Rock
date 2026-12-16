@@ -1642,3 +1642,183 @@ body:has(#cms-admin-footer) .chat-shell {
 .chat-shell .chat-ls-text .chat-mn {
     line-height: inherit;
 }
+
+/*
+    A link and its host are one isolated pair: two isolates side by side are each a neutral to the
+    text around them, so right-to-left text or a direction mark either side would swap them and
+    let typed words sit right after the label.
+*/
+.chat-shell .chat-lnk-pair {
+    unicode-bidi: isolate;
+}
+
+/* Isolated inside the pair, as its host is, so a right-to-left label never carries the host before it. */
+.chat-shell .chat-lnk {
+    color: var(--chat-brand-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    unicode-bidi: isolate;
+}
+
+/*
+    The host a link opens where its words do not show it, after them and outside the link, so the
+    words cannot hide where it goes, on a phone too, where no address shows before a tap. It is its
+    own style because nothing a sender types draws it: the quote's second text colour, which holds
+    on every bubble, at the code's size, with no underline. A host longer than the line breaks
+    anywhere.
+*/
+.chat-shell .chat-ed [data-host]::after,
+.chat-shell .chat-lnk-host {
+    margin-inline-start: 0.25em;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-text-2);
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+}
+
+/* Inline code: mono on the code fill, its corners the inline radius; Rock's theme colours code its own way. */
+.chat-shell .chat-code {
+    padding: 1px 4px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    color: inherit;
+    white-space: pre-wrap;
+    background: var(--chat-code-fill);
+    border-radius: var(--chat-r-inline);
+}
+
+/* A run of quoted lines: one bar in the quote bar's colour, which reads on every bubble, its words in the second text colour. */
+.chat-shell .chat-ed [data-line=quote],
+.chat-shell .chat-body-quote {
+    padding: 0 0 0 10px;
+    margin: 2px 0;
+    font-size: inherit;
+    color: var(--chat-text-2);
+    border-left: 3px solid var(--chat-quote-bar);
+}
+
+/* A list keeps the browser's own markers and numbers, indented clear of the bubble's edge. */
+.chat-shell .chat-body-list {
+    padding-left: 22px;
+    margin: 2px 0;
+}
+
+.chat-shell .chat-body-quote:first-child,
+.chat-shell .chat-body-list:first-child {
+    margin-top: 0;
+}
+
+.chat-shell .chat-body-quote:last-child,
+.chat-shell .chat-body-list:last-child {
+    margin-bottom: 0;
+}
+
+/*
+    A fenced block: mono at the interface size, on the code fill, its long lines scrolling inside
+    the bubble's width rather than wrapping, as a code view does. Rock's theme draws a pre with its
+    own fill, border, colour and breaking, all of which are taken back here.
+*/
+.chat-shell .chat-ed-block,
+.chat-shell .chat-code-block {
+    display: block;
+    max-width: 100%;
+    padding: 8px 10px;
+    margin: 2px 0;
+    overflow-x: auto;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    line-height: 1.45;
+    color: inherit;
+    word-break: normal;
+    overflow-wrap: normal;
+    white-space: pre;
+    background: var(--chat-code-fill);
+    border: 0;
+    border-radius: var(--chat-r-control);
+}
+
+/*
+    In a list's row, which is itself a button, the block draws its first line only and clips nothing
+    of its own: a box that clips is one whose lines the row's line clamp neither counts nor cuts, so
+    the row's own edge does the cutting.
+*/
+.chat-shell .chat-code-block.is-clipped {
+    overflow: visible;
+}
+
+.chat-shell .chat-code-block-text {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    white-space: inherit;
+    background: none;
+    border-radius: 0;
+}
+
+/* The message being quoted, above the box, rising into place as it appears. */
+.chat-shell .chat-composer-quote {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 8px 8px 12px;
+    background: var(--chat-sidebar);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
+    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
+}
+
+/* The icon draws in the color around it, so its holder gives it the church's ink. */
+.chat-shell .chat-composer-quote-mark {
+    display: inline-flex;
+    color: var(--chat-brand-ink);
+}
+
+.chat-shell .chat-composer-quote-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.chat-shell .chat-composer-quote-main b {
+    font-size: var(--chat-fs-ui);
+}
+
+.chat-shell .chat-composer-quote-main span {
+    overflow: hidden;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-shell .chat-ed [data-line=bullet],
+.chat-shell .chat-ed [data-line=ordered] {
+    display: list-item;
+    margin-left: 22px;
+    list-style-type: disc;
+}
+
+.chat-shell .chat-ed [data-number]::marker {
+    content: attr(data-number) ". ";
+}
+
+/* A fenced block's lines share one fill. */
+.chat-shell .chat-ed [data-line=code] {
+    padding: 0 10px;
+    font-family: var(--chat-font-mono);
+    font-size: var(--chat-fs-ui);
+    background: var(--chat-code-fill);
+}
+
+/* The editable code must wrap so that the caret stays within the box. */
+.chat-shell .chat-ed .chat-ed-block {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.chat-shell .chat-ed [data-host]::after {
+    content: "(" attr(data-host) ")";
+}

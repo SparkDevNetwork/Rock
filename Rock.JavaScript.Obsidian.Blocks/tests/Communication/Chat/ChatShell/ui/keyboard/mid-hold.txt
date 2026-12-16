@@ -1,0 +1,56 @@
+1. +0 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·early·today"  caret 15
+2. +4 ms  beforeinput  deleteContentBackward, no data, over "y"
+      text "Well·come·early·today"  caret 14 to 15
+3. +7 ms  input  deleteContentBackward, no data
+      text "Well·come·earl·today"  caret 14
+4. +62 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·earl·today"  caret 14
+5. +67 ms  beforeinput  deleteContentBackward, no data, over "l"
+      text "Well·come·earl·today"  caret 13 to 14
+6. +74 ms  input  deleteContentBackward, no data
+      text "Well·come·ear·today"  caret 13
+7. +122 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·ear·today"  caret 13
+8. +126 ms  beforeinput  deleteContentBackward, no data, over "r"
+      text "Well·come·ear·today"  caret 12 to 13
+9. +134 ms  input  deleteContentBackward, no data
+      text "Well·come·ea·today"  caret 12
+10. +185 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·ea·today"  caret 12
+11. +188 ms  beforeinput  deleteContentBackward, no data, over "a"
+      text "Well·come·ea·today"  caret 11 to 12
+12. +204 ms  input  deleteContentBackward, no data
+      text "Well·come·e·today"  caret 11
+13. +243 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·e·today"  caret 11
+14. +250 ms  beforeinput  deleteContentBackward, no data, over "e"
+      text "Well·come·e·today"  caret 10 to 11
+15. +255 ms  input  deleteContentBackward, no data
+      text "Well·come··today"  caret 10
+16. +287 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come··today"  caret 10
+17. +292 ms  beforeinput  deleteContentBackward, no data, over "·"
+      text "Well·come··today"  caret 9 to 10
+18. +299 ms  input  deleteContentBackward, no data
+      text "Well·come·today"  caret 9
+19. +342 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·today"  caret 9
+20. +347 ms  beforeinput  deleteContentBackward, no data, over "e"
+      text "Well·come·today"  caret 8 to 9
+21. +358 ms  input  deleteContentBackward, no data
+      text "Well·com·today"  caret 8
+22. +399 ms  keydown  "Unidentified", keyCode 229
+      text "Well·com·today"  caret 8
+23. +406 ms  beforeinput  deleteContentBackward, no data, over "m"
+      text "Well·com·today"  caret 7 to 8
+24. +416 ms  input  deleteContentBackward, no data
+      text "Well·co·today"  caret 7
+25. +454 ms  keydown  "Unidentified", keyCode 229
+      text "Well·co·today"  caret 7
+26. +458 ms  beforeinput  deleteContentBackward, no data, over "o"
+      text "Well·co·today"  caret 6 to 7
+27. +468 ms  input  deleteContentBackward, no data
+      text "Well·c·today"  caret 6
+SENT []
+BOX "Well c today" published "Well c today"

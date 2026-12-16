@@ -38,6 +38,7 @@ import { problemReportKey } from "../../../../../src/Communication/Chat/ChatShel
 import { attachmentViewsKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
+import { caretToEnd, typeOver, typeText } from "../../messageBox";
 
 /**
  * The session's files, as the shell provides them to every row: nothing copied or linked yet.
@@ -1331,18 +1332,16 @@ describe("edit in place", () => {
         return w.get("[data-testid='edit-input']").element as HTMLElement;
     }
 
-    async function key(w: VueWrapper, name: string): Promise<KeyboardEvent> {
-        const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
-        input(w).dispatchEvent(event);
-        await nextTick();
-        return event;
+    // trigger timestamps the key after mount, so Vue also delivers it to the editor's
+    // parent listener when the test types in the same millisecond the box opened.
+    async function key(w: VueWrapper, name: string): Promise<void> {
+        await w.get("[data-testid='edit-input']").trigger("keydown", { key: name });
     }
 
     /** Adds text at the box's end, as typing there would. */
     async function typeAtEnd(w: VueWrapper, text: string): Promise<void> {
-        const box = input(w);
-        box.append(document.createTextNode(text));
-        box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        caretToEnd(input(w));
+        typeText(input(w), text);
         await nextTick();
     }
 
@@ -1428,8 +1427,7 @@ describe("edit in place", () => {
         await nextTick();
         await key(w, "Enter");
 
-        input(w).replaceChildren();
-        input(w).dispatchEvent(new InputEvent("input", { bubbles: true }));
+        typeOver(input(w), "");
         await nextTick();
         await key(w, "Enter");
 

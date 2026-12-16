@@ -41,6 +41,7 @@ import { away } from "../statusShapes";
 import { providedSession } from "../sessionShapes";
 import { searchPause } from "../../../../../src/Communication/Chat/ChatShell/composables/useLatestSearch.partial";
 import { anna as statusAnna, badgesIn, ben as statusBen, carl as statusCarl, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, styleRules, swaps } from "../statusStore";
+import { typeOver } from "../../messageBox";
 
 // #region Fixtures
 
@@ -147,9 +148,7 @@ async function press(w: VueWrapper, key: string, options: Record<string, unknown
 
 /** Types into the message editor as a browser does, then fires input. */
 async function typeMessage(w: VueWrapper, text: string): Promise<void> {
-    const box = editor(w);
-    box.replaceChildren(document.createTextNode(text));
-    box.dispatchEvent(new Event("input", { bubbles: true }));
+    typeOver(editor(w), text);
     await nextTick();
 }
 

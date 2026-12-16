@@ -392,6 +392,8 @@
     const popover = usePopover(anchorElement, cardElement, {
         placement: isBeside ? "left-start" : "bottom-start",
         offset: isBeside ? besideGap : 8,
+        // A pointer press in Safari leaves focus on the composer even when a button opened the card.
+        returnTo: () => anchorElement.value ?? null,
         virtualAnchor: row ? rowBox : isBeside ? besideBox : undefined
     });
 
