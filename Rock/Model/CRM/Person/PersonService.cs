@@ -481,9 +481,24 @@ namespace Rock.Model
             {
                 var mobilePhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE ).Id;
                 var phoneNumberService = new PhoneNumberService( rockContext );
-                phoneNumberService.Queryable( "Person" )
+                var mobilePhoneQuery = phoneNumberService.Queryable( "Person" )
                     .AsNoTracking()
-                    .Where( n => n.Number == searchParameters.MobilePhone && n.NumberTypeValueId == mobilePhoneTypeId )
+                    .Where( n => n.Number == searchParameters.MobilePhone && n.NumberTypeValueId == mobilePhoneTypeId );
+
+                // Numbers with the same digits but different country codes are
+                // different numbers, so only match the same country code when one
+                // was given.
+                if ( searchParameters.MobilePhoneCountryCode.IsNotNullOrWhiteSpace() )
+                {
+                    var countryCode = PhoneNumber.CleanNumber( searchParameters.MobilePhoneCountryCode );
+                    var isDefaultCountryCode = countryCode == PhoneNumber.DefaultCountryCode();
+
+                    mobilePhoneQuery = mobilePhoneQuery
+                        .Where( n => n.CountryCode == countryCode
+                            || ( isDefaultCountryCode && ( n.CountryCode == null || n.CountryCode == string.Empty ) ) );
+                }
+
+                mobilePhoneQuery
                     .Select( n => new PersonSummary()
                     {
                         Id = n.Person.Id,
@@ -624,6 +639,18 @@ namespace Rock.Model
             /// The mobile phone.
             /// </value>
             public string MobilePhone { get; set; }
+
+            /// <summary>
+            /// Gets or sets the country code of <see cref="MobilePhone"/>. When this
+            /// has a value, a stored mobile number only matches if its country code
+            /// is the same. A stored number with no country code counts as the
+            /// default country code. When this is <c>null</c> or empty, the country
+            /// code is not compared, which keeps the original behavior.
+            /// </summary>
+            /// <value>
+            /// The mobile phone country code.
+            /// </value>
+            public string MobilePhoneCountryCode { get; set; }
 
             /// <summary>
             /// Gets or sets the gender.

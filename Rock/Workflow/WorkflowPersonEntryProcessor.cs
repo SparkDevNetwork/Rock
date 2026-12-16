@@ -303,12 +303,28 @@ namespace Rock.Workflow
             var matchEmail = settings.Email != WorkflowActionFormPersonEntryOption.Hidden
                 ? personBag.Email
                 : null;
-            var matchMobilePhone = settings.MobilePhone != WorkflowActionFormPersonEntryOption.Hidden
-                ? $"{personBag.MobilePhoneCountryCode}{personBag.MobilePhoneNumber}"
+
+            /*
+                12/16/26 - ZK
+
+                Pass the number and the country code separately. PhoneNumber.Number is
+                stored without the country code, so the old "1" + number value never
+                matched it and the mobile number never counted toward the match score.
+                The country code is still compared, so the same digits under a
+                different country code do not match someone else.
+
+                Reason: Mobile number was never matching, creating duplicate people.
+            */
+            var isMobilePhoneShown = settings.MobilePhone != WorkflowActionFormPersonEntryOption.Hidden;
+            var matchMobilePhone = isMobilePhoneShown
+                ? personBag.MobilePhoneNumber
                 : null;
 
             var personMatchQuery = new PersonService.PersonMatchQuery( personBag.FirstName, personBag.LastName, matchEmail, matchMobilePhone )
             {
+                MobilePhoneCountryCode = isMobilePhoneShown
+                    ? personBag.MobilePhoneCountryCode
+                    : null,
                 Gender = settings.Gender != WorkflowActionFormPersonEntryOption.Hidden
                     ? personBag.PersonGender
                     : null,
