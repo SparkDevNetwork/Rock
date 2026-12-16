@@ -270,9 +270,14 @@ function settlePair(units: string[], open: Span, close: Span): void {
 /** A plain newline belongs to the box. Only a formatted line needs a special edit. */
 export function continued(edit: TextEdit): TextEdit | null {
     const { text, from, to } = edit;
-    const { lines } = parseFormat(text);
+    const doc = parseFormat(text);
+    const { lines } = doc;
     const index = lines.findIndex(line => line.to >= from);
     const line = lines[index];
+    if (from !== to && (line.markerTo !== undefined || line.kind === "code")) {
+        return continued(deleted(edit, "forward"));
+    }
+
     const before = text.slice(0, from);
     const after = text.slice(to);
 
@@ -284,7 +289,7 @@ export function continued(edit: TextEdit): TextEdit | null {
         // A tenth digit would turn the number into literal text.
         const prefix = line.number === undefined ? text.slice(line.from, line.markerTo)
             : line.number === 999999999 ? "" : `${line.number + 1}. `;
-        return caret(before + "\n" + prefix + after, from + 1 + prefix.length);
+        return splitItem(text, from, prefix, doc);
     }
 
     if (line.kind === "plain" && line.to === from && openingFence.test(text.slice(line.from, from))) {
@@ -302,6 +307,23 @@ export function continued(edit: TextEdit): TextEdit | null {
     }
 
     return null;
+}
+
+/** Each half of a split mark must parse on its own line. */
+function splitItem(text: string, at: number, prefix: string, doc: FormatDoc): TextEdit {
+    const left = text.split("").fill("", at);
+    const right = text.split("").fill("", 0, at);
+    for (const { open, close } of markerPairs(text, doc)) {
+        if (open.to <= at && at <= close.from) {
+            left[close.from] = text.slice(close.from, close.to);
+            right[open.from] = text.slice(open.from, open.to);
+            settlePair(left, open, close);
+            settlePair(right, open, close);
+        }
+    }
+
+    const throughPrefix = left.join("") + "\n" + prefix;
+    return caret(throughPrefix + right.join(""), throughPrefix.length);
 }
 
 type Pair = { open: Span, close: Span };

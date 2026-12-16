@@ -298,3 +298,22 @@ describe("edits on the display builder's corpus", () => {
     });
 });
 
+
+describe("continuing through inline formatting", () => {
+    test.each([
+        ["- *one|*", "- *one*\n- |"],
+        ["9. **|one**", "9. \n10. |**one**"],
+        ["> *one |two*", "> *one* \n> |*two*"],
+        ["> *one| two*", "> *one*\n> | *two*"],
+        ["- *_on|e_*", "- *_on_*\n- |*_e_*"],
+        ["- [site|](https://x.org)", "- [site](https://x.org)\n- |"],
+        ["- *one| two* and _th|ree_", "- one\n- |ree"],
+        ["- *one |and |two*", "- *one* \n- |*two*"]
+    ])("%s leaves no loose markers", (before, after) => {
+        const result = continued(edit(before))!;
+        expect(result).toEqual(edit(after));
+        const doc = parseFormat(result.text);
+        expect(doc.ranges.filter(range => range.role === "text").map(range => result.text.slice(range.from, range.to)).join("")).not.toMatch(/[*_]/);
+    });
+});
+
