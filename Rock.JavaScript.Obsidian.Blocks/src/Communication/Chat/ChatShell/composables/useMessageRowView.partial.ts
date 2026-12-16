@@ -24,7 +24,7 @@ import { ComponentPublicInstance, computed, inject, Ref, UnwrapNestedRefs, watch
 import { isRoomMention, linkPreviewOf, MessageDisplay, messageDisplay, pendingPieces } from "../heldMessage.partial";
 import { MessageRowRequests } from "./useMessageActions.partial";
 import type { ReactionMotion } from "../messageMotion.partial";
-import { RowPosition, timeLabel } from "../feedLayout.partial";
+import { isOwnMessage, RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
 import { problemReportKey } from "../problemReport.partial";
@@ -63,6 +63,7 @@ export type MessageRowViewSource = {
 
     /** Drawn in the thread drawer, where a thread pill or label would only open the thread on screen. */
     isInThread: boolean;
+    threadRoot?: TimelineMessage | null;
 
     /** A room the person has not joined. */
     isPreviewing: boolean;
@@ -454,6 +455,22 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     /** A message that quotes another draws the quote above it, unless it is a tombstone itself or a forward, which draws its card. */
     const isQuoteShown = computed((): boolean => !!quoting.value?.quoted_message_id && isQuoteDrawn.value && quoting.value.quoted?.kind !== "forward");
 
+    const help = computed(() => {
+        const root = props.threadRoot;
+        const reply = props.message;
+        if (!root || !reply || !props.isChannel || !session.pointsEnabled?.value || props.isPreviewing
+            || reply.parent_id !== root.id || !root.person_alias_guid || root.blocked || root.sender_is_bot
+            || !reply.person_alias_guid || reply.sender_is_bot || reply.blocked || display.value.kind !== "message"
+            || reply.message_type !== "text" || reply.person_alias_guid === root.person_alias_guid) {
+            return null;
+        }
+        if (isOwnMessage(root, personAliasGuid.value)) {
+            return props.isOwn ? null : { canPress: true, label: reply.helped ? "Helped" : "This helped" };
+        }
+        const asker = root.sender_nick_name || root.sender_last_name;
+        return reply.helped && asker ? { canPress: false, label: `Helped ${asker}` } : null;
+    });
+
     const tombIcon = computed((): string => state.value === "deleted" ? "trash" : "eye-off");
 
     // The platform learns which message types its released clients draw by their text, by type
@@ -479,6 +496,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         isEdited,
         isJumbo,
         hasThread,
+        help,
         isHead,
         displayName,
         authorGuid,

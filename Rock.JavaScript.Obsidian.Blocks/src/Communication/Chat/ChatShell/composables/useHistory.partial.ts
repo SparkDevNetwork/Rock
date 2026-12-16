@@ -299,6 +299,7 @@ export type Timelines = {
      * read before the change does not take it back.
      */
     recordReactions: (messageId: number, reactions: Reaction[]) => void;
+    recordHelped: (messageId: number, helped: boolean) => void;
 
     /** The root whose thread is open on screen, which every page shows read while it stays open; null once none is. */
     keepThreadRead: (rootId: number | null) => void;
@@ -1743,6 +1744,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         },
 
         upsert,
+
+        recordHelped: (id, helped) => recordLive(id, { helped }),
 
         recordReactions: (messageId: number, reactions: Reaction[]): void => {
             recordLive(messageId, { reactions: reactions.map(reaction => ({ ...reaction })) });

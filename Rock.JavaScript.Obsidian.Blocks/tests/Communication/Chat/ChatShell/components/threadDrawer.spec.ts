@@ -1620,3 +1620,18 @@ describe("the drawer's states, drawn by the shared parts", () => {
     });
 });
 
+
+test.each([false, true])("only the asker can thank human replies, including grouped rows, phone %s", async isPhone => {
+    const setHelped = jest.fn();
+    const root = { ...rootWith(4), is_own: true, person_alias_guid: me };
+    const rows = [...replies(2), message(43, { parent_id: 40, sender_is_bot: true }), message(44, { parent_id: 40, person_alias_guid: me })];
+    const drawer = draw({ root, replies: rows, isPhone }, false, createMessageMotion(), providedSession({ points: true, me: { personAliasGuid: me }, isPhone, setHelped }));
+    const buttons = drawer.findAll("button[data-testid='helped']");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1].attributes("aria-pressed")).toBe("false");
+    await buttons[1].trigger("click");
+    expect(setHelped).toHaveBeenCalledWith(42, true);
+    await drawer.setProps({ root: rootWith(4), replies: [{ ...rows[0], helped: true }] });
+    expect(drawer.find("[data-testid='helped']").exists()).toBe(false);
+    expect(drawer.text()).toContain("Helped Anna");
+});

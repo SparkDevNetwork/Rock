@@ -1555,6 +1555,7 @@
     provideChatSession({
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
+        setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,
         // the header's fold into More, a tablet's width or narrower

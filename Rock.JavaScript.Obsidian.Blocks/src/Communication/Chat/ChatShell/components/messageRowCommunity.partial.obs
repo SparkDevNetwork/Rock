@@ -38,8 +38,8 @@
             <span v-else class="chat-cm-gutter-time" data-testid="gutter-time" aria-hidden="true">{{ gutterTime }}</span>
         </div>
         <div class="chat-cm-main">
-            <div v-if="view.isHead" class="chat-cm-head" data-testid="message-head">
-                <component :is="view.authorGuid ? 'button' : 'span'"
+            <div v-if="view.isHead || (isPhone && view.help)" class="chat-cm-head" data-testid="message-head">
+                <component v-if="view.isHead" :is="view.authorGuid ? 'button' : 'span'"
                            :type="view.authorGuid ? 'button' : undefined"
                            class="chat-cm-name"
                            :class="{ 'chat-person-opener': !!view.authorGuid }"
@@ -51,6 +51,7 @@
                 <span v-if="isStateAtTime && view.isSendingShown" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="isStateAtTime && view.state === 'sent'" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
                 <span v-if="isPinShown" class="chat-cm-mention is-pinned" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-mention-words">Pinned</span></span>
+                <slot v-if="isPhone" name="help" />
                 <span v-if="view.readerMention" class="chat-cm-mention" data-testid="mention-tag" aria-hidden="true"><Icon name="at" size="xs" /><span class="chat-cm-mention-words">Mentioned {{ view.readerMention }}</span></span>
             </div>
             <MessageEditor v-if="view.isEditorShown && view.message"
@@ -81,9 +82,10 @@
             <!-- A line of the page's own under the words, as the Chat Bots page names each post's channel and poster. -->
             <slot name="foot" />
             <!-- The same pill and chips as a direct message's, under the text at the text column's left edge. -->
-            <MessageReactions v-if="view.message && (view.hasThread || view.isReactable)" v-bind="view.reactionsProps" isCommunity v-on="on.reactions">
-                <template v-if="view.hasThread" #default>
-                    <ThreadSummary :message="view.message" :isRowOnScreen="view.isThreadStartedHere" @open="on.openThread" />
+            <MessageReactions v-if="view.message && (view.hasThread || view.isReactable || (!isPhone && view.help))" v-bind="view.reactionsProps" isCommunity v-on="on.reactions">
+                <template v-if="view.hasThread || (!isPhone && view.help)" #default>
+                    <slot v-if="!isPhone" name="help" />
+                    <ThreadSummary v-if="view.hasThread" :message="view.message" :isRowOnScreen="view.isThreadStartedHere" @open="on.openThread" />
                 </template>
             </MessageReactions>
         </div>
@@ -273,6 +275,11 @@
     max-width: 100%;
     min-height: 22px;
     line-height: 22px;
+}
+
+.chat-cm-head:has(.chat-help, .chat-help-face) {
+    width: 100%;
+    align-items: center;
 }
 
 .chat-cm-head .chat-cm-pill {

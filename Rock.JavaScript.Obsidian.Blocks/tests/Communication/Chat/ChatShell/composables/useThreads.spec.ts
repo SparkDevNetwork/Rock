@@ -2241,3 +2241,37 @@ describe("a root held in a window far back", () => {
         expect(windowRoot()?.thread_unread).toBe(true);
     });
 });
+
+test("a confirmed thank you follows a shared reply, a refusal keeps the truth", async () => {
+    const shared = reply(2, 1, { shown_in_channel: true });
+    const { threads, timelines, answers, callsTo } = await setup({ messages: [shared], read_cursor: null, unread_count: 0, has_more: false });
+    answers.chat_get_thread_history = [threadAnswer(root(1, { person_alias_guid: me }), [shared])];
+    await threads.openThread(channel, 1);
+    const answer = deferred<CallResult>();
+    answers.chat_set_helped = [answer, offline];
+    const saving = threads.setHelped(2, true);
+    expect(callsTo("chat_set_helped")[0].args).toEqual({ p_message_id: 2, p_helped: true });
+    answer.resolve({ ok: true, data: { id: 2, root_id: 1, helped: true } } as CallResult);
+    await saving;
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+    expect(timelineRoot(timelines, 2).helped).toBe(true);
+    await threads.setHelped(2, false);
+    expect(threads.state.thread?.replies[0].helped).toBe(true);
+});
+
+test("one revision moves the helpers in the feed, list and drawer, including the last withdrawal", async () => {
+    const { threads, timelines, answers } = await setup({ messages: [root(40)], read_cursor: null, unread_count: 0, has_more: false });
+    answers.chat_list_threads = [listAnswer([listRow(40)])];
+    answers.chat_get_thread_history = [threadAnswer(root(40), [reply(41, 40)])];
+    await threads.openList(channel);
+    await threads.openThread(channel, 40);
+    const helpers = { people: [benReplier], count: 1 };
+    for (const [rev, helped, expected] of [[3, helpers, helpers], [5, null, null], [4, helpers, null]] as const) {
+        const update = { ...threadUpdated(40, [benReplier], 2), rev, helped_by: helped };
+        threads.applyEvent(channel, "thread.updated", update);
+        timelines.applyEvent(channel, "thread.updated", update);
+        for (const held of [timelineRoot(timelines, 40), threads.state.thread?.root, threads.state.list.rows[0].root]) {
+            expect(held?.helped_by).toEqual(expected);
+        }
+    }
+});

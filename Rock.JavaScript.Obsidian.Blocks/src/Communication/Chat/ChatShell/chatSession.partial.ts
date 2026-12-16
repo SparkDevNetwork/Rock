@@ -36,6 +36,7 @@ export type PointImage = { smallUrl: string, largeUrl: string };
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
     pointImage?: PointImage;
+    setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isScheduling?: Readonly<Ref<boolean>>;
     isPhone: Readonly<Ref<boolean>>;
 

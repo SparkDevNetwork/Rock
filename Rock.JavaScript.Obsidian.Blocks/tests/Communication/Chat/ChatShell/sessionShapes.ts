@@ -24,6 +24,7 @@ import { EmojiGlyph } from "../../../../src/Communication/Chat/ChatShell/types.p
 /** What a spec sets of the session; the rest reads as a wide window with no one signed in. */
 export type SessionShape = {
     points?: boolean;
+    setHelped?: SessionContext["setHelped"];
     pointImage?: SessionContext["pointImage"];
     isPhone?: boolean;
 
@@ -65,6 +66,7 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
         [chatSessionKey as symbol]: {
             pointsEnabled: ref(shape.points ?? false),
             pointImage: shape.pointImage,
+            setHelped: shape.setHelped,
             isPhone: ref(shape.isPhone ?? false),
             isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),
             me: computed(() => me),

@@ -121,6 +121,7 @@
                                 :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
                                 :senderNames="senderNames"
                                 :isInThread="true"
+                                :threadRoot="item.isReply ? root : null"
                                 :isFlashing="item.isReply && !!row.message && row.message.id === flashingId"
                                 :isPreviewing="isPreviewing"
                                 :isEditing="!!row.message && row.message.id === editingId"

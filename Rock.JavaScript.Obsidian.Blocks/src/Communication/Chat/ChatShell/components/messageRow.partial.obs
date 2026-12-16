@@ -41,6 +41,18 @@
 
         <!-- Community: flat rows, a head with the name on every group, the rest in the gutter's time. -->
         <MessageRowCommunity v-else-if="layout === 'community'" :view="view" :on="on" :isPersonLeader="isPersonLeader">
+            <template v-if="view.help && message" #help>
+                <Pill v-if="view.help.canPress"
+                      class="chat-help"
+                      data-testid="helped"
+                      :selected="!!message.helped"
+                      :aria-label="message.helped ? `Helped. Take back the point from ${displayName}` : `This helped. Give one point to ${displayName}`"
+                      :title="message.helped ? 'Take back your point' : `Give ${displayName} a point`"
+                      @click="session.setHelped?.(message.id, !message.helped)">
+                    <span class="chat-help-face"><PointMark v-if="message.helped" />{{ view.help.label }}</span>
+                </Pill>
+                <span v-else class="chat-help-face"><PointMark />{{ view.help.label }}</span>
+            </template>
             <template v-if="$slots.foot" #foot><slot name="foot" /></template>
         </MessageRowCommunity>
 
@@ -436,6 +448,58 @@ img.chat-sheet-glyph {
     font-size: var(--chat-fs-small);
     font-variant-numeric: tabular-nums;
 }
+
+.chat-help.chat-chip {
+    height: auto;
+    padding: 0;
+    margin-left: -7px;
+    border: 0;
+    background: transparent;
+    color: var(--chat-muted);
+    cursor: pointer;
+}
+
+.chat-help-face {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    line-height: 22px;
+    font-size: var(--chat-fs-small);
+    font-weight: 500;
+    color: var(--chat-muted);
+    border-radius: var(--chat-r-full);
+}
+
+.chat-help:is(:hover, :focus-visible) .chat-help-face {
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+}
+
+.chat-help.is-selected .chat-help-face {
+    color: var(--chat-brand-ink);
+    background: var(--chat-mn-bg);
+    font-weight: 600;
+}
+
+.chat-help.is-selected:hover .chat-help-face {
+    background: var(--chat-mn-bg-hover);
+}
+
+.chat-help:focus-visible .chat-help-face {
+    outline: var(--chat-focus-ring);
+    outline-offset: 2px;
+}
+
+.is-phone .chat-help.chat-chip {
+    height: 44px;
+    margin: -11px 0 -11px auto;
+}
+
+.is-phone .chat-help-face {
+    line-height: 24px;
+    margin-left: auto;
+}
 </style>
 
 <script setup lang="ts">
@@ -443,6 +507,8 @@ img.chat-sheet-glyph {
     import MessageBody from "./messageBody.partial.obs";
     import MessageRowBubble from "./messageRowBubble.partial.obs";
     import MessageRowCommunity from "./messageRowCommunity.partial.obs";
+    import Pill from "../ui/pill.partial.obs";
+    import PointMark from "./pointMark.partial.obs";
     import ThreadSummary from "./threadSummary.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import Sheet from "../ui/sheet.partial.obs";
@@ -550,6 +616,11 @@ img.chat-sheet-glyph {
          * Drawn in the thread drawer, where the root's thread pill and a reply's "Replied to a
          * thread" label would only open the thread already on screen.
          */
+        threadRoot: {
+            type: Object as PropType<TimelineMessage | null>,
+            default: null
+        },
+
         isInThread: {
             type: Boolean,
             default: false
