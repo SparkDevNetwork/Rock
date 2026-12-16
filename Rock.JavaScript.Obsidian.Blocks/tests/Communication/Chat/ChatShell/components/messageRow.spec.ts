@@ -1331,11 +1331,10 @@ describe("edit in place", () => {
         return w.get("[data-testid='edit-input']").element as HTMLElement;
     }
 
-    async function key(w: VueWrapper, name: string): Promise<KeyboardEvent> {
-        const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
-        input(w).dispatchEvent(event);
-        await nextTick();
-        return event;
+    // trigger timestamps the key after mount, so Vue also delivers it to the editor's
+    // parent listener when the test types in the same millisecond the box opened.
+    async function key(w: VueWrapper, name: string): Promise<void> {
+        await w.get("[data-testid='edit-input']").trigger("keydown", { key: name });
     }
 
     /** Adds text at the box's end, as typing there would. */
