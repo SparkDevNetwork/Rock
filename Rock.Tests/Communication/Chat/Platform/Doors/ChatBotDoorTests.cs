@@ -892,12 +892,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.AreEqual( "We could not tell whether it was scheduled. Look under Coming up before trying again.", answer.Refusal );
             Assert.AreEqual( "We could not tell whether it was canceled. Look under Coming up before trying again.", ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Lost( "timed out" ), "canceled" ).Refusal );
 
-            // Nothing was asked of the platform, so trying again is safe.
+            // Nothing was asked of the platform this time, which says nothing of an earlier try: the page asks again under the same id.
             var unreached = ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Failed( "this church could not sign in to the chat platform" ), "scheduled" );
             Assert.IsFalse( unreached.IsUnsure );
             Assert.AreEqual( ChatDoorHelper.BotUnreachableMessage, unreached.Refusal );
 
             Assert.AreEqual( FirstQueued, ChatDoorHelper.ToScheduleAnswer( ChatPlatformSyncHelper.BotCall<Guid>.Ok( FirstQueued ), "scheduled" ).Value );
+        }
+
+        [TestMethod]
+        public void AScheduleThatNamesNoIdIsRefusedBeforeAnythingIsAsked()
+        {
+            var answer = ChatDoorHelper.ScheduleBotPost( null, null, Guid.Empty, Guid.NewGuid(), "Doors open at nine", "2026-12-16T09:00", null, null );
+
+            Assert.IsFalse( answer.IsOk );
+            Assert.IsFalse( answer.IsUnsure );
+            Assert.AreEqual( "This post could not be scheduled. Reload the page and try again.", answer.Refusal );
         }
 
         [TestMethod]
