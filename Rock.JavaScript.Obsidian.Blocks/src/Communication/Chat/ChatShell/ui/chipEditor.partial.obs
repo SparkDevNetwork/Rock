@@ -871,8 +871,17 @@
         return true;
     }
 
-    /** A browser's or a phone's own menu asks for a format as an edit. */
+    /**
+     * A browser's or a phone's own menu asks for a format as an edit, and dictation for a new line,
+     * which the browser would write with a second break at the end, to hold the line open. A
+     * keyboard with its own copy of the words means Enter by it, which is left to CodeMirror.
+     */
     function onBeforeInput(event: InputEvent): boolean {
+        if (event.inputType === "insertLineBreak" && !(view!.contentDOM as { editContext?: EventTarget | null }).editContext) {
+            finishComposition();
+            change(readEdit(), { line: true });
+            return true;
+        }
         const kind = ({ formatBold: "bold", formatItalic: "italic", formatStrikeThrough: "strike" } as Record<string, FormatKind>)[event.inputType];
         if (kind) {
             applyFormat(kind);
