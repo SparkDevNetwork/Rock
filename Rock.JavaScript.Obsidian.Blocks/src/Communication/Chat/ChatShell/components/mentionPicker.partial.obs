@@ -170,6 +170,12 @@
             default: false
         },
 
+        /** The letters after @, including an empty query before the first letter. */
+        query: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
         /** The editor the picker lists for: its keys and its combobox attributes. */
         target: {
             type: Object as PropType<HTMLElement | null>,
@@ -240,7 +246,7 @@
 
     /**
      * Enter or Tab pressed while no row matched what was typed and its answer was on its way: the
-     * answer's first row is chosen when it comes, unless another key is typed first.
+     * answer's first row is chosen when it comes, unless the query changes first.
      */
     let isChoicePending = false;
 
@@ -345,10 +351,6 @@
                 isChoicePending = true;
             }
         }
-        else if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") {
-            // A changed query is a new wish; the Enter pressed for the old one no longer stands.
-            isChoicePending = false;
-        }
     }
 
     // #endregion Event Handlers
@@ -424,6 +426,11 @@
     watch([rows, isHoldingLastRows], () => {
         activeIndex.value = isHoldingLastRows.value ? -1 : 0;
     });
+
+    // A keyboard suggestion, paste or caret move can change the query without a key.
+    watch(() => props.query, () => {
+        isChoicePending = false;
+    }, { flush: "sync" });
 
     // The answer an Enter waited for has come: its first row is chosen, or nothing when it found nobody.
     watch([rows, () => props.isAwaitingAnswer, () => props.isAwaitingFirstAnswer], () => {

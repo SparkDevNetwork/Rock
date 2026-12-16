@@ -408,8 +408,10 @@ describe("the picker while its answer is on its way", () => {
         await nextTick();
 
         await press(target, "Enter");
-        await press(target, "o");
-        await w.setProps({ people: [benPerson], isAwaitingAnswer: false });
+        const typed = await press(target, "o");
+        expect(typed.defaultPrevented).toBe(false);
+        // The stand-in editor has no browser to type the letter and publish the query.
+        await w.setProps({ query: "o", people: [benPerson], isAwaitingAnswer: false });
         await nextTick();
 
         expect(w.emitted("choose")).toBeUndefined();
@@ -534,6 +536,19 @@ describe("the picker in the composer", () => {
         expect(editor.getAttribute("aria-expanded")).toBe("true");
         expect(editor.getAttribute("aria-controls")).toBe(listbox?.id);
         expect(editor.getAttribute("aria-activedescendant")).toBe(options()[0].id);
+    });
+
+    test.each(["Enter", "Tab"])("a change without a named key cancels the choice waiting on %s", async key => {
+        const w = drawComposer({ ...people, people: [], isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "Meet @be");
+        await press(editorOf(w), key);
+        await press(editorOf(w), "Unidentified", { keyCode: 229 });
+        await typeWords(w, "Meet @bet");
+        expect(lastQuery(w)).toBe("bet");
+        await w.setProps({ mentionSource: { ...people, people: [{ ...benPerson, nick_name: "Beth" }] } });
+        await nextTick();
+        await w.get("form").trigger("submit");
+        expect(w.emitted("send")).toEqual([["Meet @bet"]]);
     });
 
     test("leaves the editor collapsed, pointing at nothing, when an Enter pressed before the first answer chooses once it comes", async () => {

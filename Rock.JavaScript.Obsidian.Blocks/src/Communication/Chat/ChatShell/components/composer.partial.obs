@@ -252,6 +252,7 @@
             <!-- The @ picker, open while the caret ends an @ query; kept mounted so its way out plays as it closes. -->
             <MentionPicker v-if="mentionSource"
                            :isOpen="isMentionOpen"
+                           :query="mentionQuery"
                            :target="editorElement"
                            :anchor="boxElement ?? null"
                            :people="mentionSource.canMention ? mentionSource.people : []"
