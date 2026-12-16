@@ -139,6 +139,9 @@
      * rules are worked out as it goes, so the host always has them, and put in the box once it ends.
      */
     type Composed = {
+        /** Until the first change the selection is only provisionally removed. */
+        original?: EditorState;
+
         /** The words before it began, and the part of them it took. */
         before: TextEdit;
         doc: FormatDoc;
@@ -536,7 +539,7 @@
                 from = Math.min(start.from, from);
                 end = Math.max(to, start.end) + tr.newDoc.length - text.length;
                 const next = ruled(before, tr.newDoc.sliceString(from, end), start.doc, start.openRun, start.caret);
-                const now = { ...start, before, from, end, ...next };
+                const now = { ...start, original: undefined, before, from, end, ...next };
                 return [tr, { effects: next.edit.text === tr.newDoc.toString() ? [setComposed.of(now), setRun.of(next.run)] : setComposed.of(now) }];
             }
 
@@ -624,10 +627,10 @@
             return;
         }
         const { text } = view!.state.field(drawing);
-        if (made.edit === made.before) {
-            // It was canceled before it made anything, so what it would have replaced comes back.
-            view!.dispatch({ effects: setComposed.of(null), annotations: [ours.of(true), quiet.of(true)] });
-            undo(view!);
+        if (made.original) {
+            // Cancel the provisional edit with its history intact. Undo would make the
+            // selection removal redoable and discard any previous redo.
+            view!.setState(made.original);
             return;
         }
         view!.dispatch({
@@ -949,7 +952,7 @@
         if (before.from !== before.to && !props.isDisabled) {
             const { doc, run } = view!.state.field(drawing);
             const { edit } = editAtCaret(before, { erase: "backward" }, doc, run, read);
-            commit(before, edit, null, { making: [setComposed.of({ before, doc, openRun: run, from: edit.from, end: edit.from, edit: before, run })] });
+            commit(before, edit, null, { making: [setComposed.of({ original: view!.state, before, doc, openRun: run, from: edit.from, end: edit.from, edit: before, run })] });
         }
     }
 

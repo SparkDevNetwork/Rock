@@ -34,7 +34,7 @@
 // not editable itself.
 import { readFileSync } from "fs";
 import { join } from "path";
-import { EditorView } from "@Obsidian/Libs/codemirror";
+import { EditorView, redo } from "@Obsidian/Libs/codemirror";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
@@ -359,6 +359,23 @@ describe("the keys", () => {
         expect(selectedText(editor(w))).toBe("ep *the");
         expect(w.emitted("update:text")).toBeUndefined();
         expect(await sent(w)).toBe("Keep *these words*");
+    });
+
+    test.each(["", "!"])("canceling composition over a selection preserves Redo of %j", async suffix => {
+        const w = draw("Keep these words", null);
+        if (suffix) {
+            caretAtEnd(w);
+            typeKeys(w, suffix);
+            inputType(w, "historyUndo");
+        }
+        selectRange(w, 5, 11);
+        const el = editor(w);
+        el.dispatchEvent(new CompositionEvent("compositionstart"));
+        el.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        expect(selectedText(el)).toBe("these ");
+        redo(EditorView.findFromDOM(el)!);
+        expect(textOf(w)).toBe("Keep these words" + suffix);
     });
 
     test("Escape is told to the host and left to the page too", async () => {
