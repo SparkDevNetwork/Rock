@@ -1015,7 +1015,7 @@ describe("a labelled link's host", () => {
     // Blank characters can pad a label over many lines and push its host far below its words; a
     // run of them draws as one space, so the host stays right after the words.
     test("follows a label padded with blanks on the same line", () => {
-        for (const blank of [" ", "⠀", " ", "ㅤ"]) {
+        for (const blank of ["\u2003", "⠀", " ", "ㅤ"]) {
             const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${blank.repeat(183)}to PayPal${blank.repeat(40)}`, url: "https://evil.org" }] });
 
             expect(body.get("a").text()).toBe("Sign in to PayPal");
@@ -1028,7 +1028,7 @@ describe("a labelled link's host", () => {
     // must not break the run they make.
     test("follows a label whose blanks are broken by characters that draw nothing", () => {
         for (const filler of ["‍", "͏", "️"]) {
-            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${` ${filler}`.repeat(96)}`, url: "https://evil.org" }] });
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${`\u2003${filler}`.repeat(96)}`, url: "https://evil.org" }] });
 
             expect(body.get("a").element.textContent).toBe(`Sign in ${filler}`);
             expect(hostOf(body)).toEqual(["(evil.org)"]);

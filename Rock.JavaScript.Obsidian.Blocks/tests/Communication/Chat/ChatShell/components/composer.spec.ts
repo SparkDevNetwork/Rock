@@ -313,8 +313,7 @@ describe("the composer's key hint", () => {
 // inset kept for one.
 describe("the composer and someone else typing", () => {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs"), "utf8");
-    const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-    const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`).exec(style)?.[1] ?? "";
+    const style = composerStyle();
 
     test("takes no typing and draws none", () => {
         const wrapper = mountComposer({ props: { title: "Anna Reyes" } });
