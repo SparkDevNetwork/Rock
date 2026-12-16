@@ -114,6 +114,8 @@
                          @keydown="onFormatKeydown">
                         <IconButton v-for="tool in formatTools"
                                     :key="tool.kind"
+                                    :isOpen="activeFormats.includes(tool.kind)"
+                                    :aria-pressed="activeFormats.includes(tool.kind) ? 'true' : 'false'"
                                     icon-size="sm"
                                     :icon="tool.icon"
                                     :label="tool.label"
@@ -126,6 +128,7 @@
                 </div>
             </Transition>
 
+            <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
             <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
                 <!-- What the owner leads the box with, such as the face a post will go as. -->
                 <slot name="lead" />
@@ -178,12 +181,14 @@
                             data-focus-stop="composer"
                             @update:text="emit('update:text', $event)"
                             @mention="emit('mention', $event)"
+                            @formats="onFormats"
                             @send="onSubmit"
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
                             @mentionQuery="onMentionQuery" />
                 <IconButton icon="type"
                             label="Formatting"
+                            :isOpen="isFormatOpen"
                             :aria-pressed="isFormatOpen ? 'true' : 'false'"
                             data-testid="composer-format"
                             :disabled="isDisabled"
@@ -341,49 +346,6 @@
     .chat-composer-format {
         justify-content: space-between;
     }
-}
-
-/* The message being quoted, above the box, rising into place as it appears. */
-.chat-composer-quote {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 8px 8px 8px 12px;
-    background: var(--chat-sidebar);
-    border: 1px solid var(--chat-line);
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
-}
-
-/* A channel's look is squarer, matching its box. */
-.chat-composer.is-channel .chat-composer-quote {
-    border-radius: var(--chat-r-field) var(--chat-r-field) var(--chat-r-tail) var(--chat-r-tail);
-}
-
-/* The icon draws in the color around it, so its holder gives it the church's ink. */
-.chat-composer-quote-mark {
-    display: inline-flex;
-    color: var(--chat-brand-ink);
-}
-
-.chat-composer-quote-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.3;
-}
-
-.chat-composer-quote-main b {
-    font-size: var(--chat-fs-ui);
-}
-
-.chat-composer-quote-main span {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /*
@@ -641,6 +603,7 @@
     import { useAnnouncer } from "../ui/announcer.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { busyNoteWords } from "../ui/face.partial";
+    import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
@@ -921,6 +884,13 @@
 
     /** Whether the formats' strip is shown; this box's own, kept as the person moves between places, for the page. */
     const isFormatOpen = ref(false);
+    const activeFormats = ref<FormatKind[]>([]);
+    const link = ref<EditingLink | null>(null);
+
+    function onFormats(kinds: FormatKind[], current: EditingLink | null): void {
+        activeFormats.value = kinds;
+        link.value = current;
+    }
 
     /** The format holding the strip's one tab stop: where the arrows left it. */
     const formatStop = ref<FormatKind>("bold");
@@ -1138,6 +1108,7 @@
      * that cannot make a send key makes no row, so the box keeps the text instead.
      */
     function onSubmit(): void {
+        editor.value?.finishComposition();
         // Words the owner holds are a send asked for, so the owner is told, to say what it still needs.
         if (props.isSendHeld && isReady.value) {
             emit("sendHeld");
@@ -1149,12 +1120,11 @@
         }
 
         // The send would be refused, so the text stays in the box to be cut, and the block says why.
-        if (props.maxLength > 0 && length.value > props.maxLength) {
+        const body = editor.value?.getText() ?? props.text;
+        if (props.maxLength > 0 && Array.from(body).length > props.maxLength) {
             emit("overLimit", props.maxLength);
             return;
         }
-
-        const body = props.text;
 
         // No row in the feed holds a scheduled message's words if it is refused, so the box does.
         if (props.later?.at) {

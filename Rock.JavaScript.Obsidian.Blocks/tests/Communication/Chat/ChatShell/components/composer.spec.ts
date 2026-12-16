@@ -46,13 +46,17 @@ function editorOf(wrapper: VueWrapper): HTMLElement {
     return wrapper.get("[data-testid='composer-input']").element as HTMLElement;
 }
 
-/** Types into the editor as a browser does: each line a text node, a line break between, then input. */
-async function type(wrapper: VueWrapper, text: string): Promise<void> {
+/** Supply either the box's separators or the browser's native breaks. */
+async function type(wrapper: VueWrapper, text: string, nativeBreaks = false): Promise<void> {
     const editor = editorOf(wrapper);
     const nodes: Node[] = [];
     text.split("\n").forEach((line, index) => {
         if (index > 0) {
-            nodes.push(document.createElement("br"));
+            const br = document.createElement("br");
+            if (!nativeBreaks) {
+                br.dataset.marker = "\n";
+            }
+            nodes.push(br);
         }
         if (line) {
             nodes.push(document.createTextNode(line));
@@ -313,8 +317,7 @@ describe("the composer's key hint", () => {
 // inset kept for one.
 describe("the composer and someone else typing", () => {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs"), "utf8");
-    const style = source.slice(source.indexOf("<style"), source.indexOf("</style>"));
-    const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`).exec(style)?.[1] ?? "";
+    const style = composerStyle();
 
     test("takes no typing and draws none", () => {
         const wrapper = mountComposer({ props: { title: "Anna Reyes" } });
@@ -455,10 +458,10 @@ describe("the composer's send button", () => {
 // cap, past which it scrolls; jsdom lays nothing out, so a cell reads what decides that height:
 // the lines drawn, and no fixed height set over them.
 describe("the composer's text box", () => {
-    test("grows to the height of what is typed, which the sheet caps before it scrolls", async () => {
+    test.each([false, true])("grows to the height of what is typed, which the sheet caps before it scrolls (native breaks %s)", async native => {
         const wrapper = mountComposer({ attachTo: document.body });
 
-        await type(wrapper, "one\ntwo\nthree\nfour");
+        await type(wrapper, "one\ntwo\nthree\nfour", native);
 
         const editor = editorOf(wrapper);
         expect(boxText(wrapper)).toBe("one\ntwo\nthree\nfour");
@@ -2435,4 +2438,121 @@ test("a restored time in the past asks for a new time immediately", () => {
     const wrapper = mountComposer({ props: { text: "Still here", later } });
     expect(wrapper.get("[data-testid='composer-later']").text()).toContain("Pick a time at least two minutes from now.");
     wrapper.unmount();
+});
+
+describe("formatting at the caret", () => {
+    async function at(selector: string): Promise<VueWrapper> {
+        const w = mountComposer({ attachTo: document.body, props: { text: "*word* [plan](https://example.org) https://example.net" } });
+        editorOf(w).focus();
+        window.getSelection()!.collapse(editorOf(w).querySelectorAll(selector)[selector === ".chat-lnk" ? 1 : 0].firstChild!, 2);
+        document.dispatchEvent(new Event("selectionchange"));
+        await nextTick();
+        return w;
+    }
+
+    test("the open button and current tool stay pressed until the mark comes off", async () => {
+        const w = await at("strong");
+        const toggle = w.get("[data-testid='composer-format']");
+        await toggle.trigger("click");
+        expect(toggle.classes()).toContain("is-open");
+        expect(toggle.attributes("aria-pressed")).toBe("true");
+        const [bold, italic] = formatButtons(w);
+        expect(bold.classList.contains("is-open")).toBe(true);
+        expect(bold.getAttribute("aria-pressed")).toBe("true");
+        expect(italic.getAttribute("aria-pressed")).toBe("false");
+        bold.click();
+        await nextTick();
+        expect(boxText(w)).toBe("word [plan](https://example.org) https://example.net");
+        expect(bold.getAttribute("aria-pressed")).toBe("false");
+        await toggle.trigger("click");
+        expect(toggle.classes()).not.toContain("is-open");
+        w.unmount();
+    });
+
+    test.each([
+        ["run ```cmd``` now", "run cmd now"],
+        ["```js\none\ntwo\nthree\n```", "one\ntwo\nthree"]
+    ])("the active code block tool removes the whole block around the caret in %s", async (text, plain) => {
+        const w = mountComposer({ attachTo: document.body, props: { text } });
+        await w.get("[data-testid='composer-format']").trigger("click");
+        const block = w.get(".chat-ed-block").element;
+        const word = block.querySelectorAll("[data-line=code]")[1]?.lastChild ?? block.firstChild;
+        window.getSelection()!.collapse(word!, 1);
+        document.dispatchEvent(new Event("selectionchange"));
+        await nextTick();
+        const tool = formatButtons(w)[4];
+        expect(tool.getAttribute("aria-pressed")).toBe("true");
+        tool.click();
+        await nextTick();
+        expect(boxText(w)).toBe(plain);
+        expect(tool.getAttribute("aria-pressed")).toBe("false");
+        w.unmount();
+    });
+
+    test("a bare link has no row", async () => {
+        const w = await at(".chat-lnk");
+        expect(w.find("[data-testid='link-address']").exists()).toBe(false);
+        w.unmount();
+    });
+
+    test.each(["Enter", "Escape", "invalid", "remove", "blur"])("a labelled address handles %s without sending or cancelling", async action => {
+        const w = await at("[data-host='example.org'] .chat-lnk");
+        const input = w.get<HTMLInputElement>("[data-testid='link-address']");
+        input.element.focus();
+        expect(input.element.value).toBe("https://example.org");
+        await input.setValue(action === "invalid" ? "ftp://example.net" : "https://rockchat.app/page/3");
+        if (action === "remove") {
+            await w.get("[aria-label='Remove link']").trigger("click");
+        }
+        else if (action === "blur") {
+            input.element.blur();
+            await nextTick();
+        }
+        else {
+            await input.trigger("keydown", { key: action === "Escape" ? action : "Enter" });
+        }
+        if (action === "invalid") {
+            expect(input.attributes("aria-invalid")).toBe("true");
+            expect(w.text()).toContain("Use an address that starts with https://");
+        }
+        const expected = action === "remove" ? "plan" : action === "Enter" || action === "blur"
+            ? "[plan](https://rockchat.app/page/3)" : "[plan](https://example.org)";
+        expect(boxText(w)).toBe("*word* " + expected + " https://example.net");
+        expect(w.emitted("send")).toBeUndefined();
+        expect(w.emitted("cancelQuote")).toBeUndefined();
+        if (action === "blur") {
+            expect(document.activeElement).toBe(document.body);
+        }
+        else if (action !== "invalid") {
+            expect(document.activeElement).toBe(editorOf(w));
+        }
+        w.unmount();
+    });
+});
+
+test.each(["", "Hello "])("a composing word after %s enables Send and reaches the owner before blur", async prefix => {
+    const w = mountComposer({ attachTo: document.body, props: { text: prefix } });
+    const el = editorOf(w);
+    el.dispatchEvent(new CompositionEvent("compositionstart"));
+    el.textContent = prefix + "there";
+    el.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    await nextTick();
+    expect(w.emitted("update:text")?.at(-1)).toEqual([prefix + "there"]);
+    expect(w.get("[data-testid='composer-send']").attributes("disabled")).toBeUndefined();
+    await w.get("form").trigger("submit");
+    expect(w.emitted("send")).toEqual([[prefix + "there"]]);
+    w.unmount();
+});
+
+test("over the limit Enter keeps undo available", async () => {
+    const w = mountComposer({ attachTo: document.body, props: { maxLength: 1 } });
+    const el = editorOf(w);
+    el.focus();
+    el.dispatchEvent(new InputEvent("beforeinput", { cancelable: true, inputType: "insertText", data: "ab" }));
+    await nextTick();
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(w.emitted("overLimit")).toEqual([[1]]);
+    el.dispatchEvent(new InputEvent("beforeinput", { cancelable: true, inputType: "historyUndo" }));
+    expect(boxText(w)).toBe("");
+    w.unmount();
 });

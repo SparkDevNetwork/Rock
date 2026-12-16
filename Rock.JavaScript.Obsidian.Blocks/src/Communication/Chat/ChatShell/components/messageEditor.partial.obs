@@ -5,6 +5,7 @@
          :class="{ 'is-community': isCommunity, 'is-phone': isPhone, 'is-later': !!later }"
          data-testid="message-editor"
          @keydown="onKeydown">
+        <LinkRow v-if="link" :link="link" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
         <ChipEditor ref="editor"
                     class="chat-editor-input"
                     :text="initialText"
@@ -14,6 +15,7 @@
                     placeholder="Edit message"
                     data-testid="edit-input"
                     @update:text="onType"
+                    @formats="onFormats"
                     @send="onSave"
                     @escape="!isSaving && emit('cancel')" />
         <template v-if="isGone">
@@ -167,7 +169,8 @@
     import { editTextsKey } from "../composables/useMessageActions.partial";
     import { copyWords } from "../composables/useQueuedEdit.partial";
     import Button from "../ui/button.partial.obs";
-    import ChipEditor from "../ui/chipEditor.partial.obs";
+    import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
+    import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import { useAnnouncer } from "../ui/announcer.partial";
     import { isMotionReduced } from "../ui/viewport.partial";
@@ -229,6 +232,12 @@
 
     const rootElement = ref<HTMLElement>();
     const editor = ref<InstanceType<typeof ChipEditor>>();
+
+    const link = ref<EditingLink | null>(null);
+
+    function onFormats(_kinds: FormatKind[], current: EditingLink | null): void {
+        link.value = current;
+    }
 
     const { isPhone, connection } = useChatSession();
 

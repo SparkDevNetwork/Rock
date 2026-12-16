@@ -1,0 +1,38 @@
+1. +0 ms  keydown  "Unidentified", keyCode 229
+      text "Well·come·early·today"  caret 5
+2. +11 ms  beforeinput  insertText, "s"
+      text "Well·come·early·today"  caret 5
+3. +20 ms  input  insertText, "s"
+      text "Well·scome·early·today"  caret 6
+4. +220 ms  keydown  "Unidentified", keyCode 229
+      text "Well·scome·early·today"  caret 6
+5. +228 ms  beforeinput  insertText, "e"
+      text "Well·scome·early·today"  caret 6
+6. +238 ms  input  insertText, "e"
+      text "Well·secome·early·today"  caret 7
+7. +498 ms  keydown  "Unidentified", keyCode 229
+      text "Well·secome·early·today"  caret 7
+8. +503 ms  beforeinput  insertText, "e"
+      text "Well·secome·early·today"  caret 7
+9. +507 ms  input  insertText, "e"
+      text "Well·seecome·early·today"  caret 8
+10. +851 ms  keydown  "Unidentified", keyCode 229
+      text "Well·seecome·early·today"  caret 8
+11. +858 ms  beforeinput  insertText, "·"
+      text "Well·seecome·early·today"  caret 8
+12. +869 ms  input  insertText, "·"
+      text "Well·see·come·early·today"  caret 9
+13. +1093 ms  keydown  "Unidentified", keyCode 229
+      text "Well·see·come·early·today"  caret 9
+14. +1100 ms  beforeinput  deleteContentBackward, no data, over "·"
+      text "Well·see·come·early·today"  caret 8 to 9
+15. +1106 ms  input  deleteContentBackward, no data
+      text "Well·seecome·early·today"  caret 8
+16. +1109 ms  keydown  "Unidentified", keyCode 229
+      text "Well·seecome·early·today"  caret 8
+17. +1111 ms  beforeinput  insertText, ".·"
+      text "Well·seecome·early·today"  caret 8
+18. +1123 ms  input  insertText, ".·"
+      text "Well·see.·come·early·today"  caret 10
+SENT []
+BOX "Well see. come early today" published "Well see. come early today"

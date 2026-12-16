@@ -5,47 +5,6 @@
 
 <style scoped>
 /*
-    A fenced block: mono at the interface size, on the code fill, its long lines scrolling inside
-    the bubble's width rather than wrapping, as a code view does. Rock's theme draws a pre with its
-    own fill, border, colour and breaking, all of which are taken back here.
-*/
-.chat-code-block {
-    display: block;
-    max-width: 100%;
-    padding: 8px 10px;
-    margin: 2px 0;
-    overflow-x: auto;
-    font-family: var(--chat-font-mono);
-    font-size: var(--chat-fs-ui);
-    line-height: 1.45;
-    color: inherit;
-    word-break: normal;
-    overflow-wrap: normal;
-    white-space: pre;
-    background: var(--chat-code-fill);
-    border: 0;
-    border-radius: var(--chat-r-control);
-}
-
-/*
-    In a list's row, which is itself a button, the block draws its first line only and clips nothing
-    of its own: a box that clips is one whose lines the row's line clamp neither counts nor cuts, so
-    the row's own edge does the cutting.
-*/
-.chat-code-block.is-clipped {
-    overflow: visible;
-}
-
-.chat-code-block-text {
-    padding: 0;
-    font: inherit;
-    color: inherit;
-    white-space: inherit;
-    background: none;
-    border-radius: 0;
-}
-
-/*
     The chat's own syntax roles. The highlighter's class names never reach the page (its light
     stylesheet, which Rock loads with it, would colour them), so these are the only rules that
     colour code.

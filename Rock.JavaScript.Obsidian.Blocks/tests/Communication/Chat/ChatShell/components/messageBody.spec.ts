@@ -612,7 +612,7 @@ describe("formatted lines", () => {
     test("a quote's bar is drawn in the quote bar token", async () => {
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
         expect(/\.chat-body-quote\s*\{[^}]*border-left:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
     });
@@ -1015,7 +1015,7 @@ describe("a labelled link's host", () => {
     // Blank characters can pad a label over many lines and push its host far below its words; a
     // run of them draws as one space, so the host stays right after the words.
     test("follows a label padded with blanks on the same line", () => {
-        for (const blank of [" ", "⠀", " ", "ㅤ"]) {
+        for (const blank of ["\u2003", "⠀", " ", "ㅤ"]) {
             const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${blank.repeat(183)}to PayPal${blank.repeat(40)}`, url: "https://evil.org" }] });
 
             expect(body.get("a").text()).toBe("Sign in to PayPal");
@@ -1028,7 +1028,7 @@ describe("a labelled link's host", () => {
     // must not break the run they make.
     test("follows a label whose blanks are broken by characters that draw nothing", () => {
         for (const filler of ["‍", "͏", "️"]) {
-            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${` ${filler}`.repeat(96)}`, url: "https://evil.org" }] });
+            const body = draw({ text: "raw", pieces: [{ type: "link", text: `Sign in${`\u2003${filler}`.repeat(96)}`, url: "https://evil.org" }] });
 
             expect(body.get("a").element.textContent).toBe(`Sign in ${filler}`);
             expect(hostOf(body)).toEqual(["(evil.org)"]);
@@ -1067,8 +1067,8 @@ describe("a labelled link's host", () => {
 
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
-        const block = /\n\.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
+        const block = /\n\.chat-shell \.chat-lnk-pair \{[^}]*\}/.exec(source)?.[0] ?? "";
         expect(block).toContain("unicode-bidi: isolate");
     });
 
@@ -1117,9 +1117,9 @@ describe("a labelled link's host", () => {
 
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/messageBody.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
         for (const rule of ["\\.chat-lnk", "\\.chat-lnk-host"]) {
-            const block = new RegExp(`\\n${rule} \\{[^}]*\\}`).exec(source)?.[0] ?? "";
+            const block = new RegExp(`\\n\\.chat-shell ${rule} \\{[^}]*\\}`).exec(source)?.[0] ?? "";
             expect(block).toContain("unicode-bidi: isolate");
         }
     });

@@ -1,0 +1,105 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-composer-quote" data-testid="link-row" @blur.capture="onBlur">
+        <span class="chat-composer-quote-mark"><Icon name="link" size="sm" /></span>
+        <Field v-model="address"
+               class="chat-link-field"
+               aria-label="Link address"
+               inputmode="url"
+               autocapitalize="none"
+               spellcheck="false"
+               data-testid="link-address"
+               :invalid="invalid"
+               :helper="invalid ? reason : ''"
+               @update:modelValue="invalid = false"
+               @keydown="onKeydown" />
+        <IconButton icon="x" icon-size="sm" label="Remove link" @pointerdown.prevent @click="write(null)" />
+    </div>
+</template>
+
+<style scoped>
+.chat-link-field {
+    flex: 1;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, onMounted, PropType, ref, watch } from "vue";
+    import { labelledLink } from "../formatGrammar.partial";
+    import { useAnnouncer } from "./announcer.partial";
+    import Field from "./field.partial.obs";
+    import Icon from "./icon.partial.obs";
+    import IconButton from "./iconButton.partial.obs";
+
+    export type EditingLink = { from: number, to: number, url: string };
+
+    const props = defineProps({
+        link: { type: Object as PropType<EditingLink>, required: true }
+    });
+    const emit = defineEmits<{
+        (e: "write", url: string | null): void;
+        (e: "leave", url: string): void;
+        (e: "dismiss"): void;
+    }>();
+
+    const { announce } = useAnnouncer();
+    onMounted(() => announce("Link address available"));
+    const address = ref(props.link.url);
+    const invalid = ref(false);
+    const reason = computed(() => /^https?:\/\//i.test(address.value)
+        ? "Use a complete web address without spaces or parentheses."
+        : "Use an address that starts with https://");
+    let leaving = false;
+
+    function reset(): void {
+        address.value = props.link.url;
+        invalid.value = false;
+    }
+
+    watch([() => props.link.from, () => props.link.url], reset);
+
+    // Returning focus to the editor blurs the field synchronously. Only the
+    // original gesture may write, especially when X removes a changed link.
+    function write(url: string | null, blur = false): void {
+        if (url !== null && !labelledLink("link", url)) {
+            invalid.value = true;
+            return;
+        }
+        leaving = true;
+        if (blur && url !== null) {
+            emit("leave", url);
+        }
+        else {
+            emit("write", url);
+        }
+        leaving = false;
+    }
+
+    function onBlur(event: FocusEvent): void {
+        // Tab can pass through Remove link before leaving this row.
+        const row = event.currentTarget as HTMLElement;
+        if (!leaving && address.value !== props.link.url && !(event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) {
+            write(address.value, true);
+        }
+    }
+
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Enter" && event.key !== "Escape") {
+            return;
+        }
+        event.stopPropagation();
+        if (event.isComposing) {
+            return;
+        }
+        event.preventDefault();
+        if (event.key === "Escape") {
+            reset();
+            leaving = true;
+            emit("dismiss");
+            leaving = false;
+        }
+        else {
+            write(address.value);
+        }
+    }
+</script>
