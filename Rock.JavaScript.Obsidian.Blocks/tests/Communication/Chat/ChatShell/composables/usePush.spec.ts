@@ -986,3 +986,34 @@ describe("the sound player", () => {
 });
 
 // #endregion The sound player
+
+describe("desktop registration", () => {
+    test("a kept sign-in needs no Firebase and turning off stops delivery before the answer", async () => {
+        const { deps, calls } = dependencies({ permission: "granted", choice: choice(),
+            settings: () => ({ web: null, vapid_key: null, prompt: "off" }),
+            desktopDevice: async () => ({ token: "installation", id: "digest" }) });
+        const push = createPushRegistration(deps);
+        await push.start();
+        expect(calls).toEqual([{ name: "chat_register_device", args: { p_token: "installation", p_platform: "desktop" } }]);
+        expect(deps.registerWorker).not.toHaveBeenCalled();
+        expect(push.acceptsDesktop("digest")).toBe(true);
+        expect(push.acceptsDesktop("another")).toBe(false);
+        const off = push.turnOff();
+        expect(push.acceptsDesktop("digest")).toBe(false);
+        await off;
+        expect(calls[1]).toEqual({ name: "chat_unregister_device", args: { p_token: "installation" } });
+        await createPushRegistration(deps).start();
+        expect(calls.filter(c => c.name === "chat_register_device")).toHaveLength(1);
+    });
+
+    test("a session-only sign-in cannot enable this computer", async () => {
+        const { deps, calls } = dependencies({ permission: "granted", isSignInKept: false,
+            desktopDevice: async () => ({ token: "installation", id: "digest" }) });
+        const push = createPushRegistration(deps);
+        await push.start();
+        await push.turnOn();
+        expect(push.state()).toBe("not_kept");
+        expect(calls.some(c => c.name === "chat_register_device")).toBe(false);
+        expect(deps.registerWorker).not.toHaveBeenCalled();
+    });
+});
