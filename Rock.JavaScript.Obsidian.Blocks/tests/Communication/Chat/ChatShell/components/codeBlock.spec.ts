@@ -144,9 +144,13 @@ describe("a code block", () => {
 
     test("a hint that is not a language name is never asked about", async () => {
         const asked: string[] = [];
-        mockHighlighter.current = { getLanguage: name => {
- asked.push(name); return {}; 
-}, highlight: () => ({ value: "" }) };
+        mockHighlighter.current = {
+            getLanguage: name => {
+                asked.push(name);
+                return {};
+            },
+            highlight: () => ({ value: "" })
+        };
         draw({ text: "x hint", lang: "<img src=x>" });
         draw({ text: "y hint", lang: "a".repeat(21) });
         await runIdle();
@@ -316,9 +320,12 @@ describe("the highlighter's markup", () => {
     });
 
     test("a highlighter that throws leaves the block plain", async () => {
-        mockHighlighter.current = { getLanguage: () => ({}), highlight: () => {
- throw new Error("bad"); 
-} };
+        mockHighlighter.current = {
+            getLanguage: () => ({}),
+            highlight: () => {
+                throw new Error("bad");
+            }
+        };
         const wrapper = draw({ text: "throws here", lang: "js" });
         await runIdle();
 
