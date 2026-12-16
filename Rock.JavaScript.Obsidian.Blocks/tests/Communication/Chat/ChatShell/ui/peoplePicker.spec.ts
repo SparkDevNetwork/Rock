@@ -593,6 +593,26 @@ describe("conversations beside people", () => {
     const annaDm = room("c0000002-0000-4000-8000-000000000000", "Anna Reyes", { room_kind: "person", dm_people: [anna], dm_other_count: 1 });
     const group = room("c0000003-0000-4000-8000-000000000000", "Anna Reyes and Ben Okafor", { room_kind: "group", dm_people: [anna, ben], dm_other_count: 2 });
 
+    test("a waiting Enter follows the marked person into their direct message", async () => {
+        const w = draw({ isInline: true, query: "a", isSearching: true, roomResults: [prayerTeam], results: [anna] });
+        await press(w, "ArrowDown");
+        await press(w, "Enter");
+        await w.setProps({ isSearching: false, roomResults: [prayerTeam, annaDm], results: [] });
+        expect(w.emitted("chooseRoom")).toEqual([[annaDm]]);
+        expect(w.emitted("choose")).toBeUndefined();
+    });
+
+    test.each([true, false])("a waiting Enter drops a missing or disabled destination (room %s)", async isRoom => {
+        const w = draw({ isInline: true, query: "a", isSearching: true, inRoomReason: "Already here",
+            roomResults: isRoom ? [prayerTeam, annaDm] : [prayerTeam], results: isRoom ? [] : [anna] });
+        await press(w, "ArrowDown");
+        await press(w, "Enter");
+        await press(w, "ArrowUp");
+        await w.setProps({ isSearching: false, roomResults: [prayerTeam], results: isRoom ? [] : [{ ...anna, in_room: true }] });
+        expect(w.emitted("chooseRoom")).toBeUndefined();
+        expect(w.emitted("choose")).toBeUndefined();
+    });
+
     test("each is drawn with the sidebar's face for its kind, its title and what kind it is", async () => {
         const w = draw({ roomResults: [prayerTeam, annaDm, group] });
         input(w).focus();

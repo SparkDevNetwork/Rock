@@ -372,6 +372,14 @@ describe("the choices and the note, the owner's", () => {
         expect(retry).not.toHaveBeenCalled();
     });
 
+    test("the last chip fills To after four deliveries, with an unanswered note locked until Cancel", () => {
+        const w = draw({ sentNames: ["Prayer", "Facilities", "Youth", "Office"], chosen: [peggy], isNoteLocked: true });
+        expect(w.find("[data-testid='fw-input']").exists()).toBe(false);
+        expect(w.get("[data-testid='fw-message']").attributes("disabled")).toBeDefined();
+        expect(w.get("[data-testid='fw-locked']").text()).toContain("Cancel");
+        expect(w.get("[data-testid='fw-confirm']").attributes("disabled")).toBeUndefined();
+    });
+
     test("at five choices the typing goes", () => {
         const w = draw({ chosenRooms: [deckers, prayerTeam], chosen: [peggy, ted, { ...ted, person_alias_guid: "a0000005-0000-4000-8000-000000000000", nick_name: "Emily", last_name: "Gray" }] });
 
@@ -400,7 +408,6 @@ describe("messages landing while a name is typed", () => {
         const rows = shallowRef(first);
         const asks: ((people: PersonRow[]) => void)[] = [];
         const forwards = createForwards({
-            groupPeople: async () => [],
             searchPeople: () => new Promise(resolve => asks.push(people => resolve({ ok: true, people }))),
             rooms: () => rows.value,
             reach: async () => ({ ok: true, channelId: staff.channel_id }),

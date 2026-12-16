@@ -3559,6 +3559,81 @@ describe("a send that carries a message across rooms", () => {
         replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>
     };
 
+    test("searching To reads no details for groups with more people than faces", async () => {
+        const h = build();
+        h.bootstrap.value = { channels: [
+            { channel_id: channelA, name: "Prayer", title: "Prayer", room_kind: "channel", is_member: true },
+            { channel_id: channelB, name: "Facilities", title: "Facilities", room_kind: "group", dm_other_count: 5, dm_people: [], is_member: true, can_post: true }
+        ] };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        const reads = h.channelReads.length;
+        h.listAnswers.chat_search_people = { people: [] };
+        h.shell.forwards.ask(channelA, page(10).messages[0]);
+        h.shell.forwards.setQuery("Facilities");
+        h.shell.forwards.retry();
+        await settle();
+        expect(h.shell.forwards.isSearching()).toBe(false);
+        expect(h.shell.forwards.results()).toEqual([]);
+        expect(h.shell.forwards.roomResults().map(room => room.channel_id)).toEqual([channelB]);
+        expect(h.channelReads).toHaveLength(reads);
+        await h.shell.stop();
+    });
+
+    test("a simultaneous ordinary failure in the same room cannot lend Forward its text or key", async () => {
+        const h = await started();
+        const { forwards, sender } = h.shell;
+        h.heldSends.value = [];
+        h.sendRefusals.value = ["rpc.rate_limited", "rpc.unavailable"].map(message => ({ status: 503, body: { code: "PT503", message } }));
+        const ordinary = sender.send(channelB, "Ordinary");
+        await settle();
+        forwards.ask(channelA, page(10).messages[0]);
+        forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        forwards.state.note = "Forward";
+        const forwarding = forwards.confirm();
+        await settle();
+        h.heldSends.value[1].resolve();
+        h.heldSends.value[0].resolve();
+        await Promise.all([ordinary, forwarding]);
+        h.heldSends.value = null;
+        expect(forwards.state.stopped?.error.code).toBe("rpc.unavailable");
+        await forwards.confirm();
+        expect(h.sent[2].args).toMatchObject({ p_body: "Forward", p_quoted_message_id: 10, p_client_key: h.sent[1].args.p_client_key });
+        expect(sender.pending(channelB).map(row => row.body)).toEqual(["Ordinary"]);
+        await h.shell.stop();
+    });
+
+    test.each([true, false])("a stored copy settles a lost forward in the open window (another chip %s)", async hasMore => {
+        const h = await started();
+        const { forwards, sender } = h.shell;
+        h.heldSends.value = [];
+        forwards.ask(channelA, page(10).messages[0]);
+        forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        if (hasMore) {
+            forwards.chooseRoom({ channel_id: channelA, name: "Prayer Requests", is_public: true, icon_url: null });
+        }
+        const forwarding = forwards.confirm();
+        await settle();
+        h.heldSends.value[0].reject(new TypeError("Failed to fetch"));
+        await forwarding;
+        expect(forwards.state.stopped?.text).toContain("Facilities");
+        sender.landed({ client_key: String(h.sent[0].args.p_client_key), id: 901 });
+        await settle();
+        expect(forwards.state.stopped).toBeNull();
+        expect(forwards.state.chosenRooms.map(room => room.channel_id)).toEqual(hasMore ? [channelA] : []);
+        if (hasMore) {
+            expect(forwards.state.sentNames).toEqual(["Facilities"]);
+        }
+        else {
+            expect(forwards.state.message).toBeNull();
+            expect(h.toasts).toContainEqual({ code: "forwarded", text: "Forwarded to 1 conversation" });
+        }
+        expect(h.sent).toHaveLength(1);
+        await h.shell.stop();
+    });
+
     test("a forward sends its note once to each conversation chosen, naming the original and its kind", async () => {
         const h = await started();
         const shell = h.shell as unknown as CrossingShell;

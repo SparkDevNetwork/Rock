@@ -1494,13 +1494,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const forwards = createForwards({
         searchPeople,
-        groupPeople: async channelId => {
-            const result = await getChannel(channelId);
-            if (!result.ok) {
-                throw result.error;
-            }
-            return result.facts.people;
-        },
         rooms: () => channels.rows,
         reach: person => directMessages.reach(person),
         // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry;
@@ -1509,19 +1502,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (!isSendKeyed()) {
                 return { ok: false, text: noKeySentence };
             }
-            const isSent = await sender.send(channelId, note, key ? { localId: key, isLast: true } : undefined, undefined, message.id, undefined, crossing);
+            const result = await sender.sendForward(channelId, note, message.id, crossing, key);
             shellPush.noteSend();
-            if (isSent) {
-                return { ok: true };
-            }
-            // The failure told is this send's while its row waits in this room, and the row holds
-            // why, so the forward tells the connection from a refusal as the row does.
-            const failure = sender.lastFailure();
-            const row = failure ? sender.pending(channelId).find(one => one.localId === failure.localId && one.status === "failed") : undefined;
-            if (!failure || !row) {
-                return { ok: false, text: null };
-            }
-            return { ok: false, text: failure.reason, error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" }, key: row.localId };
+            return result;
         },
         discard: key => sender.discard(key),
         notify: notice => options.notify?.(notice),

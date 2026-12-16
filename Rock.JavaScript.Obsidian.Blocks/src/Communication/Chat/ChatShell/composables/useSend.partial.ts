@@ -486,6 +486,15 @@ export type SendTry = {
     isLast: boolean;
 };
 
+/** A forward keeps its own failed row, including confirmation by a later live copy. */
+export type ForwardSendResult = { ok: true } | {
+    ok: false;
+    text: string | null;
+    error?: ChatError;
+    key?: string;
+    isConfirmed?: () => boolean;
+};
+
 /** The sender a shell holds. */
 export type Sender = {
     /** The person's pending and failed rows in a channel, oldest first. */
@@ -499,6 +508,9 @@ export type Sender = {
      * message with no text of its own: a forward's note is optional.
      */
     send: (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing) => Promise<boolean>;
+
+    /** Returns this attempt's outcome even when another send fails in the same room. */
+    sendForward: (channelId: string, note: string, originalId: number, crossing: QuoteCrossing, key?: string) => Promise<ForwardSendResult>;
 
     /**
      * Sends failed rows again, one at a time and oldest first, each once the one before it is
@@ -799,7 +811,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         inFlight.get(key)?.();
     }
 
-    return {
+    const sender: Sender = {
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing): Promise<boolean> => {
@@ -846,8 +858,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 status: "sending",
                 errorCode: null,
                 startedAt: Date.now(),
-                // only a direct message's first message is sent with a try of its own
-                ...(attempt ? { isFirstMessage: true } : {}),
+                // A forward supplies its own key even on the first try.
+                ...(attempt && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
                 ...(quoted ? { quoted } : {}),
@@ -864,6 +876,28 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 await ahead;
             }
             return deliver(row, attempt?.isLast);
+        },
+
+        sendForward: async (channelId, note, originalId, crossing, key) => {
+            const localId = sendKey(key ?? dependencies.newLocalId());
+            if (!localId) {
+                return { ok: false, text: noKeySentence };
+            }
+            const sent = await sender.send(channelId, note, { localId, isLast: true }, undefined, originalId, undefined, crossing);
+            if (sent || landedKeys.has(localId)) {
+                return { ok: true };
+            }
+            const row = rows.find(one => one.localId === localId);
+            if (!row) {
+                return { ok: false, text: null };
+            }
+            return {
+                ok: false,
+                key: localId,
+                text: row.reason?.alone ?? null,
+                error: row.refusal ?? { code: row.errorCode ?? "rpc.transport", severity: "failed" },
+                isConfirmed: () => row.confirmedId !== undefined
+            };
         },
 
         retryAll: async (localIds: string[]): Promise<boolean> => {
@@ -926,6 +960,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             isStopped = true;
         }
     };
+    return sender;
 }
 
 /**

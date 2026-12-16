@@ -87,7 +87,6 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
     const notices: ActionNotice[] = [];
     const calls: string[] = [];
     const forwards = createForwards({
-        groupPeople: async () => [],
         searchPeople: async query => {
             calls.push(`search ${query}`);
             return { ok: true, people: [peggy, ted] };
@@ -598,18 +597,17 @@ describe("a connection drop partway through a forward", () => {
         expect(notices.map(notice => notice.text)).toEqual(["Forwarded to 1 conversation", "Forwarded to 2 conversations"]);
     });
 
-    // A key stands for one text, since its first try may have been stored with its answer lost. So
-    // changed words are a new message, and the row holding the old ones goes, or its room could
-    // still be sent words the person took back.
+    // The platform explicitly refused these sends, so the words can safely change.
+    const unavailable = { code: "rpc.unavailable", severity: "failed" } as const;
     test.each([
         ["rewritten", "Please pray"],
         ["cleared", ""]
-    ])("a note %s after the connection stopped a forward is what every conversation not sent gets, as a new message", async (_how, changed) => {
+    ])("a note %s after the platform refused a forward is what every conversation not sent gets, as a new message", async (_how, changed) => {
         const failing = new Set([elders]);
         const { forwards, sent, discarded } = setup({
             send: async (channelId, note, message, crossing, key?: string) => {
                 sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
-                return failing.delete(channelId) ? { ok: false, text: null, error: offline, key: "try-elders" } : { ok: true };
+                return failing.delete(channelId) ? { ok: false, text: null, error: unavailable, key: "try-elders" } : { ok: true };
             }
         });
         forwards.ask(prayer, source);
@@ -629,14 +627,14 @@ describe("a connection drop partway through a forward", () => {
 
     // Each stop can leave a row in another room, so every one with the old words goes as Forward is
     // pressed, though this forward stops again before it reaches them.
-    test("a changed note lets go of every row the connection failed, and the new one's own row is sent again under its key", async () => {
+    test("a changed note lets go of every refused row, and the new one's own row is sent again under its key", async () => {
         const failing = [elders, facilities, facilities];
         const { forwards, sent, discarded } = setup({
             send: async (channelId, note, message, crossing, key?: string) => {
                 sent.push({ channelId, note, sourceId: message.id, crossing, ...(key ? { key } : {}) });
                 if (failing[0] === channelId) {
                     failing.shift();
-                    return { ok: false, text: null, error: offline, key: `try-${sent.length}` };
+                    return { ok: false, text: null, error: unavailable, key: `try-${sent.length}` };
                 }
                 return { ok: true };
             }
@@ -990,17 +988,53 @@ describe("one forward per destination", () => {
         expect(sent.map(one => one.channelId)).toEqual([peggyDm]);
     });
 
-    test("a named group matches full names, including people beyond its four faces", async () => {
-        const group = row(petesGroup, "Hospitality", { room_kind: "group", dm_other_count: 5, dm_people: [ted, pete, peggy, person("Ann", "Li", 5)] });
-        const groupPeople = jest.fn(async () => [...group.dm_people!, person("Cal", "Reed", 6)]);
-        const { forwards } = setup({ rooms: () => [group], groupPeople });
+    test("a named group matches full names on its sidebar row with no group reads", async () => {
+        const group = row(petesGroup, "Hospitality", { room_kind: "group", dm_other_count: 5, dm_people: [ted, pete, peggy, person("Cal", "Reed", 6)] });
+        const { forwards, calls } = setup({ rooms: () => [group] });
         forwards.ask(prayer, source);
-        for (const query of ["Foster", "Cal Reed", "Reed"]) {
+        for (const query of ["Foster", "Cal", "Cal Reed", "Reed"]) {
             forwards.setQuery(query);
             await settle();
             expect(forwards.roomResults().map(room => room.name)).toEqual(["Hospitality"]);
         }
-        expect(groupPeople).toHaveBeenCalledTimes(1);
+        forwards.setQuery("Ann");
+        await settle();
+        expect(forwards.roomResults()).toEqual([]);
+        expect(calls).toEqual(["search Foster", "search Cal", "search Cal Reed", "search Reed", "search Ann"]);
+    });
+
+    test("an unanswered send keeps its words and key even if the note model changes", async () => {
+        const { forwards, sent, discarded } = setup({
+            send: async (channelId, note, message, crossing, key) => {
+                sent.push({ channelId, note, sourceId: message.id, crossing, key });
+                return key ? { ok: true } : { ok: false, text: null, error: { code: "rpc.transport", severity: "failed" }, key: "lost" };
+            }
+        });
+        forwards.ask(prayer, source);
+        forwards.chooseRoom(pick(elders));
+        forwards.state.note = "Original";
+        await forwards.confirm();
+        forwards.state.note = "Changed";
+        await forwards.confirm();
+        expect(sent[1]).toMatchObject({ key: "lost", note: "Original" });
+        expect(discarded).toEqual([]);
+    });
+
+    test("delivered rooms still count toward five when the last send stops", async () => {
+        const { forwards } = setup({
+            send: async room => room === petesGroup ? { ok: false, text: null, error: { code: "rpc.transport", severity: "failed" } } : { ok: true }
+        });
+        forwards.ask(prayer, source);
+        [prayer, elders, facilities, deckerDm, petesGroup].forEach(id => forwards.chooseRoom(pick(id)));
+        await forwards.confirm();
+        expect(forwards.state.sentNames).toHaveLength(4);
+        forwards.choose(peggy);
+        forwards.chooseRoom({ ...pick(prayer), channel_id: "another" });
+        expect(forwards.state.chosen).toEqual([]);
+        expect(forwards.state.chosenRooms).toEqual([pick(petesGroup)]);
+        forwards.unchooseRoom(pick(petesGroup));
+        forwards.choose(peggy);
+        expect(forwards.state.chosen).toEqual([peggy]);
     });
 });
 

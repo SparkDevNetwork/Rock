@@ -23,7 +23,7 @@
                           :isSearching="isSearching"
                           :searchError="searchError"
                           :retry="retry"
-                          :max="max"
+                          :max="max - sentNames.length"
                           :isDisabled="isSending"
                           label="To:"
                           placeholder="Search channels, people and groups"
@@ -47,11 +47,12 @@
                    aria-label="Message to send with it"
                    autocomplete="off"
                    :maxlength="noteLimit"
-                   :disabled="isSending"
+                   :disabled="isSending || isNoteLocked"
                    data-testid="fw-message"
                    :modelValue="note"
                    @update:modelValue="emit('update:note', $event)" />
 
+            <p v-if="isNoteLocked" class="chat-fw-locked" data-testid="fw-locked">Delivery is unconfirmed. Cancel to change your note.</p>
             <p v-if="sentLine" class="chat-fw-sent" data-testid="fw-sent">{{ sentLine }}</p>
 
             <div v-if="refusedLine" class="chat-refusal chat-fw-err" data-testid="fw-refused">
@@ -106,6 +107,7 @@
     overflow-wrap: anywhere;
 }
 
+.chat-fw-locked,
 .chat-fw-message {
     margin: 0 0 16px;
 }
@@ -202,6 +204,11 @@
         sentNames: {
             type: Array as PropType<string[]>,
             default: () => []
+        },
+
+        isNoteLocked: {
+            type: Boolean,
+            default: false
         },
 
         isSending: {
